@@ -67,6 +67,7 @@ import org.gms.server.maps.Mist;
 import org.gms.server.maps.MapleMap;
 import org.gms.server.maps.MapleTVEffect;
 import org.gms.server.maps.PlayerShopItem;
+import org.gms.server.maps.Portal;
 import org.gms.service.NoteService;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
@@ -134,10 +135,11 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
             // 高级瞬移之石
             boolean vip = itemId / 1000 >= 5041;
             MapleMap targetMap = null;
-
+            Portal targetPortal = null;
             if (!warpPlayer) {
                 int mapId = p.readInt();
                 targetMap = c.getChannelServer().getMapFactory().getMap(mapId);
+                targetPortal = targetMap.getRandomPlayerSpawnpoint();
             } else {
                 String name = p.readString();
                 Character victim = c.getChannelServer().getPlayerStorage().getCharacterByName(name);
@@ -153,19 +155,21 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
                     c.enableActions();
                     return;
                 }
+                targetPortal = targetMap.findClosestPlayerSpawnpoint(victim.getPosition());
             }
 
             if (!vip && targetMap.getId() / 100000000 != player.getMapId() / 100000000) {
                 player.dropMessage(1, I18nUtil.getMessage("UseCashItemHandler.handlePacket.message1"));
                 c.enableActions();
                 return;
-            } else if (FieldLimit.CANNOTVIPROCK.check(targetMap.getFieldLimit())) {
+            } else if (FieldLimit.CANNOTVIPROCK.check(targetMap.getFieldLimit()) 
+                || (targetMap.getForcedReturnId() != MapId.NONE && !MapId.isMapleIsland(targetMap.getId()))) {
                 player.dropMessage(1, I18nUtil.getMessage("UseCashItemHandler.handlePacket.message2"));
                 c.enableActions();
                 return;
             } else {
                 // 不理解为什么用这个 forceChangeMap，正常来说FB地图存在FieldLimit，不允许使用
-                player.forceChangeMap(targetMap, targetMap.getRandomPlayerSpawnpoint());
+                player.forceChangeMap(targetMap, targetPortal);
                 remove(c, position, itemId);
                 c.enableActions();
             }
