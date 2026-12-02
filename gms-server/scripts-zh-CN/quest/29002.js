@@ -44,6 +44,14 @@ function end(mode, type, selection) {
         return;
     }
 
+    var System = Java.type('java.lang.System');
+    var questRecord = qm.getQuestRecord(qm.getQuest());
+    if (questRecord == null || System.currentTimeMillis() > questRecord.getCompletionTime() + challengeDurationMs) {
+        qm.sendOk("30 天挑战期限已经结束了。如果你还想挑战#b#t" + medalId + "##k，请先重新接取任务。");
+        qm.dispose();
+        return;
+    }
+
     var startFame = getRecordedStartFame();
     if (startFame < 0) {
         qm.sendOk("无法确认你接取挑战时的人气记录，请先放弃任务后重新接取。");
