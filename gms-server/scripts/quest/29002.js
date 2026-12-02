@@ -44,6 +44,7 @@ function end(mode, type, selection) {
         return;
     }
 
+    var System = Java.type('java.lang.System');
     var questRecord = qm.getQuestRecord(qm.getQuest());
     if (questRecord == null || System.currentTimeMillis() > questRecord.getCompletionTime() + challengeDurationMs) {
         qm.sendOk("The 30-day challenge period has expired. Please restart the challenge if you want to try for the #b#t" + medalId + "##k again.");
