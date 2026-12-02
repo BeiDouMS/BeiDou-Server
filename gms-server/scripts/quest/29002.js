@@ -44,13 +44,6 @@ function end(mode, type, selection) {
         return;
     }
 
-    var questRecord = qm.getQuestRecord(qm.getQuest());
-    if (questRecord == null) {
-        qm.sendOk("The 30-day challenge period has expired. Please restart the challenge if you want to try for the #b#t" + medalId + "##k again.");
-        qm.dispose();
-        return;
-    }
-
     var startFame = getRecordedStartFame();
     if (startFame < 0) {
         qm.sendOk("Your starting fame for this challenge could not be verified. Please forfeit the challenge and start it again.");
