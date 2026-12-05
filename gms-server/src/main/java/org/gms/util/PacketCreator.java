@@ -108,6 +108,7 @@ import org.gms.server.movement.LifeMovementFragment;
 import java.awt.*;
 import java.lang.reflect.Field;
 import java.net.InetAddress;
+import java.nio.charset.Charset;
 import java.sql.SQLException;
 import java.util.*;
 import java.util.List;
@@ -4100,19 +4101,21 @@ public class PacketCreator {
 
     public static Packet updateBuddylist(Collection<BuddylistEntry> buddylist) {
         OutPacket p = OutPacket.create(SendOpcode.BUDDYLIST);
+        // 只有可见条目会写进包，计数必须按可见数算：按总条数写会让客户端多读一条记录，后续字段整体错位。
+        List<BuddylistEntry> visibleBuddies = buddylist.stream().filter(BuddylistEntry::isVisible).toList();
         p.writeByte(7);
-        p.writeByte(buddylist.size());
-        for (BuddylistEntry buddy : buddylist) {
-            if (buddy.isVisible()) {
-                p.writeInt(buddy.getCharacterId()); // cid
-                p.writeFixedString(getRightPaddedStr(buddy.getName(), '\0', 13));
-                p.writeByte(0); // opposite status
-                p.writeInt(buddy.getChannel() - 1);
-                p.writeFixedString(getRightPaddedStr(buddy.getGroup(), '\0', 13));
-                p.writeInt(0);//mapid?
-            }
+        p.writeByte(visibleBuddies.size());
+        Charset charset = CharsetConstants.getCharset(ThreadLocalUtil.getClientLang());
+        for (BuddylistEntry buddy : visibleBuddies) {
+            p.writeInt(buddy.getCharacterId()); // cid
+            // 好友名/分组名都是 13 字节定长字段，客户端按每条 39 字节整块读，超长必须按字符边界截断。
+            p.writeFixedString(StringUtil.getRightPaddedStrTruncated(buddy.getName(), '\0', 13, charset));
+            p.writeByte(0); // opposite status
+            p.writeInt(buddy.getChannel() - 1);
+            p.writeFixedString(StringUtil.getRightPaddedStrTruncated(buddy.getGroup(), '\0', 13, charset));
+            p.writeInt(0);//mapid?
         }
-        for (int x = 0; x < buddylist.size(); x++) {
+        for (int x = 0; x < visibleBuddies.size(); x++) {
             p.writeInt(0);//mapid?
         }
         return p;

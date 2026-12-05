@@ -29,11 +29,13 @@ import org.gms.client.Character;
 import org.gms.client.CharacterNameAndId;
 import org.gms.client.Client;
 import org.gms.constants.game.GameConstants;
+import org.gms.constants.string.CharsetConstants;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.net.server.world.World;
 import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
+import org.gms.util.ThreadLocalUtil;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -41,6 +43,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 
 public class BuddylistModifyHandler extends AbstractPacketHandler {
+    /** 好友列表包里分组名是 13 字节定长字段，超长会让客户端整包错位或截出乱码。 */
+    private static final int BUDDY_GROUP_MAX_BYTES = 13;
+
     private static class CharacterIdNameBuddyCapacity extends CharacterNameAndId {
         private final int buddyCapacity;
 
@@ -85,8 +90,14 @@ public class BuddylistModifyHandler extends AbstractPacketHandler {
         BuddyList buddylist = player.getBuddylist();
         if (mode == 1) { // add
             String addName = p.readString();
-            String group = p.readString();
-            if (group.length() > 16 || addName.length() < 2 || addName.length() > 13) {
+            // 分组名在好友列表包里是 13 字节定长字段，客户端会按输入框宽度补尾随空格发上来；
+            // 先去掉尾部空格再按字节数校验，超长直接拒绝，避免截断出半个汉字或写进库形成脏组名。
+            String group = p.readString().stripTrailing();
+            if (addName.length() < 2 || addName.length() > 13) {
+                return; //hax.
+            }
+            if (group.getBytes(CharsetConstants.getCharset(ThreadLocalUtil.getClientLang())).length > BUDDY_GROUP_MAX_BYTES) {
+                c.sendPacket(PacketCreator.serverNotice(1, "Group name is too long"));
                 return; //hax.
             }
             BuddylistEntry ble = buddylist.get(addName);

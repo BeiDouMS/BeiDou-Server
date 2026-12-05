@@ -21,6 +21,8 @@
 */
 package org.gms.util;
 
+import java.nio.charset.Charset;
+
 public class StringUtil {
     /**
      * Gets a string padded from the left to <code>length</code> by
@@ -55,6 +57,37 @@ public class StringUtil {
             builder.append(padchar);
         }
         return builder.toString();
+    }
+
+    /**
+     * 定长字段安全填充：内容字节数超过 byteLength 时按字符边界截断后再补齐，
+     * 保证写出的字节数严格等于 byteLength，不会切出半个多字节字符。
+     * 用于 v83 协议里的定长字符串字段（好友名/分组名等 13 字节），
+     * 超出定长会让客户端把后续字段整体读错位。
+     */
+    public static String getRightPaddedStrTruncated(String in, char padchar, int byteLength, Charset charset) {
+        byte[] bytes = in.getBytes(charset);
+        StringBuilder builder = new StringBuilder(in);
+        if (bytes.length <= byteLength) {
+            for (int x = bytes.length; x < byteLength; x++) {
+                builder.append(padchar);
+            }
+            return builder.toString();
+        }
+        StringBuilder acc = new StringBuilder();
+        int len = 0;
+        for (int i = 0; i < in.length(); i++) {
+            int charBytes = String.valueOf(in.charAt(i)).getBytes(charset).length;
+            if (len + charBytes > byteLength) {
+                break;
+            }
+            acc.append(in.charAt(i));
+            len += charBytes;
+        }
+        for (int x = len; x < byteLength; x++) {
+            acc.append(padchar);
+        }
+        return acc.toString();
     }
 
     /**
