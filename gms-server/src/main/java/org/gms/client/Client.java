@@ -973,13 +973,13 @@ public class Client extends ChannelInboundHandlerAdapter {
         return date.get(Calendar.YEAR) == birthday.get(Calendar.YEAR) && date.get(Calendar.MONTH) == birthday.get(Calendar.MONTH) && date.get(Calendar.DAY_OF_MONTH) == birthday.get(Calendar.DAY_OF_MONTH);
     }
 
-    private void removePartyPlayer(World wserv) {
-        MapleMap map = player.getMap();
-        final Party party = player.getParty();
-        final int idz = player.getId();
+    private void removePartyPlayer(World wserv, Character disconnected) {
+        MapleMap map = disconnected.getMap();
+        final Party party = disconnected.getParty();
+        final int idz = disconnected.getId();
 
         if (party != null) {
-            final PartyCharacter chrp = new PartyCharacter(player);
+            final PartyCharacter chrp = new PartyCharacter(disconnected);
             chrp.setOnline(false);
             wserv.updateParty(party.getId(), PartyOperation.LOG_ONOFF, chrp);
             if (party.getLeader().getId() == idz && map != null) {
@@ -996,7 +996,28 @@ public class Client extends ChannelInboundHandlerAdapter {
         }
     }
 
-    private void removePlayer(World wserv, boolean serverTransition) {
+    private void removePartyAndEvent(World world, List<Runnable> deferredCallbacks) {
+        Character disconnected = player;
+        EventInstanceManager event = disconnected.getEventInstance();
+        if (event == null) {
+            removePartyPlayer(world, disconnected);
+            return;
+        }
+        deferredCallbacks.add(() -> {
+            if (player != disconnected || disconnected.getClient() != this) return;
+            try {
+                removePartyPlayer(world, disconnected);
+            } catch (Throwable failure) {
+                log.error(I18nUtil.getLogMessage("Client.removePlayer.error1"), failure);
+            } finally {
+                if (player == disconnected && disconnected.getClient() == this) {
+                    event.playerDisconnected(disconnected);
+                }
+            }
+        });
+    }
+
+    private void removePlayer(World wserv, boolean serverTransition, List<Runnable> deferredCallbacks) {
         try {
             player.setDisconnectedFromChannelWorld();
             player.notifyMapTransferToPartner(-1);
@@ -1007,12 +1028,7 @@ public class Client extends ChannelInboundHandlerAdapter {
             player.closePartySearchInteractions();
 
             if (!serverTransition) {    // thanks MedicOP for detecting an issue with party leader change on changing channels
-                removePartyPlayer(wserv);
-
-                EventInstanceManager eim = player.getEventInstance();
-                if (eim != null) {
-                    eim.playerDisconnected(player);
-                }
+                removePartyAndEvent(wserv, deferredCallbacks);
 
                 if (player.getMonsterCarnival() != null) {
                     player.getMonsterCarnival().playerDisconnected(getPlayer().getId());
@@ -1048,10 +1064,21 @@ public class Client extends ChannelInboundHandlerAdapter {
     }
 
     public final void disconnect(final boolean shutdown, final boolean cashshop) {
-        if (!canDisconnect()) return;
+        if (canDisconnect()) scheduleDisconnect(shutdown, cashshop);
+    }
+
+    private void scheduleDisconnect(boolean shutdown, boolean cashshop) {
         pendingDisconnects.add(this);
-        try { ThreadManager.getInstance().newTask(() -> disconnectInternal(shutdown, cashshop)); }
-        catch (RuntimeException rejected) { disconnectInternal(shutdown, cashshop); }
+        Runnable task = () -> disconnectInternal(shutdown, cashshop);
+        try {
+            ThreadManager.getInstance().newTask(task);
+        } catch (RuntimeException rejected) {
+            if (holdsDisconnectLocks()) {
+                Thread.startVirtualThread(task);
+            } else {
+                task.run();
+            }
+        }
     }
 
     public final void forceDisconnect() {
@@ -1073,8 +1100,19 @@ public class Client extends ChannelInboundHandlerAdapter {
         return true;
     }
 
+    private boolean holdsDisconnectLocks() {
+        Character current = player;
+        return ((ReentrantLock) lock).isHeldByCurrentThread()
+                || current != null && Thread.holdsLock(current);
+    }
+
     private void disconnectInternal(boolean shutdown, boolean cashshop) {
+        if (holdsDisconnectLocks()) {
+            scheduleDisconnect(shutdown, cashshop);
+            return;
+        }
         pendingDisconnects.add(this);
+        List<Runnable> deferredCallbacks = new ArrayList<>(1);
         lockClient();
         try {
             Character current = player;
@@ -1084,7 +1122,7 @@ public class Client extends ChannelInboundHandlerAdapter {
                     inTransition = false; serverTransition = false;
                 }
                 releaseUnusedLoad();
-                disconnectInternalOwned(shutdown, cashshop);
+                disconnectInternalOwned(shutdown, cashshop, deferredCallbacks);
             } else {
                 synchronized (current) {
                     if (!loggedIn && !serverTransition && characterSaveSession != null
@@ -1105,17 +1143,28 @@ public class Client extends ChannelInboundHandlerAdapter {
                         Server.getInstance().freeCharacteridInTransition(this);
                         inMemoryTransition = false; inTransition = false; serverTransition = false; loggedIn = true;
                     }
-                    disconnectInternalOwned(shutdown, cashshop);
+                    disconnectInternalOwned(shutdown, cashshop, deferredCallbacks);
                 }
             }
         } catch (Throwable failure) {
             log.error(I18nUtil.getLogMessage("CharacterSave.disconnectFailed"), getAccID(), sessionId, failure);
         } finally {
             unlockClient();
-            disconnectCleanupFinished.complete(null);
-            if (disconnectPersistencePhase == DisconnectPersistencePhase.NONE) {
-                pendingDisconnects.remove(this);
-                disconnectPersistenceFinished.complete(null);
+            try {
+                // 队长移交和离场脚本会反向取得角色锁，只在会话锁及角色锁之外执行。
+                for (Runnable callback : deferredCallbacks) {
+                    try {
+                        callback.run();
+                    } catch (Throwable failure) {
+                        log.error(I18nUtil.getLogMessage("CharacterSave.disconnectFailed"), getAccID(), sessionId, failure);
+                    }
+                }
+            } finally {
+                disconnectCleanupFinished.complete(null);
+                if (disconnectPersistencePhase == DisconnectPersistencePhase.NONE) {
+                    pendingDisconnects.remove(this);
+                    disconnectPersistenceFinished.complete(null);
+                }
             }
         }
         if (hasPendingDisconnectPersistence()) {
@@ -1233,7 +1282,7 @@ public class Client extends ChannelInboundHandlerAdapter {
         }
     }
 
-    private void disconnectInternalOwned(boolean shutdown, boolean cashshop) {//once per Client instance
+    private void disconnectInternalOwned(boolean shutdown, boolean cashshop, List<Runnable> deferredCallbacks) {//once per Client instance
         if (!serverTransition && isLoggedIn() && disconnectPersistencePhase == DisconnectPersistencePhase.NONE) {
             disconnectingCharacter = player;
             disconnectPersistencePhase = DisconnectPersistencePhase.CHARACTER_PENDING;
@@ -1252,7 +1301,7 @@ public class Client extends ChannelInboundHandlerAdapter {
             try {
                 // 保存在线时间
                 player.updateOnlineTime();
-                removePlayer(wserv, this.serverTransition);
+                removePlayer(wserv, this.serverTransition, deferredCallbacks);
 
                 if (!(channel == -1 || shutdown)) {
                     if (!cashshop) {
@@ -1310,6 +1359,26 @@ public class Client extends ChannelInboundHandlerAdapter {
         }
 
         if (hasPendingDisconnectPersistence()) return;
+        if (deferredCallbacks.isEmpty()) {
+            finishDisconnectWithoutSave();
+        } else {
+            Character disconnected = player;
+            deferredCallbacks.add(() -> {
+                lockClient();
+                try {
+                    synchronized (disconnected) {
+                        if (player == disconnected && disconnected.getClient() == this) {
+                            finishDisconnectWithoutSave();
+                        }
+                    }
+                } finally {
+                    unlockClient();
+                }
+            });
+        }
+    }
+
+    private void finishDisconnectWithoutSave() {
         SessionCoordinator.getInstance().closeSession(this, true);
         if (!serverTransition && !Server.getInstance().hasCharacteridInTransition(this)) updateLoginState(LOGIN_NOTLOGGEDIN);
     }

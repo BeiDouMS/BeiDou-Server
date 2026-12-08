@@ -70,7 +70,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 
 public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
 
-    private static final Logger log = LoggerFactory.getLogger(ItemPickupHandler.class);
+    private static final Logger log = LoggerFactory.getLogger(AbstractDealDamageHandler.class);
 
     private static int decodeDamage(int encodedDamage) {
         return encodedDamage < 0 ? encodedDamage & Integer.MAX_VALUE : encodedDamage;
