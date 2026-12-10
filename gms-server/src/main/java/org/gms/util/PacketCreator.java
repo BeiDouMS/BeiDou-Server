@@ -59,6 +59,7 @@ import org.gms.constants.id.NpcId;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.constants.string.CharsetConstants;
 import org.gms.constants.skills.Buccaneer;
+import org.gms.constants.skills.ChiefBandit;
 import org.gms.constants.skills.Corsair;
 import org.gms.constants.skills.ThunderBreaker;
 import org.gms.model.pojo.SkillEntry;
@@ -2334,12 +2335,20 @@ public class PacketCreator {
         */
 
     public static Packet closeRangeAttack(Character chr, int skill, int skilllevel, int stance, int numAttackedAndDamage, Map<Integer, List<Integer>> damage, int speed, int direction, int display) {
+        return closeRangeAttack(chr, skill, skilllevel, stance, numAttackedAndDamage, toDamageEntries(damage), speed, direction, display);
+    }
+
+    public static Packet closeRangeAttack(Character chr, int skill, int skilllevel, int stance, int numAttackedAndDamage, List<Pair<Integer, List<Integer>>> damage, int speed, int direction, int display) {
         final OutPacket p = OutPacket.create(SendOpcode.CLOSE_RANGE_ATTACK);
         addAttackBody(p, chr, skill, skilllevel, stance, numAttackedAndDamage, 0, damage, speed, direction, display);
         return p;
     }
 
     public static Packet rangedAttack(Character chr, int skill, int skilllevel, int stance, int numAttackedAndDamage, int projectile, Map<Integer, List<Integer>> damage, int speed, int direction, int display) {
+        return rangedAttack(chr, skill, skilllevel, stance, numAttackedAndDamage, projectile, toDamageEntries(damage), speed, direction, display);
+    }
+
+    public static Packet rangedAttack(Character chr, int skill, int skilllevel, int stance, int numAttackedAndDamage, int projectile, List<Pair<Integer, List<Integer>>> damage, int speed, int direction, int display) {
         final OutPacket p = OutPacket.create(SendOpcode.RANGED_ATTACK);
         addAttackBody(p, chr, skill, skilllevel, stance, numAttackedAndDamage, projectile, damage, speed, direction, display);
         p.writeInt(0);
@@ -2347,6 +2356,10 @@ public class PacketCreator {
     }
 
     public static Packet magicAttack(Character chr, int skill, int skilllevel, int stance, int numAttackedAndDamage, Map<Integer, List<Integer>> damage, int charge, int speed, int direction, int display) {
+        return magicAttack(chr, skill, skilllevel, stance, numAttackedAndDamage, toDamageEntries(damage), charge, speed, direction, display);
+    }
+
+    public static Packet magicAttack(Character chr, int skill, int skilllevel, int stance, int numAttackedAndDamage, List<Pair<Integer, List<Integer>>> damage, int charge, int speed, int direction, int display) {
         final OutPacket p = OutPacket.create(SendOpcode.MAGIC_ATTACK);
         addAttackBody(p, chr, skill, skilllevel, stance, numAttackedAndDamage, 0, damage, speed, direction, display);
         if (charge != -1) {
@@ -2355,9 +2368,33 @@ public class PacketCreator {
         return p;
     }
 
+    private static List<Pair<Integer, List<Integer>>> toDamageEntries(Map<Integer, List<Integer>> damage) {
+        List<Pair<Integer, List<Integer>>> entries = new ArrayList<>(damage.size());
+        for (Map.Entry<Integer, List<Integer>> entry : damage.entrySet()) {
+            entries.add(new Pair<>(entry.getKey(), entry.getValue()));
+        }
+        return entries;
+    }
+
     private static void addAttackBody(OutPacket p, Character chr, int skill, int skilllevel, int stance, int numAttackedAndDamage, int projectile, Map<Integer, List<Integer>> damage, int speed, int direction, int display) {
+        addAttackBody(p, chr, skill, skilllevel, stance, numAttackedAndDamage, projectile, toDamageEntries(damage), speed, direction, display);
+    }
+
+    private static void addAttackBody(OutPacket p, Character chr, int skill, int skilllevel, int stance, int numAttackedAndDamage, int projectile, List<Pair<Integer, List<Integer>>> damage, int speed, int direction, int display) {
+        int hits = numAttackedAndDamage & 0x0F;
+        boolean mesoExplosion = skilllevel > 0 && skill == ChiefBandit.MESO_EXPLOSION;
+        int targetCount = 0;
+        for (Pair<Integer, List<Integer>> target : damage) {
+            if (!broadcastTarget(target, hits, mesoExplosion)) {
+                continue;
+            }
+            targetCount++;
+            if (targetCount == 15) {
+                break;
+            }
+        }
         p.writeInt(chr.getId());
-        p.writeByte(numAttackedAndDamage);
+        p.writeByte((targetCount << 4) | hits);
         p.writeByte(0x5B);//?
         p.writeByte(skilllevel);
         if (skilllevel > 0) {
@@ -2369,19 +2406,52 @@ public class PacketCreator {
         p.writeByte(speed);
         p.writeByte(0x0A);
         p.writeInt(projectile);
-        for (Integer oned : damage.keySet()) {
-            List<Integer> onedList = damage.get(oned);
-            if (onedList != null) {
-                p.writeInt(oned);
-                p.writeByte(0x0);
-                if (skill == 4211006) {
-                    p.writeByte(onedList.size());
+        int remaining = targetCount;
+        for (Pair<Integer, List<Integer>> target : damage) {
+            if (remaining == 0) {
+                break;
+            }
+            if (!broadcastTarget(target, hits, mesoExplosion)) {
+                continue;
+            }
+            int oid = target.getLeft();
+            List<Integer> lines = target.getRight();
+            p.writeInt(oid);
+            if (oid == 0) {
+                // 原端空目标占位只读取 OID，不读后续字段
+                remaining--;
+                continue;
+            }
+            p.writeByte(0x0);
+            if (mesoExplosion) {
+                int lineCount = Math.min(lines.size(), 0xFF);
+                p.writeByte(lineCount);
+                for (int i = 0; i < lineCount; i++) {
+                    p.writeInt(lines.get(i));
                 }
-                for (Integer eachd : onedList) {
+            } else {
+                for (Integer eachd : lines) {
                     p.writeInt(eachd);
                 }
             }
+            remaining--;
         }
+    }
+
+    /**
+     * 判断一条目标记录是否作为受击块广播。
+     * 金钱炸弹的钱袋（伤害为 null）不是受击目标；非 meso 技能的每个目标块必须恰好 hits 段，
+     * 否则头里的目标数与实际写出的块数会错位，旧客户端会抛错误 38。
+     */
+    private static boolean broadcastTarget(Pair<Integer, List<Integer>> target, int hits, boolean mesoExplosion) {
+        List<Integer> lines = target.getRight();
+        if (lines == null) {
+            return false;
+        }
+        if (mesoExplosion || target.getLeft() == 0) {
+            return true;
+        }
+        return hits > 0 && lines.size() == hits;
     }
 
     public static Packet throwGrenade(int cid, Point pos, int keyDown, int skillId, int skillLevel) { // packets found thanks to GabrielSin
