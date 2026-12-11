@@ -301,7 +301,8 @@ public class Character extends AbstractCharacterObject {
     @Getter
     private HiredMerchant hiredMerchant = null;
     @Getter
-    @Setter
+    private final ReentrantLock clientBindingLock = new ReentrantLock();
+    @Getter
     private Client client;
     private GuildCharacter mgc = null;
     private PartyCharacter mpc = null;
@@ -886,25 +887,60 @@ public class Character extends AbstractCharacterObject {
         allowExpGain = !allowExpGain;
     }
 
-    public synchronized void newClient(Client c) {
-        Client previous = this.client;
-        if (previous.isInMemoryTransition()) {
-            c.acquireMigratingCharacterSession(previous, this);
-        } else {
-            if (saveForSessionHandoff() != SaveResult.SAVED) throw new BizException(BizExceptionEnum.CHARACTER_SAVE_UNAVAILABLE);
-            c.acquireCharacterSaveSession(accountId, id);
+    public void setClient(Client c) {
+        clientBindingLock.lock();
+        try {
+            client = c;
+        } finally {
+            clientBindingLock.unlock();
         }
-        this.loggedIn = true;
-        c.setAccountName(this.client.getAccountName());//No null's for accountName
-        this.setClient(c);
-        this.map = c.getChannelServer().getMapFactory().getMap(getMapId());
-        Portal portal = map.findClosestPlayerSpawnpoint(getPosition());
-        if (portal == null) {
-            portal = map.getPortal(0);
+    }
+
+    public void newClient(Client next) {
+        Client previous = client;
+        newClient(next, previous, previous != null && previous.isInMemoryTransition());
+    }
+
+    public void newClient(Client next, Client previous, boolean inMemoryMigration) {
+        clientBindingLock.lock();
+        try {
+            if (previous == null || client != previous || previous.isInMemoryTransition() != inMemoryMigration) {
+                throw new BizException(BizExceptionEnum.CHARACTER_SAVE_UNAVAILABLE);
+            }
+            if (!inMemoryMigration && saveForSessionHandoff() != SaveResult.SAVED) {
+                throw new BizException(BizExceptionEnum.CHARACTER_SAVE_UNAVAILABLE);
+            }
+
+            var channel = next.getChannelServer();
+            var maps = channel == null ? null : channel.getMapFactory();
+            MapleMap destination = maps == null ? null : maps.getMap(getMapId());
+            if (destination == null) {
+                throw new BizException(BizExceptionEnum.CHARACTER_SAVE_UNAVAILABLE);
+            }
+            Portal portal = destination.findClosestPlayerSpawnpoint(getPosition());
+            if (portal == null) portal = destination.getPortal(0);
+            Point spawn = portal == null ? null : portal.getPosition();
+            if (spawn == null) {
+                throw new BizException(BizExceptionEnum.CHARACTER_SAVE_UNAVAILABLE);
+            }
+
+            if (inMemoryMigration) {
+                next.acquireMigratingCharacterSession(previous, this);
+            } else {
+                next.acquireCharacterSaveSession(accountId, id);
+            }
+            next.setAccountName(previous.getAccountName());
+            // 与实时存档快照互斥，等存档和加载地图都在此临界区之外。
+            synchronized (this) {
+                map = destination;
+                setPosition(spawn);
+                initialSpawnPoint = portal.getId();
+                loggedIn = true;
+                client = next;
+            }
+        } finally {
+            clientBindingLock.unlock();
         }
-        if (portal == null) throw new BizException(BizExceptionEnum.CHARACTER_SAVE_UNAVAILABLE);
-        this.setPosition(portal.getPosition());
-        this.initialSpawnPoint = portal.getId();
     }
 
     public String getMedalText() {
@@ -7693,7 +7729,12 @@ public class Character extends AbstractCharacterObject {
     }
 
     public CompletableFuture<SaveResult> requestAutosave() {
-        return requestCharacterSave(false, false);
+        clientBindingLock.lock();
+        try {
+            return requestCharacterSave(false, false);
+        } finally {
+            clientBindingLock.unlock();
+        }
     }
 
     public SaveResult saveForSessionHandoff() {

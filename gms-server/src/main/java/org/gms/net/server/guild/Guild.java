@@ -438,25 +438,45 @@ public class Guild {
     }
 
     public final void setOnline(int cid, boolean online, int channel) {
+        GuildCharacter subject;
+        List<GuildCharacter> recipients = new ArrayList<>();
         membersLock.lock();
         try {
-            boolean bBroadcast = true;
-            for (GuildCharacter mgc : members) {
-                if (mgc.getId() == cid) {
-                    if (mgc.isOnline() && online) {
-                        bBroadcast = false;
-                    }
-                    mgc.setOnline(online);
-                    mgc.setChannel(channel);
-                    break;
-                }
-            }
-            if (bBroadcast) {
-                this.broadcast(GuildPackets.guildMemberOnline(id, cid, online), cid);
-            }
+            subject = findMember(cid);
+            if (subject == null) return;
+            boolean notify = !online || !subject.isOnline();
+            subject.setOnline(online);
+            subject.setChannel(channel);
             bDirty = true;
+            if (!notify) return;
+            for (GuildCharacter member : members) {
+                if (member.isOnline() && member.getId() != cid) recipients.add(member);
+            }
         } finally {
             membersLock.unlock();
+        }
+
+        if (recipients.isEmpty()) return;
+        var currentWorld = Server.getInstance().getWorld(world);
+        if (currentWorld == null) return;
+        PlayerStorage players = currentWorld.getPlayerStorage();
+        if (players == null) return;
+        Packet packet = GuildPackets.guildMemberOnline(id, cid, online);
+        for (GuildCharacter recipient : recipients) {
+            try {
+                Character target = players.getCharacterById(recipient.getId());
+                if (target == null || target.getGuildId() != id || target.getMGC() != recipient) continue;
+                membersLock.lock();
+                try {
+                    if (findMember(cid) != subject || subject.isOnline() != online) return;
+                    if (findMember(recipient.getId()) != recipient || !recipient.isOnline()) continue;
+                } finally {
+                    membersLock.unlock();
+                }
+                target.sendPacket(packet);
+            } catch (Exception failure) {
+                log.error(I18nUtil.getLogMessage("Guild.broadcast.error1"), recipient.getChannel(), id, failure);
+            }
         }
     }
 
@@ -714,15 +734,17 @@ public class Guild {
     public GuildCharacter getMGC(int cid) {
         membersLock.lock();
         try {
-            for (GuildCharacter mgc : members) {
-                if (mgc.getId() == cid) {
-                    return mgc;
-                }
-            }
-            return null;
+            return findMember(cid);
         } finally {
             membersLock.unlock();
         }
+    }
+
+    private GuildCharacter findMember(int cid) {
+        for (GuildCharacter member : members) {
+            if (member.getId() == cid) return member;
+        }
+        return null;
     }
 
     public boolean increaseCapacity() {

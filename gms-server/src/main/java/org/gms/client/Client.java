@@ -1103,7 +1103,7 @@ public class Client extends ChannelInboundHandlerAdapter {
     private boolean holdsDisconnectLocks() {
         Character current = player;
         return ((ReentrantLock) lock).isHeldByCurrentThread()
-                || current != null && Thread.holdsLock(current);
+                || current != null && (current.getClientBindingLock().isHeldByCurrentThread() || Thread.holdsLock(current));
     }
 
     private void disconnectInternal(boolean shutdown, boolean cashshop) {
@@ -1124,18 +1124,15 @@ public class Client extends ChannelInboundHandlerAdapter {
                 releaseUnusedLoad();
                 disconnectInternalOwned(shutdown, cashshop, deferredCallbacks);
             } else {
-                synchronized (current) {
+                current.getClientBindingLock().lock();
+                try {
                     if (!loggedIn && !serverTransition && characterSaveSession != null
                             && CharacterSaveService.getInstance().abandonLoad(characterSaveSession)) {
                         releaseUnusedLoad();
-                        current.setLoggedIn(false);
+                        if (current.getClient() == this) current.setLoggedIn(false);
                     }
                     if (current.getClient() != this) {
-                        // 新连接继承了同一个 HWID，旧连接只移除自身身份。
-                        if (Objects.equals(getHwid(), current.getClient().getHwid())) setHwid(null);
-                        SessionCoordinator.getInstance().closeSession(this, true);
-                        Server.getInstance().unregisterLoginState(this);
-                        player = null;
+                        releaseSupersededClient(current);
                         return;
                     }
                     if (inMemoryTransition) {
@@ -1144,6 +1141,8 @@ public class Client extends ChannelInboundHandlerAdapter {
                         inMemoryTransition = false; inTransition = false; serverTransition = false; loggedIn = true;
                     }
                     disconnectInternalOwned(shutdown, cashshop, deferredCallbacks);
+                } finally {
+                    current.getClientBindingLock().unlock();
                 }
             }
         } catch (Throwable failure) {
@@ -1151,7 +1150,7 @@ public class Client extends ChannelInboundHandlerAdapter {
         } finally {
             unlockClient();
             try {
-                // 队长移交和离场脚本会反向取得角色锁，只在会话锁及角色锁之外执行。
+                // 副本回调必须在会话锁和归属锁外执行。
                 for (Runnable callback : deferredCallbacks) {
                     try {
                         callback.run();
@@ -1171,6 +1170,14 @@ public class Client extends ChannelInboundHandlerAdapter {
             closeSession();
             attemptDisconnectPersistence();
         }
+    }
+
+    private void releaseSupersededClient(Character current) {
+        Client owner = current.getClient();
+        if (owner != null && Objects.equals(getHwid(), owner.getHwid())) setHwid(null);
+        SessionCoordinator.getInstance().closeSession(this, true);
+        Server.getInstance().unregisterLoginState(this);
+        player = null;
     }
 
     private void releaseUnusedLoad() {
@@ -1193,9 +1200,17 @@ public class Client extends ChannelInboundHandlerAdapter {
 
     private void attemptDisconnectPersistence() {
         if (!disconnectPersistenceAttempting.compareAndSet(false, true)) return;
+        Character current = disconnectingCharacter;
+        if (current != null) current.getClientBindingLock().lock();
         try {
+            // 进入账号阶段时角色引用可能已经清空。
+            if (current != null && disconnectPersistencePhase != DisconnectPersistencePhase.ACCOUNT_PENDING
+                    && current.getClient() != this) {
+                releaseSupersededClient(current);
+                finishDisconnectPersistence();
+                return;
+            }
             if (disconnectPersistencePhase == DisconnectPersistencePhase.CHARACTER_PENDING) {
-                Character current = disconnectingCharacter;
                 Character.SaveResult result = current == null ? Character.SaveResult.SAVED : current.saveForSessionHandoff();
                 if (result == Character.SaveResult.FAILED) { scheduleDisconnectRetry(); return; }
                 if (result == Character.SaveResult.DISCARDED) log.error(I18nUtil.getLogMessage("CharacterSave.finalDiscarded"), getAccID(), sessionId);
@@ -1214,16 +1229,25 @@ public class Client extends ChannelInboundHandlerAdapter {
             }
             if (disconnectPersistencePhase == DisconnectPersistencePhase.ACCOUNT_PENDING) {
                 if (!persistDisconnectLoginState()) { scheduleDisconnectRetry(); return; }
-                loggedIn = false; serverTransition = false;
-                setAccID(0); disconnectingCharacter = null;
-                disconnectPersistencePhase = DisconnectPersistencePhase.COMPLETE;
-                pendingDisconnects.remove(this);
-                disconnectPersistenceFinished.complete(null);
+                finishDisconnectPersistence();
             }
         } catch (Throwable failure) {
             log.error(I18nUtil.getLogMessage("CharacterSave.disconnectFailed"), getAccID(), sessionId, failure);
             scheduleDisconnectRetry();
-        } finally { disconnectPersistenceAttempting.set(false); }
+        } finally {
+            if (current != null) current.getClientBindingLock().unlock();
+            disconnectPersistenceAttempting.set(false);
+        }
+    }
+
+    private void finishDisconnectPersistence() {
+        loggedIn = false;
+        serverTransition = false;
+        setAccID(0);
+        disconnectingCharacter = null;
+        disconnectPersistencePhase = DisconnectPersistencePhase.COMPLETE;
+        pendingDisconnects.remove(this);
+        disconnectPersistenceFinished.complete(null);
     }
 
     private boolean persistDisconnectLoginState() {
@@ -1359,17 +1383,22 @@ public class Client extends ChannelInboundHandlerAdapter {
         }
 
         if (hasPendingDisconnectPersistence()) return;
-        if (deferredCallbacks.isEmpty()) {
+        if (player == null || deferredCallbacks.isEmpty()) {
             finishDisconnectWithoutSave();
         } else {
             Character disconnected = player;
             deferredCallbacks.add(() -> {
                 lockClient();
                 try {
-                    synchronized (disconnected) {
+                    disconnected.getClientBindingLock().lock();
+                    try {
                         if (player == disconnected && disconnected.getClient() == this) {
                             finishDisconnectWithoutSave();
+                        } else if (player == disconnected) {
+                            releaseSupersededClient(disconnected);
                         }
+                    } finally {
+                        disconnected.getClientBindingLock().unlock();
                     }
                 } finally {
                     unlockClient();
@@ -1408,9 +1437,11 @@ public class Client extends ChannelInboundHandlerAdapter {
     }
 
     private void setCharacterOnSessionTransitionState(int cid, boolean reuseMemory, int targetChannel) {
-        if (player != null && type == Type.CHANNEL && reuseMemory) {
-            synchronized (player) {
-                if (player.getClient() != this || !player.prepareSaveForMigration()) {
+        Character current = player;
+        if (current != null && type == Type.CHANNEL && reuseMemory) {
+            current.getClientBindingLock().lock();
+            try {
+                if (current.getClient() != this || disconnecting || !current.prepareSaveForMigration()) {
                     disconnect(false, false);
                     throw new BizException(BizExceptionEnum.CHARACTER_SAVE_UNAVAILABLE);
                 }
@@ -1422,6 +1453,8 @@ public class Client extends ChannelInboundHandlerAdapter {
                     disconnect(false, false);
                     throw failure;
                 }
+            } finally {
+                current.getClientBindingLock().unlock();
             }
         } else {
             if (player != null && player.saveForSessionHandoff() != Character.SaveResult.SAVED) {
@@ -1440,9 +1473,12 @@ public class Client extends ChannelInboundHandlerAdapter {
     public void expireUnclaimedTransition(int cid) {
         Character current = player;
         if (current != null) {
-            synchronized (current) {
+            current.getClientBindingLock().lock();
+            try {
                 if (current.getId() != cid || current.getClient() != this) return;
                 inMemoryTransition = false; inTransition = false; serverTransition = false; loggedIn = true;
+            } finally {
+                current.getClientBindingLock().unlock();
             }
         } else { inTransition = false; serverTransition = false; }
         disconnect(false, false);
