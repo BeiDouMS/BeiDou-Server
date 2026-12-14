@@ -138,6 +138,12 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
             Portal targetPortal = null;
             if (!warpPlayer) {
                 int mapId = p.readInt();
+                // 先用原始 id 校验大陆：MapManager#getMap 会按需加载并缓存整张地图，不能被任意 id 触发
+                if (!vip && mapId / 100000000 != player.getMapId() / 100000000) {
+                    player.dropMessage(1, I18nUtil.getMessage("UseCashItemHandler.handlePacket.message1"));
+                    c.enableActions();
+                    return;
+                }
                 targetMap = c.getChannelServer().getMapFactory().getMap(mapId);
                 targetPortal = targetMap.getRandomPlayerSpawnpoint();
             } else {
@@ -155,24 +161,27 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
                     c.enableActions();
                     return;
                 }
+                if (!vip && targetMap.getId() / 100000000 != player.getMapId() / 100000000) {
+                    player.dropMessage(1, I18nUtil.getMessage("UseCashItemHandler.handlePacket.message1"));
+                    c.enableActions();
+                    return;
+                }
                 targetPortal = targetMap.findClosestPlayerSpawnpoint(victim.getPosition());
             }
 
-            if (!vip && targetMap.getId() / 100000000 != player.getMapId() / 100000000) {
-                player.dropMessage(1, I18nUtil.getMessage("UseCashItemHandler.handlePacket.message1"));
-                c.enableActions();
-                return;
-            } else if (FieldLimit.CANNOTVIPROCK.check(targetMap.getFieldLimit()) 
-                || (targetMap.getForcedReturnId() != MapId.NONE && !MapId.isMapleIsland(targetMap.getId()))) {
+            if (FieldLimit.CANNOTVIPROCK.check(targetMap.getFieldLimit())
+                    || (targetMap.getForcedReturnId() != MapId.NONE && !MapId.isMapleIsland(targetMap.getId()))) {
                 player.dropMessage(1, I18nUtil.getMessage("UseCashItemHandler.handlePacket.message2"));
                 c.enableActions();
                 return;
-            } else {
-                // 不理解为什么用这个 forceChangeMap，正常来说FB地图存在FieldLimit，不允许使用
-                player.forceChangeMap(targetMap, targetPortal);
-                remove(c, position, itemId);
-                c.enableActions();
             }
+
+            player.forceChangeMap(targetMap, targetPortal);
+            // forceChangeMap 在换图锁被占用/换图状态冲突时会静默返回，只有真正落到目标图才扣道具
+            if (player.getMap() == targetMap) {
+                remove(c, position, itemId);
+            }
+            c.enableActions();
         } else if (itemType == 505) { // AP/SP reset //能力、技能点重置卷轴
             if (!player.isAlive()) {
                 c.enableActions();
