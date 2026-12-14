@@ -94,6 +94,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Lock;
@@ -2715,8 +2716,32 @@ public class MapleMap {
     }
 
     public void removePlayerPuppet(Character player) {
-        for (Monster mm : this.getAllMonsters()) {
-            mm.aggroRemovePuppet(player);
+        // 取消 Buff 时调用方仍持有角色锁。只注销旧主人，不能在这里同步读取其他角色的 Buff。
+        MonsterAggroCoordinator coordinator = getAggroCoordinator();
+        if (coordinator == null) {
+            return;
+        }
+        coordinator.removePuppetAggro(player.getId());
+        TimerManager timer = TimerManager.getInstance();
+        try {
+            timer.schedule(this::refreshPuppetControllers, 0);
+        } catch (RejectedExecutionException rejected) {
+            // 停服后不再重选控制者，仍要让角色完成清理。
+            if (!timer.isShutdown()) {
+                throw rejected;
+            }
+        }
+    }
+
+    private void refreshPuppetControllers() {
+        // 任务执行前可能已重新施放稻草人，只按当前状态重选，不再注销主人。
+        if (getAggroCoordinator() == null) {
+            return;
+        }
+        for (Monster mob : getAllMonsters()) {
+            if (mob.getMap() == this && mob.isAlive() && getMonsterByOid(mob.getObjectId()) == mob) {
+                mob.refreshPuppetController();
+            }
         }
     }
 
