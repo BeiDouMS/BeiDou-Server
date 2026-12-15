@@ -40,7 +40,7 @@ public class Summon extends AbstractAnimatedMapObject {
     private final int skill;
     private int hp;
     private final SummonMovementType movementType;
-    @Getter 
+    @Getter
     private final SummonAssistantType assistantType;
 
     public Summon(Character owner, int skill, Point pos, SummonMovementType movementType) {

@@ -1,5 +1,5 @@
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -21,14 +21,14 @@ import org.gms.service.ConfigService;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 public class SkillTest {
 
-    private static MockedStatic<ServerManager> mockedServerManager;
+    private MockedStatic<ServerManager> mockedServerManager;
 
-    @BeforeAll
-    static void setupServerManagerMock() {
+    @BeforeEach
+    void setupServerManagerMock() {
         ServiceProperty sp = new ServiceProperty();
         sp.setLanguage("zh-CN");
 
@@ -43,8 +43,8 @@ public class SkillTest {
         mockedServerManager.when(ServerManager::getApplicationContext).thenReturn(mockContext);
     }
 
-    @AfterAll
-    static void tearDown() {
+    @AfterEach
+    void tearDown() {
         if (mockedServerManager != null) {
             mockedServerManager.close();
         }
@@ -68,16 +68,14 @@ public class SkillTest {
                 SummonMovementType oldType = StatEffect.getSummonMovementType(skillId);
                 if (oldType == null) {
                     // 原代码中没有的记录
-                    assertTrue(true, "SkillId "+ skillId +"not used in StatEffect.getSummonMovementType");
                     continue;
                 }
-                if (skill.getSummonNode() != null) {
-                    assertEquals(
-                        oldType, 
-                        SummonMovementType.getFromSummonData(skill.getSummonNode()),
-                        "SkillId: " + skillId
-                    );
-                }
+                assertNotNull(skill.getSummonNode(), "SkillId: " + skillId);
+                assertEquals(
+                    oldType,
+                    SummonMovementType.getFromSummonData(skill.getSummonNode()),
+                    "SkillId: " + skillId
+                );
 
             } catch (NumberFormatException nfe) {
                 nfe.printStackTrace();
@@ -100,22 +98,20 @@ public class SkillTest {
                 SummonMovementType oldType = StatEffect.getSummonMovementType(skillId);
                 if (oldType == null) {
                     // 原代码中用 SummonMovementType != null 来表示是召唤类型
-                    assertTrue(true, "SkillId "+ skillId +"not used in StatEffect.getSummonMovementType");
                     continue;
-                } 
-            
-                if (skill.getSummonNode() != null) {
-                    SummonAssistantType newType = SummonAssistantType.getFromSummonData(skill.getSummonNode());
-                    // p.writeBool(!summon.isPuppet()); // 0 and the summon can't attack - but puppets don't attack with 1 either ^.-
-                    boolean isPuppet = Summon.isPuppet(skillId);
-                    if (isPuppet) {
-                        assertEquals(0, newType.getValue());
-                    } else {
-                        // 本次修复的summon assistantype = 2
-                        if (skillId != DarkKnight.BEHOLDER) {
-                            assertEquals(1, newType.getValue());
-                        }
-                    }
+                }
+
+                assertNotNull(skill.getSummonNode(), "SkillId: " + skillId);
+                SummonAssistantType newType = SummonAssistantType.getFromSummonData(skill.getSummonNode());
+                // p.writeBool(!summon.isPuppet()); // 0 and the summon can't attack - but puppets don't attack with 1 either ^.-
+                boolean isPuppet = Summon.isPuppet(skillId);
+                if (isPuppet) {
+                    assertEquals(0, newType.getValue(), "SkillId: " + skillId);
+                } else if (skillId == DarkKnight.BEHOLDER) {
+                    // 本次修复的 summon assistantType = 2
+                    assertEquals(2, newType.getValue(), "SkillId: " + skillId);
+                } else {
+                    assertEquals(1, newType.getValue(), "SkillId: " + skillId);
                 }
             } catch (NumberFormatException nfe) {
                 nfe.printStackTrace();

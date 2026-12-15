@@ -39,7 +39,7 @@ public class Skill {
     private boolean action;
 
     @Getter
-    @Setter 
+    @Setter
     private SkillSummonNode summonNode;
 
     public Skill(int id) {

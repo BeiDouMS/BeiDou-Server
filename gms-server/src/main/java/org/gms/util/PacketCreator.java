@@ -4570,15 +4570,7 @@ public class PacketCreator {
         return p;
     }
 
-    public static Packet summonSkill(int cid, int summonSkillId, int newStance) {
-        final OutPacket p = OutPacket.create(SendOpcode.SUMMON_SKILL);
-        p.writeInt(cid);
-        p.writeInt(summonSkillId);
-        p.writeByte(newStance);
-        return p;
-    }
-
-    public static Packet summonSkillEffect(int cid, int summonOId, int newStance) {
+    public static Packet summonSkill(int cid, int summonOId, int newStance) {
         final OutPacket p = OutPacket.create(SendOpcode.SUMMON_SKILL);
         p.writeInt(cid);
         p.writeInt(summonOId);
