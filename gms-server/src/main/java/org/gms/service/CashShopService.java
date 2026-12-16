@@ -22,7 +22,11 @@ import org.gms.util.RequireUtil;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 
 @Service
 @AllArgsConstructor
@@ -80,27 +84,25 @@ public class CashShopService {
                         && (data.getItemId() == null || data.getItemId().equals(item.getItemId()))
         ).toList();
 
-        // 现在需要批量去set wzCashItems中的itemName值
         ItemInformationProvider ii = ItemInformationProvider.getInstance();
-        wzCashItems.forEach(wzCashItem -> {
-            wzCashItem.setItemName(ii.getName(wzCashItem.getItemId()));
-        });
-
-
-        // 排序是否正确？ 猜测按照Priority降序 ItemId升序排列
         return BasePageUtil.create(wzCashItems, data)
-                .sorted(Comparator.comparing(CashShopSearchRtnDTO::getPriority).reversed().thenComparing(CashShopSearchRtnDTO::getItemId))
-                .page();
+                .sorted(Comparator.comparing(CashShopSearchRtnDTO::getPriority, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(CashShopSearchRtnDTO::getItemId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .page(item -> {
+                    if (item.getItemId() != null) {
+                        item.setItemName(ii.getName(item.getItemId()));
+                    }
+                    return item;
+                });
     }
 
     public CashShopSearchRtnDTO getCommodityBySn(Integer sn) {
         RequireUtil.requireNotNull(sn, I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_NULL", "sn"));
+        ModifiedCashItemDO cashItem = requireWzItem(sn);
         String snStr = String.valueOf(sn);
         int id = Integer.parseInt(snStr.substring(0, 1));
         int subId = Integer.parseInt(snStr.substring(1, 3));
         CashCategory cashCategory = getCategory(id, subId);
-        ModifiedCashItemDO cashItem = CashShop.CashItemFactory.getWzItem(sn);
-        RequireUtil.requireNotNull(cashItem, I18nUtil.getExceptionMessage("UNKNOWN_PARAMETER_VALUE", "sn", sn));
         CashShopSearchRtnDTO rtnDTO = fromCashItem(cashCategory, cashItem);
         CashShop.CashItemFactory.getModifiedCashItems().values().stream()
                 .filter(dbCashItem -> Objects.equals(dbCashItem.getSn(), sn))
@@ -109,10 +111,16 @@ public class CashShopService {
         return rtnDTO;
     }
 
+    private ModifiedCashItemDO requireWzItem(Integer sn) {
+        ModifiedCashItemDO item = CashShop.CashItemFactory.getWzItem(sn);
+        RequireUtil.requireNotNull(item, I18nUtil.getExceptionMessage("UNKNOWN_PARAMETER_VALUE", "sn", sn));
+        return item;
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public void changeOnSale(ModifiedCashItemDO data) {
         RequireUtil.requireNotNull(data.getSn(), I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_NULL", "sn"));
-        ModifiedCashItemDO cashItem = CashShop.CashItemFactory.getWzItem(data.getSn());
+        ModifiedCashItemDO cashItem = requireWzItem(data.getSn());
         modifiedCashItemMapper.deleteById(data.getSn());
 
         // 如果是下架，直接插入或更新除状态外所有值为null
@@ -217,7 +225,11 @@ public class CashShopService {
 
     @Transactional
     public void batchChangeOnSale(CashShopBatchOnSaleReqDTO submit) {
+        RequireUtil.requireNotNull(submit.getType(), I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_NULL", "type"));
+        RequireUtil.requireNotNull(submit.getValue(), I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_NULL", "value"));
+        RequireUtil.requireNotEmpty(submit.getData(), I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_NULL", "data"));
         for (ModifiedCashItemDO data : submit.getData()) {
+            RequireUtil.requireNotNull(data, I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_NULL", "data"));
             data.setOnSale(1);
             switch (submit.getType()) {
                 case "价格":
