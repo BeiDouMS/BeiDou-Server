@@ -2913,7 +2913,7 @@ declare global {
         stopControllingMonster(oid: number): Packet
         storeStorage(slots: number, type: InventoryType, items: []): Packet
         summonAttack(cid: number, summonOid: number, direction: number, allDamage: []): Packet
-        summonSkill(cid: number, summonSkillId: number, newStance: number): Packet
+        summonSkill(cid: number, summonOId: number, newStance: number): Packet
         takeFromCashInventory(item: Item): Packet
         takeOutStorage(slots: number, type: InventoryType, items: []): Packet
         talkGuide(talk: string): Packet
