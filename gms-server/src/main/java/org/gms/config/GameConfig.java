@@ -8,6 +8,7 @@ import org.gms.manager.ServerManager;
 import org.gms.net.server.Server;
 import org.gms.net.server.services.task.world.CharacterSaveService;
 import org.gms.net.server.world.World;
+import org.gms.server.ItemInformationProvider;
 import org.gms.server.life.MonsterInformationProvider;
 import org.gms.service.ConfigService;
 import org.gms.util.Pair;
@@ -75,9 +76,15 @@ public class GameConfig {
         JSONObject valueProp = getValueProp(gameConfigDO.getConfigType(), gameConfigDO.getConfigSubType(), gameConfigDO.getConfigCode());
         if (valueProp == null) {
             add(gameConfigDO);
+        } else {
+            valueProp.put("value", gameConfigDO.getConfigValue());
+        }
+        if ("server".equals(gameConfigDO.getConfigType()) && "item_slot_max".equals(gameConfigDO.getConfigCode())) {
+            ItemInformationProvider.getInstance().clearSlotMaxCache();
+        }
+        if (valueProp == null) {
             return;
         }
-        valueProp.put("value", gameConfigDO.getConfigValue());
 
         // 手动重载不能重载的部分
         if ("world".equals(gameConfigDO.getConfigType())) {

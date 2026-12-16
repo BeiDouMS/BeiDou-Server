@@ -68,6 +68,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * @author Matze
@@ -90,7 +91,7 @@ public class ItemInformationProvider {
     protected Data etcStringData;
     protected Data insStringData;
     protected Data petStringData;
-    protected Map<Integer, Short> slotMaxCache = new HashMap<>();
+    private volatile Map<Integer, Short> slotMaxCache = new ConcurrentHashMap<>();
     protected Map<Integer, StatEffect> itemEffects = new HashMap<>();
     protected Map<Integer, Map<String, Integer>> equipStatsCache = new HashMap<>();
     protected Map<Integer, Equip> equipCache = new HashMap<>();
@@ -357,8 +358,14 @@ public class ItemInformationProvider {
         return ret;
     }
 
+    public void clearSlotMaxCache() {
+        // A concurrent lookup can only populate the cache generation it started with.
+        slotMaxCache = new ConcurrentHashMap<>();
+    }
+
     public short getSlotMax(Client c, int itemId) {
-        Short slotMax = slotMaxCache.get(itemId);
+        Map<Integer, Short> cache = slotMaxCache;
+        Short slotMax = cache.get(itemId);
         if (slotMax != null) {
             return (short) (slotMax + getExtraSlotMaxFromPlayer(c, itemId));
         }
@@ -381,7 +388,7 @@ public class ItemInformationProvider {
             }
         }
 
-        slotMaxCache.put(itemId, ret);
+        cache.put(itemId, ret);
         return (short) (ret + getExtraSlotMaxFromPlayer(c, itemId));
     }
 
