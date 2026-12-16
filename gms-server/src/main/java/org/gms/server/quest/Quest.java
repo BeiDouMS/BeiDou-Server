@@ -263,6 +263,10 @@ public class Quest {
 
     public boolean canQuestByInfoProgress(Character chr) {
         QuestStatus mqs = chr.getQuest(this);
+        // English Check.img gates the scripted request itself on 6411, unlike zh-CN.
+        if (id == 6410 && mqs.getStatus() == Status.STARTED && chr.getMapId() == 925010400) {
+            return true;
+        }
         List<String> ix = mqs.getInfoEx();
         if (!ix.isEmpty()) {
             short questid = mqs.getQuestID();
