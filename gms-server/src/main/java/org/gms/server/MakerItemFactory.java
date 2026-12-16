@@ -23,7 +23,10 @@ package org.gms.server;
 
 import org.gms.config.GameConfig;
 import org.gms.constants.inventory.EquipType;
+import org.gms.provider.Data;
+import org.gms.provider.DataTool;
 import org.gms.util.Pair;
+import org.gms.util.Randomizer;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -42,7 +45,10 @@ public class MakerItemFactory {
             return makerEntry;
         }
 
-        // THEY DECIDED FOR SOME BIZARRE PATTERN ON THE FEE THING, ALMOST RANDOMIZED.
+        if (stimulantid != -1 && stimulantid != makerEntry.getCatalyst()) {
+            return new MakerItemCreateEntry(0, -1, -1);
+        }
+        makerEntry.rollReward();
         if (stimulantid != -1) {
             makerEntry.addCost(getMakerStimulantFee(toCreate));
         }
@@ -146,25 +152,106 @@ public class MakerItemFactory {
     public static class MakerItemCreateEntry {
         private final int reqLevel;
         private final int reqMakerLevel;
-        private double cost;
+        private final int baseCost;
+        private double surcharge;
+        private final int catalyst;
+        private final int slots;
+        private final int requiredItem;
+        private final int requiredEquip;
+        private final List<QuestCondition> quests = new ArrayList<>();
+        private final List<Reward> rewards = new ArrayList<>();
+
+        public record QuestCondition(int id, int states) {}
+        private record Reward(int item, int count, int weight) {}
+
         private int reqCost;
         private final List<Pair<Integer, Integer>> reqItems = new ArrayList<>(); // itemId / amount
         private final List<Pair<Integer, Integer>> gainItems = new ArrayList<>(); // itemId / amount
 
         public MakerItemCreateEntry(int cost, int reqLevel, int reqMakerLevel) {
-            this.cost = cost;
+            this(cost, reqLevel, reqMakerLevel, -1, 0, 0, 0);
+        }
+
+        MakerItemCreateEntry(int cost, int reqLevel, int reqMakerLevel, int catalyst, int slots, int requiredItem, int requiredEquip) {
+            this.baseCost = cost;
+            this.reqCost = cost;
             this.reqLevel = reqLevel;
             this.reqMakerLevel = reqMakerLevel;
+            this.catalyst = catalyst > 0 ? catalyst : -1;
+            this.slots = slots;
+            this.requiredItem = requiredItem;
+            this.requiredEquip = requiredEquip;
+        }
+
+        static MakerItemCreateEntry fromWz(int id, Data item) {
+            MakerItemCreateEntry entry = new MakerItemCreateEntry(DataTool.getInt("meso", item),
+                    DataTool.getInt("reqLevel", item), DataTool.getInt("reqSkillLevel", item),
+                    DataTool.getInt("catalyst", item, -1), DataTool.getInt("tuc", item),
+                    DataTool.getInt("reqItem", item, 0), DataTool.getInt("reqEquip", item, 0));
+            entry.addGainItem(id, DataTool.getInt("itemNum", item));
+            for (Data material : item.getChildByPath("recipe")) {
+                entry.addReqItem(DataTool.getInt("item", material), DataTool.getInt("count", material));
+            }
+            Data conditions = item.getChildByPath("reqQuest");
+            if (conditions != null) {
+                for (Data quest : conditions) {
+                    entry.quests.add(new QuestCondition(Integer.parseInt(quest.getName()), DataTool.getInt(quest)));
+                }
+            }
+            Data random = item.getChildByPath("randomReward");
+            if (random != null) {
+                for (Data reward : random) {
+                    entry.rewards.add(new Reward(DataTool.getInt("item", reward), DataTool.getInt("itemNum", reward),
+                            DataTool.getInt("prob", reward)));
+                }
+            }
+            return entry;
         }
 
         public MakerItemCreateEntry(MakerItemCreateEntry mi) {
-            this.cost = mi.cost;
-            this.reqLevel = mi.reqLevel;
-            this.reqMakerLevel = mi.reqMakerLevel;
+            this(mi.baseCost, mi.reqLevel, mi.reqMakerLevel, mi.catalyst, mi.slots, mi.requiredItem, mi.requiredEquip);
+            reqCost = mi.reqCost;
+            surcharge = mi.surcharge;
+            mi.reqItems.forEach(p -> addReqItem(p.left, p.right));
+            mi.gainItems.forEach(p -> addGainItem(p.left, p.right));
+            quests.addAll(mi.quests);
+            rewards.addAll(mi.rewards);
+        }
 
-            reqItems.addAll(mi.reqItems);
+        // Resolve once on the working copy, before inventory checks and the result packet.
+        private void rollReward() {
+            if (rewards.isEmpty()) {
+                return;
+            }
+            int roll = Randomizer.nextInt(rewards.stream().mapToInt(Reward::weight).sum());
+            for (Reward reward : rewards) {
+                roll -= reward.weight();
+                if (roll < 0) {
+                    gainItems.clear();
+                    addGainItem(reward.item(), reward.count());
+                    return;
+                }
+            }
+        }
 
-            gainItems.addAll(mi.gainItems);
+        public int getCatalyst() {
+            return catalyst;
+        }
+
+        public int getSlots() {
+            return slots;
+        }
+
+        public int getRequiredItem() {
+            return requiredItem;
+        }
+
+        public int getRequiredEquip() {
+            return requiredEquip;
+        }
+
+        public List<QuestCondition> getQuests() {
+            return List.copyOf(quests);
         }
 
         public List<Pair<Integer, Integer>> getReqItems() {
@@ -188,7 +275,7 @@ public class MakerItemFactory {
         }
 
         public void addCost(double amount) {
-            cost += amount;
+            surcharge += amount;
         }
 
         protected void addReqItem(int itemId, int amount) {
@@ -200,8 +287,8 @@ public class MakerItemFactory {
         }
 
         public void trimCost() {
-            reqCost = (int) (cost / 1000);
-            reqCost *= 1000;
+            // Some WZ base fees end in 500. Round only the optional extras.
+            reqCost = baseCost + (int) (surcharge / 1000) * 1000;
         }
 
         public boolean isInvalid() {    // thanks Rohenn, Wh1SK3Y for noticing some items not getting checked properly
