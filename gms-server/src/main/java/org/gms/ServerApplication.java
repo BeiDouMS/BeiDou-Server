@@ -26,7 +26,8 @@ public class ServerApplication {
         try {
             initDb(args);
         } catch (Exception e) {
-            log.error(I18nUtil.getLogMessage("ServerApplication.main.error1"), e);
+            // 此类禁止i18n
+            log.error("Failed to create database automatically: ", e);
             return;
         }
         SpringApplication.run(ServerApplication.class, args);

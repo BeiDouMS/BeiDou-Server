@@ -761,8 +761,9 @@ public class Server {
             System.exit(0);
         }
 
-        loginServer = initLoginServer(serviceProperty.getLoginPort());
-        log.info(I18nUtil.getLogMessage("Server.init.info6"), serviceProperty.getLoginPort());
+        int loginPort = GameConfig.getServerInt("login_port");
+        loginServer = initLoginServer(loginPort);
+        log.info(I18nUtil.getLogMessage("Server.init.info6"), loginPort);
 
         OpcodeConstants.generateOpcodeNames();
         CommandsExecutor.getInstance().loadCommandsExecutor();

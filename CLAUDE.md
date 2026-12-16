@@ -97,7 +97,7 @@ BeiDou-Server 是一个冒险岛（MapleStory v83，GMS 协议）私服服务端
 
 ## wz 补丁工作流
 
-服务端 wz XML 的改动需要同步到客户端 `.img` 文件。仓库提供原生二进制工具 `.claude/skills/wz-patch-java/xml-img-patcher.exe`（GraalVM native-image 编译，无需 Java 运行时），完整用法见 `.claude/skills/wz-patch-java/SKILL.md`。典型一站式流程：`export --from=<commit或时间>` 从本仓库导出 xml+diff → `batch --full-xml-dir=...` 打到客户端 → `verify` 校验。
+服务端 wz XML 的改动需要同步到客户端 `.img` 文件。补丁工具**不在本仓库**：`xml-img-patcher.exe` 从 [SleepNap/orange-wz-cli](https://github.com/SleepNap/orange-wz-cli) 的 releases 下载，用法见该仓库 `skills/wz-patch-java/SKILL.md`；C# 版见 [SleepNap/MapleLib-cli](https://github.com/SleepNap/MapleLib-cli)。典型一站式流程：`export --from=<commit或时间>` 从本仓库导出 xml+diff → `batch --full-xml-dir=...` 打到客户端 → `verify` 校验。
 
 **客户端结构**（独立仓库 BeiDou-Client）：`Data/` 是中文基础数据，`EN/` 是英文 img 覆盖层--EN 的 img 覆盖进 Data 后客户端 UI/文本变英文。EN 只含文本类 img（String/Quest/UI），不含 Mob/Npc/Skill 等语言无关数据（中英文客户端共用 `Data/`）。
 
@@ -118,6 +118,6 @@ cd gms-ui && yarn install && yarn dev      # 开发，端口 8787
 cd gms-ui && yarn build                    # 生产构建（产物 dist/，可拷入 server static/）
 cd gms-ui && yarn type:check               # 类型检查
 
-# wz 补丁
-.claude/skills/wz-patch-java/xml-img-patcher.exe export --from=<hash或datetime> --repo=.
+# wz 补丁（工具需从 SleepNap/orange-wz-cli releases 下载）
+xml-img-patcher.exe export --from=<hash或datetime> --repo=.
 ```

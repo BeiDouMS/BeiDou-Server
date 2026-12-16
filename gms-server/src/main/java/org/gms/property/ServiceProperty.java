@@ -13,7 +13,6 @@ public class ServiceProperty {
     private String wanHost;
     private String lanHost;
     private String localhost;
-    private int loginPort;
 
     @Data
     public static class RateLimitProperty {
