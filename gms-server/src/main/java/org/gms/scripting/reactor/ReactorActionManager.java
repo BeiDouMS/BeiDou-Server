@@ -233,8 +233,10 @@ public class ReactorActionManager extends AbstractPlayerInteraction {
             items.add(new ReactorDropEntry(0, mesoChance, -1));
         }
 
+        boolean instance = c.getPlayer().getEventInstance() != null;
         for (ReactorDropEntry mde : drops) {
-            if (Math.random() < (dropRate / (double) mde.chance)) {
+            float rate = instance || mde.questid > 0 ? Math.max(1.0f, dropRate) : dropRate;
+            if (Math.random() < (rate / (double) mde.chance)) {
                 items.add(mde);
             }
         }

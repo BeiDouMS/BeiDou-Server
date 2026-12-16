@@ -3604,9 +3604,10 @@ public class MapleMap {
             // Global Drops
             d = dropGlobalItemsFromMonsterOnMap(globalEntry, pos, d, droptype, mobpos, chr, mob);
 
-            // Quest Drops
-            d = dropItemsFromMonsterOnMap(visibleQuestEntry, pos, d, chRate, droptype, mobpos, chr, mob);
-            dropItemsFromMonsterOnMap(otherQuestEntry, pos, d, chRate, droptype, mobpos, chr, mob);
+            // Base-rate kills already have chRate = 1. Keep bonuses for higher rates.
+            float questChRate = Math.max(1.0f, chRate);
+            d = dropItemsFromMonsterOnMap(visibleQuestEntry, pos, d, questChRate, droptype, mobpos, chr, mob);
+            dropItemsFromMonsterOnMap(otherQuestEntry, pos, d, questChRate, droptype, mobpos, chr, mob);
         }
     }
 
