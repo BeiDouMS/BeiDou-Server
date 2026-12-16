@@ -40,7 +40,11 @@ import org.gms.constants.skills.Assassin;
 import org.gms.constants.skills.Gunslinger;
 import org.gms.constants.skills.NightWalker;
 import org.gms.net.server.Server;
-import org.gms.util.*;
+import org.gms.util.DatabaseConnection;
+import org.gms.util.I18nUtil;
+import org.gms.util.PacketCreator;
+import org.gms.util.Pair;
+import org.gms.util.Randomizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.provider.Data;
@@ -68,6 +72,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * @author Matze
@@ -129,8 +134,7 @@ public class ItemInformationProvider {
     protected Map<Integer, Boolean> noCancelMouseCache = new HashMap<>();
     protected Map<Integer, Integer> mobCrystalMakerCache = new HashMap<>();
     protected Map<Integer, Pair<String, Integer>> statUpgradeMakerCache = new HashMap<>();
-    protected Map<Integer, MakerItemFactory.MakerItemCreateEntry> makerItemCache = new HashMap<>();
-    protected Map<Integer, Integer> makerCatalystCache = new HashMap<>();
+    private final Map<Integer, MakerItemCreateEntry> makerItemCache = new ConcurrentHashMap<>();
     protected Map<Integer, Map<String, Integer>> skillUpgradeCache = new HashMap<>();
     protected Map<Integer, Data> skillUpgradeInfoCache = new HashMap<>();
     protected Map<Integer, Pair<Integer, Set<Integer>>> cashPetFoodCache = new HashMap<>();
@@ -143,6 +147,12 @@ public class ItemInformationProvider {
         equipData = DataProviderFactory.getDataProvider(WZFiles.CHARACTER);
         stringData = DataProviderFactory.getDataProvider(WZFiles.STRING);
         etcData = DataProviderFactory.getDataProvider(WZFiles.ETC);
+        for (Data category : etcData.getData("ItemMake.img")) {
+            for (Data item : category) {
+                int id = Integer.parseInt(item.getName());
+                makerItemCache.put(id, MakerItemCreateEntry.fromWz(id, item));
+            }
+        }
         cashStringData = stringData.getData("Cash.img");
         consumeStringData = stringData.getData("Consume.img");
         eqpStringData = stringData.getData("Eqp.img");
@@ -2100,127 +2110,64 @@ public class ItemInformationProvider {
     }
 
     public MakerItemCreateEntry getMakerItemEntry(int toCreate) {
-        MakerItemCreateEntry makerEntry;
+        MakerItemCreateEntry recipe = makerItemCache.computeIfAbsent(toCreate, this::loadLegacyMakerRecipe);
+        return recipe == null ? new MakerItemCreateEntry(0, -1, -1) : new MakerItemCreateEntry(recipe);
+    }
 
-        if ((makerEntry = makerItemCache.get(toCreate)) != null) {
-            return new MakerItemCreateEntry(makerEntry);
-        } else {
-            try (Connection con = DatabaseConnection.getConnection()) {
-                int reqLevel = -1;
-                int reqMakerLevel = -1;
-                int cost = -1;
-                int toGive = -1;
-                try (PreparedStatement ps = con.prepareStatement("SELECT req_level, req_maker_level, req_meso, quantity FROM makercreatedata WHERE itemid = ?")) {
-                    ps.setInt(1, toCreate);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (rs.next()) {
-                            reqLevel = rs.getInt("req_level");
-                            reqMakerLevel = rs.getInt("req_maker_level");
-                            cost = rs.getInt("req_meso");
-                            toGive = rs.getInt("quantity");
-                        }
-                    }
+    private MakerItemCreateEntry loadLegacyMakerRecipe(int id) {
+        try (Connection con = DatabaseConnection.getConnection();
+             PreparedStatement create = con.prepareStatement("SELECT req_level, req_maker_level, req_meso, quantity, catalyst, tuc, req_item, req_equip FROM makercreatedata WHERE itemid = ?");
+             PreparedStatement materials = con.prepareStatement("SELECT req_item, count FROM makerrecipedata WHERE itemid = ?")) {
+            create.setInt(1, id);
+            MakerItemCreateEntry entry;
+            try (ResultSet rs = create.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
                 }
-
-                makerEntry = new MakerItemCreateEntry(cost, reqLevel, reqMakerLevel);
-                makerEntry.addGainItem(toCreate, toGive);
-
-                try (PreparedStatement ps = con.prepareStatement("SELECT req_item, count FROM makerrecipedata WHERE itemid = ?")) {
-                    ps.setInt(1, toCreate);
-
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
-                            makerEntry.addReqItem(rs.getInt("req_item"), rs.getInt("count"));
-                        }
-                    }
-                }
-                makerItemCache.put(toCreate, new MakerItemCreateEntry(makerEntry));
-            } catch (SQLException sqle) {
-                sqle.printStackTrace();
-                makerEntry = null;
+                entry = new MakerItemCreateEntry(rs.getInt("req_meso"), rs.getInt("req_level"), rs.getInt("req_maker_level"),
+                        rs.getInt("catalyst"), rs.getInt("tuc"), rs.getInt("req_item"), rs.getInt("req_equip"));
+                entry.addGainItem(id, rs.getInt("quantity"));
             }
+            materials.setInt(1, id);
+            try (ResultSet rs = materials.executeQuery()) {
+                while (rs.next()) {
+                    entry.addReqItem(rs.getInt("req_item"), rs.getInt("count"));
+                }
+            }
+            return entry;
+        } catch (SQLException e) {
+            log.error(I18nUtil.getLogMessage("Maker.recipeReadError", id), e);
+            return null;
         }
-
-        return makerEntry;
     }
 
     public int getMakerCrystalFromEquip(Integer equipId) {
-        try {
-            return getCrystalForLevel(getEquipLevelReq(equipId));
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-        return -1;
+        List<Pair<Integer, Integer>> crystals = getMakerDisassembledItems(equipId);
+        return crystals.isEmpty() ? -1 : crystals.getFirst().left;
     }
 
     public int getMakerStimulantFromEquip(Integer equipId) {
-        try {
-            return getCrystalForLevel(getEquipLevelReq(equipId));
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-        return -1;
+        return getMakerStimulant(equipId);
     }
 
     public List<Pair<Integer, Integer>> getMakerDisassembledItems(Integer itemId) {
-        List<Pair<Integer, Integer>> items = new LinkedList<>();
-
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT req_item, count FROM makerrecipedata WHERE itemid = ? AND req_item >= 4260000 AND req_item < 4270000")) {
-            ps.setInt(1, itemId);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    items.add(new Pair<>(rs.getInt("req_item"), rs.getInt("count") / 2));   // return to the player half of the crystals needed
-                }
+        List<Pair<Integer, Integer>> items = new ArrayList<>();
+        for (Pair<Integer, Integer> material : getMakerItemEntry(itemId).getReqItems()) {
+            if (material.left >= 4260000 && material.left < 4270000 && material.right >= 2) {
+                items.add(new Pair<>(material.left, material.right / 2));
             }
-        } catch (Exception e) {
-            e.printStackTrace();
         }
-
         return items;
     }
 
     public int getMakerDisassembledFee(Integer itemId) {
-        int fee = -1;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT req_meso FROM makercreatedata WHERE itemid = ?")) {
-            ps.setInt(1, itemId);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {   // cost is 13.6363~ % of the original value, trim by 1000.
-                    float val = (float) (rs.getInt("req_meso") * 0.13636363636364);
-                    fee = (int) (val / 1000);
-                    fee *= 1000;
-                }
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-        return fee;
+        MakerItemCreateEntry recipe = getMakerItemEntry(itemId);
+        // Original 3/22 fee, rounded down to the nearest 1,000.
+        return recipe.isInvalid() ? -1 : (int) (recipe.getCost() * 3L / 22000) * 1000;
     }
 
-    public int getMakerStimulant(int itemId) {  // thanks to Arnah
-        Integer itemid = makerCatalystCache.get(itemId);
-        if (itemid != null) {
-            return itemid;
-        }
-
-        itemid = -1;
-        for (Data md : etcData.getData("ItemMake.img").getChildren()) {
-            Data me = md.getChildByPath(StringUtil.getLeftPaddedStr(Integer.toString(itemId), '0', 8));
-
-            if (me != null) {
-                itemid = DataTool.getInt(me.getChildByPath("catalyst"), -1);
-                break;
-            }
-        }
-
-        makerCatalystCache.put(itemId, itemid);
-        return itemid;
+    public int getMakerStimulant(int itemId) {
+        return getMakerItemEntry(itemId).getCatalyst();
     }
 
     public Set<String> getWhoDrops(Integer itemId) {

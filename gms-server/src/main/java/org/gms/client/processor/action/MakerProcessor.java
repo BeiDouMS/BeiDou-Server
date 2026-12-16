@@ -35,6 +35,7 @@ import org.slf4j.LoggerFactory;
 import org.gms.server.ItemInformationProvider;
 import org.gms.server.MakerItemFactory;
 import org.gms.server.MakerItemFactory.MakerItemCreateEntry;
+import org.gms.util.I18nUtil;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 
@@ -66,7 +67,7 @@ public class MakerProcessor {
                     int fromLeftover = toCreate;
                     toCreate = ii.getMakerCrystalFromLeftover(toCreate);
                     if (toCreate == -1) {
-                        c.sendPacket(PacketCreator.serverNotice(1, ii.getName(fromLeftover) + " is unavailable for Monster Crystal conversion."));
+                        c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Maker.conversion", ii.getName(fromLeftover))));
                         c.sendPacket(PacketCreator.makerEnableActions());
                         return;
                     }
@@ -84,12 +85,12 @@ public class MakerProcessor {
                         if (pair != null) {
                             recipe = MakerItemFactory.generateDisassemblyCrystalEntry(toDisassemble, pair.getLeft(), pair.getRight());
                         } else {
-                            c.sendPacket(PacketCreator.serverNotice(1, ii.getName(toCreate) + " is unavailable for Monster Crystal disassembly."));
+                            c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Maker.disassembly", ii.getName(toCreate))));
                             c.sendPacket(PacketCreator.makerEnableActions());
                             return;
                         }
                     } else {
-                        c.sendPacket(PacketCreator.serverNotice(1, "An unknown error occurred when trying to apply that item for disassembly."));
+                        c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Maker.invalidSlot")));
                         c.sendPacket(PacketCreator.makerEnableActions());
                         return;
                     }
@@ -97,12 +98,19 @@ public class MakerProcessor {
                     if (ItemConstants.isEquipment(toCreate)) {   // only equips uses stimulant and reagents
                         if (p.readByte() != 0) {  // stimulant
                             stimulantid = ii.getMakerStimulant(toCreate);
-                            if (!c.getAbstractPlayerInteraction().haveItem(stimulantid)) {
-                                stimulantid = -1;
+                            if (stimulantid <= 0 || !c.getAbstractPlayerInteraction().haveItem(stimulantid)) {
+                                c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Maker.catalyst")));
+                                c.sendPacket(PacketCreator.makerEnableActions());
+                                return;
                             }
                         }
 
-                        int reagents = Math.min(p.readInt(), getMakerReagentSlots(toCreate));
+                        int reagents = p.readInt();
+                        if (reagents < 0 || reagents > ii.getMakerItemEntry(toCreate).getSlots()) {
+                            c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Maker.slots")));
+                            c.sendPacket(PacketCreator.makerEnableActions());
+                            return;
+                        }
                         for (int i = 0; i < reagents; i++) {  // crystals
                             int reagentid = p.readInt();
                             if (ItemConstants.isMakerReagent(reagentid)) {
@@ -137,7 +145,7 @@ public class MakerProcessor {
 
                         if (!reagentids.isEmpty()) {
                             if (!removeOddMakerReagents(toCreate, reagentids)) {
-                                c.sendPacket(PacketCreator.serverNotice(1, "You can only use WATK and MATK Strengthening Gems on weapon items."));
+                                c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Maker.weapon")));
                                 c.sendPacket(PacketCreator.makerEnableActions());
                                 return;
                             }
@@ -151,36 +159,40 @@ public class MakerProcessor {
 
                 switch (createStatus) {
                     case -1:// non-available for Maker itemid has been tried to forge
-                        log.warn("Chr {} tried to craft itemid {} using the Maker skill.", c.getPlayer().getName(), toCreate);
-                        c.sendPacket(PacketCreator.serverNotice(1, "The requested item could not be crafted on this operation."));
+                        log.warn(I18nUtil.getLogMessage("Maker.invalid", c.getPlayer().getName(), toCreate));
+                        c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Maker.invalid")));
                         c.sendPacket(PacketCreator.makerEnableActions());
                         break;
 
                     case 1: // no items
-                        c.sendPacket(PacketCreator.serverNotice(1, "You don't have all required items in your inventory to make " + ii.getName(toCreate) + "."));
+                        c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Maker.materials", ii.getName(toCreate))));
                         c.sendPacket(PacketCreator.makerEnableActions());
                         break;
 
                     case 2: // no meso
-                        c.sendPacket(PacketCreator.serverNotice(1, "You don't have enough mesos (" + GameConstants.numberWithCommas(recipe.getCost()) + ") to complete this operation."));
+                        c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Maker.meso", GameConstants.numberWithCommas(recipe.getCost()))));
                         c.sendPacket(PacketCreator.makerEnableActions());
                         break;
 
                     case 3: // no req level
-                        c.sendPacket(PacketCreator.serverNotice(1, "You don't have enough level to complete this operation."));
+                        c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Maker.level")));
                         c.sendPacket(PacketCreator.makerEnableActions());
                         break;
 
                     case 4: // no req skill level
-                        c.sendPacket(PacketCreator.serverNotice(1, "You don't have enough Maker level to complete this operation."));
+                        c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Maker.skill")));
                         c.sendPacket(PacketCreator.makerEnableActions());
                         break;
 
                     case 5: // inventory full
-                        c.sendPacket(PacketCreator.serverNotice(1, "Your inventory is full."));
+                        c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Maker.full")));
                         c.sendPacket(PacketCreator.makerEnableActions());
                         break;
 
+                    case 6:
+                        c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Maker.requirements")));
+                        c.sendPacket(PacketCreator.makerEnableActions());
+                        break;
                     default:
                         if (toDisassemble != -1) {
                             InventoryManipulator.removeFromSlot(c, InventoryType.EQUIP, (short) pos, (short) 1, false);
@@ -283,22 +295,6 @@ public class MakerProcessor {
         return true;
     }
 
-    private static int getMakerReagentSlots(int itemId) {
-        try {
-            int eqpLevel = ii.getEquipLevelReq(itemId);
-
-            if (eqpLevel < 78) {
-                return 1;
-            } else if (eqpLevel >= 78 && eqpLevel < 108) {
-                return 2;
-            } else {
-                return 3;
-            }
-        } catch (NullPointerException npe) {
-            return 0;
-        }
-    }
-
     private static Pair<Integer, List<Pair<Integer, Integer>>> generateDisassemblyInfo(int itemId) {
         int recvFee = ii.getMakerDisassembledFee(itemId);
         if (recvFee > -1) {
@@ -320,7 +316,17 @@ public class MakerProcessor {
             return -1;
         }
 
-        if (!hasItems(c, recipe)) {
+        // reqQuest is a bit mask: started (1), completed (2), or either (3).
+        for (MakerItemCreateEntry.QuestCondition quest : recipe.getQuests()) {
+            int state = c.getPlayer().getQuestStatus(quest.id());
+            if (state <= 0 || (state & quest.states()) == 0) {
+                return 6;
+            }
+        }
+        if (recipe.getRequiredEquip() > 0 && !c.getPlayer().haveItemEquipped(recipe.getRequiredEquip())) {
+            return 6;
+        }
+        if ((recipe.getRequiredItem() > 0 && !c.getPlayer().haveItem(recipe.getRequiredItem())) || !hasItems(c, recipe)) {
             return 1;
         }
 
