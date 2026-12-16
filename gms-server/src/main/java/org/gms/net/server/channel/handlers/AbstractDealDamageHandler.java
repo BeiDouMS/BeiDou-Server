@@ -393,10 +393,10 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                             }
                         }
                     } else if (attack.skill == FPArchMage.FIRE_DEMON) {
-                        long duration = SECONDS.toMillis(SkillFactory.getSkill(FPArchMage.FIRE_DEMON).getEffect(player.getSkillLevel(SkillFactory.getSkill(FPArchMage.FIRE_DEMON))).getDuration());
+                        long duration = SkillFactory.getSkill(attack.skill).getEffect(player.getSkillLevel(attack.skill)).getDuration();
                         monster.setTempEffectiveness(Element.ICE, ElementalEffectiveness.WEAK, duration);
                     } else if (attack.skill == ILArchMage.ICE_DEMON) {
-                        long duration = SECONDS.toMillis(SkillFactory.getSkill(ILArchMage.ICE_DEMON).getEffect(player.getSkillLevel(SkillFactory.getSkill(ILArchMage.ICE_DEMON))).getDuration());
+                        long duration = SkillFactory.getSkill(attack.skill).getEffect(player.getSkillLevel(attack.skill)).getDuration();
                         monster.setTempEffectiveness(Element.FIRE, ElementalEffectiveness.WEAK, duration);
                     } else if (attack.skill == Outlaw.HOMING_BEACON || attack.skill == Corsair.BULLSEYE) {
                         StatEffect beacon = SkillFactory.getSkill(attack.skill).getEffect(player.getSkillLevel(attack.skill));
@@ -447,36 +447,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                         }
                     }
                     if (job == 121 || job == 122) {
-                        for (int charge = 1211005; charge < 1211007; charge++) {
-                            Skill chargeSkill = SkillFactory.getSkill(charge);
-                            if (player.isBuffFrom(BuffStat.WK_CHARGE, chargeSkill)) {
-                                if (totDamageToOneMonster > 0) {
-                                    if (charge == WhiteKnight.BW_ICE_CHARGE || charge == WhiteKnight.SWORD_ICE_CHARGE) {
-                                        monster.setTempEffectiveness(Element.ICE, ElementalEffectiveness.WEAK, chargeSkill.getEffect(player.getSkillLevel(chargeSkill)).getY() * 1000);
-                                        // 修复冰技能不冰怪的问题，关键是冰和火都没有对应的异常状态，对应的异常只有冻结。如果这里把ICE改了，那火怎么办？所以，还是先注释掉。
-//                                        MonsterStatusEffect monsterStatusEffect = new MonsterStatusEffect(Collections.singletonMap(MonsterStatus.FREEZE, chargeSkill.getEffect(player.getSkillLevel(chargeSkill)).getX()), chargeSkill, null, false);
-//                                        long duration = SECONDS.toMillis(chargeSkill.getEffect(player.getSkillLevel(chargeSkill)).getY());
-//                                        monster.applyStatus(player, monsterStatusEffect, false, duration);
-                                        break;
-                                    }
-                                    if (charge == WhiteKnight.BW_FIRE_CHARGE || charge == WhiteKnight.SWORD_FIRE_CHARGE) {
-                                        monster.setTempEffectiveness(Element.FIRE, ElementalEffectiveness.WEAK, chargeSkill.getEffect(player.getSkillLevel(chargeSkill)).getY() * 1000);
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                        if (job == 122) {
-                            for (int charge = 1221003; charge < 1221004; charge++) {
-                                Skill chargeSkill = SkillFactory.getSkill(charge);
-                                if (player.isBuffFrom(BuffStat.WK_CHARGE, chargeSkill)) {
-                                    if (totDamageToOneMonster > 0) {
-                                        monster.setTempEffectiveness(Element.HOLY, ElementalEffectiveness.WEAK, chargeSkill.getEffect(player.getSkillLevel(chargeSkill)).getY() * 1000);
-                                        break;
-                                    }
-                                }
-                            }
-                        }
+                        applyIceCharge(player, monster, totDamageToOneMonster);
                     } else if (player.getBuffedValue(BuffStat.COMBO_DRAIN) != null) {
                         Skill skill;
                         if (player.getBuffedValue(BuffStat.COMBO_DRAIN) != null) {
@@ -638,6 +609,22 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             }
         } catch (Exception e) {
             e.printStackTrace();
+        }
+    }
+
+    private static void applyIceCharge(Character player, Monster monster, int damage) {
+        if (damage <= 0) {
+            return;
+        }
+        int source = player.getBuffSource(BuffStat.WK_CHARGE);
+        if (source != WhiteKnight.SWORD_ICE_CHARGE && source != WhiteKnight.BW_ICE_CHARGE) {
+            return;
+        }
+        Skill charge = SkillFactory.getSkill(source);
+        int level = player.getSkillLevel(charge);
+        if (level > 0) {
+            MonsterStatusEffect freeze = new MonsterStatusEffect(Collections.singletonMap(MonsterStatus.FREEZE, 1), charge, null, false);
+            monster.applyStatus(player, freeze, false, SECONDS.toMillis(charge.getEffect(level).getY()));
         }
     }
 
@@ -900,19 +887,19 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                 int level = chr.getBuffedValue(BuffStat.WK_CHARGE);
                 if (monster != null) {
                     if (sourceID == WhiteKnight.BW_FIRE_CHARGE || sourceID == WhiteKnight.SWORD_FIRE_CHARGE) {
-                        if (monster.getStats().getEffectiveness(Element.FIRE) == ElementalEffectiveness.WEAK) {
+                        if (monster.getElementalEffectiveness(Element.FIRE) == ElementalEffectiveness.WEAK) {
                             calcDmgMax *= 1.05 + level * 0.015;
                         }
                     } else if (sourceID == WhiteKnight.BW_ICE_CHARGE || sourceID == WhiteKnight.SWORD_ICE_CHARGE) {
-                        if (monster.getStats().getEffectiveness(Element.ICE) == ElementalEffectiveness.WEAK) {
+                        if (monster.getElementalEffectiveness(Element.ICE) == ElementalEffectiveness.WEAK) {
                             calcDmgMax *= 1.05 + level * 0.015;
                         }
                     } else if (sourceID == WhiteKnight.BW_LIT_CHARGE || sourceID == WhiteKnight.SWORD_LIT_CHARGE) {
-                        if (monster.getStats().getEffectiveness(Element.LIGHTING) == ElementalEffectiveness.WEAK) {
+                        if (monster.getElementalEffectiveness(Element.LIGHTING) == ElementalEffectiveness.WEAK) {
                             calcDmgMax *= 1.05 + level * 0.015;
                         }
                     } else if (sourceID == Paladin.BW_HOLY_CHARGE || sourceID == Paladin.SWORD_HOLY_CHARGE) {
-                        if (monster.getStats().getEffectiveness(Element.HOLY) == ElementalEffectiveness.WEAK) {
+                        if (monster.getElementalEffectiveness(Element.HOLY) == ElementalEffectiveness.WEAK) {
                             calcDmgMax *= 1.2 + level * 0.015;
                         }
                     }
