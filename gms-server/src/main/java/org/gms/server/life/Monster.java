@@ -33,6 +33,7 @@ import org.gms.client.status.MonsterStatusEffect;
 import org.gms.config.GameConfig;
 import org.gms.constants.id.MapId;
 import org.gms.constants.id.MobId;
+import org.gms.constants.skills.Aran;
 import org.gms.constants.skills.Crusader;
 import org.gms.constants.skills.FPMage;
 import org.gms.constants.skills.Hermit;
@@ -117,6 +118,8 @@ public class Monster extends AbstractLoadedLife {
     private boolean availablePuppetUpdate = true;
 
     private final Lock externalLock = new ReentrantLock();
+    private record TemporaryResistance(ElementalEffectiveness value) {}
+    private final EnumMap<Element, TemporaryResistance> tempEffectiveness = new EnumMap<>(Element.class);
     private final Lock monsterLock = new ReentrantLock(true);
     // 按怪物串行化状态变更和发包；调用调度器、广播时不持有 statiLock。
     private final Object statusLifecycleLock = new Object();
@@ -1116,7 +1119,8 @@ public class Monster extends AbstractLoadedLife {
     private ElementalEffectiveness getMonsterEffectiveness(Element e) {
         monsterLock.lock();
         try {
-            return stats.getEffectiveness(e);
+            TemporaryResistance override = tempEffectiveness.get(e);
+            return override == null ? stats.getEffectiveness(e) : override.value();
         } finally {
             monsterLock.unlock();
         }
@@ -1211,7 +1215,11 @@ public class Monster extends AbstractLoadedLife {
     }
 
     public boolean applyStatus(Character from, final MonsterStatusEffect status, boolean poison, long duration, boolean venom) {
-        switch (getMonsterEffectiveness(status.getSkill().getElement())) {
+        Element element = switch (status.getSkill().getId()) {
+            case WhiteKnight.SWORD_ICE_CHARGE, WhiteKnight.BW_ICE_CHARGE, Aran.SNOW_CHARGE -> Element.ICE;
+            default -> status.getSkill().getElement();
+        };
+        switch (getMonsterEffectiveness(element)) {
             case IMMUNE:
             case STRONG:
             case NEUTRAL:
@@ -1219,10 +1227,6 @@ public class Monster extends AbstractLoadedLife {
             case NORMAL:
             case WEAK:
                 break;
-            default: {
-                log.warn("Unknown elemental effectiveness: {}", getMonsterEffectiveness(status.getSkill().getElement()));
-                return false;
-            }
         }
 
         if (status.getSkill().getId() == FPMage.ELEMENT_COMPOSITION) { // fp compo
@@ -1662,30 +1666,30 @@ public class Monster extends AbstractLoadedLife {
     }
 
     public void setTempEffectiveness(Element e, ElementalEffectiveness ee, long milli) {
+        MapleMap currentMap = getMap();
+        if (currentMap == null || milli <= 0) {
+            return;
+        }
+        MobClearSkillService service = (MobClearSkillService) currentMap.getChannelServer().getServiceAccess(ChannelServices.MOB_CLEAR_SKILL);
+        TemporaryResistance override = new TemporaryResistance(ee);
         monsterLock.lock();
         try {
-            final Element fE = e;
-            final ElementalEffectiveness fEE = stats.getEffectiveness(e);
-            if (!fEE.equals(ElementalEffectiveness.WEAK)) {
-                stats.setEffectiveness(e, ee);
-
-                MapleMap mmap = this.getMap();
-                Runnable r = () -> {
-                    monsterLock.lock();
-                    try {
-                        stats.removeEffectiveness(fE);
-                        stats.setEffectiveness(fE, fEE);
-                    } finally {
-                        monsterLock.unlock();
-                    }
-                };
-
-                MobClearSkillService service = (MobClearSkillService) mmap.getChannelServer().getServiceAccess(ChannelServices.MOB_CLEAR_SKILL);
-                service.registerMobClearSkillAction(mmap.getId(), r, milli);
-            }
+            tempEffectiveness.put(e, override);
         } finally {
             monsterLock.unlock();
         }
+
+        service.registerMobClearSkillAction(currentMap.getId(), () -> {
+            monsterLock.lock();
+            try {
+                // 同属性刷新后，旧计时器只能清理自己安装的覆盖。
+                if (tempEffectiveness.get(e) == override) {
+                    tempEffectiveness.remove(e);
+                }
+            } finally {
+                monsterLock.unlock();
+            }
+        }, milli);
     }
 
     public Collection<MonsterStatus> alreadyBuffedStats() {
