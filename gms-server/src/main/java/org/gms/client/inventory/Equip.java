@@ -690,11 +690,11 @@ public class Equip extends Item {
      * @param gain 获得的经验值
      */
     public synchronized void gainItemExp(Client c, int gain) {
-        if (!ii.isUpgradeable(this.getItemId())) {// 检查装备是否可升级
+        if (!isElemental && !ii.isUpgradeable(this.getItemId())) {// 检查装备是否可升级
             return;
         }
 
-        int equipMaxLevel = Math.min(30, Math.max(ii.getEquipLevel(this.getItemId(), true), GameConfig.getServerInt("use_equipment_level_up")));// 计算装备的最大等级
+        int equipMaxLevel = maxItemLevel();
         if (itemLevel >= equipMaxLevel) {
             return;
         }
@@ -734,19 +734,18 @@ public class Equip extends Item {
         c.getPlayer().forceUpdateItem(this);// 通知客户端更新装备状态
     }
 
-    private boolean reachedMaxLevel() {
-        if (isElemental) {
-            if (itemLevel < ItemInformationProvider.getInstance().getEquipLevel(getItemId(), true)) {
-                return false;
-            }
-        }
+    private int maxItemLevel() {
+        int nativeMax = isElemental ? ii.getEquipLevel(getItemId(), true) : 1;
+        return Math.min(30, Math.max(nativeMax, GameConfig.getServerInt("use_equipment_level_up")));
+    }
 
-        return itemLevel >= GameConfig.getServerInt("use_equipment_level_up");
+    private boolean reachedMaxLevel() {
+        return itemLevel >= maxItemLevel();
     }
 
     public String showEquipFeatures(Client c) {
         ItemInformationProvider ii = ItemInformationProvider.getInstance();
-        if (!ii.isUpgradeable(this.getItemId())) {
+        if (!isElemental && !ii.isUpgradeable(this.getItemId())) {
             return "";
         }
 

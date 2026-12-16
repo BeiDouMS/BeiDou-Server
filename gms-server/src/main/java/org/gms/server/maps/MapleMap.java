@@ -124,7 +124,7 @@ public class MapleMap {
     private final Map<String, Integer> environment = new LinkedHashMap<>();
     private final Map<MapItem, Long> droppedItems = new LinkedHashMap<>();
     private final LinkedList<WeakReference<MapObject>> registeredDrops = new LinkedList<>();
-    private final Map<MobLootEntry, Long> mobLootEntries = new HashMap(20);
+    private final Map<MobLootEntry, Long> mobLootEntries = new HashMap<>(20);
     private final List<Runnable> statUpdateRunnables = new ArrayList(50);
     private final List<Rectangle> areas = new ArrayList<>();
     private FootholdTree footholds = null;
@@ -161,7 +161,7 @@ public class MapleMap {
     private int fieldLimit = 0;
     private int mobCapacity = -1;
     private MonsterAggroCoordinator aggroMonitor = null;   // aggroMonitor activity in sync with itemMonitor
-    private ScheduledFuture<?> itemMonitor = null;
+    private volatile ScheduledFuture<?> itemMonitor = null;
     private ScheduledFuture<?> expireItemsTask = null;
     private ScheduledFuture<?> mobSpawnLootTask = null;
     private ScheduledFuture<?> characterStatUpdateTask = null;
@@ -796,20 +796,21 @@ public class MapleMap {
         spawnDrop(drop, this.calcDropPos(dropPos, reactor.getPosition()), reactor, chr, (byte) (chr.getParty() != null ? 1 : 0), questid);
     }
 
-    private void stopItemMonitor() {
-        itemMonitor.cancel(false);
-        itemMonitor = null;
-
-        expireItemsTask.cancel(false);
-        expireItemsTask = null;
-
-        if (GameConfig.getServerBoolean("use_spawn_loot_on_animation")) {
-            mobSpawnLootTask.cancel(false);
-            mobSpawnLootTask = null;
+    // Caller holds chrWLock. Detach under lootLock, then spawn outside both locks.
+    private List<MobLootEntry> stopItemMonitor() {
+        if (itemMonitor != null) {
+            itemMonitor.cancel(false);
+            itemMonitor = null;
         }
-
-        characterStatUpdateTask.cancel(false);
-        characterStatUpdateTask = null;
+        if (expireItemsTask != null) {
+            expireItemsTask.cancel(false);
+            expireItemsTask = null;
+        }
+        if (characterStatUpdateTask != null) {
+            characterStatUpdateTask.cancel(false);
+            characterStatUpdateTask = null;
+        }
+        return takeMobLoot(true);
     }
 
     private void cleanItemMonitor() {
@@ -829,12 +830,13 @@ public class MapleMap {
             }
 
             itemMonitor = TimerManager.getInstance().register(() -> {
+                List<MobLootEntry> pending = List.of();
                 chrWLock.lock();
                 try {
                     if (characters.isEmpty()) {
                         if (itemMonitorTimeout == 0) {
                             if (itemMonitor != null) {
-                                stopItemMonitor();
+                                pending = stopItemMonitor();
                                 aggroMonitor.stopAggroCoordinator();
                             }
 
@@ -847,6 +849,7 @@ public class MapleMap {
                     }
                 } finally {
                     chrWLock.unlock();
+                    pending.forEach(MobLootEntry::run);
                 }
 
                 boolean tryClean;
@@ -863,17 +866,6 @@ public class MapleMap {
             }, GameConfig.getServerLong("item_monitor_time"), GameConfig.getServerLong("item_monitor_time"));
 
             expireItemsTask = TimerManager.getInstance().register(this::makeDisappearExpiredItemDrops, GameConfig.getServerLong("item_expire_check"), GameConfig.getServerLong("item_expire_check"));
-
-            if (GameConfig.getServerBoolean("use_spawn_loot_on_animation")) {
-                lootLock.lock();
-                try {
-                    mobLootEntries.clear();
-                } finally {
-                    lootLock.unlock();
-                }
-
-                mobSpawnLootTask = TimerManager.getInstance().register(this::spawnMobItemDrops, 200, 200);
-            }
 
             characterStatUpdateTask = TimerManager.getInstance().register(this::runCharacterStatUpdate, 200, 200);
 
@@ -975,57 +967,48 @@ public class MapleMap {
         MobLootEntry mle = new MobLootEntry(droptype, mobpos, chRate, pos, dropEntry, visibleQuestEntry, otherQuestEntry, globalEntry, chr, mob);
 
         if (GameConfig.getServerBoolean("use_spawn_loot_on_animation")) {
-            int animationTime = mob.getAnimationTime("die1");
-
+            long delay = (long) (0.42 * mob.getAnimationTime("die1"));
             lootLock.lock();
             try {
-                long timeNow = Server.getInstance().getCurrentTime();
-                mobLootEntries.put(mle, timeNow + ((long) (0.42 * animationTime)));
-            } finally {
-                lootLock.unlock();
-            }
-        } else {
-            mle.run();
-        }
-    }
-
-    private void spawnMobItemDrops() {
-        Set<Entry<MobLootEntry, Long>> mleList;
-
-        lootLock.lock();
-        try {
-            mleList = new HashSet<>(mobLootEntries.entrySet());
-        } finally {
-            lootLock.unlock();
-        }
-
-        long timeNow = Server.getInstance().getCurrentTime();
-        List<MobLootEntry> toRemove = new LinkedList<>();
-        for (Entry<MobLootEntry, Long> mlee : mleList) {
-            if (mlee.getValue() < timeNow) {
-                toRemove.add(mlee.getKey());
-            }
-        }
-
-        if (!toRemove.isEmpty()) {
-            List<MobLootEntry> toSpawnLoot = new LinkedList<>();
-
-            lootLock.lock();
-            try {
-                for (MobLootEntry mle : toRemove) {
-                    Long mler = mobLootEntries.remove(mle);
-                    if (mler != null) {
-                        toSpawnLoot.add(mle);
+                if (itemMonitor != null) {
+                    if (mobSpawnLootTask == null) {
+                        mobSpawnLootTask = TimerManager.getInstance().register(this::spawnMobItemDrops, 200, 200);
                     }
+                    mobLootEntries.put(mle, Server.getInstance().getCurrentTime() + delay);
+                    return;
                 }
             } finally {
                 lootLock.unlock();
             }
-
-            for (MobLootEntry mle : toSpawnLoot) {
-                mle.run();
-            }
         }
+        mle.run();
+    }
+
+    private void spawnMobItemDrops() {
+        takeMobLoot(!GameConfig.getServerBoolean("use_spawn_loot_on_animation")).forEach(MobLootEntry::run);
+    }
+
+    private List<MobLootEntry> takeMobLoot(boolean flush) {
+        List<MobLootEntry> ready = new ArrayList<>();
+        long now = Server.getInstance().getCurrentTime();
+        lootLock.lock();
+        try {
+            Iterator<Entry<MobLootEntry, Long>> entries = mobLootEntries.entrySet().iterator();
+            while (entries.hasNext()) {
+                Entry<MobLootEntry, Long> entry = entries.next();
+                if (flush || entry.getValue() <= now) {
+                    ready.add(entry.getKey());
+                    entries.remove();
+                }
+            }
+            if (mobLootEntries.isEmpty() && mobSpawnLootTask != null) {
+                mobSpawnLootTask.cancel(false);
+                mobSpawnLootTask = null;
+            }
+        } finally {
+            lootLock.unlock();
+        }
+        return ready;
     }
 
     private List<MapItem> getDroppedItems() {
@@ -4611,41 +4594,29 @@ public class MapleMap {
     }
 
     public void dispose() {
+        List<MobLootEntry> pending;
+        chrWLock.lock();
+        try {
+            pending = stopItemMonitor();
+        } finally {
+            chrWLock.unlock();
+        }
+        pending.forEach(MobLootEntry::run);
+
         for (Monster mm : this.getAllMonsters()) {
             mm.dispose();
         }
-
         clearMapObjects();
-
         event = null;
         footholds = null;
         portals.clear();
         mapEffect = null;
 
+        // clearMapObjects kills live monsters, whose callbacks still need the aggro coordinator.
         chrWLock.lock();
         try {
             aggroMonitor.dispose();
             aggroMonitor = null;
-
-            if (itemMonitor != null) {
-                itemMonitor.cancel(false);
-                itemMonitor = null;
-            }
-
-            if (expireItemsTask != null) {
-                expireItemsTask.cancel(false);
-                expireItemsTask = null;
-            }
-
-            if (mobSpawnLootTask != null) {
-                mobSpawnLootTask.cancel(false);
-                mobSpawnLootTask = null;
-            }
-
-            if (characterStatUpdateTask != null) {
-                characterStatUpdateTask.cancel(false);
-                characterStatUpdateTask = null;
-            }
         } finally {
             chrWLock.unlock();
         }
