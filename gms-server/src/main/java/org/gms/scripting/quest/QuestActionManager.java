@@ -62,6 +62,25 @@ public class QuestActionManager extends NPCConversationManager {
         return forceCompleteQuest(quest);
     }
 
+    // Keep the legacy force* script APIs unchanged. These two run the WZ actions too.
+    public boolean startWithActions() {
+        Quest current = Quest.getInstance(quest);
+        if (!start || !current.canStart(getPlayer(), getNpc())) {
+            return false;
+        }
+        current.start(getPlayer(), getNpc());
+        return isQuestStarted(quest);
+    }
+
+    public boolean completeWithActions() {
+        Quest current = Quest.getInstance(quest);
+        if (!isQuestStarted(quest) || !current.canComplete(getPlayer(), getNpc())) {
+            return false;
+        }
+        current.complete(getPlayer(), getNpc());
+        return isQuestCompleted(quest);
+    }
+
     // For compatibility with some older scripts...
     public void startQuest() {
         forceStartQuest();
