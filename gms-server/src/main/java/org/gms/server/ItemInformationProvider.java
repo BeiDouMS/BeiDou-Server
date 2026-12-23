@@ -368,16 +368,19 @@ public class ItemInformationProvider {
             Data smEntry = item.getChildByPath("info/slotMax");
             short itemSlotMax = GameConfig.getServerShort("item_slot_max");
             InventoryType inventoryType = ItemConstants.getInventoryType(itemId);
+            boolean applyConfiguredSlotMax = inventoryType.canChangeSlotMax()
+                    && itemSlotMax > 0
+                    && !ItemConstants.isRechargeable(itemId);
             if (smEntry == null) {
                 if (inventoryType.getType() == InventoryType.EQUIP.getType()) {
                     ret = 1;
-                } else if (inventoryType.canChangeSlotMax() && itemSlotMax > 0) {
+                } else if (applyConfiguredSlotMax) {
                     ret = itemSlotMax;
                 } else {
                     ret = 100;
                 }
             } else {
-                ret = inventoryType.canChangeSlotMax() && itemSlotMax > 0 ? itemSlotMax : (short) DataTool.getInt(smEntry);
+                ret = applyConfiguredSlotMax ? itemSlotMax : (short) DataTool.getInt(smEntry);
             }
         }
 
