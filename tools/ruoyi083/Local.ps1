@@ -354,6 +354,18 @@ AND (SELECT COUNT(*) FROM sys_menu WHERE menu_id=8300 AND path='maple') = 1);
         }
         [IO.File]::WriteAllText($ready,$signature,$utf8)
     }
+    # Apply to this private RuoYi database only. Never re-import the upstream schema.
+    $upgrade = Join-Path $sql 'maple-operations.sql'
+    $marker = Join-Path $work 'operations-27.ready'
+    $hash = (Get-FileHash -LiteralPath $upgrade -Algorithm SHA256).Hash
+    if (!(Test-Path -LiteralPath $marker)) {
+        $null = Invoke-Database ([IO.File]::ReadAllText($upgrade, $utf8))
+        $pages = Invoke-Database "SELECT COUNT(*) FROM sys_menu WHERE parent_id BETWEEN 8331 AND 8339 AND menu_type='C' AND component='maple/index';"
+        if ($pages -ne '40') { throw 'Game management pages are incomplete.' }
+        [IO.File]::WriteAllText($marker, $hash, $utf8)
+    } elseif ($hash -ne [IO.File]::ReadAllText($marker)) {
+        throw 'Game menu migration changed. Use a separate incremental migration.'
+    }
 }
 
 function Start-Backend {
@@ -421,6 +433,8 @@ function Test-Backend {
             $routes = Invoke-CheckJson '/getRouters' -Bearer
             $menu = @($routes.data | Where-Object { $_.path -eq '/maple' })
             if ($routes.code -ne 200 -or $menu.Count -ne 1 -or !$menu[0].children) { throw 'Maple routes absent.' }
+            $pages = @($menu[0].children | ForEach-Object { $_.children } | Where-Object { $_.component -eq 'maple/index' })
+            if ($menu[0].children.Count -ne 9 -or $pages.Count -ne 40) { throw 'Check the grouped management menu.' }
             foreach ($tool in 'druid','swagger') {
                 if ((Invoke-CheckJson "/maple/tools/ticket/$tool" 'POST' -Bearer).code -ne 200) {
                     throw "Test ticket unavailable for $tool."
@@ -433,7 +447,7 @@ function Test-Backend {
             $logout = Invoke-CheckJson '/logout' 'POST' -Bearer
         }
         if ($logout.code -ne 200 -or (Invoke-CheckJson '/getInfo' -Bearer).code -ne 401) { throw 'Session revocation failed.' }
-        Write-Output "Test: login, identity, $($menu[0].children.Count) Maple routes, tool tickets and logout passed."
+        Write-Output "Test: login, identity, $($pages.Count) Maple routes, tool tickets and logout passed."
     } finally { $http.Dispose() }
 }
 
