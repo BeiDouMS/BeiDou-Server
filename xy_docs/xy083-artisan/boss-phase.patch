@@ -1,0 +1,91 @@
+diff --git a/gms-server/scripts-zh-CN/event/PIERREBattle.js b/gms-server/scripts-zh-CN/event/PIERREBattle.js
+--- a/gms-server/scripts-zh-CN/event/PIERREBattle.js
++++ b/gms-server/scripts-zh-CN/event/PIERREBattle.js
+@@ -14,3 +14,3 @@
+  *   - 使用 eim.schedule() 每500ms轮询BOSS血量
+- *   - 用 addHp() 减少新怪物HP到继承值（保持maxHP不变，HP条显示正确百分比）
++ *   - 减少新怪物HP到继承值（保持maxHP不变，HP条显示正确百分比）
+  *   - 用 isTransforming 标记防止变身 killMonster 触发 monsterKilled 通关逻辑
+@@ -194,3 +194,3 @@
+  * 2. 在地图上生成新怪物（此时新怪物已注册到 EIM mobs 列表）
+- * 3. 用 addHp 将新怪物HP减少到继承值（保持maxHP不变）
++ * 3. 将新怪物HP减少到继承值（保持maxHP不变）
+  * 4. 广播HP条更新
+@@ -223,3 +223,3 @@
+     // 2. 将新怪物HP减少到继承值
+-    //    addHp(负值) = 减少HP，保持 maxHP 不变
++    //    保留最大血量，新怪已挨打时最低留 1 HP。
+     //    这样HP条会显示正确的百分比（如70%），而不是满血
+@@ -228,3 +228,3 @@
+         // 新怪物maxHP > 继承HP，需要减少
+-        newMob.addHp(-(newMaxHp - inheritedHp));
++        newMob.applyAndGetHpDamage(newMaxHp - inheritedHp, true);
+     } else if (inheritedHp > newMaxHp) {
+@@ -252,4 +252,3 @@
+     //    - 新怪物已在 mobs 列表中，所以 allMonstersDead 不会触发
+-    map.killMonster(oldBoss, null, false);
+-
++    if (oldBoss.isAlive()) map.killMonster(oldBoss, null, false);
+     // 5. 更新阶段状态
+@@ -363,3 +362,16 @@
+  */
+-function monsterKilled(mob, eim) {
++function monsterKilled(mob, eim, hasKiller) {
++    if (!hasKiller || eim.isEventDisposed() || eim.getTimeLeft() <= 0 || mob.isAlive()) return;
++    var map = mob.getMap();
++    if (map == null || map.getId() != entryMap || map.getEventInstance() != eim) return;
++    // 两次检查间击杀当前替身，沿用变身流程以 1 HP 回到本体，仍须玩家最后一击。
++    var phase = eim.getIntProperty("bossPhase");
++    if (phase > 0 && phase < 3) {
++        if (eim.getIntProperty("isTransforming") == 0 && !eim.isEventCleared()
++                && mob.getId() == getBossIdByPhase(phase)
++                && map.getMonsterById(bossId) == null && map.getMonsterById(mob.getId()) == null) {
++            transformBoss(eim, mob, bossId, 3);
++        }
++        return;
++    }
+     // 变身期间的 killMonster 不处理
+diff --git a/gms-server/scripts-zh-CN/event/CQBattle.js b/gms-server/scripts-zh-CN/event/CQBattle.js
+--- a/gms-server/scripts-zh-CN/event/CQBattle.js
++++ b/gms-server/scripts-zh-CN/event/CQBattle.js
+@@ -198,3 +198,3 @@
+  * 2. 在地图上生成新怪物（此时新怪物已注册到 EIM mobs 列表）
+- * 3. 用 addHp 将新怪物HP减少到继承值（保持maxHP不变）
++ * 3. 将新怪物HP减少到继承值（保持maxHP不变）
+  * 4. 广播HP条更新
+@@ -227,3 +227,3 @@
+     // 2. 将新怪物HP减少到继承值
+-    //    addHp(负值) = 减少HP，保持 maxHP 不变
++    //    保留最大血量，新怪已挨打时最低留 1 HP。
+     //    这样HP条会显示正确的百分比（如70%），而不是满血
+@@ -232,3 +232,3 @@
+         // 新怪物maxHP > 继承HP，需要减少
+-        newMob.addHp(-(newMaxHp - inheritedHp));
++        newMob.applyAndGetHpDamage(newMaxHp - inheritedHp, true);
+     } else if (inheritedHp > newMaxHp) {
+@@ -256,4 +256,3 @@
+     //    - 新怪物已在 mobs 列表中，所以 allMonstersDead 不会触发
+-    map.killMonster(oldBoss, null, false);
+-
++    if (oldBoss.isAlive()) map.killMonster(oldBoss, null, false);
+     // 5. 更新阶段状态
+@@ -361,4 +360,17 @@
+
+-function monsterKilled(mob, eim) {
+-	// 变身期间的 killMonster 不处理
++function monsterKilled(mob, eim, hasKiller) {
++    if (!hasKiller || eim.isEventDisposed() || eim.getTimeLeft() <= 0 || mob.isAlive()) return;
++    var map = mob.getMap();
++    if (map == null || map.getId() != entryMap || map.getEventInstance() != eim) return;
++    // 两次检查间击杀当前替身，沿用变身流程以 1 HP 回到本体，仍须玩家最后一击。
++    var phase = eim.getIntProperty("bossPhase");
++    if (phase > 0 && phase < 4) {
++        if (eim.getIntProperty("isTransforming") == 0 && !eim.isEventCleared()
++                && mob.getId() == getBossIdByPhase(phase)
++                && map.getMonsterById(bossId) == null && map.getMonsterById(mob.getId()) == null) {
++            transformBoss(eim, mob, bossId, 4);
++        }
++        return;
++    }
++    // 变身期间的 killMonster 不处理
+     if (eim.getIntProperty("isTransforming") == 1) return;

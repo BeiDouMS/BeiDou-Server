@@ -1,0 +1,60 @@
+diff --git a/gms-server/scripts-zh-CN/event/AKAYRUMBattle.js b/gms-server/scripts-zh-CN/event/AKAYRUMBattle.js
+--- a/gms-server/scripts-zh-CN/event/AKAYRUMBattle.js
++++ b/gms-server/scripts-zh-CN/event/AKAYRUMBattle.js
+@@ -236,3 +236,7 @@
+ function updateGateState(newState) {    // thanks Conrad for noticing missing gate update
+-    em.getChannelServer().getMapFactory().getMap(272030300).getReactorById(2118002).forceHitReactor(newState);
++    var lobby = em.getChannelServer().getMapFactory().getMap(272030300);
++    var gate = lobby == null ? null : lobby.getReactorById(2118002);
++    if (gate != null) {
++        gate.forceHitReactor(newState);
++    }
+ }
+diff --git a/gms-server/scripts-zh-CN/event/VONBONBattle.js b/gms-server/scripts-zh-CN/event/VONBONBattle.js
+--- a/gms-server/scripts-zh-CN/event/VONBONBattle.js
++++ b/gms-server/scripts-zh-CN/event/VONBONBattle.js
+@@ -236,3 +236,7 @@
+ function updateGateState(newState) {    // thanks Conrad for noticing missing gate update
+-    em.getChannelServer().getMapFactory().getMap(105200000).getReactorById(2118002).forceHitReactor(newState);
++    var lobby = em.getChannelServer().getMapFactory().getMap(105200000);
++    var gate = lobby == null ? null : lobby.getReactorById(2118002);
++    if (gate != null) {
++        gate.forceHitReactor(newState);
++    }
+ }
+diff --git a/gms-server/scripts-zh-CN/event/PIERREBattle.js b/gms-server/scripts-zh-CN/event/PIERREBattle.js
+--- a/gms-server/scripts-zh-CN/event/PIERREBattle.js
++++ b/gms-server/scripts-zh-CN/event/PIERREBattle.js
+@@ -409,3 +409,7 @@
+ function updateGateState(newState) {
+-    em.getChannelServer().getMapFactory().getMap(105200000).getReactorById(2118002).forceHitReactor(newState);
++    var lobby = em.getChannelServer().getMapFactory().getMap(105200000);
++    var gate = lobby == null ? null : lobby.getReactorById(2118002);
++    if (gate != null) {
++        gate.forceHitReactor(newState);
++    }
+ }
+diff --git a/gms-server/scripts-zh-CN/event/CQBattle.js b/gms-server/scripts-zh-CN/event/CQBattle.js
+--- a/gms-server/scripts-zh-CN/event/CQBattle.js
++++ b/gms-server/scripts-zh-CN/event/CQBattle.js
+@@ -402,3 +402,7 @@
+ function updateGateState(newState) {
+-    em.getChannelServer().getMapFactory().getMap(105200000).getReactorById(2118002).forceHitReactor(newState);
++    var lobby = em.getChannelServer().getMapFactory().getMap(105200000);
++    var gate = lobby == null ? null : lobby.getReactorById(2118002);
++    if (gate != null) {
++        gate.forceHitReactor(newState);
++    }
+ }
+diff --git a/gms-server/scripts-zh-CN/event/VELLUMBattle.js b/gms-server/scripts-zh-CN/event/VELLUMBattle.js
+--- a/gms-server/scripts-zh-CN/event/VELLUMBattle.js
++++ b/gms-server/scripts-zh-CN/event/VELLUMBattle.js
+@@ -236,3 +236,7 @@
+ function updateGateState(newState) {    // thanks Conrad for noticing missing gate update
+-    em.getChannelServer().getMapFactory().getMap(105200000).getReactorById(2118002).forceHitReactor(newState);
++    var lobby = em.getChannelServer().getMapFactory().getMap(105200000);
++    var gate = lobby == null ? null : lobby.getReactorById(2118002);
++    if (gate != null) {
++        gate.forceHitReactor(newState);
++    }
+ }
