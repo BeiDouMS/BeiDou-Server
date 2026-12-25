@@ -8599,12 +8599,13 @@ public class Character extends AbstractCharacterObject {
                     }
                 }
 
-                // Skill macros
+                // Snapshot all positions before JDBC work. A packet replaces the whole macro table.
+                final SkillMacro[] savedMacros = snapshotMacros();
                 deleteWhereCharacterId(con, "DELETE FROM skillmacros WHERE characterid = ?");
                 try (PreparedStatement psMacro = con.prepareStatement("INSERT INTO skillmacros (characterid, skill1, skill2, skill3, name, shout, position) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
                     psMacro.setInt(1, getId());
-                    for (int i = 0; i < 5; i++) {
-                        SkillMacro macro = skillMacros[i];
+                    for (int i = 0; i < savedMacros.length; i++) {
+                        SkillMacro macro = savedMacros[i];
                         if (macro != null) {
                             psMacro.setInt(2, macro.getSkill1());
                             psMacro.setInt(3, macro.getSkill2());
@@ -8850,7 +8851,7 @@ public class Character extends AbstractCharacterObject {
 
     public void sendMacros() {
         // Always send the macro packet to fix a client side bug when switching characters.
-        sendPacket(PacketCreator.getMacros(skillMacros));
+        sendPacket(PacketCreator.getMacros(snapshotMacros()));
     }
 
     public void setBuddyCapacity(int capacity) {
@@ -9615,8 +9616,33 @@ public class Character extends AbstractCharacterObject {
         enableActions();
     }
 
+    private SkillMacro[] snapshotMacros() {
+        synchronized (skillMacros) {
+            SkillMacro[] snapshot = new SkillMacro[skillMacros.length];
+            for (int i = 0; i < snapshot.length; i++) {
+                SkillMacro macro = skillMacros[i];
+                if (macro != null) {
+                    snapshot[i] = new SkillMacro(macro.getSkill1(), macro.getSkill2(), macro.getSkill3(),
+                            macro.getName(), macro.getShout(), i);
+                }
+            }
+            return snapshot;
+        }
+    }
+
+    public void replaceMacros(SkillMacro[] replacement) {
+        if (replacement.length != skillMacros.length) {
+            return;
+        }
+        synchronized (skillMacros) {
+            System.arraycopy(replacement, 0, skillMacros, 0, skillMacros.length);
+        }
+    }
+
     public void updateMacros(int position, SkillMacro updateMacro) {
-        skillMacros[position] = updateMacro;
+        synchronized (skillMacros) {
+            skillMacros[position] = updateMacro;
+        }
     }
 
     // 轮回碑石：读取当前宏用于清理 1005/1021 残留键位（对齐 master API）
@@ -9624,7 +9650,9 @@ public class Character extends AbstractCharacterObject {
         if (position < 0 || position >= skillMacros.length) {
             return null;
         }
-        return skillMacros[position];
+        synchronized (skillMacros) {
+            return skillMacros[position];
+        }
     }
 
     public void updatePartyMemberHP() {

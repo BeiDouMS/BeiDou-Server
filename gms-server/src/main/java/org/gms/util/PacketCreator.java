@@ -5369,22 +5369,19 @@ public class PacketCreator {
 
     public static Packet getMacros(SkillMacro[] macros) {
         final OutPacket p = OutPacket.create(SendOpcode.MACRO_SYS_DATA_INIT);
-        int count = 0;
-        for (int i = 0; i < 5; i++) {
-            if (macros[i] != null) {
-                count++;
-            }
+        // The wire format has no position field. Keep every hole before the last occupied slot.
+        int count = Math.min(5, macros.length);
+        while (count > 0 && macros[count - 1] == null) {
+            count--;
         }
         p.writeByte(count);
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < count; i++) {
             SkillMacro macro = macros[i];
-            if (macro != null) {
-                p.writeString(macro.getName());
-                p.writeByte(macro.getShout());
-                p.writeInt(macro.getSkill1());
-                p.writeInt(macro.getSkill2());
-                p.writeInt(macro.getSkill3());
-            }
+            p.writeString(macro == null || macro.getName() == null ? "" : macro.getName());
+            p.writeByte(macro == null ? 0 : macro.getShout());
+            p.writeInt(macro == null ? 0 : macro.getSkill1());
+            p.writeInt(macro == null ? 0 : macro.getSkill2());
+            p.writeInt(macro == null ? 0 : macro.getSkill3());
         }
         return p;
     }

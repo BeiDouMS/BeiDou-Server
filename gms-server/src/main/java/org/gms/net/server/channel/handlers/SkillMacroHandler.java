@@ -33,25 +33,48 @@ public final class SkillMacroHandler extends AbstractPacketHandler {
     @Override
     public final void handlePacket(InPacket p, Client c) {
         Character chr = c.getPlayer();
-        int num = p.readByte();
-        if (num > 5) {
+        if (chr == null || p.available() < 1) {
+            return;
+        }
+        int num = p.readUnsignedByte();
+        SkillMacro[] replacement = new SkillMacro[chr.getSkillMacros().length];
+        if (num > replacement.length) {
             return;
         }
 
         for (int i = 0; i < num; i++) {
+            // uint16 byte length + text in the configured charset + flag + three skill IDs.
+            if (p.available() < 15) {
+                return;
+            }
+            int start = p.getPosition();
+            int nameBytes = p.readShort();
+            if (nameBytes < 0 || nameBytes > p.available() - 13) {
+                return;
+            }
+            p.seek(start);
             String name = p.readString();
             if (name.length() > 12) {
                 AutobanFactory.PACKET_EDIT.alert(chr, "Invalid name length " + name + " (" + name.length() + ") for skill macro.");
                 c.disconnect(false, false);
-                break;
+                return;
             }
 
             int shout = p.readByte();
             int skill1 = p.readInt();
             int skill2 = p.readInt();
             int skill3 = p.readInt();
-            SkillMacro macro = new SkillMacro(skill1, skill2, skill3, name, shout, i);
-            chr.updateMacros(i, macro);
+            if ((shout != 0 && shout != 1) || skill1 < 0 || skill2 < 0 || skill3 < 0) {
+                return;
+            }
+            if (!name.isEmpty() || shout != 0 || skill1 != 0 || skill2 != 0 || skill3 != 0) {
+                replacement[i] = new SkillMacro(skill1, skill2, skill3, name, shout, i);
+            }
+        }
+
+        // FlushToSvr sends a full table. A short prefix (including zero) clears its old tail.
+        if (p.available() == 0) {
+            chr.replaceMacros(replacement);
         }
     }
 }
