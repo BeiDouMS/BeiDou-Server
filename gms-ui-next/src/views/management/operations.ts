@@ -1,8 +1,8 @@
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
-import { useUserStore } from '@/store/modules/user'
-import request from '@/utils/request'
+import { useUserStore } from '@maple/store/modules/user'
+import request from '@maple/utils/request'
 import messages from './operationsMessages'
 import './operations.css'
 

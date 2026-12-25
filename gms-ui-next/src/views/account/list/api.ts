@@ -1,4 +1,4 @@
-import request from '@/utils/request'
+import request from '@maple/utils/request'
 
 export interface Account {
   id: number

@@ -3,8 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { useI18n } from 'vue-i18n'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { listBatches, readCodes, removeBatch, type Batch, type Code } from '@/api/cdk'
-import { useUserStore } from '@/store/modules/user'
+import { listBatches, readCodes, removeBatch, type Batch, type Code } from '@maple/api/cdk'
+import { useUserStore } from '@maple/store/modules/user'
 import CreateBatchDialog from './CreateBatchDialog.vue'
 import messages from './messages'
 

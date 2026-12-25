@@ -2,7 +2,7 @@
   <main class="maple-scene center">
     <div class="wrap">
       <header class="maple-window bar">
-        <img src="@/assets/xiao.svg" width="50" alt="萧">
+        <img src="@maple/assets/xiao.svg" width="50" alt="萧">
         <h1>{{ t('title') }}<small>{{ t('sample') }}</small></h1>
         <div class="actions">
           <Appearance />
@@ -82,8 +82,8 @@
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import Appearance from '@/components/Appearance.vue'
-import GameIcon from '@/components/GameIcon.vue'
+import Appearance from '@maple/components/Appearance.vue'
+import GameIcon from '@maple/components/GameIcon.vue'
 import Rewards from './Rewards.vue'
 import Journal from './Journal.vue'
 import { characters, messages, personal, services, type Screen } from './portal'

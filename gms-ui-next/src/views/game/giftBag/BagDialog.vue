@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { lockedRewards, type BagAction, type BagFields, type Change } from '@/api/giftBag'
+import { lockedRewards, type BagAction, type BagFields, type Change } from '@maple/api/giftBag'
 import { amount, currencies, emptyReward, parseReward } from './reward'
 import RewardEditor from './RewardEditor.vue'
 import messages from './messages'

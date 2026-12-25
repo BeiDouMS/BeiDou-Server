@@ -8,7 +8,7 @@
   </main>
 </template>
 <script setup lang="ts">
-import { useTagsViewStore } from '@/store/modules/tagsView'
+import { useTagsViewStore } from '@maple/store/modules/tagsView'
 const tagsViewStore = useTagsViewStore()
 </script>
 <style scoped>

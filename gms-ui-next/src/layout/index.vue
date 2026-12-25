@@ -14,7 +14,7 @@
 <script setup lang="ts">
 import { ref, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useUserStore } from '@/store/modules/user'
+import { useUserStore } from '@maple/store/modules/user'
 import Sidebar from './components/Sidebar.vue'
 import Navbar from './components/Navbar.vue'
 import TagsView from './components/TagsView.vue'

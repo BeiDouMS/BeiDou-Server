@@ -12,7 +12,7 @@
 </template>
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import GameIcon from '@/components/GameIcon.vue'
+import GameIcon from '@maple/components/GameIcon.vue'
 const visible = defineModel<boolean>({ required: true })
 const plan = [
   { key: 'system', icon: 'book', permissions: ['system:user:assign', 'system:role:edit', 'system:audit:list'] },

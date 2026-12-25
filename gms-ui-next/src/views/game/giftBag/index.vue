@@ -3,9 +3,9 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref }
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
-import { useUserStore } from '@/store/modules/user'
-import { canChange, changeBag, listBags, type BagAction, type Change, type GiftBag } from '@/api/giftBag'
-import { sessionRevision } from '@/utils/auth'
+import { useUserStore } from '@maple/store/modules/user'
+import { canChange, changeBag, listBags, type BagAction, type Change, type GiftBag } from '@maple/api/giftBag'
+import { sessionRevision } from '@maple/utils/auth'
 import BagDialog from './BagDialog.vue'
 import messages from './messages'
 

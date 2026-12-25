@@ -29,7 +29,7 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Search, Refresh } from '@element-plus/icons-vue'
-import request from '@/utils/request'
+import request from '@maple/utils/request'
 
 defineOptions({ name: 'CommandInfo' })
 const { t } = useI18n({ useScope: 'local', messages: {

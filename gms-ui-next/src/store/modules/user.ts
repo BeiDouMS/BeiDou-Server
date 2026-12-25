@@ -1,13 +1,13 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import * as auth from '@/api/login'
-import { getToken, setToken } from '@/utils/auth'
-import { isPlayerSite } from '@/utils/request'
-import { translate } from '@/locales'
+import * as auth from '@maple/api/login'
+import { getToken, setToken } from '@maple/utils/auth'
+import { isPlayerSite } from '@maple/utils/request'
+import { translate } from '@maple/locales'
 import { useTagsViewStore } from './tagsView'
 
-export const useUserStore = defineStore('user', () => {
+export const useUserStore = defineStore('maple-user', () => {
   const name = ref('')
   const isAdmin = ref(false)
   const id = ref(0)

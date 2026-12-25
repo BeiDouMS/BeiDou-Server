@@ -1,8 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { home, catalog } from '@/router/catalog'
+import { home, catalog } from '@maple/router/catalog'
 
-export const useTagsViewStore = defineStore('tagsView', () => {
+export const useTagsViewStore = defineStore('maple-tagsView', () => {
   const visitedViews = ref([home])
   // Forms and dialogs must be unmounted on leave, especially account creation.
   const cachedViews = computed(() => visitedViews.value.flatMap(item =>

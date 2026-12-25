@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import request from '@/utils/request'
+import request from '@maple/utils/request'
 import { commerce, kinds, amountText, useOperations } from './operations'
 defineOptions({ name: 'Products' })
 

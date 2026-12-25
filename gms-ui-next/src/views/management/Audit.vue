@@ -2,8 +2,8 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Search, Refresh } from '@element-plus/icons-vue'
-import request from '@/utils/request'
-import { useUserStore } from '@/store/modules/user'
+import request from '@maple/utils/request'
+import { useUserStore } from '@maple/store/modules/user'
 import { base, permissionName, auditPermissions } from './accessLabels'
 
 defineOptions({ name: 'Audit' })

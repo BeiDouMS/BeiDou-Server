@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import GameIcon from '@/components/GameIcon.vue'
+import GameIcon from '@maple/components/GameIcon.vue'
 import { failure, hero, inventory, progress, type Hero, type Item, type Inventory, type PlayerError, type Progress } from './api'
 import { usePlayerText } from './liveText'
 import type { personal } from './portal'

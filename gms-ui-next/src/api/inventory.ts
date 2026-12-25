@@ -1,4 +1,4 @@
-import request from '@/utils/request'
+import request from '@maple/utils/request'
 
 export const categories = [
   [-1, 'worn'], [1, 'equipment'], [2, 'use'], [3, 'setup'], [4, 'etc'], [5, 'cash']

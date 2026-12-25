@@ -3,7 +3,7 @@
     "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler",
     "lib": ["ES2022", "DOM", "DOM.Iterable"], "types": ["vite/client", "node", "element-plus/global"],
     "strict": true, "skipLibCheck": true, "noEmit": true, "isolatedModules": true,
-    "resolveJsonModule": true, "paths": { "@/*": ["./src/*"] }
+    "resolveJsonModule": true, "paths": { "@maple/*": ["./src/*"] }
   },
   "include": ["src/**/*.ts", "src/**/*.vue", "tests/**/*.ts", "*.ts"]
 }

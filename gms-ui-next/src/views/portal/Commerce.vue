@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import GameIcon from '@/components/GameIcon.vue'
+import GameIcon from '@maple/components/GameIcon.vue'
 import { failure, type Hero, type PlayerError } from './api'
 import { getCatalog, getOrders, pageSize, retrySlot, submitOrder, type Action, type Catalog, type Order, type Product } from './commerce'
 import { usePlayerText } from './liveText'

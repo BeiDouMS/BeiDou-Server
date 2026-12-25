@@ -1,7 +1,7 @@
 <template>
   <aside>
     <router-link :to="home.path" class="brand">
-      <img src="@/assets/xiao.svg" alt="" width="32" height="32" />{{ t('product') }}
+      <img src="@maple/assets/xiao.svg" alt="" width="32" height="32" />{{ t('product') }}
     </router-link>
     <nav>
       <el-menu :default-active="route.path" :default-openeds="expanded" background-color="transparent"
@@ -23,10 +23,10 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { usePermissionStore } from '@/store/modules/permission'
-import GameIcon from '@/components/GameIcon.vue'
-import { home, groups } from '@/router/catalog'
-import MenuLink from '@/components/MenuLink.vue'
+import { usePermissionStore } from '@maple/store/modules/permission'
+import GameIcon from '@maple/components/GameIcon.vue'
+import { home, groups } from '@maple/router/catalog'
+import MenuLink from '@maple/components/MenuLink.vue'
 
 const { t } = useI18n()
 const route = useRoute()

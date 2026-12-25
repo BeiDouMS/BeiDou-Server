@@ -1,5 +1,5 @@
 import { createI18n } from 'vue-i18n'
-import { catalog, groups } from '@/router/catalog'
+import { catalog, groups } from '@maple/router/catalog'
 
 export const i18n = createI18n({
   legacy: false,

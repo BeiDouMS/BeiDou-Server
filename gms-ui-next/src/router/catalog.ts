@@ -1,18 +1,18 @@
 // Server grants select routes from this fixed module registry.
 const native = new Map([
-  ['/game/cdk', { name: 'CdkManagement', component: () => import('@/views/game/cdk/index.vue') }],
-  ['/game/giftBag', { name: 'GiftBagManagement', component: () => import('@/views/game/giftBag/index.vue') }],
-  ['/game/inventory', { name: 'InventoryManagement', component: () => import('@/views/game/inventory/index.vue') }],
-  ['/account/player', { name: 'PlayerManagement', component: () => import('@/views/account/player/index.vue') }],
-  ['/management/content', { name: 'Content', component: () => import('@/views/management/Content.vue') }],
-  ['/management/products', { name: 'Products', component: () => import('@/views/management/Products.vue') }],
-  ['/management/orders', { name: 'Orders', component: () => import('@/views/management/Orders.vue') }],
-  ['/system/access', { name: 'Access', component: () => import('@/views/management/Access.vue') }],
-  ['/system/audit', { name: 'Audit', component: () => import('@/views/management/Audit.vue') }],
-  ['/dashboard/workplace', { name: 'Workplace', component: () => import('@/views/dashboard/workplace/index.vue') }],
-  ['/account/list', { name: 'AccountList', component: () => import('@/views/account/list/index.vue') }],
-  ['/game/partyQuest', { name: 'PartyQuest', component: () => import('@/views/game/partyQuest/index.vue') }],
-  ['/game/commandInfo', { name: 'CommandInfo', component: () => import('@/views/game/commandInfo/index.vue') }]
+  ['/game/cdk', { name: 'CdkManagement', component: () => import('@maple/views/game/cdk/index.vue') }],
+  ['/game/giftBag', { name: 'GiftBagManagement', component: () => import('@maple/views/game/giftBag/index.vue') }],
+  ['/game/inventory', { name: 'InventoryManagement', component: () => import('@maple/views/game/inventory/index.vue') }],
+  ['/account/player', { name: 'PlayerManagement', component: () => import('@maple/views/account/player/index.vue') }],
+  ['/management/content', { name: 'Content', component: () => import('@maple/views/management/Content.vue') }],
+  ['/management/products', { name: 'Products', component: () => import('@maple/views/management/Products.vue') }],
+  ['/management/orders', { name: 'Orders', component: () => import('@maple/views/management/Orders.vue') }],
+  ['/system/access', { name: 'Access', component: () => import('@maple/views/management/Access.vue') }],
+  ['/system/audit', { name: 'Audit', component: () => import('@maple/views/management/Audit.vue') }],
+  ['/dashboard/workplace', { name: 'Workplace', component: () => import('@maple/views/dashboard/workplace/index.vue') }],
+  ['/account/list', { name: 'AccountList', component: () => import('@maple/views/account/list/index.vue') }],
+  ['/game/partyQuest', { name: 'PartyQuest', component: () => import('@maple/views/game/partyQuest/index.vue') }],
+  ['/game/commandInfo', { name: 'CommandInfo', component: () => import('@maple/views/game/commandInfo/index.vue') }]
 ])
 // Categories describe business ownership. They never grant access or change v1 paths.
 export const groups = {
@@ -46,6 +46,9 @@ const entries: [Group, string, string, string][] = [
 export const catalog = entries.map(([group, path, zh, en]) => ({
   path, zh, en, group, icon: groups[group].icon, key: path.slice(1).replaceAll('/', '_'), view: native.get(path)!
 }))
+let prefix = ''
+export function setMenuPrefix(value: string) { prefix = value }
+export function menuPath(path: string) { return prefix + path }
 export type MenuItem = typeof catalog[number]
 export const home = catalog.find(item => item.path === '/dashboard/workplace')!
 export const localRoutes = catalog.map(({ path, view }) => ({ path, ...view }))

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, onBeforeUnmount } from 'vue'
-import request from '@/utils/request'
+import request from '@maple/utils/request'
 import { useOperations, commerce, states, amountText, type Page } from './operations'
 defineOptions({ name: 'Orders' })
 

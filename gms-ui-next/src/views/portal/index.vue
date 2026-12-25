@@ -2,7 +2,7 @@
 import { onBeforeUnmount, ref } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { Lock, User } from '@element-plus/icons-vue'
-import Appearance from '@/components/Appearance.vue'
+import Appearance from '@maple/components/Appearance.vue'
 import { hasPlayerSession, isPreview, savePlayerSession, startPreview } from './session'
 import { failure, login, type PlayerError } from './api'
 import { usePlayerText } from './liveText'
@@ -59,7 +59,7 @@ function openCenter() {
     <section class="maple-window guest">
       <header class="maple-title"><span>{{ t('title') }}</span><div><Appearance /></div></header>
       <div class="parchment">
-        <div class="brand"><img src="@/assets/xiao.svg" width="62" alt="萧"><h1>{{ t(signedIn ? 'signedIn' : 'playerLogin') }}</h1></div>
+        <div class="brand"><img src="@maple/assets/xiao.svg" width="62" alt="萧"><h1>{{ t(signedIn ? 'signedIn' : 'playerLogin') }}</h1></div>
         <el-button v-if="signedIn" type="primary" class="wide" @click="openCenter">{{ t('enterLive') }}</el-button>
         <form v-else @submit.prevent="submit">
           <el-input v-model.trim="username" id="player-account" :aria-label="t('account')" :placeholder="t('account')"

@@ -1,6 +1,6 @@
 import axios, { type AxiosRequestConfig } from 'axios'
 import { ElMessage } from 'element-plus'
-import { i18n, translate } from '@/locales'
+import { i18n, translate } from '@maple/locales'
 import { getToken, sessionRevision } from './auth'
 import { isOriginRejection } from './origin'
 
@@ -10,6 +10,11 @@ const client = axios.create({
 })
 type Envelope<T> = { code: number, data: T, message?: string, responseId?: string }
 type Options = Pick<AxiosRequestConfig, 'params' | 'signal'> & { candidate?: string; requestId?: string }
+// In the RuoYi shell the two credentials are routed to separate authentication layers.
+let gateway: { baseURL: string, session: () => string | undefined, expired: () => void } | undefined
+export function useManagementGateway(baseURL: string, session: () => string | undefined, expired: () => void) {
+  gateway = { baseURL, session, expired }
+}
 let expire = () => {}
 export function onExpired(callback: () => void) { expire = callback }
 let onPlayerSite = false
@@ -30,12 +35,17 @@ export function requestId() {
 }
 
 async function send<T>(method: string, url: string, data?: unknown, options?: Options, binary = false): Promise<T> {
+  const outerSession = gateway?.session()
+  if (gateway && !outerSession) {
+    gateway.expired()
+    return fail(translate('expired'))
+  }
   const token = getToken()
   // Only commit a newly issued token after /info has verified its administrator.
   const bearer = options?.candidate || token
   const revision = sessionRevision()
   function assertSession() {
-    if (options?.signal?.aborted || revision !== sessionRevision() || token !== getToken()) throw new Error('Stale session')
+    if (options?.signal?.aborted || revision !== sessionRevision() || token !== getToken() || outerSession !== gateway?.session()) throw new Error('Stale session')
   }
   function unauthorized(): never {
     if (token) expire()
@@ -44,7 +54,12 @@ async function send<T>(method: string, url: string, data?: unknown, options?: Op
   const body = data == null || data instanceof FormData ? data : { requestId: options?.requestId ?? requestId(), data }
   const response = await client.request<Envelope<T> | Blob>({
     params: options?.params, signal: options?.signal, url, method, data: body, responseType: binary ? 'blob' : 'json',
-    headers: { 'Accept-Language': i18n.global.locale.value, ...(bearer && { Authorization: 'Bearer ' + bearer }) }
+    ...(gateway && { baseURL: gateway.baseURL }),
+    headers: {
+      'Accept-Language': i18n.global.locale.value,
+      ...(outerSession && { Authorization: 'Bearer ' + outerSession }),
+      ...(bearer && { [gateway ? 'X-Game-Authorization' : 'Authorization']: 'Bearer ' + bearer })
+    }
   }).catch(error => {
     assertSession()
     if (axios.isCancel(error)) throw error
@@ -59,6 +74,11 @@ async function send<T>(method: string, url: string, data?: unknown, options?: Op
   if (result instanceof Blob) {
     if (onPlayerSite) throw new Error('Inactive admin view')
     return result as T
+  }
+  // The outer RuoYi envelope uses msg. Game sessions use HTTP 401 or message.
+  if (gateway && result?.code === 401 && 'msg' in result) {
+    gateway.expired()
+    return fail(translate('expired'))
   }
   if (result?.code === 401) return unauthorized()
   if (result?.code === 403) return fail(translate('forbidden'))

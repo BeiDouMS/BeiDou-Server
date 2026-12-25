@@ -20,7 +20,7 @@
       </div>
       <Roadmap v-model="planning" />
       <div v-if="quick.length" class="tools">
-        <router-link v-for="item in quick" :key="item.path" :to="item.path" class="page-panel">
+        <router-link v-for="item in quick" :key="item.path" :to="menuPath(item.path)" class="page-panel">
           <div class="slot"><GameIcon :kind="item.icon" width="26" /></div>
           <div><strong>{{ t(item.key) }}</strong><p>{{ t(details[item.view.name].tip) }}</p></div>
           <el-icon><ArrowRight /></el-icon>
@@ -46,14 +46,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onActivated, ref } from 'vue'
+import { computed, onActivated, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowRight, Refresh, Search } from '@element-plus/icons-vue'
-import { usePermissionStore } from '@/store/modules/permission'
-import GameIcon from '@/components/GameIcon.vue'
+import { menuPath } from '@maple/router/catalog'
+import { usePermissionStore } from '@maple/store/modules/permission'
+import GameIcon from '@maple/components/GameIcon.vue'
 import Roadmap from './Roadmap.vue'
-import MenuLink from '@/components/MenuLink.vue'
-import request from '@/utils/request'
+import MenuLink from '@maple/components/MenuLink.vue'
+import request from '@maple/utils/request'
 
 defineOptions({ name: 'Workplace' })
 const { t } = useI18n()
@@ -83,6 +84,7 @@ async function refresh() {
   lastCheck.value = new Date().toLocaleTimeString('en-GB')
   loading.value = false
 }
+onMounted(refresh)
 onActivated(refresh)
 </script>
 

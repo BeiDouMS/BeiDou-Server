@@ -1,4 +1,4 @@
-import request, { requestId } from '@/utils/request'
+import request, { requestId } from '@maple/utils/request'
 
 export interface OnlinePlayer {
   id: number

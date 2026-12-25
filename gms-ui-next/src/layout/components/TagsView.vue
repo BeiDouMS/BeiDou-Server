@@ -25,8 +25,8 @@ import { ref, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ArrowDown, Close } from '@element-plus/icons-vue'
-import { home } from '@/router/catalog'
-import { useTagsViewStore } from '@/store/modules/tagsView'
+import { home } from '@maple/router/catalog'
+import { useTagsViewStore } from '@maple/store/modules/tagsView'
 const tags = useTagsViewStore()
 const { t } = useI18n()
 const router = useRouter()

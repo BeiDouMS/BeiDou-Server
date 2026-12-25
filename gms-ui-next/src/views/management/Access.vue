@@ -3,8 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Refresh, Plus, Search } from '@element-plus/icons-vue'
-import { useUserStore } from '@/store/modules/user'
-import request from '@/utils/request'
+import { useUserStore } from '@maple/store/modules/user'
+import request from '@maple/utils/request'
 import { base, permissionName, prerequisites } from './accessLabels'
 
 defineOptions({ name: 'Access' })

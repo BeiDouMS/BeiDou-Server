@@ -1,11 +1,11 @@
-import { isPreview, hasPlayerSession } from '@/views/portal/session'
-import { router } from '@/router'
-import { safeDestination } from '@/router/catalog'
-import { useUserStore } from '@/store/modules/user'
-import { useTagsViewStore } from '@/store/modules/tagsView'
+import { isPreview, hasPlayerSession } from '@maple/views/portal/session'
+import { router } from '@maple/router'
+import { safeDestination } from '@maple/router/catalog'
+import { useUserStore } from '@maple/store/modules/user'
+import { useTagsViewStore } from '@maple/store/modules/tagsView'
 import { ElMessage } from 'element-plus'
 import { isNavigationFailure, NavigationFailureType } from 'vue-router'
-import { onExpired, setPlayerSite, isPlayerSite } from '@/utils/request'
+import { onExpired, setPlayerSite, isPlayerSite } from '@maple/utils/request'
 
 export function installGuards() {
   const user = useUserStore()

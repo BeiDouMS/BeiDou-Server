@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import Appearance from '@/components/Appearance.vue'
-import GameIcon from '@/components/GameIcon.vue'
+import Appearance from '@maple/components/Appearance.vue'
+import GameIcon from '@maple/components/GameIcon.vue'
 import { personal, services, type Screen } from './portal'
 import { expireSession, failure, heroes, logout, me, type Account, type Hero, type PlayerError } from './api'
 import { clearPlayerSession, playerSession } from './session'
@@ -73,7 +73,7 @@ onBeforeUnmount(() => {
   <main class="maple-scene center" data-testid="live-center">
     <div class="wrap">
       <header class="maple-window bar">
-        <img src="@/assets/xiao.svg" width="50" alt="萧">
+        <img src="@maple/assets/xiao.svg" width="50" alt="萧">
         <h1>{{ t('title') }}<small v-if="account">{{ account.nick || account.name }}</small></h1>
         <div class="actions">
           <Appearance />

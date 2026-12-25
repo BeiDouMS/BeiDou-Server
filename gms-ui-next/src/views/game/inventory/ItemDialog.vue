@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { attributes, expirationText, type Attribute, type Character, type Item, type Operation,
-  type Change, type Stats } from '@/api/inventory'
+  type Change, type Stats } from '@maple/api/inventory'
 import messages from './messages'
 
 const props = defineProps<{ player: Character; item: Item; action: Operation; saving: boolean }>()

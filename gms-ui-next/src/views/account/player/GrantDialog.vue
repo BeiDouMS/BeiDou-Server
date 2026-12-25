@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { equipmentDefaults, integer, kinds, stats, type Equipment, type Grant, type Kind, type Stat, type Target } from '@/api/playerManagement'
+import { equipmentDefaults, integer, kinds, stats, type Equipment, type Grant, type Kind, type Stat, type Target } from '@maple/api/playerManagement'
 import messages from './messages'
 
 const props = defineProps<{ target: Target; busy: boolean }>()

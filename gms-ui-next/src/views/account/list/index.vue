@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useUserStore } from '@/store/modules/user'
+import { useUserStore } from '@maple/store/modules/user'
 const user = useUserStore()
 import { onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'

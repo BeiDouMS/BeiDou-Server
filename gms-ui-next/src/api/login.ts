@@ -1,4 +1,4 @@
-import request from '@/utils/request'
+import request from '@maple/utils/request'
 
 export const login = (username: string, password: string, signal: AbortSignal) =>
   request.post<{ token: string }>('/auth/v1/login', { username, password }, { signal })

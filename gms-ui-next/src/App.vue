@@ -10,7 +10,7 @@ import zh from 'element-plus/es/locale/lang/zh-cn'
 import en from 'element-plus/es/locale/lang/en'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { catalog } from '@/router/catalog'
+import { catalog } from '@maple/router/catalog'
 
 const { locale, t } = useI18n()
 const route = useRoute()

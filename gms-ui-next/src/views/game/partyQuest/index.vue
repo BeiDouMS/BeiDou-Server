@@ -162,7 +162,7 @@
 </template>
 
 <script setup lang="ts">
-import { useUserStore } from '@/store/modules/user'
+import { useUserStore } from '@maple/store/modules/user'
 const user = useUserStore()
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'

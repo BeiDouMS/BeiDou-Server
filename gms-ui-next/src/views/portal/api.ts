@@ -1,6 +1,6 @@
-import { router } from '@/router'
-import { i18n } from '@/locales'
-import { isOriginRejection } from '@/utils/origin'
+import { router } from '@maple/router'
+import { i18n } from '@maple/locales'
+import { isOriginRejection } from '@maple/utils/origin'
 import { clearPlayerSession, playerSession, type PlayerSession } from './session'
 
 export type Account = { id: number, name: string, nick?: string }

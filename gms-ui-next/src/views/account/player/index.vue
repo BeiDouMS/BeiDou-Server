@@ -3,9 +3,9 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, 
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { Refresh, RefreshRight, Search } from '@element-plus/icons-vue'
-import { useUserStore } from '@/store/modules/user'
-import { usePlayerGrantStore } from '@/store/modules/playerGrant'
-import { integer, players, type Grant, type OnlinePlayer, type PlayerFilters, type Target } from '@/api/playerManagement'
+import { useUserStore } from '@maple/store/modules/user'
+import { usePlayerGrantStore } from '@maple/store/modules/playerGrant'
+import { integer, players, type Grant, type OnlinePlayer, type PlayerFilters, type Target } from '@maple/api/playerManagement'
 import GrantDialog from './GrantDialog.vue'
 import messages from './messages'
 

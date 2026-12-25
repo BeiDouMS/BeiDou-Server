@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
-import { sessionRevision } from '@/utils/auth'
-import { checkGrant, latestGrant, submitGrant, type Grant, type GrantReceipt } from '@/api/playerManagement'
+import { sessionRevision } from '@maple/utils/auth'
+import { checkGrant, latestGrant, submitGrant, type Grant, type GrantReceipt } from '@maple/api/playerManagement'
 import { useUserStore } from './user'
 
 type Outcome = {
@@ -10,7 +10,7 @@ type Outcome = {
   requestId?: string
 }
 
-export const usePlayerGrantStore = defineStore('playerGrant', () => {
+export const usePlayerGrantStore = defineStore('maple-playerGrant', () => {
   const user = useUserStore()
   const outcome = shallowRef<Outcome>()
   // undefined means unread. Only an explicit empty history authorizes a first submission.

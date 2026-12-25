@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import GameIcon from '@/components/GameIcon.vue'
+import GameIcon from '@maple/components/GameIcon.vue'
 import { demoCode, messages, offers, startingDust, type Offer, type RewardSection } from './rewards'
 
 type Character = { id: string, name: string }

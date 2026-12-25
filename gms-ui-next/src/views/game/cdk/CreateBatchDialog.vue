@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { bagOptions, createBatch, type Bag, type CreateBatch } from '@/api/cdk'
-import { requestId } from '@/utils/request'
+import { bagOptions, createBatch, type Bag, type CreateBatch } from '@maple/api/cdk'
+import { requestId } from '@maple/utils/request'
 import { empty, parseRewards, whole } from './rewards'
 import messages from './messages'
 

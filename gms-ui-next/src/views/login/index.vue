@@ -6,7 +6,7 @@
         <div><Appearance /></div>
       </header>
       <form class="parchment" @submit.prevent="submit">
-        <img src="@/assets/xiao.svg" alt="萧" width="98" height="98">
+        <img src="@maple/assets/xiao.svg" alt="萧" width="98" height="98">
         <h1>{{ t('adminLogin') }}</h1>
         <p>{{ t('loginHint') }}</p>
         <label for="username">{{ t('username') }}</label>
@@ -31,10 +31,10 @@ import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { User, Lock } from '@element-plus/icons-vue'
-import { safeDestination } from '@/router/catalog'
-import { useUserStore } from '@/store/modules/user'
-import GameIcon from '@/components/GameIcon.vue'
-import Appearance from '@/components/Appearance.vue'
+import { safeDestination } from '@maple/router/catalog'
+import { useUserStore } from '@maple/store/modules/user'
+import GameIcon from '@maple/components/GameIcon.vue'
+import Appearance from '@maple/components/Appearance.vue'
 
 const { t } = useI18n()
 const username = ref('')

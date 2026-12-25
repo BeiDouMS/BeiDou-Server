@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue'
 import { articles, failure, type Article, type PlayerError } from './api'
 import { usePlayerText } from './liveText'
-import GameIcon from '@/components/GameIcon.vue'
+import GameIcon from '@maple/components/GameIcon.vue'
 
 const { t, locale } = usePlayerText()
 const tabs = ['news', 'play', 'guide'] as const

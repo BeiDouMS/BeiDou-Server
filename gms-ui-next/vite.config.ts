@@ -16,7 +16,7 @@ export default defineConfig(({ mode }) => {
       vue(),
       Components({ dirs: [], dts: false, resolvers: [ElementPlusResolver()] })
     ],
-    resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+    resolve: { alias: { '@maple': fileURLToPath(new URL('./src', import.meta.url)) } },
     server: {
       host: '127.0.0.1', port: 8788, strictPort: true,
       proxy: {

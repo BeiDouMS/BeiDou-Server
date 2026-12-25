@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
-import request from '@/utils/request'
+import request from '@maple/utils/request'
 import { useOperations, type Page } from './operations'
 
 defineOptions({ name: 'Content' })

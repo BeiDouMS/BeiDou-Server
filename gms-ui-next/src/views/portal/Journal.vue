@@ -13,7 +13,7 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { messages } from './portal'
-import GameIcon from '@/components/GameIcon.vue'
+import GameIcon from '@maple/components/GameIcon.vue'
 const tabs = ['news', 'play', 'guide']
 const active = ref(tabs[0])
 const { t } = useI18n({ useScope: 'local', messages })

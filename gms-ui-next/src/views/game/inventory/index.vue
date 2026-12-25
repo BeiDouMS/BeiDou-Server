@@ -3,10 +3,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { useUserStore } from '@/store/modules/user'
-import GameIcon from '@/components/GameIcon.vue'
+import { useUserStore } from '@maple/store/modules/user'
+import GameIcon from '@maple/components/GameIcon.vue'
 import { categories, characters, inventory, update, expirationText,
-  type Character, type Item, type Category, type Change, type Operation } from '@/api/inventory'
+  type Character, type Item, type Category, type Change, type Operation } from '@maple/api/inventory'
 import ItemDialog from './ItemDialog.vue'
 import messages from './messages'
 
