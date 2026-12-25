@@ -70,6 +70,15 @@ public enum ItemFactory {
         this.account = account;
     }
 
+    /** 只在服务端已经确认接收的目标容器，或待提交的独立副本上调用。 */
+    public void receive(Item item, int ownerId) {
+        if (item instanceof Equip && ownerId > 0) item.receiveEquipment(value, ownerId);
+    }
+
+    public boolean isAccountStore() {
+        return account;
+    }
+
     public int getValue() {
         return value;
     }
@@ -87,7 +96,7 @@ public enum ItemFactory {
         List<ItemStoreRow> rows;
         try (Connection con = DatabaseConnection.getConnection()) {
             rows = BorrowedMapper.call(con, ItemStoreMapper.class,
-                    mapper -> mapper.load(value, account, id, filter(login), this == MERCHANT));
+                    mapper -> ItemStoreService.load(mapper, value, account, id, filter(login), this == MERCHANT));
         }
         Set<Long> seen = new HashSet<>();
         for (ItemStoreRow row : rows) {
@@ -95,6 +104,9 @@ public enum ItemFactory {
             if (!seen.add(row.getInventoryItemId())) throw new SQLException();
             InventoryType type = InventoryType.getByType((byte) row.getInventoryType());
             if (type == InventoryType.EQUIP || type == InventoryType.EQUIPPED) {
+                if (row.getInstanceId() <= 0 || row.getClaimKey() == null || row.getQuantity() != 1) {
+                    throw new SQLException("Unverified equipment in " + name());
+                }
                 items.add(new Pair<>(loadEquip(row), type));
                 continue;
             }
@@ -124,7 +136,11 @@ public enum ItemFactory {
         try (Connection con = DatabaseConnection.getConnection()) {
             List<ItemStoreRow> rows = BorrowedMapper.call(con, ItemStoreMapper.class,
                     mapper -> mapper.loadEquipped(isAccount, id, filter(login)));
+            Set<Long> seen = new HashSet<>();
             for (ItemStoreRow row : rows) {
+                if (!seen.add(row.getInventoryItemId()) || row.getQuantity() != 1) {
+                    throw new SQLException("Invalid equipment snapshot");
+                }
                 items.add(new Pair<>(loadEquip(row), row.getCharacterId()));
             }
         }
@@ -154,7 +170,7 @@ public enum ItemFactory {
         }
     }
 
-    private static ItemStoreRow snapshot(Item item, InventoryType type) {
+    static ItemStoreRow snapshot(Item item, InventoryType type) {
         ItemStoreRow row = new ItemStoreRow();
         row.setItemId(item.getItemId());
         row.setInventoryType(type.getType());
@@ -168,6 +184,7 @@ public enum ItemFactory {
         if (type != InventoryType.EQUIP && type != InventoryType.EQUIPPED) return row;
 
         Equip equip = (Equip) item;
+        equip.writeEquipmentKey(row);
         row.setUpgradeSlots(equip.getUpgradeSlots());
         row.setEquipLevel(equip.getLevel());
         row.setStr(equip.getStr());
@@ -310,6 +327,7 @@ public enum ItemFactory {
         equip.setExpiration(row.getExpiration());
         equip.setGiftFrom(row.getGiftFrom());
         equip.setRingId(row.getRingId());
+        equip.restoreEquipmentKey(row);
 
         return equip;
     }

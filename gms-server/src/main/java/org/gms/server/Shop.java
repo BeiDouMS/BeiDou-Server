@@ -172,7 +172,7 @@ public class Shop {
     }
 
     static Item soldStack(Item original, short quantity) {
-        Item copy = original.copy();
+        Item copy = original.copyForTransfer();
         copy.setQuantity(quantity);
         copy.setGiftFrom(original.getGiftFrom());
         return copy;

@@ -90,7 +90,18 @@ public final class StorageBag {
         try {
             StorageBag bag = load(charId, ref.kind);
             Lock l = lockFor(charId, ref.kind); l.lock();
-            try { if (!bag.restore(ref.slot, item)) return false; bag.save(); }
+            try {
+                short equippedSlot = item.getPosition();
+                if (!bag.restore(ref.slot, item)) return false;
+                try {
+                    bag.save();
+                } catch (RuntimeException failure) {
+                    bag.takeOut(item.getPosition());
+                    ItemFactory.INVENTORY.receive(item, charId);
+                    item.setPosition(equippedSlot);
+                    throw failure;
+                }
+            }
             finally { l.unlock(); }
             log.info("[StorageBag] unequip returned char={} kind={} slot={} item={}", charId, ref.kind, ref.slot, item.getItemId());
             return true;
@@ -278,6 +289,7 @@ public final class StorageBag {
         int free = firstFreeSlot(slots, slotLimit);
         if (free < 0) return false;
         item.setPosition((short) free);
+        factory.receive(item, characterId);
         slots.put(free, item);
         return true;
     }
@@ -323,6 +335,7 @@ public final class StorageBag {
         }
         if (slots.size() >= slotLimit) return false;
         item.setPosition((short) slot);
+        factory.receive(item, characterId);
         slots.put(slot, item);
         return true;
     }
@@ -345,6 +358,7 @@ public final class StorageBag {
         }
         if (item.getQuantity() <= 0) item.setQuantity((short) 1);
         item.setPosition((short) target);
+        factory.receive(item, characterId);
         slots.put(target, item);
         log.info("[StorageBag] restored char={} kind={} slot={} (requested={})",
                 characterId, kind, target, slot);

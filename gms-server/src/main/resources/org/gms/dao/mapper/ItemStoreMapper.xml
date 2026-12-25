@@ -4,6 +4,10 @@
     <!-- inventoryitems 的主键只由数据库生成。显式列避免新增有默认值的列时出现位置漂移。 -->
     <resultMap id="item" type="org.gms.dao.entity.ItemStoreRow" autoMapping="false">
         <id column="inventoryitemid" property="inventoryItemId"/>
+        <result column="instance_id" property="instanceId"/>
+        <result column="claim_key" property="claimKey"/>
+        <result column="store_type" property="storeType"/>
+        <result column="store_owner" property="storeOwner"/>
         <result column="characterid" property="characterId"/>
         <result column="bundles" property="bundles"/>
         <result column="itemid" property="itemId"/>
@@ -77,6 +81,7 @@
     </resultMap>
 
     <sql id="columns">
+        s.instance_id, s.claim_key, s.store_type, s.store_owner,
         i.`inventoryitemid`, i.`characterid`, i.`itemid`, i.`inventorytype`, i.`position`,
         i.`quantity`, i.`owner`, i.`petid`, i.`flag`, i.`expiration`,
         i.`giftFrom`, e.`upgradeslots`, e.`level`, e.`str`, e.`dex`,
@@ -106,6 +111,9 @@
         <if test="merchant">, m.bundles</if>
         FROM inventoryitems i
         LEFT JOIN inventoryequipment e ON e.inventoryitemid = i.inventoryitemid
+        LEFT JOIN bd_equipment_instance s ON s.inventory_item_id = i.inventoryitemid
+            AND e.inventoryequipmentid IS NOT NULL AND s.template_id = i.itemid AND s.store_type = i.type
+            AND s.store_owner = CASE WHEN i.type IN (2,3,4,5,7) THEN i.accountid ELSE i.characterid END
         <if test="merchant">
             LEFT JOIN inventorymerchant m ON m.inventoryitemid = i.inventoryitemid AND m.characterid = i.characterid
         </if>
@@ -118,11 +126,15 @@
         FROM characters c
         JOIN inventoryitems i ON i.characterid = c.id
         LEFT JOIN inventoryequipment e ON e.inventoryitemid = i.inventoryitemid
+        LEFT JOIN bd_equipment_instance s ON s.inventory_item_id = i.inventoryitemid
+            AND e.inventoryequipmentid IS NOT NULL AND s.template_id = i.itemid AND s.store_type = i.type
+            AND s.store_owner = CASE WHEN i.type IN (2,3,4,5,7) THEN i.accountid ELSE i.characterid END
         WHERE
         <choose>
             <when test="account">c.accountid = #{ownerId}</when>
             <otherwise>c.id = #{ownerId}</otherwise>
         </choose>
+        AND i.type = 1 AND i.inventorytype IN (-1,1)
         <if test="inventoryType != null">AND i.inventorytype = #{inventoryType}</if>
     </select>
 
@@ -147,6 +159,128 @@
              #{row.petId}, #{row.flag}, #{row.expiration}, #{row.giftFrom})
         </foreach>
     </insert>
+
+    <!-- 只恢复当前容器确认拥有的物理行，不允许覆盖别人的唯一键。 -->
+    <insert id="restoreItems">
+        INSERT INTO inventoryitems (inventoryitemid, type, characterid, accountid, itemid, inventorytype,
+                                    position, quantity, owner, petid, flag, expiration, giftFrom) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.inventoryItemId}, #{storeType}, #{characterId,jdbcType=INTEGER}, #{accountId,jdbcType=INTEGER},
+             #{row.itemId}, #{row.inventoryType}, #{row.position}, #{row.quantity}, #{row.owner},
+             #{row.petId}, #{row.flag}, #{row.expiration}, #{row.giftFrom})
+        </foreach>
+    </insert>
+
+    <!-- 兼容离线工具生成且尚未由游戏端持久化的真实物品行。 -->
+    <insert id="claimMissing">
+        INSERT INTO bd_equipment_instance
+            (instance_id, inventory_item_id, template_id, store_type, store_owner, claim_key)
+        SELECT 8589934592 + i.inventoryitemid, i.inventoryitemid, i.itemid, i.type, #{ownerId}, UUID()
+        FROM inventoryitems i
+        LEFT JOIN bd_equipment_instance s ON s.inventory_item_id = i.inventoryitemid
+        WHERE <include refid="owner"/> AND i.inventorytype IN (-1, 1) AND i.quantity = 1 AND i.itemid > 0
+          AND s.instance_id IS NULL
+          AND (SELECT COUNT(*) FROM inventoryequipment e WHERE e.inventoryitemid = i.inventoryitemid) = 1
+          AND i.inventoryitemid IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </insert>
+
+    <sql id="instanceIds">
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">#{row.instanceId}</foreach>
+    </sql>
+
+    <select id="lockInstances" resultMap="item">
+        SELECT s.instance_id, s.inventory_item_id AS inventoryitemid, s.claim_key, s.store_type, s.store_owner,
+               CASE WHEN s.inventory_item_id IS NULL OR e.inventoryequipmentid IS NOT NULL THEN s.template_id ELSE 0 END AS itemid
+        FROM bd_equipment_instance s
+        LEFT JOIN inventoryitems i ON i.inventoryitemid = s.inventory_item_id
+            AND i.type = s.store_type AND i.itemid = s.template_id
+            AND i.inventorytype IN (-1,1) AND i.quantity = 1
+            AND s.store_owner = CASE WHEN i.type IN (2,3,4,5,7) THEN i.accountid ELSE i.characterid END
+        LEFT JOIN inventoryequipment e ON e.inventoryitemid = i.inventoryitemid
+        WHERE s.instance_id IN <include refid="instanceIds"/>
+        ORDER BY s.instance_id FOR UPDATE
+    </select>
+
+    <delete id="deleteTransferred">
+        DELETE i, e, m FROM inventoryitems i
+        JOIN inventoryequipment e ON e.inventoryitemid = i.inventoryitemid
+        LEFT JOIN inventorymerchant m ON m.inventoryitemid = i.inventoryitemid AND i.type = 6
+        WHERE
+        <foreach collection="rows" item="row" separator=" OR ">
+            (i.inventoryitemid = #{row.inventoryItemId} AND i.type = #{row.storeType}
+             AND i.itemid = #{row.itemId} AND i.inventorytype IN (-1,1)
+             AND CASE WHEN i.type IN (2,3,4,5,7) THEN i.accountid ELSE i.characterid END = #{row.storeOwner})
+        </foreach>
+    </delete>
+
+    <insert id="insertInstances">
+        INSERT INTO bd_equipment_instance
+            (instance_id, inventory_item_id, template_id, store_type, store_owner, claim_key) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.instanceId}, #{row.inventoryItemId}, #{row.itemId}, #{storeType}, #{ownerId}, #{row.claimKey})
+        </foreach>
+    </insert>
+
+    <update id="bindInstances">
+        UPDATE bd_equipment_instance
+        SET store_type = #{storeType}, store_owner = #{ownerId}, listing_id = NULL,
+            inventory_item_id = CASE instance_id
+                <foreach collection="rows" item="row">WHEN #{row.instanceId} THEN #{row.inventoryItemId}</foreach>
+            END,
+            claim_key = CASE instance_id
+                <foreach collection="rows" item="row">WHEN #{row.instanceId} THEN #{row.claimKey}</foreach>
+            END
+        WHERE inventory_item_id IS NULL AND instance_id IN <include refid="instanceIds"/>
+    </update>
+
+    <select id="lockTargetSlot" resultType="long">
+        SELECT inventoryitemid FROM inventoryitems WHERE type = 1 AND characterid = #{ownerId}
+          AND inventorytype = 1 AND position = #{position} LIMIT 1 FOR UPDATE
+    </select>
+
+    <insert id="insertListing">
+        INSERT INTO bd_equipment_instance
+            (instance_id, template_id, store_type, store_owner, claim_key, listing_id)
+        VALUES (#{item.instanceId}, #{item.itemId}, #{market}, #{seller}, #{item.claimKey}, #{listing})
+    </insert>
+
+    <update id="holdListing">
+        UPDATE bd_equipment_instance
+        SET store_type = #{market}, store_owner = #{seller}, listing_id = #{listing}, claim_key = #{item.claimKey}
+        WHERE instance_id = #{item.instanceId} AND template_id = #{item.itemId} AND inventory_item_id IS NULL
+    </update>
+
+    <select id="findListing" resultMap="item">
+        SELECT instance_id, template_id AS itemid, claim_key, store_type, store_owner
+        FROM bd_equipment_instance
+        WHERE store_type = #{market} AND listing_id = #{listing} AND inventory_item_id IS NULL
+    </select>
+
+    <select id="lockOwnedInstance" resultType="long">
+        SELECT s.instance_id FROM bd_equipment_instance s
+        JOIN inventoryitems i ON i.inventoryitemid = s.inventory_item_id
+        JOIN inventoryequipment e ON e.inventoryitemid = i.inventoryitemid
+        WHERE s.instance_id = #{instanceId} AND s.store_type = 1 AND s.store_owner = #{characterId}
+          AND s.template_id = #{template} AND i.itemid = #{template}
+          AND i.type = 1 AND i.characterid = #{characterId} AND i.inventorytype IN (-1,1) AND i.quantity = 1
+        FOR UPDATE
+    </select>
+
+    <select id="hasEnchants" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM information_schema.tables
+                       WHERE table_schema = DATABASE() AND table_name = 'equip_element_enchant')
+    </select>
+
+    <update id="moveEnchants">
+        UPDATE equip_element_enchant SET character_id = #{characterId}
+        WHERE inventory_item_id IN <include refid="instanceIds"/>
+          AND character_id = CASE inventory_item_id
+              <foreach collection="rows" item="row">
+                  WHEN #{row.instanceId} THEN CASE WHEN #{row.storeType} = 1 THEN #{row.storeOwner} ELSE 0 END
+              </foreach>
+          END
+    </update>
 
     <insert id="insertMerchant">
         INSERT INTO inventorymerchant (inventoryitemid, characterid, bundles) VALUES

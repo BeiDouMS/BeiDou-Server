@@ -24,7 +24,7 @@ public final class InventoryTransfer {
     private final List<Edit> edits = new ArrayList<>();
 
     public static Item copy(Item source) {
-        Item next = source.copy();
+        Item next = source.copyForTransfer();
         if (next == null || next.getPetId() != source.getPetId()) return null;
         next.setGiftFrom(source.getGiftFrom());
         next.setSN(source.getSN());
@@ -45,6 +45,9 @@ public final class InventoryTransfer {
                 next = preparedPets && part.source().getPetId() >= 0 && part.source() != old
                         ? part.source() : copy(part.source());
                 if (next == null) return null;
+                if (part.inventory().owner != null) {
+                    ItemFactory.INVENTORY.receive(next, part.inventory().owner.getId());
+                }
                 next.setQuantity(part.quantity());
                 next.setPosition(part.slot());
             }

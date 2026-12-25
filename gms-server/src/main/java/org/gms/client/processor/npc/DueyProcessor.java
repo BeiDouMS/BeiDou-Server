@@ -234,6 +234,7 @@ public class DueyProcessor {
     }
 
     private static boolean insertPackageItem(int packageId, Item item) {
+        ItemFactory.DUEY.receive(item, packageId);
         Pair<Item, InventoryType> dueyItem = new Pair<>(item, InventoryType.getByType(item.getItemType()));
         try (Connection con = DatabaseConnection.getConnection()) {
             ItemFactory.DUEY.saveItems(Collections.singletonList(dueyItem), packageId, con);
@@ -256,7 +257,7 @@ public class DueyProcessor {
             inv.lockInventory();
             try {
                 item = inv.getItem(itemPos);
-                if (item != null && item.getQuantity() >= amount) {
+                if (item != null && amount > 0 && item.getQuantity() >= amount) {
                     if (item.isUntradeable() || ii.isUnmerchable(item.getItemId())) {
                         return -1;
                     }
@@ -267,7 +268,7 @@ public class DueyProcessor {
                         InventoryManipulator.removeFromSlot(c, invType, itemPos, amount, true, false);
                     }
 
-                    item = item.copy();
+                    item = item.copyForTransfer();
                 } else {
                     return -2;
                 }

@@ -9,7 +9,12 @@ import org.gms.dao.mapper.ItemStoreMapper;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 public final class ItemStoreService {
     // 每批装备有数千个参数，限制动态 SQL 长度和单次映射开销。
@@ -38,33 +43,187 @@ public final class ItemStoreService {
                     failure.addSuppressed(rollback);
                 }
             }
+            if (failure instanceof InvalidInstanceException) {
+                throw new SQLException("Equipment instance does not match the current owner or snapshot", failure);
+            }
             throw failure;
         }
         if (own) con.setAutoCommit(true);
     }
 
+    /** 仅对离线工具等新插入、还没有实例的装备补登记。并发冲突时拒绝无身份加载。 */
+    public static List<ItemStoreRow> load(ItemStoreMapper mapper, int storeType, boolean account, int ownerId,
+                                          Integer filter, boolean merchant) {
+        var rows = mapper.load(storeType, account, ownerId, filter, merchant);
+        var missing = rows.stream().filter(r -> equipment(r) && r.getInstanceId() == 0)
+                .map(ItemStoreRow::getInventoryItemId).distinct().toList();
+        if (!missing.isEmpty()) {
+            for (int from = 0; from < missing.size(); from += BATCH_SIZE) {
+                mapper.claimMissing(storeType, account, ownerId, missing.subList(from, Math.min(from + BATCH_SIZE, missing.size())));
+            }
+            rows = mapper.load(storeType, account, ownerId, filter, merchant);
+        }
+        return rows;
+    }
+
+    private static boolean equipment(ItemStoreRow row) {
+        return row.getInventoryType() == InventoryType.EQUIP.getType()
+                || row.getInventoryType() == InventoryType.EQUIPPED.getType();
+    }
+
+    private static final class InvalidInstanceException extends IllegalStateException {}
+
+    /** 锁住旧实例和物理父行。校验的是目标容器及实际持有链，绝不按前端或快照传入的物理 ID 认领。 */
+    private static Map<Long, ItemStoreRow> lockInstances(ItemStoreMapper mapper, int type, int owner,
+                                                         List<ItemStoreRow> rows) {
+        var seen = new HashSet<Long>();
+        var locked = new HashMap<Long, ItemStoreRow>();
+        var gear = new ArrayList<ItemStoreRow>();
+        for (var row : rows) {
+            row.setInventoryItemId(0);
+            if (!equipment(row)) {
+                if (row.getInstanceId() != 0) throw new InvalidInstanceException();
+                continue;
+            }
+            if (owner <= 0 || row.getQuantity() != 1 || row.getItemId() <= 0
+                    || row.getStoreType() != 0 && (row.getStoreType() != type || row.getStoreOwner() != owner)) {
+                throw new InvalidInstanceException();
+            }
+            if (row.getInstanceId() == 0 && row.getClaimKey() == null) {
+                row.setInstanceId(ItemStoreRow.newInstanceId());
+                row.setClaimKey(UUID.randomUUID().toString());
+            }
+            if (row.getInstanceId() <= 0 || row.getClaimKey() == null || !seen.add(row.getInstanceId())) {
+                throw new InvalidInstanceException();
+            }
+            gear.add(row);
+        }
+        gear.sort(Comparator.comparingLong(ItemStoreRow::getInstanceId));
+        for (int from = 0; from < gear.size(); from += BATCH_SIZE) {
+            var batch = gear.subList(from, Math.min(from + BATCH_SIZE, gear.size()));
+            for (var old : mapper.lockInstances(batch)) {
+                if (locked.put(old.getInstanceId(), old) != null) throw new InvalidInstanceException();
+            }
+        }
+        for (var row : gear) {
+            var old = locked.get(row.getInstanceId());
+            if (old == null) {
+                if (row.getInstanceId() < (1L << 62)) throw new InvalidInstanceException();
+                continue;
+            }
+            boolean local = old.getStoreType() == type && old.getStoreOwner() == owner;
+            boolean unchanged = local && old.getInventoryItemId() > 0 && row.getClaimKey().equals(old.getClaimKey());
+            boolean received = row.getStoreType() == type && row.getStoreOwner() == owner
+                    && row.getTransferFrom() != null && row.getTransferFrom().test(old.getClaimKey());
+            if (row.getItemId() != old.getItemId() || !(unchanged || received)) {
+                throw new InvalidInstanceException();
+            }
+            if (local) row.setInventoryItemId(old.getInventoryItemId());
+        }
+        return locked;
+    }
+
+    /** 拍卖、市场表与物品表使用独立主键。移交凭据和业务上架须在同一事务内。 */
+    public static void holdListing(Connection con, int market, long listing, int seller, ItemStoreRow item)
+            throws SQLException {
+        if (con.getAutoCommit() || listing <= 0 || seller <= 0 || (market != 15 && market != 16)) {
+            throw new SQLException("Invalid equipment listing transaction");
+        }
+        try {
+            BorrowedMapper.call(con, ItemStoreMapper.class, mapper -> {
+                var locked = lockInstances(mapper, ItemFactory.INVENTORY.getValue(), seller, List.of(item));
+                var old = locked.get(item.getInstanceId());
+                if (old == null) {
+                    check(mapper.insertListing(market, listing, seller, item), 1);
+                } else {
+                    var previous = List.of(old);
+                    if (old.getInventoryItemId() > 0) mapper.deleteTransferred(previous);
+                    if (old.getStoreType() == 1 && mapper.hasEnchants()) mapper.moveEnchants(0, previous);
+                    check(mapper.holdListing(market, listing, seller, item), 1);
+                }
+                return null;
+            });
+        } catch (IllegalStateException badInstance) {
+            throw new SQLException("Equipment listing identity changed", badInstance);
+        }
+    }
+
+    /** 市场取件和单件入包共用同一事务。保留未保存的其他背包变化，不覆盖整包。 */
+    public static void receiveListing(Connection con, long listing, int owner, ItemStoreRow row) throws SQLException {
+        if (con.getAutoCommit() || listing <= 0 || owner <= 0 || row.getPosition() <= 0) {
+            throw new SQLException("Invalid market receipt");
+        }
+        try {
+            BorrowedMapper.call(con, ItemStoreMapper.class, mapper -> {
+                var rows = List.of(row);
+                var held = lockInstances(mapper, 1, owner, rows).get(row.getInstanceId());
+                var offered = mapper.findListing(16, listing);
+                if (held == null ? offered != null : offered == null || held.getInstanceId() != offered.getInstanceId()) {
+                    throw new InvalidInstanceException();
+                }
+                if (mapper.lockTargetSlot(owner, row.getPosition()) != null) throw new InvalidInstanceException();
+                check(mapper.insertItems(1, owner, null, rows), 1);
+                if (row.getInventoryItemId() <= 0) throw new InvalidInstanceException();
+                check(mapper.insertEquipment(rows), 1);
+                if (held == null) check(mapper.insertInstances(1, owner, rows), 1);
+                else {
+                    check(mapper.bindInstances(1, owner, rows), 1);
+                    if (mapper.hasEnchants()) mapper.moveEnchants(owner, List.of(held));
+                }
+                return null;
+            });
+        } catch (IllegalStateException invalid) {
+            throw new SQLException("Equipment receipt changed", invalid);
+        }
+    }
+
     static void replaceRows(ItemStoreMapper mapper, int storeType, boolean account, int ownerId,
                             List<ItemStoreRow> rows) {
+        boolean validStore = false;
+        for (ItemFactory factory : ItemFactory.values()) {
+            if (factory.getValue() == storeType && account == factory.isAccountStore()) validStore = true;
+        }
+        if (!validStore || ownerId <= 0) throw new InvalidInstanceException();
         boolean merchant = storeType == ItemFactory.MERCHANT.getValue();
+        var locked = lockInstances(mapper, storeType, ownerId, rows);
+        var moved = locked.values().stream()
+                .filter(old -> old.getStoreType() != storeType || old.getStoreOwner() != ownerId)
+                .sorted(Comparator.comparingLong(ItemStoreRow::getInstanceId)).toList();
+        boolean enchant = !moved.isEmpty() && mapper.hasEnchants();
+        for (int from = 0; from < moved.size(); from += BATCH_SIZE) {
+            var batch = moved.subList(from, Math.min(from + BATCH_SIZE, moved.size()));
+            // 对方可能先存档（物理行已释放），也可能后存档；只能移除已经逐件加锁核实的来源。
+            var attached = batch.stream().filter(old -> old.getInventoryItemId() != 0).toList();
+            if (!attached.isEmpty()) mapper.deleteTransferred(attached);
+            if (enchant) mapper.moveEnchants(storeType == ItemFactory.INVENTORY.getValue() ? ownerId : 0, batch);
+        }
         if (merchant) mapper.deleteMerchant(ownerId);
         mapper.deleteItems(storeType, account, ownerId);
         long previous = 0;
         for (int from = 0; from < rows.size(); from += BATCH_SIZE) {
             var batch = rows.subList(from, Math.min(from + BATCH_SIZE, rows.size()));
-            for (var row : batch) row.setInventoryItemId(0);
-            check(mapper.insertItems(storeType, account ? null : ownerId, account ? ownerId : null, batch), batch.size());
+            var retained = new ArrayList<ItemStoreRow>();
+            var generated = new ArrayList<ItemStoreRow>();
+            for (var row : batch) (row.getInventoryItemId() > 0 ? retained : generated).add(row);
+            if (!retained.isEmpty()) {
+                check(mapper.restoreItems(storeType, account ? null : ownerId, account ? ownerId : null, retained), retained.size());
+            }
+            if (!generated.isEmpty()) {
+                check(mapper.insertItems(storeType, account ? null : ownerId, account ? ownerId : null, generated), generated.size());
+            }
 
             // 使用驱动按 VALUES 顺序实际返回的键，不按首键推算。缺键或重复键不得写关联行。
-            var equipment = new ArrayList<ItemStoreRow>();
-            for (var row : batch) {
+            for (var row : generated) {
                 long key = row.getInventoryItemId();
                 if (key <= previous) throw new IllegalStateException();
                 previous = key;
-                if (row.getInventoryType() == InventoryType.EQUIP.getType()
-                        || row.getInventoryType() == InventoryType.EQUIPPED.getType()) {
-                    equipment.add(row);
-                }
             }
+            var equipment = batch.stream().filter(ItemStoreService::equipment).toList();
+            var first = new ArrayList<ItemStoreRow>();
+            var existing = new ArrayList<ItemStoreRow>();
+            for (var row : equipment) (locked.containsKey(row.getInstanceId()) ? existing : first).add(row);
+            if (!first.isEmpty()) check(mapper.insertInstances(storeType, ownerId, first), first.size());
+            if (!existing.isEmpty()) check(mapper.bindInstances(storeType, ownerId, existing), existing.size());
             if (merchant) check(mapper.insertMerchant(ownerId, batch), batch.size());
             if (!equipment.isEmpty()) check(mapper.insertEquipment(equipment), equipment.size());
         }

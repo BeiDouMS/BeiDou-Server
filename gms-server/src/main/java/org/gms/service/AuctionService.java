@@ -5,6 +5,8 @@ import org.gms.client.Character;
 import org.gms.client.inventory.Equip;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
+import org.gms.client.inventory.ItemMarket;
+import org.gms.dao.entity.ItemStoreRow;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.server.ItemInformationProvider;
 import org.gms.util.DatabaseConnection;
@@ -100,6 +102,7 @@ public final class AuctionService {
         private int status;
         /** 装备快照；非装备为 null。 */
         private EquipSnapshot equip;
+        private transient ItemStoreRow heldInstance;
 
         public long getInventoryItemId() { return inventoryItemId; }
         public void setInventoryItemId(long v) { this.inventoryItemId = v; }
@@ -326,7 +329,17 @@ public final class AuctionService {
     /** 按 invId 查单条（197 findByIid()）。 */
     public static AuctionItem findByInventoryId(long invId) {
         List<AuctionItem> list = query(JdbcStatements.sql(AuctionService.class, "findByInventoryIdWhereAInventoryitemid"), invId);
-        return list.isEmpty() ? null : list.get(0);
+        if (list.isEmpty()) return null;
+        AuctionItem item = list.get(0);
+        if (item.getEquipSnapshot() != null) {
+            try (Connection con = DatabaseConnection.getConnection()) {
+                item.heldInstance = ItemMarket.AUCTION.find(con, invId, item.getItemId());
+            } catch (SQLException invalid) {
+                log.warn("Auction instance unavailable for listing {}", invId);
+                return null;
+            }
+        }
+        return item;
     }
 
     /** 卖家当前占用栏位数（197 getAuctionSolt()）。 */
@@ -387,7 +400,7 @@ public final class AuctionService {
         if (item instanceof Equip) {
             a.setEquipSnapshot(captureEquip((Equip) item));
         }
-        insert(a);
+        insert(a, item);
         return a;
     }
 
@@ -842,6 +855,7 @@ public final class AuctionService {
             equip.setSoul(e.soul);
             equip.setStarForce(e.starForce);
             equip.setAnvilItemId(e.anvilItemId);
+            ItemMarket.AUCTION.restore(equip, a.heldInstance);
             item = equip;
         } else if (a.getPetId() > -1) {
             item = new Item(a.getItemId(), (short) a.getPosition(), (short) a.getQuantity(), a.getPetId());
@@ -856,10 +870,28 @@ public final class AuctionService {
         return item;
     }
 
-    private static void insert(AuctionItem a) {
+    private static void insert(AuctionItem a, Item source) {
+        try (Connection con = DatabaseConnection.getConnection()) {
+            con.setAutoCommit(false);
+            try {
+                insert(con, a);
+                if (source instanceof Equip) {
+                    ItemMarket.AUCTION.hold(con, a.getInventoryItemId(), a.getCharacterId(), source);
+                }
+                con.commit();
+            } catch (SQLException | RuntimeException | Error failure) {
+                con.rollback();
+                throw failure;
+            }
+        } catch (SQLException failure) {
+            a.setInventoryItemId(-1);
+            log.warn("Auction listing failed for template {}", a.getItemId());
+        }
+    }
+
+    private static void insert(Connection con, AuctionItem a) throws SQLException {
         String sql = JdbcStatements.sql(AuctionService.class, "insertRelistHistoryInsertAuctionitems");
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+        try (PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setInt(1, a.getItemType());
             ps.setInt(2, a.getCharacterId());
             ps.setInt(3, a.getAccountId());
@@ -901,8 +933,6 @@ public final class AuctionService {
             if (a.getEquipSnapshot() != null) {
                 insertEquip(con, generatedId, a.getEquipSnapshot());
             }
-        } catch (SQLException e) {
-            log.warn("[拍卖] 上架写入失败 itemId={}: {}", a.getItemId(), e.toString());
         }
     }
 

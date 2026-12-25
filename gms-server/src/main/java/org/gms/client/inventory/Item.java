@@ -23,11 +23,13 @@ package org.gms.client.inventory;
 
 import org.gms.client.inventory.manipulator.KarmaManipulator;
 import org.gms.constants.inventory.ItemConstants;
+import org.gms.dao.entity.ItemStoreRow;
 import org.gms.server.ItemInformationProvider;
 
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class Item implements Comparable<Item> {
@@ -68,6 +70,58 @@ public class Item implements Comparable<Item> {
         this.petid = petid;
         this.flag = 0;
         this.itemLog = new LinkedList<>();
+    }
+
+    // 逻辑实例与 inventoryitems 行号无关。普通模板复制不拷贝身份，明确移交才延续原实例。
+    private volatile EquipmentKey equipmentKey;
+
+    private record EquipmentKey(long id, String claim, int store, int owner, EquipmentKey previous) {
+        boolean descendsFrom(String key) {
+            for (EquipmentKey prior = previous; prior != null; prior = prior.previous) {
+                if (prior.claim.equals(key)) return true;
+            }
+            return false;
+        }
+    }
+
+    private synchronized EquipmentKey equipmentKey() {
+        if (equipmentKey == null) {
+            // 迁移保留 [2^32, 2^33)；新实例使用正 long 的高区，数据库再做唯一性校验。
+            long uid = ItemStoreRow.newInstanceId();
+            equipmentKey = new EquipmentKey(uid, UUID.randomUUID().toString(), 0, 0, null);
+        }
+        return equipmentKey;
+    }
+
+    public final long getEquipmentInstanceId() {
+        return this instanceof Equip ? equipmentKey().id : 0;
+    }
+
+    public final Item copyForTransfer() {
+        Item next = copy();
+        if (this instanceof Equip && next instanceof Equip) next.equipmentKey = equipmentKey();
+        return next;
+    }
+
+    final synchronized void receiveEquipment(int store, int ownerId) {
+        EquipmentKey source = equipmentKey();
+        equipmentKey = new EquipmentKey(source.id, UUID.randomUUID().toString(), store, ownerId, source);
+    }
+
+    final void writeEquipmentKey(ItemStoreRow row) {
+        EquipmentKey current = equipmentKey();
+        row.setInstanceId(current.id);
+        row.setClaimKey(current.claim);
+        row.setStoreType(current.store);
+        row.setStoreOwner(current.owner);
+        row.setTransferFrom(current::descendsFrom);
+    }
+
+    final void restoreEquipmentKey(ItemStoreRow row) {
+        if (row.getInstanceId() > 0 && row.getClaimKey() != null) {
+            equipmentKey = new EquipmentKey(row.getInstanceId(), row.getClaimKey(),
+                    row.getStoreType(), row.getStoreOwner(), null);
+        }
     }
 
     public Item copy() {

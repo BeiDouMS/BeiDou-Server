@@ -349,6 +349,7 @@ public class CashShop {
             if (inventory.size() >= MAX_CASH_INVENTORY_SAFE) {
                 return false;
             }
+            factory.receive(item, accountId);
             inventory.add(item);
             return true;
         } finally {

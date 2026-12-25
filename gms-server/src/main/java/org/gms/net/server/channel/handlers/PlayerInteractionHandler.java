@@ -612,7 +612,7 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                     return;
                 }
 
-                Item sellItem = ivItem.copy();
+                Item sellItem = ivItem.copyForTransfer();
                 if (!ItemConstants.isRechargeable(ivItem.getItemId())) {
                     sellItem.setQuantity(perBundle);
                 }
@@ -625,7 +625,7 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                     inv.lockInventory();
                     try {
                         Item checkItem = inv.getItem(slot);
-                        if (checkItem == null || checkItem.getItemId() != ivItem.getItemId() || checkItem.getQuantity() < (bundles * perBundle)) {
+                        if (checkItem != ivItem || checkItem.getQuantity() < (bundles * perBundle)) {
                             c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("PlayerInteractionHandler.message7")));
                             c.sendPacket(PacketCreator.enableActions());
                             return;
@@ -656,7 +656,7 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                     inv.lockInventory();
                     try {
                         Item checkItem = inv.getItem(slot);
-                        if (checkItem == null || checkItem.getItemId() != ivItem.getItemId() || checkItem.getQuantity() < (bundles * perBundle)) {
+                        if (checkItem != ivItem || checkItem.getQuantity() < (bundles * perBundle)) {
                             c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("PlayerInteractionHandler.message7")));
                             c.sendPacket(PacketCreator.enableActions());
                             return;

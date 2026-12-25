@@ -34,6 +34,7 @@ class CharacterSaveScratchMysqlTest {
             ds.setUrl(url + schema);
             try (var con = ds.getConnection()) {
                 setup(con);
+                ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.12.109__equipment_instance.sql"));
                 verifySnapshots(con);
             } finally {
                 sql.execute("DROP DATABASE " + schema);
@@ -41,7 +42,7 @@ class CharacterSaveScratchMysqlTest {
         }
     }
 
-    private static void setup(Connection con) throws SQLException {
+    static void setup(Connection con) throws SQLException {
         for (String file : List.of("V1.0.6__create_characters", "V1.0.17__create_inventory",
                 "V1.0.22__create_medalmaps", "V1.0.33__create_quest", "V1.11.7__add_inventoryequipment_potential",
                 "V1.11.15__add_inventoryequipment_spark_soul_starforce", "V1.11.25__fusion_anvil",

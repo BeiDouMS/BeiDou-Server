@@ -21,6 +21,39 @@ public interface ItemStoreMapper {
     int insertItems(@Param("storeType") int storeType, @Param("characterId") Integer characterId,
                     @Param("accountId") Integer accountId, @Param("rows") List<ItemStoreRow> rows);
 
+    int restoreItems(@Param("storeType") int storeType, @Param("characterId") Integer characterId,
+                     @Param("accountId") Integer accountId, @Param("rows") List<ItemStoreRow> rows);
+
+    int claimMissing(@Param("storeType") int storeType, @Param("account") boolean account,
+                     @Param("ownerId") int ownerId, @Param("ids") List<Long> ids);
+
+    List<ItemStoreRow> lockInstances(@Param("rows") List<ItemStoreRow> rows);
+
+    int deleteTransferred(@Param("rows") List<ItemStoreRow> rows);
+
+    int insertInstances(@Param("storeType") int storeType, @Param("ownerId") int ownerId,
+                        @Param("rows") List<ItemStoreRow> rows);
+
+    int bindInstances(@Param("storeType") int storeType, @Param("ownerId") int ownerId,
+                      @Param("rows") List<ItemStoreRow> rows);
+
+    Long lockTargetSlot(@Param("ownerId") int ownerId, @Param("position") int position);
+
+    int insertListing(@Param("market") int market, @Param("listing") long listing,
+                      @Param("seller") int seller, @Param("item") ItemStoreRow item);
+
+    int holdListing(@Param("market") int market, @Param("listing") long listing,
+                    @Param("seller") int seller, @Param("item") ItemStoreRow item);
+
+    ItemStoreRow findListing(@Param("market") int market, @Param("listing") long listing);
+
+    boolean hasEnchants();
+
+    Long lockOwnedInstance(@Param("characterId") int characterId, @Param("template") int template,
+                           @Param("instanceId") long instanceId);
+
+    int moveEnchants(@Param("characterId") int characterId, @Param("rows") List<ItemStoreRow> rows);
+
     int insertEquipment(@Param("rows") List<ItemStoreRow> rows);
 
     int insertMerchant(@Param("ownerId") int ownerId, @Param("rows") List<ItemStoreRow> rows);

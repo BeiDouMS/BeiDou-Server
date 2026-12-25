@@ -23,6 +23,7 @@ class ItemStoreServiceTest {
         var row = new ItemStoreRow();
         row.setItemId(id);
         row.setInventoryType(type.getType());
+        row.setQuantity(1);
         row.setPetId(-1);
         row.setOwner("");
         row.setGiftFrom("");
@@ -66,6 +67,11 @@ class ItemStoreServiceTest {
         for (int i = 1; i <= 65; i++) {
             rows.add(item(i, i % 2 == 1 ? InventoryType.EQUIPPED : InventoryType.USE));
         }
+        when(mapper.insertInstances(eq(6), eq(42), anyList())).thenAnswer(call -> {
+            List<ItemStoreRow> equipment = call.getArgument(2);
+            assertTrue(equipment.stream().allMatch(row -> row.getInstanceId() > 0 && row.getClaimKey() != null));
+            return equipment.size();
+        });
         var generated = new AtomicLong(3000000000L);
         when(mapper.insertItems(eq(6), eq(42), isNull(), anyList())).thenAnswer(call -> {
             List<ItemStoreRow> items = call.getArgument(3);
@@ -103,6 +109,29 @@ class ItemStoreServiceTest {
         when(mapper.insertItems(eq(2), isNull(), eq(42), anyList())).thenReturn(1);
         assertThrows(IllegalStateException.class, () -> ItemStoreService.replaceRows(mapper, 2, true, 42, List.of(row)));
         verify(mapper, never()).insertEquipment(anyList());
+    }
+
+    @Test void duplicateOrForeignIdentityNeverStartsReplacingItems() {
+        var mapper = mock(ItemStoreMapper.class);
+        var row = item(1002000, InventoryType.EQUIP);
+        row.setInstanceId(ItemStoreRow.newInstanceId());
+        row.setClaimKey("held");
+        assertThrows(IllegalStateException.class,
+                () -> ItemStoreService.replaceRows(mapper, 1, false, 42, List.of(row, row)));
+        var other = item(1002000, InventoryType.EQUIP);
+        other.setInstanceId(row.getInstanceId());
+        other.setInventoryItemId(90);
+        other.setStoreOwner(41);
+        other.setStoreType(1);
+        other.setClaimKey("held");
+        when(mapper.lockInstances(anyList())).thenReturn(List.of(other));
+        assertThrows(IllegalStateException.class,
+                () -> ItemStoreService.replaceRows(mapper, 1, false, 42, List.of(row)));
+        row.setClaimKey("unrelated");
+        assertThrows(IllegalStateException.class,
+                () -> ItemStoreService.replaceRows(mapper, 1, false, 41, List.of(row)));
+        verify(mapper, never()).deleteItems(anyInt(), anyBoolean(), anyInt());
+        verify(mapper, never()).deleteTransferred(anyList());
     }
 
     @Test void nestedFailureLeavesTransactionOwnershipWithCaller() throws Exception {

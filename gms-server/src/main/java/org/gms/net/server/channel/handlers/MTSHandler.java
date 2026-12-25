@@ -28,6 +28,9 @@ import org.gms.client.inventory.Equip;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
+import org.gms.client.inventory.ItemMarket;
+import org.gms.client.inventory.InventoryTransfer;
+import org.gms.client.inventory.manipulator.DropCapacity;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.AbstractPacketHandler;
@@ -48,6 +51,7 @@ import org.gms.util.Pair;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.Statement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
@@ -57,6 +61,43 @@ import java.util.List;
 
 public final class MTSHandler extends AbstractPacketHandler {
     private static final Logger log = LoggerFactory.getLogger(MTSHandler.class);
+
+    private static boolean receiveEquipment(Client c, Connection con, int listing, Equip item, PreparedStatement delete) {
+        Character chr = c.getPlayer();
+        synchronized (chr) {
+            return InventoryTransfer.withLocks(List.of(chr.getInventory(InventoryType.EQUIP)), () -> {
+                var plan = DropCapacity.plan(c, List.of(item));
+                var transfer = plan == null ? null : InventoryTransfer.receive(plan);
+                var incoming = new ArrayList<Pair<Item, InventoryType>>();
+                if (transfer == null || !transfer.project(incoming) || incoming.size() != 1) return false;
+                Item target = incoming.getFirst().getLeft();
+                try {
+                    con.setAutoCommit(false);
+                    try {
+                        if (delete.executeUpdate() != 1) throw new SQLException("Stale market listing");
+                        ItemMarket.MTS.deliver(con, listing, chr.getId(), target);
+                    } catch (SQLException | RuntimeException | Error failure) {
+                        con.rollback();
+                        throw failure;
+                    }
+                    try {
+                        con.commit();
+                    } catch (SQLException lost) {
+                        try (Connection check = DatabaseConnection.getConnection()) {
+                            if (!ItemMarket.MTS.delivered(check, chr.getId(), target)) throw lost;
+                        }
+                    }
+                } catch (SQLException failure) {
+                    log.warn("MTS equipment receipt failed", failure);
+                    return false;
+                }
+                if (!transfer.apply(() -> true)) throw new IllegalStateException("Market slot changed under lock");
+                item.setPosition(target.getPosition());
+                transfer.notifyPlayer(chr);
+                return true;
+            });
+        }
+    }
 
     @Override
     public void handlePacket(InPacket p, Client c) {
@@ -143,12 +184,14 @@ public final class MTSHandler extends AbstractPacketHandler {
                     if (c.getPlayer().getMeso() < 5000) {
                         return;
                     }
-                    i = checkItem.copy();
+                    if (checkItem instanceof Equip && (quantity != 1 || checkItem.getQuantity() != 1)) return;
+                    i = checkItem.copyForTransfer();
                     InventoryManipulator.removeFromSlot(c, invType, slot, quantity, false);
                 } finally {
                     inv.unlockInventory();
                 }
                 if (i != null) {
+                    boolean committingEquipment = false;
                     try (Connection con = DatabaseConnection.getConnection()) {
 
                         LocalDate now = LocalDate.now();
@@ -174,7 +217,8 @@ public final class MTSHandler extends AbstractPacketHandler {
                             }
                         } else {
                             Equip equip = (Equip) i;
-                            try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketInsertMtsItems2"))) {
+                            con.setAutoCommit(false);
+                            try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketInsertMtsItems2"), Statement.RETURN_GENERATED_KEYS)) {
                                 pse.setInt(1, 1);
                                 pse.setInt(2, invType.getType());
                                 pse.setInt(3, equip.getItemId());
@@ -209,14 +253,35 @@ public final class MTSHandler extends AbstractPacketHandler {
                                 pse.setInt(32, equip.getItemExp());
                                 pse.setByte(33, equip.getItemLevel()); // thanks Jefe for noticing missing itemlevel labels
                                 pse.setInt(34, equip.getRingId());
-                                pse.executeUpdate();
+                                if (pse.executeUpdate() != 1) throw new SQLException("MTS listing failed");
+                                try (ResultSet keys = pse.getGeneratedKeys()) {
+                                    if (!keys.next()) throw new SQLException("MTS listing missing");
+                                    ItemMarket.MTS.hold(con, keys.getLong(1), c.getPlayer().getId(), equip);
+                                }
+                                committingEquipment = true;
+                                con.commit();
+                            } catch (SQLException | RuntimeException | Error failure) {
+                                con.rollback();
+                                throw failure;
                             }
                         }
 
                     } catch (SQLException e) {
-                        e.printStackTrace();
-                        InventoryManipulator.addFromDrop(c, i, false);
-                        return;
+                        if (committingEquipment) {
+                            // 提交回执丢失时先用新连接核对持有链，不能盲目补发一份。
+                            try (Connection check = DatabaseConnection.getConnection()) {
+                                if (ItemMarket.MTS.stillHeldBySource(check, i)) {
+                                    InventoryManipulator.addFromDrop(c, i, false);
+                                    return;
+                                }
+                            } catch (SQLException unknown) {
+                                log.error("MTS equipment settlement requires verification", unknown);
+                                return;
+                            }
+                        } else {
+                            InventoryManipulator.addFromDrop(c, i, false);
+                            return;
+                        }
                     }
                     c.getPlayer().gainMeso(-5000, false);
                     c.sendPacket(PacketCreator.MTSConfirmSell());
@@ -344,15 +409,23 @@ public final class MTSHandler extends AbstractPacketHandler {
                                 equip.setPosition(
                                         c.getPlayer().getInventory(ItemConstants.getInventoryType(rs.getInt("itemid")))
                                                 .getNextFreeSlot());
-                                i = equip.copy();
+                                if (equip.getPosition() <= 0) return;
+                                ItemMarket.MTS.restore(equip, ItemMarket.MTS.find(con, id, equip.getItemId()));
+                                i = equip;
                             }
                             try (PreparedStatement pse = con.prepareStatement(
                                     JdbcStatements.sql(MTSHandler.class, "handlePacketDeleteMtsItems"))) {
                                 pse.setInt(1, id);
                                 pse.setInt(2, c.getPlayer().getId());
-                                pse.executeUpdate();
+                                if (i instanceof Equip equip) {
+                                    if (!receiveEquipment(c, con, id, equip, pse)) {
+                                        c.enableCSActions();
+                                        return;
+                                    }
+                                } else if (pse.executeUpdate() != 1 || !InventoryManipulator.addFromDrop(c, i, false)) {
+                                    return;
+                                }
                             }
-                            InventoryManipulator.addFromDrop(c, i, false);
                             c.enableCSActions();
                             c.sendPacket(getCart(c.getPlayer().getId()));
                             c.sendPacket(getMTS(c.getPlayer().getCurrentTab(), c.getPlayer().getCurrentType(),

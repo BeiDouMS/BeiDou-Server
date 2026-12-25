@@ -249,7 +249,7 @@ public class HiredMerchant extends AbstractMapObject {
             PlayerShopItem shopItem = items.get(slot);
             if (shopItem.isExist()) {
                 if (shopItem.getBundles() > 0) {
-                    Item iitem = shopItem.getItem().copy();
+                    Item iitem = shopItem.getItem().copyForTransfer();
                     iitem.setQuantity((short) (shopItem.getItem().getQuantity() * shopItem.getBundles()));
 
                     if (!Inventory.checkSpot(chr, iitem)) {
@@ -302,7 +302,7 @@ public class HiredMerchant extends AbstractMapObject {
                 return;
             }
 
-            Item newItem = pItem.getItem().copy();
+            Item newItem = pItem.getItem().copyForTransfer();
 
             newItem.setQuantity((short) ((pItem.getItem().getQuantity() * quantity)));
             if (newItem.getInventoryType().equals(InventoryType.EQUIP) && newItem.getQuantity() > 1) {
@@ -615,6 +615,7 @@ public class HiredMerchant extends AbstractMapObject {
                 return false;
             }
 
+            ItemFactory.MERCHANT.receive(item.getItem(), ownerId);
             items.add(item);
             return true;
         }

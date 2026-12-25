@@ -3,11 +3,24 @@ package org.gms.dao.entity;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.util.UUID;
+import java.util.function.Predicate;
+
 /** 本次读写的独立快照。生成的物品主键只用于关联装备、商店明细，不提前写回游戏对象。 */
 @Getter
 @Setter
 public class ItemStoreRow {
+    /** 迁移保留较低号段，运行中新实例使用高区，数据库主键负责拒绝极小概率的碰撞。 */
+    public static long newInstanceId() {
+        return (UUID.randomUUID().getLeastSignificantBits() & Long.MAX_VALUE) | (1L << 62);
+    }
+
     private long inventoryItemId;
+    private long instanceId;
+    private String claimKey;
+    private int storeType;
+    private int storeOwner;
+    private transient Predicate<String> transferFrom;
     private int characterId;
     private int bundles;
     private int itemId;

@@ -244,6 +244,7 @@ public class Inventory implements Iterable<Item> {
      * 仅给指定槽落位路径使用；其它 addItem 调用方行为不变（零回归）。
      */
     public void addItemAt(short slot, Item item) {
+        if (owner != null) ItemFactory.INVENTORY.receive(item, owner.getId());
         addSlotFromDB(slot, item);
     }
 
@@ -332,6 +333,7 @@ public class Inventory implements Iterable<Item> {
                 return -1;
             }
 
+            if (owner != null) ItemFactory.INVENTORY.receive(item, owner.getId());
             inventory.put(slotId, item);
         } finally {
             lock.unlock();

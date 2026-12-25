@@ -315,7 +315,7 @@ public final class InventorySortHandler extends AbstractPacketHandler {
             for (short i = 1; i <= inventory.getSlotLimit(); i++) {
                 Item item = inventory.getItem(i);
                 if (item != null) {
-                    itemarray.add(item.copy());
+                    itemarray.add(item.copyForTransfer());
                 }
             }
 

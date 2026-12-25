@@ -216,6 +216,7 @@ public class Storage {
                 return false;
             }
 
+            ItemFactory.STORAGE.receive(item, id);
             items.add(item);
 
             InventoryType type = item.getInventoryType();

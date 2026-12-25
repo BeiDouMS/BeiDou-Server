@@ -232,7 +232,7 @@ public class PlayerShop extends AbstractMapObject {
             PlayerShopItem shopItem = items.get(slot);
             if (shopItem.isExist()) {
                 if (shopItem.getBundles() > 0) {
-                    Item iitem = shopItem.getItem().copy();
+                    Item iitem = shopItem.getItem().copyForTransfer();
                     iitem.setQuantity((short) (shopItem.getItem().getQuantity() * shopItem.getBundles()));
 
                     if (!Inventory.checkSpot(chr, iitem)) {
@@ -271,7 +271,7 @@ public class PlayerShop extends AbstractMapObject {
                     return false;
                 }
 
-                Item newItem = pItem.getItem().copy();
+                Item newItem = pItem.getItem().copyForTransfer();
 
                 newItem.setQuantity((short) ((pItem.getItem().getQuantity() * quantity)));
                 if (newItem.getInventoryType().equals(InventoryType.EQUIP) && newItem.getQuantity() > 1) {

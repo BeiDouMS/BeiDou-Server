@@ -71,7 +71,7 @@ public final class BagWindowHandler extends AbstractPacketHandler {
 
     /** 复制道具并改数量（仅可堆叠道具调用；装备走整件分支）。 */
     private static Item copyWithQuantity(Item src, int qty) {
-        Item copy = src.copy();
+        Item copy = src.copyForTransfer();
         copy.setQuantity((short) qty);
         return copy;
     }

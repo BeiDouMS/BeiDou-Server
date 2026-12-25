@@ -12,6 +12,7 @@ import org.gms.client.Client;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
+import org.gms.client.inventory.ItemFactory;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.client.inventory.manipulator.KarmaManipulator;
 import org.gms.config.GameConfig;
@@ -67,8 +68,9 @@ public final class WeddingHandler extends AbstractPacketHandler {
                                             Item item = chrInv.getItem((byte) slot);
                                             if (item != null) {
                                                 if (!item.isUntradeable()) {
-                                                    if (itemid == item.getItemId() && quantity <= item.getQuantity()) {
-                                                        newItem = item.copy();
+                                                    if (itemid == item.getItemId() && quantity > 0 && quantity <= item.getQuantity()) {
+                                                        newItem = item.copyForTransfer();
+                                                        ItemFactory.MARRIAGE_GIFTS.receive(newItem, cid);
                                                         newItem.setQuantity(quantity);
                                                         marriage.addGiftItem(groomWishlist, newItem);
                                                         InventoryManipulator.removeFromSlot(c, type, slot, quantity, false, false);
