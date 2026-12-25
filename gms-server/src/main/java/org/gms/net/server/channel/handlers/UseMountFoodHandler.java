@@ -55,7 +55,8 @@ public final class UseMountFoodHandler extends AbstractPacketHandler {
                 useInv.lockInventory();
                 try {
                     Item item = useInv.getItem(pos);
-                    if (item != null && item.getItemId() == itemid && mount != null) {
+                    if (pos > 0 && itemid / 10000 == 226 && item != null && item.getItemId() == itemid
+                            && item.getQuantity() > 0 && mount != null && mount.getTiredness() > 0) {
                         int curTiredness = mount.getTiredness();
                         int healedTiredness = Math.min(curTiredness, 30);
 
@@ -85,7 +86,7 @@ public final class UseMountFoodHandler extends AbstractPacketHandler {
                             mountLevelup = levelup;
                         }
 
-                        InventoryManipulator.removeById(c, InventoryType.USE, itemid, 1, true, false);
+                        InventoryManipulator.removeFromSlot(c, InventoryType.USE, pos, (short) 1, true, false);
                     }
                 } finally {
                     useInv.unlockInventory();
@@ -93,6 +94,8 @@ public final class UseMountFoodHandler extends AbstractPacketHandler {
 
                 if (mountLevelup != null) {
                     chr.getMap().broadcastMessage(PacketCreator.updateMount(chr.getId(), mount, mountLevelup));
+                } else {
+                    c.enableActions();
                 }
             } finally {
                 c.releaseClient();
