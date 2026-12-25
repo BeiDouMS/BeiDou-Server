@@ -22,7 +22,7 @@ import javax.sql.DataSource;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-class CommerceDeliveryTest {
+class CommerceDeliveryTest extends CommerceTestContext {
     private final CommerceGameMapper game = mock(CommerceGameMapper.class);
     private final CommerceMapper orders = mock(CommerceMapper.class);
     private final SponsorService sponsor = mock(SponsorService.class);

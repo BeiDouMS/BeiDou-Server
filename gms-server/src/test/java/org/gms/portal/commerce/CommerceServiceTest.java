@@ -34,7 +34,7 @@ import static org.gms.portal.commerce.Commerce.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-class CommerceServiceTest {
+class CommerceServiceTest extends CommerceTestContext {
     private final CommerceMapper orders = mock(CommerceMapper.class);
     private final CommerceGameMapper game = mock(CommerceGameMapper.class);
     private final PortalOwnership ownership = mock(PortalOwnership.class);
