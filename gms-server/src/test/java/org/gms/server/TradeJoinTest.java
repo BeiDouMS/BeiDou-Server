@@ -13,6 +13,23 @@ import static org.mockito.Mockito.*;
 
 class TradeJoinTest {
     @Test
+    void lateDeclineDoesNotCloseTheOtherPlayersNewRoom() {
+        Character host = mock(Character.class);
+        Character guest = mock(Character.class);
+        Trade old = new Trade((byte) 0, host);
+        Trade pending = new Trade((byte) 1, guest);
+        pending.setPartner(old);
+        old.setPartner(pending);
+        when(host.getId()).thenReturn(11);
+        when(guest.getId()).thenReturn(12);
+        when(guest.getTrade()).thenReturn(pending);
+        when(host.getTrade()).thenReturn(new Trade((byte) 0, host));
+        Trade.declineTrade(guest);
+        verify(host, never()).setTrade(null);
+        verify(guest, never()).setTrade(null);
+    }
+
+    @Test
     void firstPacketAllowsImmediateConfirmationAndRepeatedConfirmDoesNotSettle() {
         Character host = mock(Character.class);
         Character guest = mock(Character.class);

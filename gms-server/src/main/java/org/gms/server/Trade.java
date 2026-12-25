@@ -372,16 +372,18 @@ public class Trade {
      * checkCompleteHandshake 成功后双方 locked=true，如果后续检查失败必须先用此方法解锁再取消，
      * 否则 cancel() 看到 bothLocked=true 会跳过退还导致物品永久丢失。
      */
-    private static void unlockAndCancel(Character chr, TradeResult result) {
-        Trade local = chr.getTrade();
-        Trade partner = local.getPartner();
-        local.fullTrade = false;
-        if (partner != null) partner.fullTrade = false;
-        local.locked.set(false);
-        if (partner != null) {
+    private static void unlockAndCancel(Trade local, TradeResult result) {
+        Trade partner = local.partner;
+        if (partner == null) return;
+        synchronized (local.chr.getId() < partner.chr.getId() ? local : partner) {
+            if (local.chr.getTrade() != local || partner.chr.getTrade() != partner
+                    || partner.partner != local) return;
+            local.fullTrade = false;
+            partner.fullTrade = false;
+            local.locked.set(false);
             partner.locked.set(false);
+            local.cancelHandshake(result.getValue());
         }
-        cancelTrade(chr, result);
     }
 
     //完成交易处理
@@ -394,7 +396,7 @@ public class Trade {
             // unlockAndCancel 可完整回滚（比 SET_ITEMS 阶段取消更安全）。
             if (local.getChr().getMapId() != partner.getChr().getMapId()
                     || local.getChr().getPosition().distanceSq(partner.getChr().getPosition()) > 400000) {
-                unlockAndCancel(chr, TradeResult.UNSUCCESSFUL_ANOTHER_MAP);
+                unlockAndCancel(local, TradeResult.UNSUCCESSFUL_ANOTHER_MAP);
                 chr.message("交易双方不在同一位置，交易已取消。");
                 partner.getChr().message("交易双方不在同一位置，交易已取消。");
                 return;
@@ -403,12 +405,12 @@ public class Trade {
             partner.fetchExchangedItems();
 
             if (!local.fitsMeso()) {
-                unlockAndCancel(local.getChr(), TradeResult.UNSUCCESSFUL);
+                unlockAndCancel(local, TradeResult.UNSUCCESSFUL);
                 chr.message(I18nUtil.getMessage("Trade.message.Mesos.Player"));
                 partner.getChr().message(I18nUtil.getMessage("Trade.message.Mesos.Partner"));
                 return;
             } else if (!partner.fitsMeso()) {
-                unlockAndCancel(partner.getChr(), TradeResult.UNSUCCESSFUL);
+                unlockAndCancel(partner, TradeResult.UNSUCCESSFUL);
                 chr.message(I18nUtil.getMessage("Trade.message.Mesos.Player"));
                 partner.getChr().message(I18nUtil.getMessage("Trade.message.Mesos.Partner"));
                 return;
@@ -418,12 +420,12 @@ public class Trade {
             if (localDelivery == null) {
                 if (local.fitsUniquesInInventory()) {   //判断当前角色交易物品是否为唯一物品
                     //非唯一物品
-                    unlockAndCancel(local.getChr(), TradeResult.UNSUCCESSFUL);
+                    unlockAndCancel(local, TradeResult.UNSUCCESSFUL);
                     chr.message(I18nUtil.getMessage("Trade.message.fitsInInventory.Player"));
                     partner.getChr().message(I18nUtil.getMessage("Trade.message.fitsInInventory.Partner"));
                 } else {
                     //唯一物品
-                    unlockAndCancel(local.getChr(), TradeResult.UNSUCCESSFUL_UNIQUE_ITEM_LIMIT);
+                    unlockAndCancel(local, TradeResult.UNSUCCESSFUL_UNIQUE_ITEM_LIMIT);
                     partner.getChr().message(I18nUtil.getMessage("Trade.message.fitsUniquesInInventory"));
                 }
                 return;
@@ -432,12 +434,12 @@ public class Trade {
             if (partnerDelivery == null) {
                 if (partner.fitsUniquesInInventory()) { //判断交易角色交易物品是否为唯一物品
                     //非唯一物品
-                    unlockAndCancel(partner.getChr(), TradeResult.UNSUCCESSFUL);
+                    unlockAndCancel(partner, TradeResult.UNSUCCESSFUL);
                     chr.message(I18nUtil.getMessage("Trade.message.fitsInInventory.Player"));
                     partner.getChr().message(I18nUtil.getMessage("Trade.message.fitsInInventory.Partner"));
                 } else {
                     //唯一物品
-                    unlockAndCancel(partner.getChr(), TradeResult.UNSUCCESSFUL_UNIQUE_ITEM_LIMIT);
+                    unlockAndCancel(partner, TradeResult.UNSUCCESSFUL_UNIQUE_ITEM_LIMIT);
                     chr.message(I18nUtil.getMessage("Trade.message.fitsUniquesInInventory"));
                 }
                 return;
@@ -450,13 +452,13 @@ public class Trade {
             // 双方都可能受限，先校验两人再累计，失败不占用任何一方的当日额度。
             if (local.exceedsDailyLimit(level, mesomax) || partner.exceedsDailyLimit(level, mesomax)) {
                 Trade blocked = local.exceedsDailyLimit(level, mesomax) ? local : partner;
-                unlockAndCancel(blocked.chr, TradeResult.UNSUCCESSFUL);
+                unlockAndCancel(blocked, TradeResult.UNSUCCESSFUL);
                 blocked.chr.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Trade.message.Mesos.PerDayMax", level, mesomax)));
                 blocked.partner.chr.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Trade.message.Mesos.PerDayMax1", level, mesomax)));
                 return;
             }
             if (!settleBoth(local, localDelivery, partner, partnerDelivery)) {
-                unlockAndCancel(chr, TradeResult.UNSUCCESSFUL);
+                unlockAndCancel(local, TradeResult.UNSUCCESSFUL);
                 return;
             }
             if (level != -1 && mesomax != -1) {
@@ -647,19 +649,18 @@ public class Trade {
 
     public static void declineTrade(Character chr) {
         Trade trade = chr.getTrade();
-        if (trade != null && !trade.isFullTrade()) {
-            if (trade.getPartner() != null) {
-                Character other = trade.getPartner().getChr();
-                if (InviteCoordinator.answerInvite(InviteType.TRADE, chr.getId(), other.getId(), false).result == InviteResultType.DENIED) {
-                    other.message(I18nUtil.getMessage("Trade.inviteTrade.declineTrade.msg1",chr.getName()));
+        if (trade == null) return;
+        Trade other = trade.partner;
+        synchronized (other != null && other.chr.getId() < chr.getId() ? other : trade) {
+            // 迟到的拒绝不能撤销已加入的交易，也不能按旧邀请关闭新房间。
+            if (chr.getTrade() != trade || trade.fullTrade || trade.partner != other) return;
+            if (other != null) {
+                if (other.chr.getTrade() != other || other.partner != trade || other.fullTrade) return;
+                if (InviteCoordinator.answerInvite(InviteType.TRADE, chr.getId(), other.chr.getId(), false).result == InviteResultType.DENIED) {
+                    other.chr.message(I18nUtil.getMessage("Trade.inviteTrade.declineTrade.msg1", chr.getName()));
                 }
-
-                other.getTrade().cancel(TradeResult.PARTNER_CANCEL.getValue());
-                other.setTrade(null);
-
             }
-            trade.cancel(TradeResult.NO_RESPONSE.getValue());
-            chr.setTrade(null);
+            cancelTradeInternal(chr, TradeResult.NO_RESPONSE.getValue(), TradeResult.PARTNER_CANCEL.getValue());
         }
     }
 
