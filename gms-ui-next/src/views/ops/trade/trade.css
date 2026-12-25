@@ -1,0 +1,27 @@
+.trade-panel { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.trade-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.trade-bar :is(.el-input, .el-select, .el-input-number) { width: 154px; max-width: 100%; }
+.trade-bar .el-input-number .el-input { width: 100%; }
+.trade-bar .el-button + .el-button { margin-left: 0; }
+.trade-sub { font-size: 12px; line-height: 1.5; color: var(--el-text-color-secondary); overflow-wrap: anywhere; }
+.trade-name { display: inline-flex; align-items: center; gap: 6px; }
+.trade-panel h3 { margin: 0; font-size: 15px; }
+.trade-panel .el-pagination, .trade-dialog .el-pagination { flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.trade-panel .el-table, .trade-dialog .el-table { font-size: 13px; }
+.trade-dialog.el-dialog { width: min(680px, 96vw); margin-top: 5vh; max-width: 96vw; }
+.trade-dialog.wide.el-dialog { width: min(960px, 96vw); }
+.trade-dialog .el-dialog__body { max-height: 70vh; overflow: auto; padding-inline: 3px; }
+.trade-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 13px; }
+.trade-form .el-form-item { min-width: 0; margin-bottom: 12px; }
+.trade-form .el-form-item__label { margin-bottom: 4px; font-size: 13px; }
+.trade-form .el-input-number,.trade-form .el-date-editor.el-input,.trade-form .el-select { width: 100%; }
+.trade-form .el-input-number .el-input__inner { text-align: left; }
+.trade-form .full { grid-column: 1 / -1; }
+.trade-dialog .el-alert { margin-bottom: 10px; }
+.trade-panel .el-form-item__content, .trade-dialog .el-form-item__content { min-width: 0; }
+@media (max-width: 600px) {
+  .trade-form { grid-template-columns: minmax(0, 1fr); }
+  .trade-bar :is(.el-input, .el-select, .el-input-number) { flex: 1 1 126px; }
+  .trade-panel .el-pagination, .trade-dialog .el-pagination { justify-content: flex-start; }
+  .trade-dialog .el-dialog__footer { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+}
