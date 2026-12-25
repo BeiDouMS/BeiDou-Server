@@ -1,5 +1,6 @@
 package org.gms.controller;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -7,14 +8,19 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.AllArgsConstructor;
 import org.gms.constants.api.ApiConstant;
 import org.gms.constants.net.ServerConstants;
+import org.gms.exception.BizException;
 import org.gms.model.dto.ChannelListRtnDTO;
 import org.gms.model.dto.ResultBody;
 import org.gms.model.dto.ServerShutdownDTO;
 import org.gms.model.dto.SubmitBody;
 import org.gms.net.server.Server;
 import org.gms.service.ServerService;
+import org.gms.service.ServerService.ListenerStatus;
+import org.gms.service.UserDetailsImpl;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ApplicationContext;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -25,6 +31,58 @@ import java.util.List;
 public class ServerController {
     private final ApplicationContext applicationContext;
     private final ServerService serverService;
+
+    public record ListenerChange(String revision) {}
+    public record ListenerDelay(String revision, JsonNode minutes) {}
+
+    @GetMapping("/" + ApiConstant.LATEST + "/listeners")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResultBody<ListenerStatus> listeners() {
+        return ResultBody.success(serverService.listeners());
+    }
+
+    @PostMapping("/" + ApiConstant.LATEST + "/listeners/start")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResultBody<ListenerStatus> startListeners(@RequestBody SubmitBody<ListenerChange> request) {
+        return ResultBody.success(request, serverService.changeListeners(true, revision(request)));
+    }
+
+    @PostMapping("/" + ApiConstant.LATEST + "/listeners/stop")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResultBody<ListenerStatus> stopListeners(@RequestBody SubmitBody<ListenerChange> request) {
+        return ResultBody.success(request, serverService.changeListeners(false, revision(request)));
+    }
+
+    @PostMapping("/" + ApiConstant.LATEST + "/listeners/schedule")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResultBody<ListenerStatus> schedulePause(@RequestBody SubmitBody<ListenerDelay> request,
+                                                    @AuthenticationPrincipal UserDetailsImpl actor) {
+        validate(request);
+        var form = request.getData();
+        if (form.revision() == null || form.revision().isBlank() || form.minutes() == null
+                || !form.minutes().isIntegralNumber() || !form.minutes().canConvertToInt()) throw BizException.illegalArgument();
+        return ResultBody.success(request, serverService.schedulePause(form.revision(), form.minutes().intValue(), actor));
+    }
+
+    @PostMapping("/" + ApiConstant.LATEST + "/listeners/cancel")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResultBody<ListenerStatus> cancelPause(@RequestBody SubmitBody<ListenerChange> request) {
+        return ResultBody.success(request, serverService.cancelPause(revision(request)));
+    }
+
+    private static String revision(SubmitBody<ListenerChange> request) {
+        validate(request);
+        String revision = request.getData().revision();
+        if (revision == null || revision.isBlank()) throw BizException.illegalArgument();
+        return revision;
+    }
+
+    private static void validate(SubmitBody<?> request) {
+        if (request == null || request.getData() == null || request.getRequestId() == null
+                || !request.getRequestId().matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
+            throw BizException.illegalArgument();
+        }
+    }
 
     @Tag(name = "/server/" + ApiConstant.LATEST)
     @Operation(summary = "停止所有")

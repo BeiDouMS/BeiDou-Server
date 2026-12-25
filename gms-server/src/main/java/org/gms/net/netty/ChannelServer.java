@@ -1,44 +1,19 @@
 package org.gms.net.netty;
 
-import io.netty.bootstrap.ServerBootstrap;
-import io.netty.channel.Channel;
-import io.netty.channel.EventLoopGroup;
-import io.netty.channel.nio.NioEventLoopGroup;
-import io.netty.channel.socket.nio.NioServerSocketChannel;
+import io.netty.channel.ChannelHandler;
 
 public class ChannelServer extends AbstractServer {
     private final int world;
     private final int channel;
-    private Channel nettyChannel;
-    private EventLoopGroup parentGroup;
-    private EventLoopGroup childGroup;
 
     public ChannelServer(int port, int world, int channel) {
-        super(port);
+        super(port, false);
         this.world = world;
         this.channel = channel;
     }
 
     @Override
-    public void start() {
-        parentGroup = new NioEventLoopGroup();
-        childGroup = new NioEventLoopGroup();
-        ServerBootstrap bootstrap = new ServerBootstrap()
-                .group(parentGroup, childGroup)
-                .channel(NioServerSocketChannel.class)
-                .childHandler(new ChannelServerInitializer(world, channel));
-
-        this.nettyChannel = bootstrap.bind(port).syncUninterruptibly().channel();
-    }
-
-    @Override
-    public void stop() {
-        if (nettyChannel == null) {
-            throw new IllegalStateException("Must start ChannelServer before stopping it");
-        }
-
-        nettyChannel.close().syncUninterruptibly();
-        parentGroup.shutdownGracefully();
-        childGroup.shutdownGracefully();
+    ChannelHandler initializer() {
+        return new ChannelServerInitializer(world, channel);
     }
 }

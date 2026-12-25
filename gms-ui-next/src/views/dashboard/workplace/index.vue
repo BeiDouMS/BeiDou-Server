@@ -4,7 +4,7 @@
       <div class="state">
         <GameIcon kind="map" width="36" />
         <div>
-          <span>{{ t('status') }}</span>
+          <span>{{ locale === 'en-US' ? 'Game world' : '游戏世界' }}</span>
           <strong :class="{ running: online === true, stopped: online === false }">
             {{ t(online === undefined ? (loading ? 'loading' : 'unknown') : online ? 'online' : 'offline') }}
           </strong>
@@ -12,7 +12,10 @@
       </div>
       <div class="metric"><span>{{ t('version') }}</span><strong>{{ version || t('unknown') }}</strong></div>
       <div class="metric"><span>{{ t('checked') }}</span><strong>{{ lastCheck || '—' }}</strong></div>
-      <el-button :icon="Refresh" :loading="loading" @click="refresh">{{ t('refresh') }}</el-button>
+      <div class="status-actions">
+        <el-button :icon="Refresh" :loading="loading" @click="refresh">{{ t('refresh') }}</el-button>
+        <ServerControls />
+      </div>
     </section>
     <section>
       <div class="tool-heading"><h2>{{ t('tools') }}</h2>
@@ -53,11 +56,12 @@ import { menuPath } from '@maple/router/catalog'
 import { usePermissionStore } from '@maple/store/modules/permission'
 import GameIcon from '@maple/components/GameIcon.vue'
 import Roadmap from './Roadmap.vue'
+import ServerControls from './ServerControls.vue'
 import MenuLink from '@maple/components/MenuLink.vue'
 import request from '@maple/utils/request'
 
 defineOptions({ name: 'Workplace' })
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const permissions = usePermissionStore()
 const group = ref('all')
 const query = ref('')
@@ -93,8 +97,9 @@ onActivated(refresh)
 .slot { flex-shrink: 0; display: grid; place-items: center; width: 32px; }
 .workplace { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr); }
 .status,.state,.tools a,header { display: flex; align-items: center; }
-.status { gap: 5%; padding-block: 14px; }
-.status .el-button { margin-left: auto; }
+.status { gap: 12px 4%; padding-block: 14px; flex-wrap: wrap; }
+.status-actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.status-actions :deep(.el-button + .el-button) { margin-left: 0; }
 .state { gap: 16px; }
 .metric { border-left: 1px solid var(--line); padding-left: 6%; min-width: 0; }
 .status span:not(.el-button *) { color: var(--muted); font-size: 13px; }
@@ -119,7 +124,7 @@ small { font-weight: 500; color: var(--muted); margin-left: 5px; }
   .entries { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .status { display: grid; grid-template-columns: 1fr auto; gap: 18px; }
   .metric { border: none; padding: 0; }
-  .status .el-button { grid-column: 2; grid-row: 1; }
+  .status-actions { grid-column: 1 / -1; margin-left: 0; }
 }
 @media (max-width: 520px) {
   .entries { grid-template-columns: 1fr; }

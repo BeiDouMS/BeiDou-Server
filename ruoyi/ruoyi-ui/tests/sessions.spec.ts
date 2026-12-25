@@ -25,7 +25,7 @@ const elementalConfig = {
   weak_base_mult: '1.5', resist_base_mult: '0.5', break_immune_pen: '0.3', break_immune_mult: '0.25'
 }
 
-async function fixture(page: Page, mode?: WorldCase, hiddenLogs = false) {
+async function fixture(page: Page, mode?: WorldCase, hiddenLogs = false, controls: string[] = []) {
   const world = {
     name: 'MapleGroupWorld', path: 'world', component: 'ParentView', hidden: mode === 'hidden-group',
     meta: { title: '世界与副本', icon: 'international' },
@@ -45,6 +45,7 @@ async function fixture(page: Page, mode?: WorldCase, hiddenLogs = false) {
     name: 'Log', path: 'log', component: 'ParentView', hidden: true, meta: { title: '日志管理' },
     children: [{ name: 'Operlog', path: 'operlog', component: 'monitor/operlog/index', meta: { title: '操作日志' } }]
   }] } : system
+  hostPermissions.push(...controls)
   if (hiddenLogs) hostPermissions.push('monitor:operlog:list')
   if (mode) hostPermissions.push('maple:elemental:open')
   if (mode && mode !== 'open') hostPermissions.push('maple:elemental:edit')
@@ -81,6 +82,9 @@ async function fixture(page: Page, mode?: WorldCase, hiddenLogs = false) {
       name: 'example', id: 1, webadmin: 1, ...gameRoles
     })
     if (path === elementalApi) return result(elementalConfig)
+    if (path === game + '/server/v1/listeners') {
+      return result({ state: 'RUNNING', revision: 'v1', active: 4, total: 4 })
+    }
     if (path === game + '/server/v1/version') {
       await state.delayVersion
       if (state.outerExpiry) return send({ code: 401, msg: 'expired' })
@@ -281,3 +285,20 @@ test('locked logout remains locked until revocation completes', async ({ page })
   await expect(page).toHaveURL('/login')
   expect(await page.evaluate(() => sessionStorage.getItem('bd.ruoyi.session'))).toBeNull()
 })
+
+for (const stop of [false, true]) {
+  test('RuoYi workplace permission limits game root, stop=' + stop, async ({ page }) => {
+    const session = await fixture(page, undefined, false, stop ? ['maple:workplace:stop'] : [])
+    await page.goto('/login')
+    await login(page)
+    await connect(page)
+    const control = page.getByTestId('game-listeners')
+    await expect(control).toContainText(stop ? '游戏服启停' : '查看监听状态')
+    await control.click()
+    const panel = page.getByTestId('listener-control')
+    await expect(panel).toContainText('4 / 4')
+    await expect(panel.getByRole('button', { name: '停止游戏服', exact: true })).toHaveCount(stop ? 1 : 0)
+    await expect(panel.getByRole('button', { name: '启动游戏服', exact: true })).toHaveCount(0)
+    expect(session.matching(game + '/server/v1/listeners/stop')).toHaveLength(0)
+  })
+}
