@@ -14,6 +14,26 @@ mybatis-flex:
   datasource:
     mysql:
       type: com.alibaba.druid.pool.DruidDataSource
+      # MyBatis-Flex 按数据源逐项绑定 Druid。上限按单个游戏服进程计算，多实例须预留管理、迁移和其他进程的连接。
+      initial-size: 2
+      min-idle: 2
+      max-active: ${BD_DB_MAX_ACTIVE:24}
+      # 建连和借用等待以毫秒计。排队超阈值时快速失败，避免请求线程无限堆积。
+      connect-timeout: 3000
+      max-wait: ${BD_DB_MAX_WAIT_MS:3000}
+      max-wait-thread-count: 96
+      validation-query: SELECT 1
+      validation-query-timeout: 2  # 秒
+      test-on-borrow: false
+      test-on-return: false
+      test-while-idle: true
+      keep-alive: true
+      time-between-eviction-runs-millis: 60000
+      keep-alive-between-time-millis: 120000
+      min-evictable-idle-time-millis: 300000
+      max-evictable-idle-time-millis: 900000
+      # 长事务由业务负责提交或回滚，回收仅作用于空闲连接。
+      remove-abandoned: false
       driver-class-name: com.mysql.cj.jdbc.Driver
       url: jdbc:mysql://localhost:3306/beidou?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai
       username: root
