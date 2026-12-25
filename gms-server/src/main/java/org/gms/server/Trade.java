@@ -655,6 +655,12 @@ public class Trade {
             if (!pending(host, guest)) return;
             InviteResult invite = InviteCoordinator.answerInvite(InviteType.TRADE, c1.getId(), c2.getId(), true);
             if (invite.result != InviteResultType.ACCEPTED) return;
+            // 调度器可能返回 ACCEPTED 但原邀请人已离线，且邀请等待期内双方可移动或换图。
+            if (invite.from != c2 || !host.inTradingRange()) {
+                cancelTradeInternal(c1, TradeResult.UNSUCCESSFUL_ANOTHER_MAP.getValue(),
+                        TradeResult.UNSUCCESSFUL_ANOTHER_MAP.getValue());
+                return;
+            }
             var start = PacketCreator.getTradeStart(c1.getClient(), guest, (byte) 1);
             var joined = PacketCreator.getTradePartnerAdd(c1);
             guest.fullTrade = true;

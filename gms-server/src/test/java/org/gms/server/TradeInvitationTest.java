@@ -28,6 +28,7 @@ class TradeInvitationTest {
         Character chr = mock(Character.class);
         AtomicReference<Trade> trade = new AtomicReference<>();
         when(chr.getId()).thenReturn(id);
+        when(chr.isLoggedInWorld()).thenReturn(true);
         when(chr.getMap()).thenReturn(map);
         when(chr.getPosition()).thenReturn(new Point());
         when(map.getCharacterById(id)).thenReturn(chr);
@@ -57,6 +58,30 @@ class TradeInvitationTest {
             verify(client).releaseClient();
         } finally {
             body.release();
+        }
+    }
+
+    @Test
+    void acceptRechecksSenderSessionRangeAndTransitionBeforeSendingRoom() {
+        try (var packets = mockStatic(PacketCreator.class)) {
+            invite(guest.getId());
+            when(host.isLoggedInWorld()).thenReturn(false);
+            Trade.visitTrade(guest, host);
+            assertNull(guest.getTrade());
+            assertNull(host.getTrade());
+            when(host.isLoggedInWorld()).thenReturn(true);
+            invite(guest.getId());
+            when(guest.getPosition()).thenReturn(new Point(640, 0));
+            Trade.visitTrade(guest, host);
+            assertNull(guest.getTrade());
+            assertNull(host.getTrade());
+            when(guest.getPosition()).thenReturn(new Point());
+            invite(guest.getId());
+            when(guest.isChangingMaps()).thenReturn(true);
+            Trade.visitTrade(guest, host);
+            assertNull(guest.getTrade());
+            assertNull(host.getTrade());
+            packets.verify(() -> PacketCreator.getTradePartnerAdd(guest), never());
         }
     }
 

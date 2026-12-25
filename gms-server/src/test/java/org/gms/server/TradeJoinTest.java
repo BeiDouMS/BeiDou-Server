@@ -5,8 +5,11 @@ import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.net.packet.Packet;
 import org.gms.net.server.coordinator.world.InviteCoordinator;
+import org.gms.server.maps.MapleMap;
 import org.gms.util.PacketCreator;
 import org.junit.jupiter.api.Test;
+
+import java.awt.Point;
 
 import static org.gms.net.server.coordinator.world.InviteCoordinator.InviteType.TRADE;
 import static org.junit.jupiter.api.Assertions.*;
@@ -36,6 +39,13 @@ class TradeJoinTest {
         Character guest = mock(Character.class);
         Trade a = new Trade((byte) 0, host);
         Trade b = new Trade((byte) 1, guest);
+        MapleMap map = mock(MapleMap.class);
+        when(host.isLoggedInWorld()).thenReturn(true);
+        when(guest.isLoggedInWorld()).thenReturn(true);
+        when(host.getMap()).thenReturn(map);
+        when(guest.getMap()).thenReturn(map);
+        when(host.getPosition()).thenReturn(new Point());
+        when(guest.getPosition()).thenReturn(new Point());
         when(host.getId()).thenReturn(123456);
         when(guest.getId()).thenReturn(123457);
         when(host.getTrade()).thenReturn(a);
