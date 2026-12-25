@@ -49,6 +49,9 @@ public class MiniGame extends AbstractMapObject {
     private static final int SIZE = 15;
     private final int[] piece = new int[SIZE * SIZE];
     private int moves;
+    private final int[] history = new int[SIZE * SIZE];
+    private Character undoRequester;
+    private int undoCount;
     private final List<Integer> cards = new ArrayList<>();
     private final boolean[] matched = new boolean[30];
     private final String password;
@@ -238,12 +241,47 @@ public class MiniGame extends AbstractMapObject {
 
     public synchronized void skipTurn(Character actor) {
         if (!isOmok() || !canPlay(actor)) return;
+        rejectUndo();
         turn ^= 1;
         broadcast(turn == 1 ? PacketCreator.getMiniGameSkipOwner(this) : PacketCreator.getMiniGameSkipVisitor(this));
     }
 
+    // 北斗 0x6E41F9：允许退回本人上一手，至多连同对方刚走的一手一起撤销。
+    // 跳过不占落子记录，不能按 moves 的奇偶推算申请者。
+    public synchronized void requestUndo(Character actor) {
+        if (!isOmok() || !seated(actor) || !isMatchInProgress() || undoRequester != null || tieRequester != null) return;
+        int color = (actor == owner ? 0 : 1) == loser ? 1 : 2;
+        for (int count = 1; count <= 2 && count <= moves; count++) {
+            if (piece[history[moves - count]] != color) continue;
+            undoRequester = actor;
+            undoCount = count;
+            if (actor == owner) broadcastToVisitor(PacketCreator.getMiniGameRequestUndo());
+            else broadcastToOwner(PacketCreator.getMiniGameRequestUndo());
+            return;
+        }
+        actor.sendPacket(PacketCreator.getMiniGameUndo(0, turn));
+    }
+
+    public synchronized void answerUndo(Character actor, int answer) {
+        if (!seated(actor) || !isMatchInProgress() || undoRequester == null || undoRequester == actor) return;
+        if (answer == 0) {
+            rejectUndo();
+        } else if (answer == 1) {
+            for (int i = 0; i < undoCount; i++) piece[history[--moves]] = 0;
+            turn = undoRequester == owner ? 0 : 1;
+            undoRequester = null;
+            broadcast(PacketCreator.getMiniGameUndo(undoCount, turn));
+        }
+    }
+
+    private void rejectUndo() {
+        if (undoRequester == null) return;
+        undoRequester.sendPacket(PacketCreator.getMiniGameUndo(0, turn));
+        undoRequester = null;
+    }
+
     public synchronized void requestTie(Character actor) {
-        if (!seated(actor) || !isMatchInProgress() || tieRequester != null || isTieDenied(actor)) return;
+        if (!seated(actor) || !isMatchInProgress() || tieRequester != null || undoRequester != null || isTieDenied(actor)) return;
         tieRequester = actor;
         if (actor == owner) broadcastToVisitor(PacketCreator.getMiniGameRequestTie(this));
         else broadcastToOwner(PacketCreator.getMiniGameRequestTie(this));
@@ -263,6 +301,7 @@ public class MiniGame extends AbstractMapObject {
     private synchronized boolean minigameMatchFinish() {
         if (isMatchInProgress()) {
             inprogress = 0;
+            undoRequester = null;
             tieRequester = null;
             ready = false;
             firstslot = -1;
@@ -475,8 +514,9 @@ public class MiniGame extends AbstractMapObject {
         // 先手为黑子(1)，后手为白子(2)。只检查最后一手穿过的四条直线。
         if (!isOmok() || !canPlay(actor) || type != (turn == loser ? 1 : 2)
                 || !onBoard(x, y) || piece[y * SIZE + x] != 0) return;
+        rejectUndo();
         piece[y * SIZE + x] = type;
-        moves++;
+        history[moves++] = y * SIZE + x;
         broadcast(PacketCreator.getMiniGameMoveOmok(this, x, y, type));
         if (five(x, y, 1, 0, type) || five(x, y, 0, 1, type)
                 || five(x, y, 1, 1, type) || five(x, y, 1, -1, type)) {

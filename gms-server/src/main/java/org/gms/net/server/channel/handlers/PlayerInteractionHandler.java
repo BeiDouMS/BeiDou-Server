@@ -103,6 +103,8 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
         REQUEST_TIE(0x32),
         ANSWER_TIE(0x33),
         GIVE_UP(0x34),
+        REQUEST_UNDO(0x36),
+        ANSWER_UNDO(0x37),
         EXIT_AFTER_GAME(0x38),
         CANCEL_EXIT_AFTER_GAME(0x39),
         READY(0x3A),
@@ -434,6 +436,10 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                     game.requestTie(chr);
                 } else if (mode == Action.ANSWER_TIE.getCode() && p.available() == 1) {
                     game.answerTie(chr, p.readByte());
+                } else if (mode == Action.REQUEST_UNDO.getCode() && p.available() == 0) {
+                    game.requestUndo(chr);
+                } else if (mode == Action.ANSWER_UNDO.getCode() && p.available() == 1) {
+                    game.answerUndo(chr, p.readByte());
                 } else if (mode == Action.SKIP.getCode()) {
                     game.skipTurn(chr);
                 } else if (mode == Action.MOVE_OMOK.getCode() && p.available() == 9) {

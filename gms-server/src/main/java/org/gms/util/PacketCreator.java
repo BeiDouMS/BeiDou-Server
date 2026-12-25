@@ -5521,6 +5521,23 @@ public class PacketCreator {
         return p;
     }
 
+    public static Packet getMiniGameRequestUndo() {
+        OutPacket p = OutPacket.create(SendOpcode.PLAYER_INTERACTION);
+        p.writeByte(PlayerInteractionHandler.Action.REQUEST_UNDO.getCode());
+        return p;
+    }
+
+    public static Packet getMiniGameUndo(int count, int turn) {
+        OutPacket p = OutPacket.create(SendOpcode.PLAYER_INTERACTION);
+        p.writeByte(PlayerInteractionHandler.Action.ANSWER_UNDO.getCode());
+        p.writeBool(count > 0);
+        if (count > 0) {
+            p.writeByte(count);
+            p.writeByte(turn);
+        }
+        return p;
+    }
+
     public static Packet getMiniGameMoveOmok(MiniGame game, int move1, int move2, int move3) {
         OutPacket p = OutPacket.create(SendOpcode.PLAYER_INTERACTION);
         p.writeByte(PlayerInteractionHandler.Action.MOVE_OMOK.getCode());
