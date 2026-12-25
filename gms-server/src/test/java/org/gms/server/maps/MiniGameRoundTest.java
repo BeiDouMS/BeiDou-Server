@@ -25,6 +25,8 @@ class MiniGameRoundTest {
         Room(int pairs) {
             Client host = mock(Client.class);
             Client guest = mock(Client.class);
+            when(owner.isLoggedInWorld()).thenReturn(true);
+            when(visitor.isLoggedInWorld()).thenReturn(true);
             when(owner.getMap()).thenReturn(map);
             when(visitor.getMap()).thenReturn(map);
             when(owner.getClient()).thenReturn(host);
@@ -59,6 +61,29 @@ class MiniGameRoundTest {
 
         byte[] last() {
             return sent.getLast();
+        }
+    }
+
+    @Test
+    void staleMapReferenceOrDisconnectWhileJoiningCannotOccupyASeat() {
+        Room r = new Room(0);
+        r.game.removeVisitor(false, r.visitor);
+        when(r.owner.isLoggedInWorld()).thenReturn(false);
+        assertFalse(r.game.join(r.visitor));
+        when(r.owner.isLoggedInWorld()).thenReturn(true);
+        when(r.owner.isChangingMaps()).thenReturn(true);
+        assertFalse(r.game.join(r.visitor));
+        when(r.owner.isChangingMaps()).thenReturn(false);
+        when(r.visitor.isChangingMaps()).thenReturn(true);
+        assertFalse(r.game.join(r.visitor));
+        when(r.visitor.isChangingMaps()).thenReturn(false);
+        when(r.visitor.isLoggedInWorld()).thenReturn(true, false);
+        assertFalse(r.game.join(r.visitor));
+        assertNull(r.visitor.getMiniGame());
+        assertTrue(r.game.hasFreeSlot());
+        when(r.visitor.isLoggedInWorld()).thenReturn(true);
+        try (var ignored = mockStatic(PacketCreator.class)) {
+            assertTrue(r.game.join(r.visitor));
         }
     }
 

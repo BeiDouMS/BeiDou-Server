@@ -107,16 +107,27 @@ public class MiniGame extends AbstractMapObject {
         return owner == chr;
     }
 
+    private boolean present(Character player) {
+        // 断线、切图期间旧地图引用尚未清空。以登录/离场标记和切图完成回执共同判定。
+        return roomMap != null && player.isLoggedInWorld() && !player.isChangingMaps() && player.getMap() == roomMap;
+    }
+
     /** 争抢最后一个座位时，入座和两侧的入场通知必须是同一次操作。 */
     public synchronized boolean join(Character challenger) {
         if (!hasFreeSlot() || challenger == owner || challenger.getMiniGame() != null
                 || challenger.getPlayerShop() != null || challenger.getHiredMerchant() != null
                 || challenger.getTrade() != null || owner.getMiniGame() != this
-                || challenger.getMap() != roomMap || owner.getMap() != roomMap) {
+                || !present(challenger) || !present(owner)) {
             return false;
         }
         visitor = challenger;
         challenger.setMiniGame(this);
+        // 入座前后均检查，避免断开清理在写入引用之前已执行完毕。
+        if (!present(challenger) || !present(owner)) {
+            if (challenger.getMiniGame() == this) challenger.setMiniGame(null);
+            visitor = null;
+            return false;
+        }
         ready = false;
         if (lastvisitor != challenger.getId()) {
             ownerscore = visitorscore = ownerforfeits = visitorforfeits = 0;
