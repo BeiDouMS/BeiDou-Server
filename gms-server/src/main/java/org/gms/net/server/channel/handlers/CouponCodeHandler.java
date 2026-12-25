@@ -125,6 +125,7 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
             }
 
             try (Connection con = DatabaseConnection.getConnection()) {
+                final int codeid;
                 try (PreparedStatement ps = con.prepareStatement("SELECT * FROM nxcode WHERE code = ?")) {
                     ps.setString(1, code);
 
@@ -141,7 +142,7 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
                             return new Pair<>(-3, null);
                         }
 
-                        final int codeid = rs.getInt("id");
+                        codeid = rs.getInt("id");
 
                         ret = getNXCodeItems(chr, con, codeid);
                         if (ret == null) {
@@ -150,14 +151,29 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement("UPDATE nxcode SET retriever = ? WHERE code = ?")) {
+                int incomingCashItems = 0;
+                for (Pair<Integer, Pair<Integer, Integer>> pair : ret) {
+                    if (pair.getLeft() >= 5 && ItemInformationProvider.getInstance().isCash(pair.getRight().getLeft())) {
+                        incomingCashItems++;
+                    }
+                }
+                if (incomingCashItems > 0 && !chr.getCashShop().canAddToInventory(incomingCashItems)) {
+                    return new Pair<>(-6, null);
+                }
+
+                // Only the client that claims the checked row may issue its rewards.
+                try (PreparedStatement ps = con.prepareStatement(
+                        "UPDATE nxcode SET retriever = ? WHERE id = ? AND retriever IS NULL")) {
                     ps.setString(1, chr.getName());
-                    ps.setString(2, code);
-                    ps.executeUpdate();
+                    ps.setInt(2, codeid);
+                    if (ps.executeUpdate() != 1) {
+                        return new Pair<>(-2, null);
+                    }
                 }
             }
         } catch (SQLException ex) {
-            ex.printStackTrace();
+            log.error("Could not claim coupon", ex);
+            return new Pair<>(-5, null);
         }
 
         c.resetCsCoupon();
@@ -192,7 +208,11 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
             try {
                 Pair<Integer, List<Pair<Integer, Pair<Integer, Integer>>>> codeRes = getNXCodeResult(c.getPlayer(), code.toUpperCase());
                 int type = codeRes.getLeft();
-                if (type < 0) {
+                if (type == -6) {
+                    c.sendPacket(PacketCreator.serverNotice(1,
+                            "现金仓库已满，最多只能保留 " + c.getPlayer().getCashShop().getInventoryLimit() + " 个道具。"));
+                    c.enableCSActions();
+                } else if (type < 0) {
                     c.sendPacket(PacketCreator.showCashShopMessage((byte) parseCouponResult(type)));
                 } else {
                     List<Item> cashItems = new LinkedList<>();
@@ -202,19 +222,6 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
                     int nxPrepaid = 0;
                     int mesos = 0;
                     CashShop cs = c.getPlayer().getCashShop();
-                    int incomingCashItems = 0;
-                    for (Pair<Integer, Pair<Integer, Integer>> pair : codeRes.getRight()) {
-                        if (pair.getLeft() >= 5 && ItemInformationProvider.getInstance().isCash(pair.getRight().getLeft())) {
-                            incomingCashItems++;
-                        }
-                    }
-                    if (!cs.canAddToInventory(incomingCashItems)) {
-                        c.sendPacket(PacketCreator.serverNotice(1,
-                                "现金仓库已满，最多只能保留 " + cs.getInventoryLimit() + " 个道具。"));
-                        c.enableCSActions();
-                        return;
-                    }
-
                     for (Pair<Integer, Pair<Integer, Integer>> pair : codeRes.getRight()) {
                         type = pair.getLeft();
                         int quantity = pair.getRight().getRight();
