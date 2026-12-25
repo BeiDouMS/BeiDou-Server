@@ -22,7 +22,7 @@ final class AdminAssetAudit {
 
     static boolean applies(String pattern) {
         return pattern.startsWith("/management/v1/inventory/") || pattern.startsWith("/management/v1/giftbags/")
-                || pattern.startsWith("/management/v1/cdk/");
+                || pattern.startsWith("/management/v1/cdk/") || pattern.startsWith("/management/v1/artisan/");
     }
 
     static void begin(ManagementAccessMapper mapper, HttpServletRequest request,

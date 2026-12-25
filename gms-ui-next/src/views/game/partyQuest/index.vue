@@ -127,6 +127,9 @@
           <el-table-column prop="status" :label="t('status')" min-width="210" />
         </el-table>
       </el-tab-pane>
+      <el-tab-pane v-if="user.can('game:artisan:list')" name="artisan" :label="t('artisan')" lazy>
+        <ArtisanAdmin v-if="tab === 'artisan'" />
+      </el-tab-pane>
     </el-tabs>
 
     <el-dialog
@@ -171,12 +174,13 @@ import { Refresh, Search } from '@element-plus/icons-vue'
 import { getChains, getTargets, getVisits, setConfig } from './api'
 import type { Chain, Target, Visit, VisitFilter } from './api'
 import messages from './messages'
+import ArtisanAdmin from '../artisan/index.vue'
 
 defineOptions({ name: 'PartyQuest' })
 const { t } = useI18n({ useScope: 'local', messages })
 
 type Tab = 'chains' | 'visits' | 'targets'
-const tab = ref<Tab>('chains')
+const tab = ref<Tab | 'artisan'>('chains')
 const loading = reactive({ chains: false, visits: false, targets: false })
 const failed = reactive({ ...loading })
 const chains = ref<Chain[]>([])

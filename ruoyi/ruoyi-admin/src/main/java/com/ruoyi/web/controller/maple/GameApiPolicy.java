@@ -51,6 +51,9 @@ final class GameApiPolicy
             case "POST /command/v1/getCommandListFromDB" -> Menu.COMMANDS.allowed(permissions);
             case "GET /partyQuest/v1/getChains", "GET /partyQuest/v1/getTargetList",
                  "POST /partyQuest/v1/getVisits", "POST /partyQuest/v1/setConfig" -> Menu.QUESTS.allowed(permissions);
+            case "GET /management/v1/artisan/rules", "GET /management/v1/artisan/snapshot",
+                 "GET /management/v1/artisan/audit", "GET /management/v1/artisan/simulate",
+                 "POST /management/v1/artisan/retry" -> Menu.QUESTS.allowed(permissions);
             case "GET /management/v1/giftbags/list", "POST /management/v1/giftbags/create",
                  "POST /management/v1/giftbags/edit", "POST /management/v1/giftbags/toggle",
                  "POST /management/v1/giftbags/remove" -> Menu.GIFTS.allowed(permissions);

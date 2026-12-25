@@ -23,6 +23,7 @@ public record AdminPermissions(Set<String> roles, Set<String> permissions) {
         "game:cdk:export",
         "game:account:list", "game:account:add", "game:character:query", "game:player:list",
         "game:command:list", "game:quest:list", "game:quest:edit",
+        "game:artisan:list", "game:artisan:retry",
         "game:content:list", "game:content:edit", "game:content:publish",
         "game:product:list", "game:product:edit", "game:order:list",
         "game:order:receive", "game:order:review", "game:order:deliver",
@@ -68,6 +69,8 @@ public record AdminPermissions(Set<String> roles, Set<String> permissions) {
     private static Set<String> prerequisites(String key) {
         return switch (key) {
             case "game:character:query" -> Set.of("game:account:list");
+            case "game:artisan:list" -> Set.of("game:quest:list");
+            case "game:artisan:retry" -> Set.of("game:quest:list", "game:artisan:list");
             case "game:equipment:edit" -> Set.of("game:inventory:list");
             case "game:cdk:export" -> Set.of("game:cdk:list", "game:cdk:codes");
             default -> key.endsWith(":list") ? Set.of() : Set.of(key.substring(0, key.lastIndexOf(':')) + ":list");

@@ -21,6 +21,8 @@ const labels: Record<string, [string, string]> = {
   'game:command:list': ['查看 GM 指令', 'View GM commands'],
   'game:quest:list': ['查看副本和参与记录', 'View quests and visits'],
   'game:quest:edit': ['修改副本配置', 'Configure quests'],
+  'game:artisan:list': ['查询匠人街账本与规则', 'Read workshop ledgers and rules'],
+  'game:artisan:retry': ['重试匠人街待结算记录', 'Retry pending workshop settlements'],
   'game:content:list': ['查看文章', 'View articles'],
   'game:content:edit': ['编辑与删除文章', 'Edit and delete articles'],
   'game:content:publish': ['发布与下架文章', 'Publish and unpublish articles'],
@@ -43,6 +45,8 @@ export function permissionName(key: string, locale: string) {
 }
 export function prerequisites(key: string): string[] {
   if (key === 'game:character:query') return ['game:account:list']
+  if (key === 'game:artisan:list') return ['game:quest:list']
+  if (key === 'game:artisan:retry') return ['game:quest:list', 'game:artisan:list']
   if (key === 'game:equipment:edit') return ['game:inventory:list']
   if (key === 'game:cdk:export') return ['game:cdk:list', 'game:cdk:codes']
   return key.endsWith(':list') ? [] : [key.slice(0, key.lastIndexOf(':')) + ':list']

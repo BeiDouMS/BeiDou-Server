@@ -47,6 +47,9 @@ public class AdminPolicy implements WebMvcConfigurer, HandlerInterceptor, Respon
             case "GET /partyQuest/v1/getChains", "GET /partyQuest/v1/getTargetList",
                  "POST /partyQuest/v1/getVisits" -> "game:quest:list";
             case "POST /partyQuest/v1/setConfig" -> "game:quest:edit";
+            case "GET /management/v1/artisan/rules", "GET /management/v1/artisan/snapshot",
+                 "GET /management/v1/artisan/audit", "GET /management/v1/artisan/simulate" -> "game:artisan:list";
+            case "POST /management/v1/artisan/retry" -> "game:artisan:retry";
             case "GET /management/v1/content/list" -> "game:content:list";
             case "POST /management/v1/content/save", "POST /management/v1/content/delete" -> "game:content:edit";
             case "POST /management/v1/content/publish" -> "game:content:publish";
