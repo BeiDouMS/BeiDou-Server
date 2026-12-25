@@ -32,6 +32,7 @@
  */
 package org.gms.service;
 
+import org.gms.client.Character;
 import org.gms.client.inventory.VCoreSkillEntry;
 import org.gms.dao.VCoreDAO;
 import org.slf4j.Logger;
@@ -41,6 +42,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -527,5 +529,37 @@ public final class VCoreService {
         FRAGMENTS.remove(characterId);
         SLOT_EXTEND.remove(characterId);
         LOADED.remove(characterId);
+    }
+
+    public static final int SKILL_CORE_ID_BASE = 10000000;
+    public static final int ENCHANT_CORE_ID_BASE = 20000000;
+    public static final int SPECIAL_CORE_ID_BASE = 30000000;
+
+    public static int openGemstone(Character chr) {
+        if (chr == null || !loadOnce(chr.getId())) {
+            return CODE_INVALID_STATE;
+        }
+        int cid = chr.getId();
+        int type = switch (new Random().nextInt(3)) {
+            case 0 -> TYPE_SKILL;
+            case 1 -> TYPE_ENCHANT;
+            default -> TYPE_SPECIAL;
+        };
+        int base = switch (type) {
+            case TYPE_SKILL -> SKILL_CORE_ID_BASE;
+            case TYPE_ENCHANT -> ENCHANT_CORE_ID_BASE;
+            default -> SPECIAL_CORE_ID_BASE;
+        };
+        int vcoreId = base + 1;
+        int skill1 = 400011001;
+        // 宝石产出随机核心：直接授予成品核心，不扣碎片余额。
+        List<VCoreSkillEntry> list = new ArrayList<>(getCores(cid));
+        list.add(new VCoreSkillEntry(vcoreId, 1, 0, skill1, 0, 0, -1L, 1, -1, 0));
+        if (!VCoreDAO.saveAll(cid, list, getFragments(cid), getSlotExtend(cid))) {
+            return CODE_INVALID_STATE;
+        }
+        CACHE.put(cid, list);
+        log.info("[V核心] 核心宝石开启 cid={} vcoreId={} type={}", cid, vcoreId, type);
+        return CODE_OK;
     }
 }
