@@ -7,6 +7,14 @@
     "baseUrl": "./",
     "paths": {
       "@/*": ["src/*"],
+      "@maple/router": ["src/maple/router.ts"],
+      "vue": ["node_modules/vue"],
+      "vue-router": ["node_modules/vue-router"],
+      "pinia": ["node_modules/pinia"],
+      "vue-i18n": ["node_modules/vue-i18n"],
+      "element-plus": ["node_modules/element-plus"],
+      "@element-plus/icons-vue": ["node_modules/@element-plus/icons-vue"],
+      "axios": ["node_modules/axios"],
       "@maple/*": ["../../gms-ui-next/src/*"]
     },
 
