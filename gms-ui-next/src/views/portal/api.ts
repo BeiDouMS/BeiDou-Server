@@ -1,5 +1,6 @@
 import { router } from '@/router'
 import { i18n } from '@/locales'
+import { isOriginRejection } from '@/utils/origin'
 import { clearPlayerSession, playerSession, type PlayerSession } from './session'
 
 export type Account = { id: number, name: string, nick?: string }
@@ -67,7 +68,9 @@ export async function playerRequest<T>(path: string, { data, signal, anonymous =
       signal: controller.signal,
       body: data ? JSON.stringify({ requestId: uniqueKey(), data }) : undefined
     })
-    const result: ResponseBody<T> | null = await response.json().catch(() => null)
+    // Read a rejected response only once. The CORS filter returns plain text.
+    const rejection = response.status === 403 ? await response.text().catch(() => '') : undefined
+    const result: ResponseBody<T> | null = rejection === undefined ? await response.json().catch(() => null) : null
     if (token && playerSession()?.token !== token) {
       expireSession(token)
       throw new PlayerError('expired')
@@ -76,6 +79,7 @@ export async function playerRequest<T>(path: string, { data, signal, anonymous =
       if (token) expireSession(token)
       throw new PlayerError(token ? 'expired' : 'loginFailed')
     }
+    if (isOriginRejection(rejection)) throw new PlayerError('originRejected')
     if (response.status === 403 || result?.code === 403) throw new PlayerError('denied')
     if (!response.ok || result?.code !== 20000) {
       // The v1 exception handler also uses 40000 for unclassified runtime failures.

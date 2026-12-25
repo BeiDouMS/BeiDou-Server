@@ -2,6 +2,7 @@ import axios, { type AxiosRequestConfig } from 'axios'
 import { ElMessage } from 'element-plus'
 import { i18n, translate } from '@/locales'
 import { getToken, sessionRevision } from './auth'
+import { isOriginRejection } from './origin'
 
 const client = axios.create({
   baseURL: import.meta.env.VITE_API_BASE || (import.meta.env.DEV ? '/api' : '/'),
@@ -48,7 +49,9 @@ async function send<T>(method: string, url: string, data?: unknown, options?: Op
     assertSession()
     if (axios.isCancel(error)) throw error
     if (error.response?.status === 401) return unauthorized()
-    if (error.response?.status === 403) return fail(translate('forbidden'))
+    if (error.response?.status === 403) {
+      return fail(translate(isOriginRejection(error.response.data) ? 'originRejected' : 'forbidden'))
+    }
     return fail(error.response?.data?.message || translate(error.response ? 'failed' : 'network'))
   })
   assertSession()
