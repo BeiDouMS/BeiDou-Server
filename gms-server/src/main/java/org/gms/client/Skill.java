@@ -35,6 +35,11 @@ public class Skill {
     private int animationTime;
     private final int job;
     private boolean action;
+    private boolean notCooltimeReset;
+
+    public boolean isNotCooltimeReset() { return notCooltimeReset; }
+
+    void setNotCooltimeReset(boolean value) { notCooltimeReset = value; }
 
     public Skill(int id) {
         this.id = id;

@@ -27446,5 +27446,64 @@
             </imgdir>
             <int name="notResetDarkSight" value="1"/>
         </imgdir>
+        <imgdir name="400041095">
+            <imgdir name="action">
+                <string name="0" value="5thShadowServantExtend" />
+            </imgdir>
+            <imgdir name="info">
+                <int name="type" value="33" />
+                <string name="minionAttack" value="normal" />
+                <int name="showFromTheOrigin" value="1" />
+            </imgdir>
+            <imgdir name="common">
+                <string name="mpCon" value="800" />
+                <string name="x" value="25+x" />
+                <string name="time" value="30+d(x/2)" />
+                <int name="maxLevel" value="30" />
+                <string name="y" value="0" />
+                <string name="cooltime" value="60" />
+                <string name="u" value="1500" />
+                <string name="t" value="1.5" />
+                <vector name="lt" x="-450" y="-450" />
+                <vector name="rb" x="450" y="450" />
+                <string name="w" value="3" />
+            </imgdir>
+            <imgdir name="summon">
+                <imgdir name="summoned" />
+                <imgdir name="move" />
+                <imgdir name="stand" />
+                <imgdir name="attack1">
+                    <imgdir name="info">
+                        <imgdir name="range">
+                            <vector name="lt" x="-150" y="-100" />
+                            <vector name="rb" x="150" y="10" />
+                            <vector name="sp" x="-14" y="-29" />
+                            <int name="r" value="150" />
+                        </imgdir>
+                        <int name="type" value="1" />
+                        <int name="attackAfter" value="450" />
+                        <int name="mobCount" value="4" />
+                    </imgdir>
+                </imgdir>
+                <imgdir name="die" />
+            </imgdir>
+            <string name="elemAttr" value="d" />
+            <int name="notIncBuffDuration" value="1" />
+            <int name="notCooltimeReset" value="1" />
+            <int name="showSummonedBuffIcon" value="2" />
+            <int name="weapon" value="47" />
+            <imgdir name="effect" />
+            <imgdir name="special" />
+            <imgdir name="special0">
+                <int name="z" value="-1" />
+            </imgdir>
+            <imgdir name="number" />
+            <int name="footholdAffectedArea" value="1" />
+            <imgdir name="changeSkill">
+                <imgdir name="0">
+                    <int name="skill" value="500061004" />
+                </imgdir>
+            </imgdir>
+        </imgdir>
     </imgdir>
 </imgdir>

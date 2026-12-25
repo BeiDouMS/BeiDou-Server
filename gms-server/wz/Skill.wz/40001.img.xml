@@ -53873,5 +53873,175 @@ moon/hayato_5grade_skill_42
                 <int name="24" value="40011290"/>
             </imgdir>
         </imgdir>
+        <imgdir name="400011142">
+            <imgdir name="info">
+                <int name="type" value="11" />
+                <int name="areaAttack" value="1" />
+            </imgdir>
+            <imgdir name="info2">
+                <int name="ignoreCounter" value="1" />
+            </imgdir>
+            <imgdir name="req">
+                <int name="11001022" value="10" />
+            </imgdir>
+            <imgdir name="action">
+                <string name="0" value="5thCosmos" />
+                <string name="1" value="5thCosmos2" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="500" />
+                <string name="attackCount" value="5" />
+                <string name="mobCount" value="12" />
+                <string name="damage" value="550+22*x" />
+                <string name="subTime" value="450" />
+                <string name="time" value="15000" />
+                <string name="cooltime" value="60" />
+                <string name="w" value="420" />
+                <vector name="lt" x="-380" y="-340" />
+                <vector name="rb" x="380" y="80" />
+                <string name="u" value="15" />
+            </imgdir>
+            <imgdir name="effect" />
+            <imgdir name="special">
+                <imgdir name="0">
+                    <int name="repeat" value="18" />
+                </imgdir>
+                <imgdir name="1" />
+                <imgdir name="2">
+                    <int name="repeat" value="3" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="special2">
+                <imgdir name="0">
+                    <int name="repeat" value="18" />
+                </imgdir>
+                <imgdir name="1" />
+                <imgdir name="2">
+                    <int name="repeat" value="3" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="number" />
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="randomHitOrigin" value="25" />
+                    <int name="useZ" value="1" />
+                    <int name="z" value="1" />
+                </imgdir>
+                <imgdir name="1">
+                    <int name="randomHitOrigin" value="30" />
+                    <int name="useZ" value="1" />
+                    <int name="z" value="1" />
+                    <int name="soundIndex" value="2" />
+                </imgdir>
+            </imgdir>
+            <int name="notIncBuffDuration" value="1" />
+            <int name="weapon" value="40" />
+            <int name="weapon2" value="30" />
+            <int name="notCooltimeReset" value="1" />
+            <int name="vSkill" value="1" />
+            <int name="resetByUnionCharTag" value="1" />
+            <int name="bossClearOff" value="1" />
+            <int name="isSequenceOn" value="1" />
+        </imgdir>
+        <imgdir name="400011144">
+            <imgdir name="req">
+                <int name="21120003" value="30" />
+                <int name="21120064" value="1" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1000" />
+                <string name="time" value="u(x/6)" />
+                <string name="u" value="6" />
+                <string name="x" value="12" />
+                <string name="y" value="600+24*x" />
+                <string name="w" value="14" />
+                <string name="v" value="12" />
+                <string name="q" value="650+26*x" />
+                <string name="s" value="14" />
+                <string name="cooltime" value="30" />
+            </imgdir>
+            <imgdir name="additional_process">
+                <int name="0" value="22" />
+            </imgdir>
+            <int name="notRemoved" value="1" />
+            <int name="weapon" value="44" />
+            <int name="notIncBuffDuration" value="1" />
+            <int name="notCooltimeReset" value="1" />
+            <int name="vSkill" value="1" />
+            <int name="isBeneficial" value="1" />
+            <int name="processtype" value="-1" />
+        </imgdir>
+        <imgdir name="400011146">
+            <imgdir name="info">
+                <int name="type" value="33" />
+            </imgdir>
+            <imgdir name="info2">
+                <int name="ignoreCounter" value="1" />
+            </imgdir>
+            <imgdir name="req">
+                <int name="21120003" value="30" />
+                <int name="21120064" value="1" />
+            </imgdir>
+            <imgdir name="action">
+                <string name="0" value="5thAdrenalineRush2" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="650+26*x" />
+                <string name="mobCount" value="12" />
+                <string name="attackCount" value="14" />
+                <vector name="lt" x="-400" y="-450" />
+                <vector name="rb" x="400" y="70" />
+                <string name="updatableTime" value="8000" />
+                <string name="time" value="6" />
+                <string name="attackDelay" value="300" />
+                <string name="subTime" value="90" />
+                <string name="w" value="240" />
+                <string name="x" value="1000" />
+                <string name="y" value="u(x/6)" />
+                <string name="u" value="30" />
+            </imgdir>
+            <imgdir name="effect" />
+            <imgdir name="effect_ple">
+                <imgdir name="pre" />
+                <imgdir name="loop" />
+                <imgdir name="end" />
+            </imgdir>
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="randomHitOrigin" value="30" />
+                    <int name="useZ" value="1" />
+                    <int name="z" value="1" />
+                </imgdir>
+                <imgdir name="1">
+                    <int name="randomHitOrigin" value="30" />
+                    <int name="useZ" value="1" />
+                    <int name="z" value="1" />
+                </imgdir>
+                <imgdir name="2">
+                    <int name="randomHitOrigin" value="30" />
+                    <int name="useZ" value="1" />
+                    <int name="z" value="1" />
+                </imgdir>
+                <int name="randomHit" value="1" />
+            </imgdir>
+            <imgdir name="additional_process">
+                <int name="0" value="1" />
+                <int name="1" value="18" />
+                <int name="2" value="21" />
+                <int name="3" value="22" />
+                <int name="4" value="30" />
+                <int name="5" value="35" />
+                <int name="6" value="69" />
+            </imgdir>
+            <int name="notIncBuffDuration" value="1" />
+            <int name="notCooltimeReset" value="1" />
+            <int name="processtype" value="-1" />
+            <int name="weapon" value="44" />
+            <int name="preloadEff" value="1" />
+            <int name="invisible" value="1" />
+        </imgdir>
     </imgdir>
 </imgdir>

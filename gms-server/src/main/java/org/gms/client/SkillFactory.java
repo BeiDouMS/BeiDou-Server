@@ -185,6 +185,7 @@ public class SkillFactory {
 
     private static Skill loadFromData(int id, Data data) {
         Skill ret = new Skill(id);
+        ret.setNotCooltimeReset(DataTool.getIntConvert("notCooltimeReset", data, 0) != 0);
         boolean isBuff = false;
         int skillType = DataTool.getInt("skillType", data, -1);
         String elem = DataTool.getString("elemAttr", data, null);
@@ -449,7 +450,7 @@ public class SkillFactory {
             for (Data level : levelRoot) {
                 ret.addLevelEffect(StatEffect.loadSkillEffectFromData(level, id, isBuff));
             }
-        } else if (Skill.isVSkill(id) || id / 10000 == 9100) {
+        } else if (Skill.isVSkill(id) || id / 10000 == 9100 || id / 10000 == 8000 || id / 10000 == 8001) {
             // 2026-12-01：公会技能(9100段)同样无 level/ 子树，按 common/maxLevel 公式逐等级
             // 生成 effects，对齐 197 MapleStatEffectFactory.parseEval + MapleGuild.purchaseSkill
             // (server197 MapleGuild.java:1247)。9100.img.xml 已从 197 导入 wz/Skill.wz。
