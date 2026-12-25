@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@org.junit.jupiter.api.extension.ExtendWith(org.gms.support.OfflineGameContext.class)
 class InventoryTransferTest {
     private static Item stack(int n) {
         Item result = new Item(2000000, (short) 1, (short) n);
