@@ -1,17 +1,17 @@
 package org.gms.service;
 
-import lombok.AllArgsConstructor;
-import org.gms.util.DatabaseConnection;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.gms.dao.mapper.PartyQuestMapper;
+import org.gms.dao.mapper.PartyQuestMapper.ChainConfig;
+import org.gms.manager.ServerManager;
 import org.springframework.stereotype.Service;
-
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
+import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * 组队副本(PQ)链路管理服务（2026-12-08 重构）。
@@ -21,7 +21,10 @@ import java.util.Map;
  * 数据来源：链路常量由 tools/gen_pq_chain_dict.py 从 event 脚本只读提取；奖励道具由奖励NPC的 gainItem 提取，只读展示不改玩法。
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class PartyQuestService {
+    private final PartyQuestMapper mapper;
 
     /** 链路信息：标识/中文名/入口地图/时限分/boss mobId串/奖励NPC/奖励道具id串/阶段地图id数组。 */
     public record ChainInfo(String key, String nameZh, int entryMap, int timeMin,
@@ -44,7 +47,12 @@ public class PartyQuestService {
         new ChainInfo("ZakumPQ", "扎昆PQ", 280010000, 30, "", "2030008", "4000082,4001017,4031061,4031062", new int[]{280010000,280010010,280010011,280010020,280010030,280010031,280010040,280010041,280010050,280010060,280010070,280010071,280010080,280010081,280010090,280010091,280010100,280010101,280010110,280010120,280010130,280010140,280010150,280011000,280011001,280011002,280011003,280011004,280011005,280011006})
     );
 
+    private static final List<String> CHAIN_KEYS = CHAINS.stream().map(ChainInfo::key).toList();
+
     public List<Map<String, Object>> getChains() {
+        // 缺少单条配置沿用默认值。数据库失败必须返回错误，不能显示成所有副本都已启用。
+        Map<String, ChainConfig> configs = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (ChainConfig config : mapper.configs(CHAIN_KEYS)) configs.put(config.chainKey(), config);
         List<Map<String, Object>> out = new ArrayList<>();
         for (ChainInfo c : CHAINS) {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -58,10 +66,10 @@ public class PartyQuestService {
             m.put("timeLimitMin", c.timeMin());
             m.put("rewardNpc", c.rewardNpc());
             m.put("rewardItems", itemList(c.rewardItems()));
-            // 合并 pq_chain 表的每日次数/开关（缺配置默认0=不限、enabled=1）
-            int[] cfg = configOf(c.key());
-            m.put("dailyLimit", cfg[0]);
-            m.put("enabled", cfg[1] == 1);
+            ChainConfig cfg = configs.get(c.key());
+            m.put("dailyLimit", cfg == null ? 0 : cfg.dailyLimit());
+            m.put("enabled", cfg == null || cfg.enabled());
+            m.put("remark", cfg == null || cfg.remark() == null ? "" : cfg.remark());
             out.add(m);
         }
         return out;
@@ -78,75 +86,39 @@ public class PartyQuestService {
         return out;
     }
 
-    private int[] configOf(String chainKey) {
-        int[] def = new int[]{0, 1};
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("select daily_limit, enabled from pq_chain where chain_key=?")) {
-            ps.setString(1, chainKey);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) { def[0] = rs.getInt(1); def[1] = rs.getInt(2); }
-            }
-        } catch (SQLException e) { /* 配置表缺失时默认 */ }
-        return def;
-    }
-
+    @Transactional
     public boolean setConfig(String chainKey, int dailyLimit, boolean enabled, String operator, String remark) {
-        if (chainKey == null || dailyLimit < 0) return false;
-        String sql = "insert into pq_chain (chain_key, name_zh, daily_limit, enabled, remark) values (?,?,?,?,?) "
-                + "on duplicate key update daily_limit=values(daily_limit), enabled=values(enabled), remark=values(remark)";
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-            String name = CHAINS.stream().filter(c -> c.key().equals(chainKey)).map(ChainInfo::nameZh).findFirst().orElse(chainKey);
-            ps.setString(1, chainKey); ps.setString(2, name); ps.setInt(3, dailyLimit);
-            ps.setInt(4, enabled ? 1 : 0); ps.setString(5, remark); ps.executeUpdate();
-        } catch (SQLException e) { throw new RuntimeException("pq chain config save failed", e); }
-        logOp(operator, "SET_CHAIN_CONFIG", chainKey, "limit=" + dailyLimit + ", enabled=" + enabled);
+        if (dailyLimit < 0 || dailyLimit > 99 || (remark != null && remark.codePointCount(0, remark.length()) > 256)) {
+            return false;
+        }
+        ChainInfo chain = CHAINS.stream().filter(c -> c.key().equals(chainKey)).findFirst().orElse(null);
+        if (chain == null) return false;
+        // MySQL 对相同值的重复提交可能返回 0，执行成功仍需记录本次操作。
+        mapper.save(chain.key(), chain.nameZh(), dailyLimit, enabled, remark == null ? "" : remark);
+        if (mapper.logConfig(operator == null ? "system" : operator, chain.key(),
+                "limit=" + dailyLimit + ", enabled=" + enabled) != 1) {
+            throw new IllegalStateException("Missing party quest audit event");
+        }
         return true;
     }
 
-    /** 写链路级进入/完成审计（静态入口，供 Expedition/遗留 PQ 代码调用）。 */
+    /** 兼容游戏端静态入口。审计故障不能打断副本流程，不输出角色名或事件详情。 */
     public static void logVisit(int worldId, int channelId, String chainKey, int cid, String name,
                                 String eventType, long durationMs, String detail) {
-        String sql = "insert into pq_visit_log (world_id, channel_id, pq_type, character_id, character_name, "
-                + "event_type, duration_ms, detail, event_at) values (?,?,?,?,?,?,?,?,now())";
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setInt(1, worldId); ps.setInt(2, channelId); ps.setString(3, chainKey);
-            ps.setInt(4, cid); ps.setString(5, name); ps.setString(6, eventType);
-            ps.setLong(7, durationMs); ps.setString(8, detail == null ? "" : detail);
-            ps.executeUpdate();
-        } catch (SQLException e) { /* 审计非关键路径 */ }
+        var context = ServerManager.getApplicationContext();
+        if (context == null) return;
+        try {
+            context.getBean(PartyQuestMapper.class).addVisit(worldId, channelId, chainKey, cid, name,
+                    eventType, durationMs, detail == null ? "" : detail);
+        } catch (RuntimeException error) {
+            log.warn("Party quest visit audit failed: {}", error.getClass().getName());
+        }
     }
 
     public List<Map<String, Object>> queryVisits(String chainKey, Integer cid, String name, String eventType,
-                                                  String from, String to, int offset, int limit) {
-        StringBuilder where = new StringBuilder(" where 1=1 ");
-        List<Object> args = new ArrayList<>();
-        if (chainKey != null && !chainKey.isEmpty()) { where.append(" and pq_type=? "); args.add(chainKey); }
-        if (cid != null && cid > 0) { where.append(" and character_id=? "); args.add(cid); }
-        if (name != null && !name.isEmpty()) { where.append(" and character_name like ? "); args.add("%" + name + "%"); }
-        if (eventType != null && !eventType.isEmpty()) { where.append(" and event_type=? "); args.add(eventType); }
-        if (from != null && !from.isEmpty()) { where.append(" and event_at>=? "); args.add(from); }
-        if (to != null && !to.isEmpty()) { where.append(" and event_at<=? "); args.add(to); }
-        String sql = "select * from pq_visit_log " + where + " order by event_at desc limit ?,?";
-        args.add(offset); args.add(limit);
-        List<Map<String, Object>> out = new ArrayList<>();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-            for (int i = 0; i < args.size(); i++) ps.setObject(i + 1, args.get(i));
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Map<String, Object> m = new LinkedHashMap<>();
-                    m.put("id", rs.getLong("id")); m.put("worldId", rs.getInt("world_id"));
-                    m.put("channelId", rs.getInt("channel_id")); m.put("chainKey", rs.getString("pq_type"));
-                    m.put("characterId", rs.getInt("character_id")); m.put("characterName", rs.getString("character_name"));
-                    m.put("eventType", rs.getString("event_type")); m.put("durationMs", rs.getLong("duration_ms"));
-                    m.put("detail", rs.getString("detail")); m.put("eventAt", rs.getTimestamp("event_at"));
-                    out.add(m);
-                }
-            }
-        } catch (SQLException e) { throw new RuntimeException("pq visit query failed", e); }
-        return out;
+                                                 String from, String to, int offset, int limit) {
+        return mapper.visits(chainKey, cid, name, eventType, from, to,
+                Math.max(0, offset), Math.clamp(limit, 1, 100));
     }
 
     public List<Map<String, Object>> getTargetList() {
@@ -167,12 +139,4 @@ public class PartyQuestService {
         return out;
     }
 
-    private void logOp(String operator, String opType, String chainKey, String detail) {
-        String sql = "insert into expedition_boss_op_log (operator, op_type, expedition_type, target_cid, detail, op_at) values (?,?,?,null,?,now())";
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setString(1, operator == null ? "system" : operator); ps.setString(2, "PQ_" + opType);
-            ps.setString(3, chainKey == null ? "" : chainKey); ps.setString(4, detail); ps.executeUpdate();
-        } catch (SQLException e) { /* 审计非关键 */ }
-    }
 }
