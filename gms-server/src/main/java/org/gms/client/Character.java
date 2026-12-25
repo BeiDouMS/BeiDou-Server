@@ -7458,8 +7458,18 @@ public class Character extends AbstractCharacterObject {
 
     public void reloadQuestExpirations() {
         for (QuestStatus mqs : getStartedQuests()) {
-            if (mqs.getExpirationTime() > 0) {
-                questTimeLimit2(mqs.getQuest(), mqs.getExpirationTime());
+            long expires = mqs.getExpirationTime();
+            if (expires <= 0) {
+                continue;
+            }
+
+            Quest quest = mqs.getQuest();
+            questTimeLimit2(quest, expires);
+            // Only timeLimit has a visible countdown on initial acceptance.
+            // Keep the saved deadline and the server-only timeLimit2 behaviour.
+            long remaining = expires - System.currentTimeMillis();
+            if (remaining > 0 && quest.getTimeLimit() > 0) {
+                sendPacket(PacketCreator.addQuestTimeLimit(quest.getId(), (int) Math.min(remaining, Integer.MAX_VALUE)));
             }
         }
     }
