@@ -103,18 +103,16 @@ public class PartySearchCoordinator {
     }
 
     public static boolean isInVicinity(int callerMapid, int calleeMapid) {
-        Set<Integer> vicinityMapids = mapNeighbors.get(calleeMapid);
-
+        if (callerMapid == calleeMapid) {
+            return true;
+        }
+        Set<Integer> vicinityMapids = mapNeighbors.get(callerMapid);
         if (vicinityMapids != null) {
             return vicinityMapids.contains(calleeMapid);
-        } else {
-            int callerRange = callerMapid / 10000000;
-            if (callerRange >= 90) {
-                return callerRange == (calleeMapid / 1000000);
-            } else {
-                return callerRange == (calleeMapid / 10000000);
-            }
         }
+        // Special areas (9xx) use the narrower map prefix on both sides.
+        int divisor = callerMapid >= 900_000_000 ? 1_000_000 : 10_000_000;
+        return callerMapid / divisor == calleeMapid / divisor;
     }
 
     private static Map<Integer, Job> instantiateJobTable() {
