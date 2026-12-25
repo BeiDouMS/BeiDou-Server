@@ -23,7 +23,7 @@ public class I18nConfig {
     @Bean
     public MessageSource logSource() {
         ResourceBundleMessageSource messageSource = new ResourceBundleMessageSource();
-        messageSource.setBasenames("i18n/log", "i18n/adminweb");
+        messageSource.setBasenames("i18n/log", "i18n/commerce", "i18n/adminweb");
         messageSource.setDefaultEncoding("UTF-8");
         return messageSource;
     }
@@ -31,7 +31,7 @@ public class I18nConfig {
     @Bean
     public MessageSource exceptionSource() {
         ResourceBundleMessageSource messageSource = new ResourceBundleMessageSource();
-        messageSource.setBasenames("i18n/exception", "i18n/adminweb");
+        messageSource.setBasenames("i18n/exception", "i18n/commerce", "i18n/adminweb");
         messageSource.setDefaultEncoding("UTF-8");
         return messageSource;
     }

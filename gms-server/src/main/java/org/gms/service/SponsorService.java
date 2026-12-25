@@ -17,6 +17,7 @@ import org.gms.dao.entity.SponsorRewardDO;
 import org.gms.dao.entity.SponsorSkillGrantDO;
 import org.gms.dao.entity.SponsorSkillOptionDO;
 import org.gms.dao.mapper.CharacterSponsorMapper;
+import org.gms.dao.mapper.CommerceGameMapper;
 import org.gms.dao.mapper.SponsorClaimMapper;
 import org.gms.dao.mapper.SponsorConfigMapper;
 import org.gms.dao.mapper.SponsorRewardMapper;
@@ -31,6 +32,7 @@ import org.gms.model.pojo.SponsorSkillOptionView;
 import org.gms.net.server.Server;
 import org.gms.server.CashShop;
 import org.gms.server.ItemInformationProvider;
+import org.gms.util.I18nUtil;
 import org.gms.util.PacketCreator;
 import org.gms.util.SponsorEquipStatUtil;
 import org.springframework.stereotype.Service;
@@ -66,6 +68,7 @@ public class SponsorService {
     private static final int[] PREFERRED_KEYS = {42, 86, 88, 35, 36, 37, 38, 39, 40, 41, 43, 44, 45};
 
     private final CharacterSponsorMapper sponsorMapper;
+    private final CommerceGameMapper commerceGameMapper;
     private final SponsorConfigMapper configMapper;
     private final SponsorRewardMapper rewardMapper;
     private final SponsorClaimMapper claimMapper;
@@ -81,16 +84,19 @@ public class SponsorService {
         if (row != null) {
             return row;
         }
-        Date now = new Date();
-        row = CharacterSponsorDO.builder()
-                .characterId(characterId)
-                .totalSponsor(0)
-                .spendableSponsor(0)
-                .createTime(now)
-                .updateTime(now)
-                .build();
-        sponsorMapper.insert(row);
-        return row;
+        return lockWallet(characterId);
+    }
+
+    /** 首次写入并发时同样按角色序列化，锁持有到最外层业务事务结束。 */
+    private CharacterSponsorDO lockWallet(int characterId) {
+        commerceGameMapper.ensureSponsor(characterId);
+        return commerceGameMapper.lockSponsor(characterId);
+    }
+
+    private void saveWallet(CharacterSponsorDO row) {
+        if (sponsorMapper.update(row) != 1) {
+            throw new IllegalStateException(I18nUtil.getExceptionMessage("commerce.failed"));
+        }
     }
 
     /** 供赞助中心脚本：getRecordByPlayerId → getTotalSponsor / getSpendableSponsor */
@@ -117,7 +123,7 @@ public class SponsorService {
         if (amount <= 0) {
             throw new IllegalArgumentException("充值金额必须大于0");
         }
-        CharacterSponsorDO row = getOrCreate(characterId);
+        CharacterSponsorDO row = lockWallet(characterId);
         long total = (long) safeInt(row.getTotalSponsor()) + amount;
         long spendable = (long) safeInt(row.getSpendableSponsor()) + amount;
         if (total > Integer.MAX_VALUE || spendable > Integer.MAX_VALUE) {
@@ -126,7 +132,7 @@ public class SponsorService {
         row.setTotalSponsor((int) total);
         row.setSpendableSponsor((int) spendable);
         row.setUpdateTime(new Date());
-        sponsorMapper.update(row);
+        saveWallet(row);
         log.info("角色 {} 赞助充值 +{}，总赞助={}，可消费={}", characterId, amount, total, spendable);
         return row;
     }
@@ -139,14 +145,14 @@ public class SponsorService {
         if (amount <= 0) {
             throw new IllegalArgumentException("增加金额必须大于0");
         }
-        CharacterSponsorDO row = getOrCreate(characterId);
+        CharacterSponsorDO row = lockWallet(characterId);
         long spendable = (long) safeInt(row.getSpendableSponsor()) + amount;
         if (spendable > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("可消费赞助溢出");
         }
         row.setSpendableSponsor((int) spendable);
         row.setUpdateTime(new Date());
-        sponsorMapper.update(row);
+        saveWallet(row);
         return row;
     }
 
@@ -158,14 +164,14 @@ public class SponsorService {
         if (amount <= 0) {
             throw new IllegalArgumentException("扣减金额必须大于0");
         }
-        CharacterSponsorDO row = getOrCreate(characterId);
+        CharacterSponsorDO row = lockWallet(characterId);
         int bal = safeInt(row.getSpendableSponsor());
         if (bal < amount) {
             throw new IllegalArgumentException("赞助不足，需要 " + amount + "，当前 " + bal);
         }
         row.setSpendableSponsor(bal - amount);
         row.setUpdateTime(new Date());
-        sponsorMapper.update(row);
+        saveWallet(row);
         log.info("角色 {} 消费赞助 -{}，剩余可消费={}", characterId, amount, bal - amount);
     }
 
