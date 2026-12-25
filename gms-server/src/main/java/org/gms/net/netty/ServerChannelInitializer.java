@@ -41,6 +41,10 @@ public abstract class ServerChannelInitializer extends ChannelInitializer<Socket
     /** 连接限流可能触发封禁写库，登录名额检查也需等待其他会话。准入统一交由本连接消费者完成。 */
     abstract Client admit(String remoteAddress);
 
+    ChannelSessions sessions() {
+        return null;
+    }
+
     @Override
     public final void initChannel(SocketChannel socketChannel) {
         socketChannel.config().setAutoRead(false);
@@ -50,7 +54,7 @@ public abstract class ServerChannelInitializer extends ChannelInitializer<Socket
                     Client client = (Client) target;
                     initPipeline(socketChannel, client);
                     client.bindTransport(context, ingress);
-                }));
+                }).trackedBy(sessions()));
     }
 
     private void initPipeline(SocketChannel socketChannel, Client client) {

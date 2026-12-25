@@ -49,6 +49,8 @@ public final class ChannelIngress extends ChannelInboundHandlerAdapter {
     private final CompletableFuture<Boolean> installed = new CompletableFuture<>();
     private final ArrayDeque<Entry> pending = new ArrayDeque<>();
     private ScheduledFuture<?> watchdog;
+    private volatile Thread consumer;
+    private ChannelSessions sessions;
     private volatile long started;
     private int queued, bytes, peakPackets, peakBytes;
     private long accepted, processed, rejected, pauses, maxWaitNanos;
@@ -77,6 +79,21 @@ public final class ChannelIngress extends ChannelInboundHandlerAdapter {
         this.stallNanos = stallNanos;
     }
 
+    /** 只允许在加入 Netty 管道之前绑定该频道。 */
+    ChannelIngress trackedBy(ChannelSessions sessions) {
+        if (active) throw new IllegalStateException();
+        this.sessions = sessions;
+        return this;
+    }
+
+    boolean isConsumer() {
+        return Thread.currentThread() == consumer;
+    }
+
+    public boolean shuttingDown() {
+        return sessions != null && sessions.closing();
+    }
+
     @Override public void handlerAdded(ChannelHandlerContext ctx) {
         // 独立压测或嵌入式通道可能已经触发 active，后加的业务入口也必须启动。
         if (installer == null && ctx.channel().isRegistered() && ctx.channel().isActive()) channelActive(ctx);
@@ -86,6 +103,10 @@ public final class ChannelIngress extends ChannelInboundHandlerAdapter {
         if (active) return;
         active = true;
         started = System.nanoTime();
+        if (sessions != null && !sessions.register(this, ctx.channel())) {
+            unavailable(ctx);
+            return;
+        }
         if (!SESSIONS.tryAcquire()) {
             unavailable(ctx);
             return;
@@ -95,7 +116,7 @@ public final class ChannelIngress extends ChannelInboundHandlerAdapter {
                 long since = started;
                 if (since != 0 && System.nanoTime() - since >= stallNanos) reject(ctx);
             }, stallNanos, stallNanos, TimeUnit.NANOSECONDS);
-            var consumer = Thread.ofVirtual().name("083-ingress-" + ctx.channel().id().asShortText())
+            consumer = Thread.ofVirtual().name("083-ingress-" + ctx.channel().id().asShortText())
                     .inheritInheritableThreadLocals(false).unstarted(() -> consume(ctx));
             // 不带入其他会话的线程变量，保留 Spring Boot 可执行 JAR 的应用类加载器。
             consumer.setContextClassLoader(Thread.currentThread().getContextClassLoader());
@@ -108,6 +129,7 @@ public final class ChannelIngress extends ChannelInboundHandlerAdapter {
     }
 
     private void unavailable(ChannelHandlerContext ctx) {
+        if (sessions != null) sessions.finished(this);
         synchronized (this) {
             stopped = true;
         }
@@ -117,6 +139,7 @@ public final class ChannelIngress extends ChannelInboundHandlerAdapter {
     private void consume(ChannelHandlerContext ctx) {
         ChannelInboundHandlerAdapter target = null;
         try {
+            if (installer != null && (installed.isDone() || shuttingDown())) return;
             target = admission.get();
             if (target == null || !install(ctx, target)) {
                 ctx.channel().close();
@@ -163,6 +186,8 @@ public final class ChannelIngress extends ChannelInboundHandlerAdapter {
                     stopped = true;
                 }
                 SESSIONS.release();
+                consumer = null;
+                if (sessions != null) sessions.finished(this);
             }
         }
     }

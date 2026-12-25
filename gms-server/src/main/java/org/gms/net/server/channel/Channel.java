@@ -70,6 +70,7 @@ import java.util.Map.Entry;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -101,7 +102,8 @@ public final class Channel {
     private final List<ExpeditionType> expedType = new ArrayList<>();
     private final Set<MapleMap> ownedMaps = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private Event event;
-    private boolean finishedShutdown = false;
+    private final AtomicBoolean shutdownInProgress = new AtomicBoolean();
+    private volatile boolean finishedShutdown = false;
     private final Set<Integer> usedMC = new HashSet<>();
 
     private int usedDojo = 0;
@@ -186,33 +188,39 @@ public final class Channel {
         eventSM = new EventScriptManager(this, getEvents());
     }
 
-    public synchronized void shutdown() {
+    public void shutdown() {
+        if (finishedShutdown) return;
+        if (!shutdownInProgress.compareAndSet(false, true)) throw new IllegalStateException();
         try {
-            if (finishedShutdown) {
-                return;
-            }
-
+            if (finishedShutdown) return;
             log.info(I18nUtil.getLogMessage("Channel.shutdown.info1"), world, channel);
+            // 频道监视器可能仍被在途业务使用。先在锁外等所有连接（含已移出玩家表的存档）结束。
+            if (channelServer != null) channelServer.closeSessionsAndAwait();
+            synchronized (this) {
+                closeAllMerchants();
+                disconnectAwayPlayers();
+                players.disconnectAll();
 
-            closeAllMerchants();
-            disconnectAwayPlayers();
-            players.disconnectAll();
+                eventSM.dispose();
+                eventSM = null;
 
-            eventSM.dispose();
-            eventSM = null;
+                mapManager.dispose();
+                mapManager = null;
 
-            mapManager.dispose();
-            mapManager = null;
+                closeChannelSchedules();
+                players = null;
 
-            closeChannelSchedules();
-            players = null;
+                channelServer.stop();
 
-            channelServer.stop();
-
-            finishedShutdown = true;
+                finishedShutdown = true;
+            }
             log.info(I18nUtil.getLogMessage("Channel.shutdown.info2"), world, channel);
         } catch (Exception e) {
-            log.info(I18nUtil.getLogMessage("Channel.shutdown.error1"), world, channel, e.getMessage(), e);
+            log.error(I18nUtil.getLogMessage("Channel.shutdown.error1"), world, channel, e);
+            // 向 World/Server 传递未完成状态，防止继续销毁或一直轮询 finishedShutdown。
+            throw new IllegalStateException(e);
+        } finally {
+            shutdownInProgress.set(false);
         }
     }
 

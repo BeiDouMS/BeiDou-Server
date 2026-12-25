@@ -193,6 +193,74 @@ class ChannelIngressTest {
         }
     }
 
+    @Test void channelShutdownWaitsForActiveSqlAndOfflineSaveAndCanBeRetried() throws Exception {
+        try (var net = new Network()) {
+            var sessions = new ChannelSessions();
+            var processing = new BlockedSql();
+            var saving = new BlockedSql();
+            var calls = new AtomicInteger();
+            var worker = new ChannelInboundHandlerAdapter() {
+                @Override public void channelRead(ChannelHandlerContext ctx, Object message) throws Exception {
+                    calls.incrementAndGet();
+                    processing.statement.execute();
+                }
+
+                @Override public void channelInactive(ChannelHandlerContext ctx) throws Exception {
+                    saving.statement.execute(); // 模拟已经移出 PlayerStorage 后的离线存档
+                }
+            };
+            var input = new ChannelIngress(worker).trackedBy(sessions);
+            var channel = net.open(input);
+            try {
+                fill(channel, 2, 4, processing);
+                assertThrows(IllegalStateException.class, () -> sessions.closeAndAwait(100, TimeUnit.MILLISECONDS));
+                assertTrue(sessions.closing());
+                assertFalse(input.stats().stopped());
+                var late = new ChannelIngress(() -> new Recorder(null),
+                        (ctx, target, ignored) -> calls.incrementAndGet()).trackedBy(sessions);
+                var denied = net.open(late, false);
+                assertTrue(denied.closeFuture().await(3, TimeUnit.SECONDS));
+                processing.release();
+                saving.awaitStart();
+                assertThrows(IllegalStateException.class, () -> sessions.closeAndAwait(100, TimeUnit.MILLISECONDS));
+                assertFalse(input.stats().stopped());
+            } finally {
+                processing.release();
+                saving.release();
+            }
+            sessions.closeAndAwait(3, TimeUnit.SECONDS);
+            sessions.closeAndAwait(1, TimeUnit.SECONDS);
+            assertTrue(input.stats().stopped());
+            assertEquals(1, calls.get());
+            assertEquals(0, input.stats().queued());
+            verify(saving.statement, times(1)).execute();
+        }
+    }
+
+    @Test void channelShutdownRejectsWaitingForItsOwnConsumerOrEventLoop() throws Exception {
+        try (var net = new Network()) {
+            var sessions = new ChannelSessions();
+            var denied = new AtomicInteger();
+            Runnable check = () -> {
+                assertThrows(IllegalStateException.class, () -> sessions.closeAndAwait(1, TimeUnit.SECONDS));
+                if (!sessions.closing()) denied.incrementAndGet();
+            };
+            var worker = new ChannelInboundHandlerAdapter() {
+                @Override public void channelRead(ChannelHandlerContext ctx, Object message) {
+                    check.run();
+                }
+            };
+            var input = new ChannelIngress(worker).trackedBy(sessions);
+            var channel = net.open(input);
+            onLoop(channel, check);
+            fire(channel, new Frame(7, 4));
+            await(() -> input.stats().processed() == 1);
+            assertEquals(2, denied.get());
+            sessions.closeAndAwait(3, TimeUnit.SECONDS);
+            assertTrue(input.stats().stopped());
+        }
+    }
+
     @Test void admissionTimeoutCannotInstallAStaleSession() throws Exception {
         try (var net = new Network()) {
             var recorder = new Recorder(null);

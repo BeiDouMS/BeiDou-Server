@@ -120,6 +120,7 @@ public class Client extends ChannelInboundHandlerAdapter {
 
     private volatile io.netty.channel.Channel ioChannel;
     private volatile ChannelIngress ingress;
+    private final ReentrantLock exitLock = new ReentrantLock();
     private Character player;
     private int channel = 1;
     private int accId = -4;
@@ -304,6 +305,16 @@ public class Client extends ChannelInboundHandlerAdapter {
     }
 
     private void closeMapleSession() {
+        // 若管理员正在同步强退，此回调必须等其离线存档结束，频道才可释放地图。
+        exitLock.lock();
+        try {
+            finishMapleSession();
+        } finally {
+            exitLock.unlock();
+        }
+    }
+
+    private void finishMapleSession() {
         switch (type) {
             case LOGIN -> SessionCoordinator.getInstance().closeLoginSession(this);
             case CHANNEL -> SessionCoordinator.getInstance().closeSession(this, null);
@@ -312,11 +323,12 @@ public class Client extends ChannelInboundHandlerAdapter {
         try {
             // client freeze issues on session transition states found thanks to yolinlin, Omo Oppa, Nozphex
             var request = requestedDisconnect;
+            boolean shutdown = ingress != null && ingress.shuttingDown();
             if ((!inTransition || request != null) && ioChannel != null) {
                 // 正式入口已在独立消费者中，离线存档也占用本会话名额直到完成。
                 if (ingress != null) {
                     if (canDisconnect()) {
-                        disconnectInternal(request != null && request.shutdown(), request != null && request.cashshop());
+                        disconnectInternal(shutdown || request != null && request.shutdown(), request != null && request.cashshop());
                     }
                 } else {
                     disconnect(false, false);
@@ -890,12 +902,17 @@ public class Client extends ChannelInboundHandlerAdapter {
                 return;
             }
         }
-        if (canDisconnect()) {
-            try {
-                disconnectInternal(true, false);
-            } finally {
-                if (ingress != null) closeSession();
+        if (!exitLock.tryLock()) return;
+        try {
+            if (canDisconnect()) {
+                try {
+                    disconnectInternal(true, false);
+                } finally {
+                    if (ingress != null) closeSession();
+                }
             }
+        } finally {
+            exitLock.unlock();
         }
     }
 

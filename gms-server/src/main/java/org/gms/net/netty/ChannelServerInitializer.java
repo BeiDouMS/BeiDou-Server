@@ -14,9 +14,20 @@ public class ChannelServerInitializer extends ServerChannelInitializer {
     private final int world;
     private final int channel;
 
+    private final ChannelSessions sessions;
+
     public ChannelServerInitializer(int world, int channel) {
+        this(world, channel, new ChannelSessions());
+    }
+
+    ChannelServerInitializer(int world, int channel, ChannelSessions sessions) {
         this.world = world;
         this.channel = channel;
+        this.sessions = sessions;
+    }
+
+    @Override ChannelSessions sessions() {
+        return sessions;
     }
 
     @Override
