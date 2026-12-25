@@ -1,5 +1,6 @@
 // Server grants select routes from this fixed module registry.
 const native = new Map([
+  ['/game/inventory', { name: 'InventoryManagement', component: () => import('@/views/game/inventory/index.vue') }],
   ['/account/player', { name: 'PlayerManagement', component: () => import('@/views/account/player/index.vue') }],
   ['/management/content', { name: 'Content', component: () => import('@/views/management/Content.vue') }],
   ['/management/products', { name: 'Products', component: () => import('@/views/management/Products.vue') }],
