@@ -49,8 +49,6 @@ public class GameConstants {
     private static final int[] MESO_RATE_GAIN = {1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 66, 78, 91, 105};
     private static final int[] EXP_RATE_GAIN = {1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610};    //fibonacci :3
 
-    private static final int[] jobUpgradeBlob = {1, 20, 60, 110, 190};
-    private static final int[] jobUpgradeSpUp = {0, 1, 2, 3, 6};
     private final static Map<Integer, String> jobNames = new HashMap<>();
     private final static NumberFormat nfParser = NumberFormat.getInstance(GameConfig.getServerBoolean("use_unit_price_with_comma") ? Locale.FRANCE : Locale.UK);
 
@@ -343,11 +341,11 @@ public class GameConstants {
     }
 
     public static int getJobUpgradeLevelRange(int jobbranch) {
-        return jobUpgradeBlob[jobbranch];
+        return JobProgression.levelRange(jobbranch);
     }
 
     public static int getChangeJobSpUpgrade(int jobbranch) {
-        return jobUpgradeSpUp[jobbranch];
+        return JobProgression.spUpgrade(jobbranch);
     }
 
     public static boolean isHallOfFameMap(int mapid) {
@@ -468,16 +466,44 @@ public class GameConstants {
         }
     }
 
-    public static int getJobBranch(Job job) {
-        int jobid = job.getId();
+    /** 与客户端 Job::change_job 一致。职业阶段用于等级和 SP 上限，与龙神技能书编号分开。 */
+    static final class JobProgression {
+        private static final int[] LEVEL_RANGES = {1, 20, 60, 110, 190};
+        private static final int[] SP_UPGRADES = {0, 1, 2, 3, 6};
 
-        if (jobid % 1000 == 0) {
-            return 0;
-        } else if (jobid % 100 == 0) {
-            return 1;
-        } else {
-            return 2 + (jobid % 10);
+        private JobProgression() {}
+
+        static int branch(int jobId) {
+            // 双刀 431、432 同属二转。按尾号计算会让 433、434 超出上面两张表。
+            return switch (jobId) {
+                case 2001 -> 0;
+                case 430, 2200 -> 1;
+                case 431, 432, 2210, 2211, 2212 -> 2;
+                case 433, 2213, 2214, 2215 -> 3;
+                case 434, 2216, 2217, 2218 -> 4;
+                default -> {
+                    if (jobId % 1000 == 0) yield 0;
+                    if (jobId % 100 == 0) yield 1;
+                    yield 2 + jobId % 10;
+                }
+            };
         }
+
+        static int levelRange(int branch) {
+            return LEVEL_RANGES[branch];
+        }
+
+        static int spUpgrade(int branch) {
+            return SP_UPGRADES[branch];
+        }
+
+        static int skillBook(int jobId) {
+            return jobId >= 2210 && jobId <= 2218 ? jobId - 2209 : 0;
+        }
+    }
+
+    public static int getJobBranch(Job job) {
+        return JobProgression.branch(job.getId());
     }
 
     public static int getJobMaxLevel(Job job) {
@@ -503,10 +529,7 @@ public class GameConstants {
     }
 
     public static int getSkillBook(final int job) {
-        if (job >= 2210 && job <= 2218) {
-            return job - 2209;
-        }
-        return 0;
+        return JobProgression.skillBook(job);
     }
 
     public static boolean isAranSkills(final int skill) {

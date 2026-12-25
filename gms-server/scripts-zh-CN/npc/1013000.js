@@ -1,9 +1,9 @@
 /*
  * Mir — 龙神原生转职 NPC（2001→2200→2210…→2218）
- * 等级门槛按官方龙神表：10/20/30/40/50/60/80/100/120/160。
+ * 沿用本服十段等级门槛：10/20/30/40/50/60/80/100/120/160。
  * 教程对话任务脚本另见 quest/22000+；本 NPC 负责等级转职主路径。
  */
-var status = -1;
+var pending = null;
 
 var ADV = [
     { from: 2001, to: 2200, lv: 10, name: "龙神一转" },
@@ -19,61 +19,39 @@ var ADV = [
 ];
 
 function start() {
-    status = -1;
-    action(1, 0, 0);
-}
-
-function findAdvance(job, lv) {
+    pending = null;
+    var job = cm.getJobId();
     for (var i = 0; i < ADV.length; i++) {
-        if (ADV[i].from == job && lv >= ADV[i].lv) {
-            return ADV[i];
+        var step = ADV[i];
+        if (job != step.from) {
+            continue;
         }
+        if (cm.getLevel() < step.lv) {
+            cm.sendOk("主人，达到 #b" + step.lv + " 级#k后再来找我，就能进行" + step.name + "。");
+            cm.dispose();
+            return;
+        }
+        pending = step;
+        cm.sendYesNo("主人，新的力量正在苏醒。现在进行#b" + step.name + "#k吗？");
+        return;
     }
-    return null;
+    cm.sendOk(job == 2218 ? "主人，你已经完成了龙神十转。" : "只有龙神一族才能在这里转职。");
+    cm.dispose();
 }
 
 function action(mode, type, selection) {
-    if (mode == -1) {
+    // 只消费本轮展示过的阶段。高等级角色要重新对话才能补下一转。
+    var step = pending;
+    pending = null;
+    if (mode != 1 || type != 1 || !step) {
         cm.dispose();
         return;
     }
-    if (mode == 0 && status == 0) {
-        cm.dispose();
-        return;
-    }
-    if (mode == 1) {
-        status++;
+    if (cm.getJobId() != step.from || cm.getLevel() < step.lv) {
+        cm.sendOk("转职条件已改变，请重新和我对话。");
     } else {
-        status--;
+        cm.changeJobById(step.to);
+        cm.sendOk(cm.getJobId() == step.to ? "你已完成#b" + step.name + "#k。" : "转职未完成，请重新和我对话。");
     }
-
-    var job = cm.getJob();
-    var lv = cm.getPlayerStat("LVL");
-    var adv = findAdvance(job, lv);
-
-    if (status == 0) {
-        if (adv == null) {
-            if (job == 2001 || (job >= 2200 && job <= 2218)) {
-                cm.sendOk("继续修炼吧，主人。当前职业 " + job + "，等级 " + lv + "。");
-            } else {
-                cm.sendOk("……你不是龙神一族。");
-            }
-            cm.dispose();
-            return;
-        }
-        cm.sendYesNo("主人，感觉到力量在涌动。要进行#b" + adv.name + "#k（" + adv.from + " → " + adv.to + "）吗？需要等级 ≥ " + adv.lv + "。");
-        return;
-    }
-
-    if (status == 1) {
-        adv = findAdvance(cm.getJob(), cm.getPlayerStat("LVL"));
-        if (adv == null) {
-            cm.sendOk("现在还不能转职。");
-            cm.dispose();
-            return;
-        }
-        cm.changeJob(adv.to);
-        cm.sendOk("转职完成：#b" + adv.name + "#k。新的力量属于你。");
-        cm.dispose();
-    }
+    cm.dispose();
 }

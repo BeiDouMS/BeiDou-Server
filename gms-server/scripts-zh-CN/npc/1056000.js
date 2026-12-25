@@ -1,71 +1,85 @@
 /*
- * Lady Syl / 希尔 — 双刀原生转职 NPC（独立创角 job=4 落教程图后的 430–432 主链）
- * 证据：192 Quest Check 2623/2638/2642 npc=1056000；等级门槛 10/20/30/55 对齐官方双刀表。
- * 本端无 subcategory 字段，改以 getJob()+等级判定（CREATE_CHAR job=4 → BEGINNER(0)）。
+ * 双刀创角落在教程图时是新手 0。前三级由希尔引导，后两级走雪域与神木村。
+ * 旧版在 10 级就送了 20 级副刀，兼容背包中或已装备的旧奖励。
  */
-var status = -1;
+var STEPS = [
+    { from: 0, to: 430, lv: 10, name: "见习刀客", gift: 0 },
+    { from: 430, to: 431, lv: 20, name: "双刀客", gift: 1342000 },
+    { from: 431, to: 432, lv: 30, name: "双刀侠", gift: 1132021 }
+];
+var pending = null;
+
+function guide(job) {
+    if (job == 432) {
+        return "达到 #b70 级#k后去冰峰雪域找#b#p2020011##k，晋升为血刀。";
+    }
+    if (job == 433) {
+        return "达到 #b120 级#k后去神木村找#b#p2081400##k，晋升为暗影双刀。";
+    }
+    if (job == 434) {
+        return "你已经完成了暗影双刀的晋升。";
+    }
+    return "我只为准备走上双刀之路的新手和双刀门下弟子指引方向。";
+}
 
 function start() {
-    status = -1;
-    action(1, 0, 0);
+    pending = null;
+    var job = cm.getJobId();
+    for (var i = 0; i < STEPS.length; i++) {
+        var step = STEPS[i];
+        if (job != step.from) {
+            continue;
+        }
+        if (cm.getLevel() < step.lv) {
+            cm.sendOk("达到 #b" + step.lv + " 级#k后，我就能帮你晋升为" + step.name + "。");
+            cm.dispose();
+            return;
+        }
+        var reward = "";
+        if (step.gift) {
+            reward = cm.haveItemWithId(step.gift, true)
+                ? "\r\n你已经拥有#t" + step.gift + "#，本次不重复发放。"
+                : "\r\n将获得#b#t" + step.gift + "##k，请在装备栏留一个空位。";
+        }
+        pending = step;
+        cm.sendYesNo("你愿意晋升为#b" + step.name + "#k吗？" + reward);
+        return;
+    }
+    cm.sendOk(guide(job));
+    cm.dispose();
 }
 
 function action(mode, type, selection) {
-    if (mode == -1) {
+    var step = pending;
+    pending = null;
+    if (mode != 1 || type != 1 || !step) {
         cm.dispose();
         return;
     }
-    if (mode == 0 && status == 0) {
+    if (cm.getJobId() != step.from || cm.getLevel() < step.lv) {
+        cm.sendOk("转职条件已改变，请重新和我对话。");
         cm.dispose();
         return;
     }
-    if (mode == 1) {
-        status++;
-    } else {
-        status--;
-    }
 
-    var job = cm.getJob();
-    var lv = cm.getPlayerStat("LVL");
-
-    if (status == 0) {
-        if (job == 0 && lv >= 10) {
-            cm.sendYesNo("你看起来很有潜力……愿意成为#b见习刀客(430)#k吗？将获得短刀与入门指导。");
-        } else if (job == 430 && lv >= 20) {
-            cm.sendYesNo("修炼得不错。要晋升为#b双刀客(431)#k吗？");
-        } else if (job == 431 && lv >= 30) {
-            cm.sendYesNo("你的刀法已成形。要晋升为#b双刀侠(432)#k吗？");
-        } else if (job == 432 && lv >= 55) {
-            cm.sendOk("更高阶的晋升请去找#b阿里山(2020011)#k / 相关任务链继续（433）。");
+    // 转职会扩充背包。先验证原有空间和实收，避免物品未入包却推进了职业。
+    if (step.gift && !cm.haveItemWithId(step.gift, true)) {
+        if (!cm.canHold(step.gift, 1)) {
+            cm.sendOk("请在#b装备栏#k留一个空位后再来转职。");
             cm.dispose();
-        } else if (job >= 430 && job <= 434) {
-            cm.sendOk("继续磨练刀法吧。当前职业：" + job + "，等级：" + lv + "。");
-            cm.dispose();
-        } else {
-            cm.sendOk("这里是双刀隐秘花园。只有走双刀之路的新人，我才会指点。");
-            cm.dispose();
+            return;
         }
-        return;
+        cm.gainItem(step.gift, 1);
+        if (!cm.haveItemWithId(step.gift, true)) {
+            cm.sendOk("装备未放入背包，本次没有转职。请稍后再试。");
+            cm.dispose();
+            return;
+        }
     }
 
-    if (status == 1) {
-        if (job == 0 && lv >= 10) {
-            cm.changeJob(430);
-            cm.resetStats(4, 25, 4, 4);
-            if (cm.canHold(1342000)) {
-                cm.gainItem(1342000, 1);
-            }
-            cm.sendOk("从今天起，你就是#b见习刀客#k。善用副手短刀。");
-        } else if (job == 430 && lv >= 20) {
-            cm.changeJob(431);
-            cm.sendOk("晋升完成：#b双刀客#k。");
-        } else if (job == 431 && lv >= 30) {
-            cm.changeJob(432);
-            if (cm.canHold(1132021)) {
-                cm.gainItem(1132021, 1);
-            }
-            cm.sendOk("晋升完成：#b双刀侠#k。");
-        }
-        cm.dispose();
-    }
+    // S9 的无参 resetStats 未覆盖 430，不能借用普通飞侠的重置逻辑。
+    cm.changeJobById(step.to);
+    var next = step.to == 432 ? guide(432) : "达到 #b" + (step.to == 430 ? 20 : 30) + " 级#k后再来找我。";
+    cm.sendOk(cm.getJobId() == step.to ? "你已成为#b" + step.name + "#k。\r\n" + next : "转职未完成，请重新和我对话。");
+    cm.dispose();
 }

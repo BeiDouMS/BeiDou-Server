@@ -20,28 +20,42 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-status = -1;
-var job;
+var status = -1;
+var examJob;
 var sel;
-actionx = {"Mental": false, "Physical": false};
+var actionx = {"Mental": false, "Physical": false};
+
+function canTakeThiefExam() {
+    return (examJob == 410 || examJob == 420) && cm.getJobId() == examJob && cm.getLevel() >= 70;
+}
 
 function start() {
-    // 双刀 432→433：号段落在 4xx 但不满足「%10==0」的常规三转条件，单独开链。
-    if (cm.getJobId() == 432 && cm.getPlayer().getLevel() >= 70) {
-        cm.sendYesNo("你的刀已染血……要晋升为#b血刀(433)#k吗？");
+    status = -1;
+    sel = undefined;
+    actionx = {"Mental": false, "Physical": false};
+    examJob = cm.getJobId();
+    // 双刀 432→433 独立确认。430 虽然尾数为 0，也不能走普通飞侠三转。
+    if (examJob == 432 && cm.getLevel() >= 70) {
         status = 90;
+        cm.sendSimple("你需要我做什么吗？#b\r\n#L0#我想晋升为血刀。#l\r\n#L1#请允许我进行扎昆地牢任务。#l");
         return;
     }
     var jobBase = parseInt(cm.getJobId() / 100);
     var jobStyle = 4;
-    if (!(cm.getPlayer().getLevel() >= 70 && jobBase == jobStyle && cm.getJobId() % 10 == 0)) {
+    if (!canTakeThiefExam()) {
         if (cm.getPlayer().getLevel() >= 50 && jobBase % 10 == jobStyle) {
             status++;
             action(1, 0, 1);
             return;
         }
 
-        cm.sendNext("你好。");
+        if (examJob == 430 || examJob == 431) {
+            cm.sendOk("请先找#b#p1056000##k完成二转阶段的修炼。");
+        } else if (examJob == 432) {
+            cm.sendOk("达到 #b70 级#k后，我就能帮你晋升为血刀。");
+        } else {
+            cm.sendNext("你好。");
+        }
         cm.dispose();
         return;
     }
@@ -50,23 +64,47 @@ function start() {
     } else if (cm.haveItem(4031057)) {
         actionx["Physical"] = true;
     }
-    cm.sendSimple("你需要我做什么吗？#b" + (cm.getJobId() % 10 == 0 ? "\r\n#L0#我想进行第三次职业转职。" : "") + "\r\n#L1#请允许我进行扎昆地牢任务。");
+    cm.sendSimple("你需要我做什么吗？#b\r\n#L0#我想进行第三次职业转职。#l\r\n#L1#请允许我进行扎昆地牢任务。#l");
 }
 
 function action(mode, type, selection) {
-    // 双刀 432→433 旁路（status 由 start 置为 90）
+    // 90 选择业务，91 确认转职，92 已结束。菜单与确认消息不能互相代替。
     if (status >= 90) {
-        if (mode != 1) {
+        var previous = status;
+        status = 92;
+        if (mode != 1 || cm.getJobId() != 432 || cm.getLevel() < 70) {
             cm.dispose();
             return;
         }
-        status++;
-        if (status == 91 && cm.getJobId() == 432 && cm.getPlayer().getLevel() >= 70) {
+        if (previous == 90 && type == 4 && selection == 0) {
+            status = 91;
+            cm.sendYesNo("你的刀已染血……要晋升为#b血刀#k吗？");
+            return;
+        }
+        if (previous == 90 && type == 4 && selection == 1) {
+            grantZakumAccess();
+        } else if (previous == 91 && type == 1) {
             cm.changeJobById(433);
-            cm.sendOk("从今往后，你是#b血刀#k。四转请找#b达尔利(2081400)#k。");
+            cm.sendOk(cm.getJobId() == 433
+                ? "你已成为#b血刀#k。达到 #b120 级#k后，请去神木村找#b#p2081400##k。"
+                : "转职未完成，请重新和我对话。");
         }
         cm.dispose();
         return;
+    }
+    if (status == -1) {
+        // 普通飞侠先选业务，再按项链判断三转进度。扎昆许可不消耗试炼道具。
+        if (mode != 1 || type != 4 || !canTakeThiefExam() || (selection != 0 && selection != 1)) {
+            status = 92;
+            cm.dispose();
+            return;
+        }
+        if (selection == 1) {
+            status = 92;
+            grantZakumAccess();
+            cm.dispose();
+            return;
+        }
     }
     status++;
     if (mode == 0 && type == 0) {
@@ -91,10 +129,13 @@ function action(mode, type, selection) {
                     return;
                 }
             }
-            if (cm.getJobId() % 10 == 0) {
+            if (canTakeThiefExam() && cm.haveItem(4031058)) {
                 cm.gainItem(4031058, -1);
-                cm.changeJobById(cm.getJobId() + 1);
+                cm.changeJobById(examJob + 1);
                 cm.getPlayer().removePartyQuestItem("JBQ");
+            } else {
+                cm.dispose();
+                return;
             }
 
             if (Math.floor(cm.getJobId() / 10) == 41) {
@@ -129,7 +170,7 @@ function action(mode, type, selection) {
             sel = selection;
         }
         if (sel == 0) {
-            if (cm.getPlayer().getLevel() >= 70 && cm.getJobId() % 10 == 0) {
+            if (canTakeThiefExam()) {
                 if (status == 0) {
                     cm.sendYesNo("欢迎。我是#b#p2020011##k，所有盗贼的首领，愿意分享我的街头知识和艰难生活给那些愿意倾听的人。你似乎已经准备好迈出这一步，准备好迎接第三职业转职的挑战。太多的盗贼来来去去，无法达到第三职业转职的标准。你呢？你准备好接受考验，进行第三职业转职了吗？");
                 } else if (status == 1) {
@@ -140,19 +181,23 @@ function action(mode, type, selection) {
                 }
             }
         } else {
-            if (cm.getPlayer().getLevel() >= 50) {
-                cm.sendOk("首领居住委员会授予你#b特许#k，让你成为#r反击扎昆的团队的一部分#k。祝你前程似锦。");
-                if (!(cm.isQuestStarted(100200) || cm.isQuestCompleted(100200))) {
-                    cm.startQuest(100200);
-                }
-                const GameConfig = Java.type('org.gms.config.GameConfig');
-                if (GameConfig.getServerBoolean("use_enable_solo_expeditions") && !cm.isQuestCompleted(100201)) {
-                    cm.completeQuest(100201);
-                }
-            } else {
-                cm.sendOk("你太弱了，无法成为#rcounteroffensive团队对抗扎昆#k的一部分。至少达到#blevel 50#k，然后再和我说话。");
-            }
+            grantZakumAccess();
             cm.dispose();
         }
+    }
+}
+
+function grantZakumAccess() {
+    if (cm.getLevel() < 50) {
+        cm.sendOk("达到 #b50 级#k后再来申请扎昆地牢许可。");
+        return;
+    }
+    cm.sendOk("你已获得进入扎昆地牢的许可。祝你一路顺利！");
+    if (!cm.isQuestStarted(100200) && !cm.isQuestCompleted(100200)) {
+        cm.startQuest(100200);
+    }
+    const GameConfig = Java.type('org.gms.config.GameConfig');
+    if (GameConfig.getServerBoolean("use_enable_solo_expeditions") && !cm.isQuestCompleted(100201)) {
+        cm.completeQuest(100201);
     }
 }
