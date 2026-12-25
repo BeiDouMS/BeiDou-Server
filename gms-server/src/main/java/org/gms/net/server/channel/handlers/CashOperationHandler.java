@@ -42,6 +42,7 @@ import org.gms.util.I18nUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.server.CashShop;
+import org.gms.server.CashTradeRules;
 import org.gms.server.CashShop.CashItemFactory;
 import org.gms.server.ItemInformationProvider;
 import org.gms.service.NoteService;
@@ -303,6 +304,11 @@ public final class CashOperationHandler extends AbstractPacketHandler {
 
                     Inventory mi = chr.getInventory(InventoryType.getByType(invType));
                     Item item = mi.findByCashId(cashId);
+                    if (item != null && CashTradeRules.bound(item)) {
+                        c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("PlayerInteractionHandler.message6")));
+                        c.enableCSActions();
+                        return;
+                    }
                     if (item == null) {
                         c.enableCSActions();
                         return;
