@@ -79,9 +79,12 @@ public class AccessService {
         });
     }
 
-    public Map<String,Object> audit(String actor, int page) {
+    public Map<String,Object> audit(String actor, String permission, String result, int page) {
         String key = actor == null ? "" : actor.strip();
         require(page >= 1 && page <= 50000 && key.length() <= 64, "invalid");
-        return Map.of("records", mapper.audit(key, 20, (page - 1) * 20), "totalRow", mapper.auditCount(key));
+        require(permission != null && permission.length() <= 96 && result != null
+                && Set.of("", "pending", "success", "rejected", "error").contains(result), "invalid");
+        return Map.of("records", mapper.audit(key, permission, result, 20, (page - 1) * 20),
+                "totalRow", mapper.auditCount(key, permission, result));
     }
 }

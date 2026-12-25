@@ -1,5 +1,8 @@
 package org.gms.dao.mapper;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.Setter;
 import org.apache.ibatis.annotations.*;
 import java.util.List;
 import java.util.Map;
@@ -70,13 +73,43 @@ public interface ManagementAccessMapper {
     void record(@Param("actor") String actor, @Param("permission") String permission,
                 @Param("operation") String operation, @Param("code") int code);
 
+    @Getter
+    @RequiredArgsConstructor
+    class Attempt {
+        @Setter private long id;
+        private final String actor;
+        private final String permission;
+        private final String operation;
+    }
+
+    @Insert("""
+        INSERT INTO bd_admin_audit(actor,permission_key,operation,result_code)
+        VALUES(#{actor},#{permission},#{operation},0)
+        """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    int beginAttempt(Attempt row);
+
+    @Update("""
+        UPDATE bd_admin_audit SET operation=#{operation}, result_code=#{code}
+        WHERE id=#{id} AND result_code=0
+        """)
+    int finishAttempt(@Param("id") long id, @Param("operation") String operation, @Param("code") int code);
+
+    String AUDIT_FILTER = """
+        FROM bd_admin_audit WHERE (#{actor}='' OR actor=#{actor})
+          AND (#{permission}='' OR permission_key=#{permission})
+          AND (#{result}='' OR (#{result}='pending' AND result_code=0)
+               OR (#{result}='success' AND (result_code=20000 OR result_code BETWEEN 200 AND 299))
+               OR (#{result}='rejected' AND result_code IN (401,403))
+               OR (#{result}='error' AND result_code NOT IN (0,401,403,20000) AND result_code NOT BETWEEN 200 AND 299))
+        """;
+
     @Select("""
         SELECT id,actor,permission_key AS permissionKey,operation,result_code AS resultCode,occurred_at AS occurredAt
-        FROM bd_admin_audit WHERE (#{actor}='' OR actor=#{actor})
-        ORDER BY id DESC LIMIT #{size} OFFSET #{offset}
-        """)
-    List<Map<String,Object>> audit(@Param("actor") String actor, @Param("size") int size, @Param("offset") int offset);
+        """ + AUDIT_FILTER + " ORDER BY id DESC LIMIT #{size} OFFSET #{offset}")
+    List<Map<String,Object>> audit(@Param("actor") String actor, @Param("permission") String permission,
+                                   @Param("result") String result, @Param("size") int size, @Param("offset") int offset);
 
-    @Select("SELECT COUNT(*) FROM bd_admin_audit WHERE (#{actor}='' OR actor=#{actor})")
-    long auditCount(@Param("actor") String actor);
+    @Select("SELECT COUNT(*) " + AUDIT_FILTER)
+    long auditCount(@Param("actor") String actor, @Param("permission") String permission, @Param("result") String result);
 }

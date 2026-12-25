@@ -25,7 +25,8 @@ async function fixture(page: Page, root = true) {
     if (url.pathname === '/api/server/v1/online') return ok(true)
     if (url.pathname === '/api/server/v1/version') return ok('demo')
     if (url.pathname === base + '/directory') return ok({
-      permissions: ['game:account:list', 'game:account:add', 'game:character:query', 'system:audit:list'],
+      permissions: ['game:account:list', 'game:account:add', 'game:character:query', 'system:audit:list',
+        'game:cdk:list', 'game:cdk:codes', 'game:cdk:export', 'game:inventory:list', 'game:equipment:edit'],
       roles: [
         { roleKey: 'root', roleName: '管理员', revision: 1, grantsCsv: '' },
         { roleKey: 'viewer', roleName: '查阅', revision: 6, grantsCsv: 'game:account:list' }
@@ -75,6 +76,13 @@ test('roles enforce list dependencies and optimistic revision checks', async ({ 
   await dialog(page).getByText('查询账号下的角色').click()
   await expect(dialog(page).getByRole('checkbox', { name: '查看账号' })).toBeChecked()
   await expect(dialog(page).getByRole('checkbox', { name: '查看账号' })).toBeDisabled()
+  await dialog(page).getByText('导出卡密', { exact: true }).click()
+  await dialog(page).getByText('维护装备属性', { exact: true }).click()
+  for (const name of ['查询 CDK 批次', '查看卡密明文', '查询背包与装备']) {
+    const dependency = dialog(page).getByRole('checkbox', { name })
+    await expect(dependency).toBeChecked()
+    await expect(dependency).toBeDisabled()
+  }
 })
 
 test('staff reassignment protects owner accounts, reviews revocation and submits prior roles', async ({ page }) => {
@@ -105,9 +113,16 @@ test('auditor cannot open access directory and keeps actor filter while paging',
   await page.goto('/#/system/audit')
   await expect(page.getByText('account/3')).toBeVisible()
   await page.locator('#audit-actor').fill('reviewer')
+  await page.getByTestId('audit-permission').click()
+  await page.getByRole('option', { name: '导出卡密', exact: true }).click()
+  await page.getByTestId('audit-result').click()
+  await page.getByRole('option', { name: '拒绝', exact: true }).click()
   await page.getByRole('button', { name: '查询', exact: true }).click()
   await expect(page.getByText('reviewer', { exact: true })).toBeVisible()
   const second = page.waitForRequest(r => r.url().includes('/audit?') && r.url().includes('page=2'))
   await page.locator('.el-pager li').filter({ hasText: /^2$/ }).click()
-  expect(new URL((await second).url()).searchParams.get('actor')).toBe('reviewer')
+  const filters = new URL((await second).url()).searchParams
+  expect(filters.get('actor')).toBe('reviewer')
+  expect(filters.get('permission')).toBe('game:cdk:export')
+  expect(filters.get('result')).toBe('rejected')
 })

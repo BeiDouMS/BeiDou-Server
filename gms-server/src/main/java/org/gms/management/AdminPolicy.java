@@ -57,6 +57,20 @@ public class AdminPolicy implements WebMvcConfigurer, HandlerInterceptor, Respon
             case "POST /management/v1/commerce/orders/{orderNo}/review" -> "game:order:review";
             case "POST /management/v1/commerce/orders/{orderNo}/deliver" -> "game:order:deliver";
             case "GET /management/v1/commerce/reconciliation" -> "game:order:reconcile";
+            case "GET /management/v1/inventory/characters", "GET /management/v1/inventory/items" -> "game:inventory:list";
+            case "POST /management/v1/inventory/edit" -> "game:inventory:edit";
+            case "POST /management/v1/inventory/remove" -> "game:inventory:remove";
+            case "POST /management/v1/inventory/equipment" -> "game:equipment:edit";
+            case "GET /management/v1/giftbags/list" -> "game:gift:list";
+            case "POST /management/v1/giftbags/create" -> "game:gift:add";
+            case "POST /management/v1/giftbags/edit" -> "game:gift:edit";
+            case "POST /management/v1/giftbags/toggle" -> "game:gift:toggle";
+            case "POST /management/v1/giftbags/remove" -> "game:gift:remove";
+            case "POST /management/v1/cdk/list" -> "game:cdk:list";
+            case "POST /management/v1/cdk/bags", "POST /management/v1/cdk/create" -> "game:cdk:add";
+            case "POST /management/v1/cdk/remove" -> "game:cdk:remove";
+            case "POST /management/v1/cdk/codes" -> "game:cdk:codes";
+            case "POST /management/v1/cdk/export" -> "game:cdk:export";
             case "GET /management/v1/access/audit" -> "system:audit:list";
             default -> AdminPermissions.INTERNAL;
         };
@@ -67,8 +81,12 @@ public class AdminPolicy implements WebMvcConfigurer, HandlerInterceptor, Respon
         if (!(handler instanceof HandlerMethod)) return true;
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         // Spring Security has already restricted player sessions to the portal controllers.
-        if (authentication == null || !(authentication.getPrincipal() instanceof UserDetailsImpl admin)) return true;
         String pattern = String.valueOf(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
+        boolean asset = AdminAssetAudit.applies(pattern);
+        if (authentication == null || !(authentication.getPrincipal() instanceof UserDetailsImpl admin)) {
+            if (asset) response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            return !asset;
+        }
         String operation = request.getMethod() + " " + pattern;
         if (operation.equals("POST /auth/v1/login") || operation.equals("DELETE /auth/v1/logout")) return true;
         String permission = required(operation);
@@ -77,7 +95,8 @@ public class AdminPolicy implements WebMvcConfigurer, HandlerInterceptor, Respon
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             return false;
         }
-        if (permission.equals(AdminPermissions.INTERNAL) || !request.getMethod().equals("GET")) {
+        if (asset) AdminAssetAudit.begin(audit, request, admin.getUsername(), permission, operation);
+        if (asset || permission.equals(AdminPermissions.INTERNAL) || !request.getMethod().equals("GET")) {
             request.setAttribute(ACTION, new Action(admin.getUsername(), permission, operation));
         }
         return true;
@@ -100,6 +119,7 @@ public class AdminPolicy implements WebMvcConfigurer, HandlerInterceptor, Respon
     public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
         if (request.getAttribute(ACTION) instanceof Action a) {
             int code = ex != null ? 500 : request.getAttribute(RESULT) instanceof Integer value ? value : response.getStatus();
+            if (AdminAssetAudit.finish(audit, request, code)) return;
             // Role and assignment changes already have a target-specific record in their own transaction.
             if (code == 20000 && a.operation().startsWith("POST /management/v1/access/")) return;
             audit.record(a.actor(), a.permission(), a.operation(), code);

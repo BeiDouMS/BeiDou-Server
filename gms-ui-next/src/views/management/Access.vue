@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 import { Refresh, Plus, Search } from '@element-plus/icons-vue'
 import { useUserStore } from '@/store/modules/user'
 import request from '@/utils/request'
-import { base, permissionName, requiredList } from './accessLabels'
+import { base, permissionName, prerequisites } from './accessLabels'
 
 defineOptions({ name: 'Access' })
 const { t, locale } = useI18n({ useScope: 'local', messages: {
@@ -16,7 +16,7 @@ const { t, locale } = useI18n({ useScope: 'local', messages: {
     filter: '筛选名称或标识', refresh: '刷新', cancel: '取消', back: '返回修改', check: '核对变更', confirm: '确认保存',
     none: '未分配', noMatches: '暂无匹配记录', blocked: '仅超级管理员可以分配权限。', failed: '目录加载失败，请刷新。',
     roleRule: '2–40 位小写字母、数字或下划线，以字母开头，不可使用 root。', duplicate: '角色标识已存在。',
-    roleTip: '选择操作权限时会自动添加对应的查看权限。取消操作权限后才能取消查看权限。',
+    roleTip: '选择操作权限时会自动补齐依赖。导出卡密同时需要查看明文。取消授权时请先移除依赖它的操作。',
     assignmentTip: '输入已有游戏账号的完整名称。已列出的管理员请从列表分配角色。',
     targetError: '不能给自己或超级管理员分配角色。已列出的账号请从管理员列表操作。',
     limit: '每个账号最多分配 20 个角色。', truncated: '目录已达 501 条上限。请核对完整账号名，避免遗漏。',
@@ -33,7 +33,7 @@ const { t, locale } = useI18n({ useScope: 'local', messages: {
     filter: 'Filter by name or key', refresh: 'Refresh', cancel: 'Cancel', back: 'Edit', check: 'Review changes', confirm: 'Confirm save',
     none: 'None', noMatches: 'No matches', blocked: 'Only owners may assign permissions.', failed: 'Could not load the directory. Refresh to retry.',
     roleRule: 'Use 2–40 lowercase letters, digits or underscores. Start with a letter. The key root is reserved.', duplicate: 'Role key already exists.',
-    roleTip: 'Actions include their list permission. Remove dependent actions before removing the list permission.',
+    roleTip: 'Actions include required permissions. Exporting codes also requires plaintext access. Remove dependent actions first.',
     assignmentTip: 'Enter the full game account name. Use the directory to edit existing administrators.',
     targetError: 'You cannot change yourself or an owner. Edit existing accounts from the directory.',
     limit: 'Choose up to 20 roles per account.', truncated: 'The directory has reached its 501-row limit. Verify exact account names.',
@@ -92,7 +92,7 @@ const problem = computed(() => {
     if (!sourceRole.value && directory.value?.roles.some(role => role.roleKey === key.value)) return t('duplicate')
     if (!value || value.length > 64) return t('changed')
     if (selection.value.some(id => !directory.value?.permissions.includes(id))) return t('unavailable')
-    if (selection.value.some(id => requiredList(id) && !selection.value.includes(requiredList(id)))) return t('changed')
+    if (selection.value.some(id => prerequisites(id).some(key => !selection.value.includes(key)))) return t('changed')
   } else {
     if (!value || value.length > 13) return t('assignmentTip')
     if (sourceStaff.value ? protectedStaff(sourceStaff.value)
@@ -128,10 +128,10 @@ function edit(role?: Role, account?: Staff) {
   visible.value = true
 }
 function prerequisite(code: string) {
-  return selection.value.some(id => requiredList(id) === code)
+  return selection.value.some(id => prerequisites(id).includes(code))
 }
 function includeLists() {
-  const required = selection.value.map(requiredList).filter(Boolean)
+  const required = selection.value.flatMap(prerequisites)
   selection.value = [...new Set([...selection.value, ...required])]
 }
 async function commit() {

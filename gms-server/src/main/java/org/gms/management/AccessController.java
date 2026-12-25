@@ -35,7 +35,9 @@ public class AccessController {
 
     @GetMapping("/audit")
     public ResultBody<Map<String,Object>> audit(@RequestParam(name = "actor", defaultValue = "") String actor,
+                                                @RequestParam(name = "permission", defaultValue = "") String permission,
+                                                @RequestParam(name = "result", defaultValue = "") String result,
                                                 @RequestParam(name = "page", defaultValue = "1") int page) {
-        return ResultBody.success(service.audit(actor, page));
+        return ResultBody.success(service.audit(actor, permission, result, page));
     }
 }

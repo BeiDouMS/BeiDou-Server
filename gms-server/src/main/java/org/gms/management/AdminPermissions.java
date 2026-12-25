@@ -7,6 +7,20 @@ public record AdminPermissions(Set<String> roles, Set<String> permissions) {
     public static final String ROOT = "*:*:*";
     public static final String INTERNAL = "system:owner:only";
     public static final Set<String> ASSIGNABLE = Set.of(
+        "game:inventory:list",
+        "game:inventory:edit",
+        "game:inventory:remove",
+        "game:equipment:edit",
+        "game:gift:list",
+        "game:gift:add",
+        "game:gift:edit",
+        "game:gift:toggle",
+        "game:gift:remove",
+        "game:cdk:list",
+        "game:cdk:add",
+        "game:cdk:remove",
+        "game:cdk:codes",
+        "game:cdk:export",
         "game:account:list", "game:account:add", "game:character:query", "game:player:list",
         "game:command:list", "game:quest:list", "game:quest:edit",
         "game:content:list", "game:content:edit", "game:content:publish",
@@ -14,13 +28,20 @@ public record AdminPermissions(Set<String> roles, Set<String> permissions) {
         "game:order:receive", "game:order:review", "game:order:deliver",
         "game:order:reconcile", "system:audit:list"
     );
-    private static final Map<String, String> MENUS = Map.of(
-        "/dashboard/workplace", "", "/account/list", "game:account:list",
-        "/account/player", "game:player:list",
-        "/game/commandInfo", "game:command:list", "/game/partyQuest", "game:quest:list",
-        "/management/content", "game:content:list", "/management/products", "game:product:list",
-        "/management/orders", "game:order:list", "/system/access", INTERNAL,
-        "/system/audit", "system:audit:list"
+    private static final Map<String, String> MENUS = Map.ofEntries(
+        Map.entry("/dashboard/workplace", ""),
+        Map.entry("/account/list", "game:account:list"),
+        Map.entry("/account/player", "game:player:list"),
+        Map.entry("/game/commandInfo", "game:command:list"),
+        Map.entry("/game/partyQuest", "game:quest:list"),
+        Map.entry("/management/content", "game:content:list"),
+        Map.entry("/management/products", "game:product:list"),
+        Map.entry("/management/orders", "game:order:list"),
+        Map.entry("/system/access", INTERNAL),
+        Map.entry("/system/audit", "system:audit:list"),
+        Map.entry("/game/inventory", "game:inventory:list"),
+        Map.entry("/game/giftBag", "game:gift:list"),
+        Map.entry("/game/cdk", "game:cdk:list")
     );
 
     public static AdminPermissions from(List<Map<String,Object>> rows) {
@@ -35,22 +56,25 @@ public record AdminPermissions(Set<String> roles, Set<String> permissions) {
     }
 
     public boolean can(String permission) {
-        return !roles.isEmpty() && (permission.isEmpty() || permissions.contains(ROOT) || permissions.contains(permission));
+        if (roles.isEmpty()) return false;
+        if (permission.isEmpty() || permissions.contains(ROOT)) return true;
+        return permissions.contains(permission) && permissions.containsAll(prerequisites(permission));
     }
 
     public List<String> menus() {
         return MENUS.keySet().stream().filter(path -> can(MENUS.get(path))).sorted().toList();
     }
 
-    // Editing, approval and fulfillment all require the corresponding list for context.
+    private static Set<String> prerequisites(String key) {
+        return switch (key) {
+            case "game:character:query" -> Set.of("game:account:list");
+            case "game:equipment:edit" -> Set.of("game:inventory:list");
+            case "game:cdk:export" -> Set.of("game:cdk:list", "game:cdk:codes");
+            default -> key.endsWith(":list") ? Set.of() : Set.of(key.substring(0, key.lastIndexOf(':')) + ":list");
+        };
+    }
+
     public static boolean valid(Set<String> keys) {
-        if (!ASSIGNABLE.containsAll(keys)) return false;
-        for (String key : keys) {
-            if (key.equals("system:audit:list") || key.endsWith(":list")) continue;
-            String required = key.equals("game:character:query") ? "game:account:list" :
-                key.substring(0, key.lastIndexOf(':')) + ":list";
-            if (!keys.contains(required)) return false;
-        }
-        return true;
+        return ASSIGNABLE.containsAll(keys) && keys.stream().allMatch(k -> keys.containsAll(prerequisites(k)));
     }
 }
