@@ -22,9 +22,10 @@
 package org.gms.server;
 
 import org.gms.client.Character;
-import org.gms.client.inventory.Inventory;
-import org.gms.client.inventory.InventoryType;
+import org.gms.client.Client;
+import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.Item;
+import org.gms.client.inventory.manipulator.DropCapacity;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.client.inventory.manipulator.KarmaManipulator;
 import org.gms.config.GameConfig;
@@ -37,7 +38,6 @@ import org.gms.util.I18nUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.util.PacketCreator;
-import org.gms.util.Pair;
 import org.gms.util.DatabaseConnection;
 
 import java.sql.Connection;
@@ -122,15 +122,12 @@ public class Trade {
         exchangeMeso = partner.getMeso();
     }
 
-    private void completeTrade() {
+    private void completeTrade(InventoryTransfer delivery) {
         boolean show = GameConfig.getServerBoolean("use_debug");
         items.clear();
         meso = 0;
 
-        for (Item item : exchangeItems) {
-            KarmaManipulator.toggleKarmaFlagToUntradeable(item);
-            InventoryManipulator.addFromDrop(chr.getClient(), item, show);
-        }
+        delivery.notifyPlayer(chr);
 
         if (exchangeMeso > 0) {//此处对金币交易进行扣税处理
             long fee = getFee(exchangeMeso);
@@ -288,13 +285,23 @@ public class Trade {
                 && !fitsAmount(chr.getMesosTraded(), exchangeMeso, maximum);
     }
 
-    private boolean fitsInInventory() {
-        List<Pair<Item, InventoryType>> tradeItems = new LinkedList<>();
-        for (Item item : exchangeItems) {
-            tradeItems.add(new Pair<>(item, item.getInventoryType()));
+    // 同 ID、同 owner 不代表可以叠放。按实际交付的 flag、有效期和赠言试放；
+    // 返还仍需原始 Karma 标记，因此只转换副本。
+    static InventoryTransfer planDelivery(Client client, List<Item> offered) {
+        List<Item> incoming = new ArrayList<>(offered.size());
+        for (Item original : offered) {
+            Item copy = InventoryTransfer.copy(original);
+            if (copy == null) return null;
+            KarmaManipulator.toggleKarmaFlagToUntradeable(copy);
+            incoming.add(copy);
         }
+        var plan = DropCapacity.plan(client, incoming);
+        return plan == null ? null : InventoryTransfer.receive(plan);
+    }
 
-        return Inventory.checkSpotsAndOwnership(chr, tradeItems);
+    // 两侧快照均须通过锁内复核。内层失败时外层也不落格，不会部分到账。
+    static boolean deliverBoth(InventoryTransfer first, InventoryTransfer second) {
+        return first.apply(() -> second.apply(() -> true));
     }
 
     private boolean fitsUniquesInInventory() {
@@ -373,7 +380,8 @@ public class Trade {
                 return;
             }
 
-            if (!local.fitsInInventory()) {//判断背包空间是否足够
+            InventoryTransfer localDelivery = planDelivery(local.chr.getClient(), local.exchangeItems);
+            if (localDelivery == null) {
                 if (local.fitsUniquesInInventory()) {   //判断当前角色交易物品是否为唯一物品
                     //非唯一物品
                     unlockAndCancel(local.getChr(), TradeResult.UNSUCCESSFUL);
@@ -385,7 +393,9 @@ public class Trade {
                     partner.getChr().message(I18nUtil.getMessage("Trade.message.fitsUniquesInInventory"));
                 }
                 return;
-            } else if (!partner.fitsInInventory()) {//判断背包空间是否足够
+            }
+            InventoryTransfer partnerDelivery = planDelivery(partner.chr.getClient(), partner.exchangeItems);
+            if (partnerDelivery == null) {
                 if (partner.fitsUniquesInInventory()) { //判断交易角色交易物品是否为唯一物品
                     //非唯一物品
                     unlockAndCancel(partner.getChr(), TradeResult.UNSUCCESSFUL);
@@ -411,6 +421,10 @@ public class Trade {
                 blocked.partner.chr.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Trade.message.Mesos.PerDayMax1", level, mesomax)));
                 return;
             }
+            if (!deliverBoth(localDelivery, partnerDelivery)) {
+                unlockAndCancel(chr, TradeResult.UNSUCCESSFUL);
+                return;
+            }
             if (level != -1 && mesomax != -1) {
                 if (local.chr.getLevel() <= level) local.chr.addMesosTraded(local.exchangeMeso);
                 if (partner.chr.getLevel() <= level) partner.chr.addMesosTraded(partner.exchangeMeso);
@@ -421,8 +435,8 @@ public class Trade {
             // 写库失败只记日志，不影响已完成的交易结算。
             writeTradeLog(local, partner);
             writeTradeLog(partner, local);
-            local.completeTrade();
-            partner.completeTrade();
+            local.completeTrade(localDelivery);
+            partner.completeTrade(partnerDelivery);
 
             partner.getChr().setTrade(null);
             chr.setTrade(null);
