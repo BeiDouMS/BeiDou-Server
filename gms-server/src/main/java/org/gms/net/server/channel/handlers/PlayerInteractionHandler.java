@@ -42,6 +42,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.server.ItemInformationProvider;
 import org.gms.server.Trade;
+import org.gms.server.CashTradeRoom;
 import org.gms.server.maps.FieldLimit;
 import org.gms.server.maps.HiredMerchant;
 import org.gms.server.maps.MapObject;
@@ -197,6 +198,23 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
             byte mode = p.readByte();
             final Character chr = c.getPlayer();
 
+            Trade room = chr.getTrade();
+            boolean cash = room != null && room.isCash();
+            // 旧 0x0E 开店使用 6 字节。只将独立的 10 字节验证载荷分流，避免开店生日成为入场凭据。
+            if (mode == Action.OPEN_CASH.getCode() && p.available() == 10) {
+                int operation = p.readUnsignedByte();
+                if (p.readByte() == CashTradeRoom.TYPE && (operation == 0 || operation == 4)) {
+                    CashTradeRoom.verify(c, operation, p.readInt(), p.readInt());
+                } else c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
+            if (cash && mode != Action.INVITE.getCode() && mode != Action.DECLINE.getCode()
+                    && mode != Action.VISIT.getCode() && mode != Action.CHAT.getCode()
+                    && mode != Action.EXIT.getCode() && mode != Action.SET_MESO.getCode()
+                    && mode != Action.SET_ITEMS.getCode() && mode != Action.CONFIRM.getCode()) {
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
             if (mode == Action.CREATE.getCode()) {
                 if (!chr.isAlive()) {    // thanks GabrielSin for pointing this
                     chr.sendPacket(PacketCreator.getMiniRoomError(4));
@@ -209,7 +227,9 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                     c.sendPacket(PacketCreator.getMiniRoomError(2));
                     return;
                 }
-                if (createType == 3) {  // trade
+                if (createType == CashTradeRoom.TYPE) {
+                    CashTradeRoom.create(c, p);
+                } else if (createType == 3) {  // trade
                     // 2026-11-30：安全区/活动地图禁交易（地图需配置 fieldLimit 0x800000 才生效）。
                     if (FieldLimit.CANNOTTRADE.check(chr.getMap().getFieldLimit())) {
                         chr.sendPacket(PacketCreator.getMiniRoomError(11));
@@ -321,8 +341,17 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                 }
                 Trade.inviteTrade(chr, other);
             } else if (mode == Action.DECLINE.getCode()) {
-                Trade.declineTrade(chr);
+                if (cash) {
+                    if (p.available() == Integer.BYTES) room.rejectCash(p.readInt());
+                } else if (p.available() == 0) Trade.declineTrade(chr);
             } else if (mode == Action.VISIT.getCode()) {
+                if (cash) {
+                    if (p.available() == 6) {
+                        int id = p.readInt();
+                        if (p.readShort() == 0) room.visitCash(c, id);
+                    }
+                    return;
+                }
                 if (chr.getMiniGame() != null) {
                     chr.sendPacket(PacketCreator.getMiniRoomError(2));
                     return;
@@ -368,7 +397,10 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                 }
             } else if (mode == Action.CHAT.getCode()) { // chat lol
                 HiredMerchant merchant = chr.getHiredMerchant();
-                if (chr.getTrade() != null) {
+                if (cash) {
+                    String text = roomText(p, 128);
+                    if (text != null && p.available() == 0) room.chat(text);
+                } else if (chr.getTrade() != null) {
                     chr.getTrade().chat(p.readString());
                 } else if (chr.getPlayerShop() != null) { //mini game
                     PlayerShop shop = chr.getPlayerShop();
@@ -463,12 +495,16 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
             } else if (mode == Action.SET_MESO.getCode()) {
                 // 2026-11-30：状态错位时 trade/partner 可能为 null，加保护避免 NPE。
                 Trade trade = chr.getTrade();
-                if (trade == null || trade.getPartner() == null) {
+                if (trade == null || trade.getPartner() == null || p.available() != Long.BYTES) {
                     c.sendPacket(PacketCreator.enableActions());
                     return;
                 }
                 trade.setMeso(p.readLong());
             } else if (mode == Action.SET_ITEMS.getCode()) {
+                if (room == null || p.available() != 6) {
+                    c.sendPacket(PacketCreator.enableActions());
+                    return;
+                }
                 ItemInformationProvider ii = ItemInformationProvider.getInstance();
                 InventoryType ivType = InventoryType.getByType(p.readByte());
                 short pos = p.readShort();
@@ -492,8 +528,13 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                     c.sendPacket(PacketCreator.enableActions());
                     return;
                 }
-                //此处判断是否为宠物或者其他现金物品
-                if (!GameConfig.getServerBoolean("trade_limit_item_cash") && ii.isUnmerchable(item.getItemId())) {
+                // 只有已完成双方验证的独立现金房可以接收现金报价。拒绝宠物必须在卸下宠物之前。
+                if (cash && !room.acceptsCashItem(item, quantity)) {
+                    c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("PlayerInteractionHandler.message6")));
+                    c.sendPacket(PacketCreator.enableActions());
+                    return;
+                }
+                if (!cash && !GameConfig.getServerBoolean("trade_limit_item_cash") && ii.isUnmerchable(item.getItemId())) {
                     if (ItemConstants.isPet(item.getItemId())) {
                         c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("PlayerInteractionHandler.message3")));
                     } else {
@@ -510,8 +551,8 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                     return;
                 }
 
-                Trade trade = chr.getTrade();
-                if (trade != null) {
+                Trade trade = room;
+                if (trade == chr.getTrade()) {
                     if ((quantity <= item.getQuantity() && quantity >= 0) || ItemConstants.isRechargeable(item.getItemId())) {
                         // 模板的不可丢弃限制可以配置，实例绑定（包括已用掉的剪刀）不能放行。
                         if (item.hasUntradeableFlag() || (!GameConfig.getServerBoolean("trade_limit_item_nodrop")
@@ -561,7 +602,9 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                     }
                 }
             } else if (mode == Action.CONFIRM.getCode()) {
-                if (p.available() == 0) {
+                if (cash) {
+                    room.confirmCash(p);
+                } else if (p.available() == 0) {
                     Trade.completeTrade(chr);
                 } else if (p.available() == Trade.Confirmation.BYTES) {
                     Trade.completeTrade(chr, new Trade.Confirmation(p.readInt(), p.readInt(), p.readLong(), p.readLong()));

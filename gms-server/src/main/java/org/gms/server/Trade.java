@@ -35,6 +35,7 @@ import org.gms.config.GameConfig;
 import org.gms.constants.game.GameConstants;
 import org.gms.dao.BorrowedMapper;
 import org.gms.dao.mapper.PlayerTradeMapper;
+import org.gms.net.packet.InPacket;
 import org.gms.net.server.coordinator.world.InviteCoordinator;
 import org.gms.net.server.coordinator.world.InviteCoordinator.InviteResult;
 import org.gms.net.server.coordinator.world.InviteCoordinator.InviteResultType;
@@ -93,10 +94,37 @@ public class Trade {
     private final byte number;
     private volatile boolean fullTrade = false;
 
+    private final CashTradeRoom cash;
+
     public Trade(byte number, Character chr) {
+        this(number, chr, null);
+    }
+
+    Trade(byte number, Character chr, CashTradeRoom cash) {
         this.chr = chr;
         this.number = number;
+        this.cash = cash;
     }
+
+    public boolean isCash() { return cash != null; }
+
+    boolean cashInvitation(int id) {
+        return cash != null && cash.inviteId == id && partner != null && pending(partner, this);
+    }
+
+    public void rejectCash(int id) {
+        synchronized (roomLock()) {
+            if (cashInvitation(id)) declineTrade(chr, this);
+        }
+    }
+
+    public boolean acceptsCashItem(Item original, int amount) {
+        return isCash() && canOffer() && inTradingRange()
+                && CashTradeRules.allowed(original, amount, partner.chr.getGender());
+    }
+
+    private int slots() { return isCash() ? CashTradeRules.SLOTS : TradeOffer.SLOT_COUNT; }
+
     /** 按千分率向下取整；先除再乘，最大有符号 long 也不会在计算比例时溢出。 */
     public static long getFee(long meso) {
         if (meso < 100_000L) return 0;
@@ -124,7 +152,7 @@ public class Trade {
 
     private boolean joined() {
         Trade other = partner;
-        return fullTrade && other != null && other.fullTrade && other.partner == this
+        return fullTrade && other != null && other.cash == cash && other.fullTrade && other.partner == this
                 && chr.getTrade() == this && other.chr.getTrade() == other;
     }
 
@@ -139,6 +167,7 @@ public class Trade {
 
     private void fetchExchangedItems() {
         exchangeItems = prepareIncoming(partner.getItems());
+        if (isCash() && exchangeItems != null) exchangeItems.forEach(CashTradeRules::bind);
         exchangeMeso = partner.getMeso();
     }
 
@@ -210,7 +239,7 @@ public class Trade {
 
     public boolean canAddItem(Inventory inventory, short source, byte target) {
         synchronized (items) {
-            if (!canOffer() || !TradeOffer.validTarget(target) || items.size() >= TradeOffer.SLOT_COUNT
+            if (!canOffer() || target < 1 || target > slots() || items.size() >= slots()
                     || inventory == null || chr.getInventory(inventory.getType()) != inventory) return false;
             for (TradeOffer offer : items) {
                 if (offer.item().getPosition() == target
@@ -224,6 +253,7 @@ public class Trade {
         if (offer == null) return false;
         synchronized (roomLock()) {
             if (!canAddItem(offer.inventory(), offer.slot(), (byte) offer.item().getPosition())) return false;
+            if (isCash() && (!inTradingRange() || !CashTradeRules.current(offer, partner.chr.getGender()))) return false;
             var localItem = PacketCreator.getTradeItemAdd((byte) 0, offer.item());
             var peerItem = PacketCreator.getTradeItemAdd((byte) 1, offer.item());
             synchronized (items) {
@@ -237,6 +267,7 @@ public class Trade {
     }
 
     public void chat(String message) {
+        if (isCash() && (!joined() || !inTradingRange())) return;
         chr.sendPacket(PacketCreator.getTradeChat(chr, message, true));
         if (partner != null) {
             partner.getChr().sendPacket(PacketCreator.getTradeChat(chr, message, false));
@@ -345,6 +376,7 @@ public class Trade {
 
     private boolean inTradingRange() {
         Character peer = partner.chr;
+        if (isCash()) return number == 0 ? cash.connected(chr, peer) : cash.connected(peer, chr);
         var map = chr.getMap();
         return map != null && map == peer.getMap() && chr.isLoggedInWorld() && peer.isLoggedInWorld()
                 && !chr.isChangingMaps() && !peer.isChangingMaps()
@@ -354,7 +386,9 @@ public class Trade {
     private boolean currentOffers() {
         for (TradeOffer offer : items) {
             int petId = offer.item().getPetId();
-            if (!offer.current() || (petId >= 0 && chr.getPetIndex(petId) >= 0)) return false;
+            if (isCash()) {
+                if (!CashTradeRules.current(offer, partner.chr.getGender())) return false;
+            } else if (!offer.current() || (petId >= 0 && chr.getPetIndex(petId) >= 0)) return false;
         }
         return true;
     }
@@ -407,7 +441,7 @@ public class Trade {
         int mask = 0;
         for (TradeOffer offer : items) {
             int slot = offer.item().getPosition();
-            if (!TradeOffer.validTarget(slot)) return -1;
+            if (slot < 1 || slot > slots()) return -1;
             int bit = 1 << (slot - 1);
             if ((mask & bit) != 0) return -1;
             mask |= bit;
@@ -419,14 +453,16 @@ public class Trade {
         int own = slotMask();
         int peer = partner.slotMask();
         if (own < 0 || peer < 0) return false;
+        if (isCash() && (seen == null || (own | peer) == 0)) return false;
         if (seen == null) return (own | peer) < (1 << 9); // 旧版只显示前 9 格
         return own == seen.ownSlots() && peer == seen.peerSlots()
                 && meso == seen.ownMeso() && partner.meso == seen.peerMeso();
     }
 
-    private boolean checkCompleteHandshake(Confirmation seen) {
+    private boolean checkCompleteHandshake(Confirmation seen, InPacket cashProof) {
         synchronized (roomLock()) {
             if (!joined() || (isLocked() && partner.isLocked())) return false;
+            if (isCash()) seen = cashProof == null ? null : CashTradeRules.readConfirmation(cashProof, items);
             if (!matches(seen)) {
                 // 与上架、加金和两侧回执串行。报价变动时一并退房，尚未扣款或移物。
                 cancelHandshake(TradeResult.UNSUCCESSFUL.getValue());
@@ -458,7 +494,16 @@ public class Trade {
 
     public static void completeTrade(Character chr, Confirmation seen) {
         Trade local = chr.getTrade();
-        if (local != null && local.checkCompleteHandshake(seen)) {
+        if (local != null) complete(local, seen, null);
+    }
+
+    public void confirmCash(InPacket proof) {
+        if (isCash()) complete(this, null, proof);
+    }
+
+    private static void complete(Trade local, Confirmation seen, InPacket cashProof) {
+        if (local.checkCompleteHandshake(seen, cashProof)) {
+            Character chr = local.chr;
             Trade partner = local.getPartner();
             if (!local.inTradingRange()) {
                 unlockAndCancel(local, TradeResult.UNSUCCESSFUL_ANOTHER_MAP);
@@ -653,13 +698,14 @@ public class Trade {
             return;
         }
 
-        Trade guest = new Trade((byte) 1, c2);
+        Trade guest = new Trade((byte) 1, c2, host.cash);
         synchronized (host) {
             if (c1.getTrade() != host || host.partner != null || host.fullTrade) return;
             synchronized (guest) {
                 // guest 尚未公开。与目标角色自己发起 CREATE 互斥，避免覆盖已有或正在关闭的房间。
                 synchronized (c2) {
-                    if (c2.getTrade() != null || c2.getMiniGame() != null || c1.getMap() != c2.getMap()
+                    if ((host.isCash() && !host.cash.canInvite(c1, c2))
+                            || c2.getTrade() != null || c2.getMiniGame() != null || c1.getMap() != c2.getMap()
                             || c1.isChangingMaps() || c2.isChangingMaps() || c1.isAwayFromWorld() || c2.isAwayFromWorld()) {
                         c1.message(I18nUtil.getMessage("Trade.inviteTrade.createInvite.msg1"));
                         rejectEmptyInvite(host, TradeResult.NO_RESPONSE);
@@ -680,17 +726,36 @@ public class Trade {
                     return;
                 }
                 c1.sendPacket(PacketCreator.getTradeStart(c1.getClient(), host, (byte) 0));
-                c2.sendPacket(PacketCreator.tradeInvite(c1));
+                c2.sendPacket(host.isCash() ? PacketCreator.cashTradeInvite(c1, host.cash.inviteId)
+                        : PacketCreator.tradeInvite(c1));
             }
         }
     }
 
     public static void visitTrade(Character c1, Character c2) {
+        visitTrade(c1, c2, 0);
+    }
+
+    public void visitCash(Client client, int id) {
+        if (client == chr.getClient() && client.getPlayer() == chr && cashInvitation(id)) {
+            visitTrade(chr, partner.chr, id);
+        }
+    }
+
+    private static void visitTrade(Character c1, Character c2, int id) {
         Trade guest = c1.getTrade();
         Trade host = c2.getTrade();
         if (guest == null || host == null) return;
         synchronized (c1.getId() < c2.getId() ? guest : host) {
             if (!pending(host, guest)) return;
+            if (guest.isCash()) {
+                if (!guest.cashInvitation(id)) return;
+                var permit = CashTradeAuth.take(c1.getClient());
+                if (permit == null || !permit.valid(c1.getClient(), c2, 4, id)) {
+                    guest.rejectCash(id);
+                    return;
+                }
+            } else if (id != 0) return;
             InviteResult invite = InviteCoordinator.answerInvite(InviteType.TRADE, c1.getId(), c2.getId(), true);
             if (invite.result != InviteResultType.ACCEPTED) return;
             // 调度器可能返回 ACCEPTED 但原邀请人已离线，且邀请等待期内双方可移动或换图。
@@ -710,7 +775,11 @@ public class Trade {
 
     public static void declineTrade(Character chr) {
         Trade guest = chr.getTrade();
-        if (guest == null || guest.partner == null) return;
+        if (guest != null && !guest.isCash()) declineTrade(chr, guest);
+    }
+
+    private static void declineTrade(Character chr, Trade guest) {
+        if (guest.partner == null) return;
         Trade host = guest.partner;
         synchronized (host.chr.getId() < chr.getId() ? host : guest) {
             if (!pending(host, guest)) return;

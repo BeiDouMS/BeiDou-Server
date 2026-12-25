@@ -3742,11 +3742,29 @@ public class PacketCreator {
     }
 
     public static Packet tradeInvite(Character chr) {
+        return tradeInvite(chr, 3, 0x50B7);
+    }
+
+    public static Packet cashTradeInvite(Character chr, int invitationId) {
+        return tradeInvite(chr, 6, invitationId);
+    }
+
+    private static Packet tradeInvite(Character chr, int type, int invitationId) {
         final OutPacket p = OutPacket.create(SendOpcode.PLAYER_INTERACTION);
         p.writeByte(PlayerInteractionHandler.Action.INVITE.getCode());
-        p.writeByte(3);
+        p.writeByte(type);
         p.writeString(chr.getName());
-        p.writeBytes(new byte[]{(byte) 0xB7, (byte) 0x50, 0, 0});
+        p.writeInt(invitationId);
+        return p;
+    }
+
+    public static Packet cashTradeValidation(int operation, int status, int id) {
+        final OutPacket p = OutPacket.create(SendOpcode.PLAYER_INTERACTION);
+        p.writeByte(PlayerInteractionHandler.Action.OPEN_CASH.getCode());
+        p.writeByte(operation);
+        p.writeByte(6);
+        p.writeByte(status);
+        p.writeInt(id);
         return p;
     }
 
@@ -3844,7 +3862,7 @@ public class PacketCreator {
     public static Packet getTradeStart(Client c, Trade trade, byte number) {
         final OutPacket p = OutPacket.create(SendOpcode.PLAYER_INTERACTION);
         p.writeByte(PlayerInteractionHandler.Action.ROOM.getCode());
-        p.writeByte(3);
+        p.writeByte(trade.isCash() ? 6 : 3);
         p.writeByte(2);
         p.writeByte(number);
         if (number == 1) {
