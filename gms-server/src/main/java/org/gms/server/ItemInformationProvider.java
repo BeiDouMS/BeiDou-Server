@@ -75,10 +75,13 @@ import java.util.Set;
  */
 public class ItemInformationProvider {
     private static final Logger log = LoggerFactory.getLogger(ItemInformationProvider.class);
-    private final static ItemInformationProvider instance = new ItemInformationProvider();
+    // 仅查询静态常量或加载类型时不应提前读取数据库与道具资源。
+    private static final class Holder {
+        static final ItemInformationProvider INSTANCE = new ItemInformationProvider();
+    }
 
     public static ItemInformationProvider getInstance() {
-        return instance;
+        return Holder.INSTANCE;
     }
 
     protected DataProvider itemData;
