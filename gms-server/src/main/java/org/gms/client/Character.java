@@ -8322,10 +8322,11 @@ public class Character extends AbstractCharacterObject {
                     }
                 }
 
-                // No quickslots, or no change.
-                boolean bQuickslotEquals = this.quickSlotKeyMapped == null || (this.quickSlotLoaded != null && Arrays.equals(this.quickSlotKeyMapped.GetKeybindings(), this.quickSlotLoaded));
-                if (!bQuickslotEquals) {
-                    long nQuickslotKeymapped = NumberTool.BytesToLong(this.quickSlotKeyMapped.GetKeybindings());
+                // Compare and persist the same eight-key snapshot, even if the player edits again during this save.
+                final QuickslotBinding bindingToSave = this.quickSlotKeyMapped;
+                final byte[] savedKeys = bindingToSave == null ? null : bindingToSave.GetKeybindings().clone();
+                if (savedKeys != null && !Arrays.equals(savedKeys, this.quickSlotLoaded)) {
+                    long nQuickslotKeymapped = NumberTool.BytesToLong(savedKeys);
 
                     // Quickslot key config
                     try (PreparedStatement ps = con.prepareStatement("INSERT INTO quickslotkeymapped (accountid, keymap) VALUES (?, ?) ON DUPLICATE KEY UPDATE keymap = ?;")) {
@@ -8361,6 +8362,9 @@ public class Character extends AbstractCharacterObject {
                 }
 
                 con.commit();
+                if (savedKeys != null) {
+                    this.quickSlotLoaded = savedKeys;
+                }
                 return true;
             } catch (Exception e) {
                 con.rollback();
@@ -8571,10 +8575,11 @@ public class Character extends AbstractCharacterObject {
                     psKey.executeBatch();
                 }
 
-                // No quickslots, or no change.
-                boolean bQuickslotEquals = this.quickSlotKeyMapped == null || (this.quickSlotLoaded != null && Arrays.equals(this.quickSlotKeyMapped.GetKeybindings(), this.quickSlotLoaded));
-                if (!bQuickslotEquals) {
-                    long nQuickslotKeymapped = NumberTool.BytesToLong(this.quickSlotKeyMapped.GetKeybindings());
+                // Compare and persist the same eight-key snapshot, even if the player edits again during this save.
+                final QuickslotBinding bindingToSave = this.quickSlotKeyMapped;
+                final byte[] savedKeys = bindingToSave == null ? null : bindingToSave.GetKeybindings().clone();
+                if (savedKeys != null && !Arrays.equals(savedKeys, this.quickSlotLoaded)) {
+                    long nQuickslotKeymapped = NumberTool.BytesToLong(savedKeys);
 
                     try (final PreparedStatement psQuick = con.prepareStatement("INSERT INTO quickslotkeymapped (accountid, keymap) VALUES (?, ?) ON DUPLICATE KEY UPDATE keymap = ?;")) {
                         psQuick.setInt(1, this.getAccountId());
@@ -8778,6 +8783,9 @@ public class Character extends AbstractCharacterObject {
                 }
 
                 con.commit();
+                if (savedKeys != null) {
+                    this.quickSlotLoaded = savedKeys;
+                }
             } catch (Exception e) {
                 con.rollback();
                 throw e;
