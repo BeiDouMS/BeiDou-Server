@@ -28,4 +28,21 @@
         SELECT itemid, chance, continent, minimum_quantity, maximum_quantity, COALESCE(questid, 0) AS questid
         FROM drop_data_global WHERE chance &gt; 0
     </select>
+    <select id="itemIds" resultType="int" timeout="5">
+        SELECT DISTINCT itemid FROM drop_data
+        WHERE
+        <choose>
+            <when test="ranges != null and !ranges.isEmpty()">
+                <foreach collection="ranges" item="r" separator=" OR ">
+                    (itemid BETWEEN #{r.low} AND #{r.high})
+                </foreach>
+            </when>
+            <otherwise>1 = 0</otherwise>
+        </choose>
+        ORDER BY itemid LIMIT 200
+    </select>
+    <select id="sources" resultType="org.gms.dao.mapper.MonsterDropMapper$Source" timeout="5">
+        SELECT dropperid AS monsterId, chance, COALESCE(questid, 0) AS questId
+        FROM drop_data WHERE itemid = #{itemId} ORDER BY chance DESC, dropperid LIMIT 30
+    </select>
 </mapper>

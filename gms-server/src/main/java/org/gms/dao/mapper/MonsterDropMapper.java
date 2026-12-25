@@ -11,4 +11,9 @@ import java.util.List;
 public interface MonsterDropMapper {
     List<MonsterDropEntry> byMonster(@Param("id") int id);
     List<MonsterGlobalDropEntry> global();
+
+    record Range(int low, int high) {}
+    record Source(int monsterId, int chance, int questId) {}
+    List<Integer> itemIds(@Param("ranges") List<Range> ranges);
+    List<Source> sources(@Param("itemId") int itemId);
 }

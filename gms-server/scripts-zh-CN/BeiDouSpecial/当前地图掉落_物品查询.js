@@ -10,7 +10,8 @@
 var ItemInformationProvider = Java.type('org.gms.server.ItemInformationProvider');
 var MonsterInformationProvider = Java.type('org.gms.server.life.MonsterInformationProvider');
 var QuestInfo = Java.type('org.gms.server.quest.Quest');
-var DatabaseConnection = Java.type('org.gms.util.DatabaseConnection');
+var DropCatalog = Java.type('org.gms.service.DropCatalog');
+var RangeList = Java.type('java.util.ArrayList');
 
 // 常量定义
 const ITEMS_PER_PAGE = 50;
@@ -85,26 +86,13 @@ function loadCategoryItems(categoryId) {
     currentPage = 0;
     
     try {
-        var con = DatabaseConnection.getConnection();
-        // 构建动态SQL：用多个 BETWEEN OR 连接
-        var sql = "SELECT itemid FROM drop_data WHERE ";
-        var conditions = [];
-        var params = [];
+        var ranges = new RangeList();
         for (var i = 0; i < category.ranges.length; i++) {
-            conditions.push("(itemid BETWEEN ? AND ?)");
-            params.push(category.ranges[i][0], category.ranges[i][1]);
+            ranges.add(DropCatalog.range(category.ranges[i][0], category.ranges[i][1]));
         }
-        sql += conditions.join(" OR ");
-        sql += " GROUP BY itemid LIMIT 200"; // 最多取200个物品
-        
-        var ps = con.prepareStatement(sql);
-        for (var i = 0; i < params.length; i++) {
-            ps.setInt(i+1, params[i]);
-        }
-        var rs = ps.executeQuery();
-        
-        while (rs.next()) {
-            var itemId = rs.getInt("itemid");
+        var ids = DropCatalog.items(ranges);
+        for (var index = 0; index < ids.size(); index++) {
+            var itemId = Number(ids.get(index));
             var itemName = ItemInformationProvider.getInstance().getName(itemId);
             if (itemName != null && itemName != "MISSINGNO") {
                 categoryItems.push({
@@ -114,9 +102,6 @@ function loadCategoryItems(categoryId) {
             }
         }
         
-        rs.close();
-        ps.close();
-        con.close();
         
         if (categoryItems.length == 0) {
             cm.sendOkLevel('levelStart', "#r该分类下没有找到有掉落记录的物品。#k", 2);
@@ -132,7 +117,7 @@ function loadCategoryItems(categoryId) {
         showCategoryItems();
         
     } catch (e) {
-        cm.sendOkLevel('levelStart', "#r加载物品列表时发生错误：#k" + e, 2);
+        cm.sendOkLevel('levelStart', "#r加载物品列表失败，请稍后重试。#k", 2);
     }
 }
 
@@ -208,20 +193,15 @@ function showItemDropInfo(itemId, itemName) {
     var msg = "#e#b" + itemName + "#k#n (ID: " + itemId + ") 的掉落信息：\r\n\r\n";
     
     try {
-        var con = DatabaseConnection.getConnection();
-        var ps = con.prepareStatement("SELECT dropperid, chance, questid FROM drop_data WHERE itemid = ? ORDER BY chance DESC LIMIT 30");
-        ps.setInt(1, itemId);
-        var rs = ps.executeQuery();
-        
-        var hasResults = false;
+        var rows = DropCatalog.monsters(itemId);
+        var hasResults = !rows.isEmpty();
         var dropList = [];
-        
-        while (rs.next()) {
-            hasResults = true;
-            var mobId = rs.getInt("dropperid");
-            var chance = rs.getInt("chance") / 10000;
-            var questId = rs.getInt("questid");
-            
+        for (var index = 0; index < rows.size(); index++) {
+            var row = rows.get(index);
+            var mobId = Number(row.monsterId());
+            var chance = Number(row.chance()) / 10000;
+            var questId = Number(row.questId());
+
             dropList.push({
                 mobId: mobId,
                 chance: chance,
@@ -229,9 +209,6 @@ function showItemDropInfo(itemId, itemName) {
             });
         }
         
-        rs.close();
-        ps.close();
-        con.close();
         
         if (!hasResults) {
             msg += "#r没有找到掉落该物品的怪物。#k";
@@ -262,7 +239,7 @@ function showItemDropInfo(itemId, itemName) {
         cm.sendNextSelectLevel('handleDropInfo', msg, 2);
         
     } catch (e) {
-        cm.sendOkLevel('showCategoryItems', "#r查询过程中发生错误：#k" + e, 2);
+        cm.sendOkLevel('showCategoryItems', "#r查询掉落失败，请稍后重试。#k", 2);
     }
 }
 
