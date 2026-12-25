@@ -25,8 +25,8 @@ class TradeOfferTest {
         when(left.getId()).thenReturn(1);
         when(right.getId()).thenReturn(2);
         for (Character chr : new Character[]{left, right}) {
-            Inventory bag = new Inventory(chr, InventoryType.USE, (short) 9);
-            for (short i = 1; i <= 9; i++) bag.addItem(new Item(2000000, i, (short) 5));
+            Inventory bag = new Inventory(chr, InventoryType.USE, (short) 19);
+            for (short i = 1; i <= 19; i++) bag.addItem(new Item(2000000, i, (short) 5));
             when(chr.getInventory(InventoryType.USE)).thenReturn(bag);
         }
         sender.setPartner(receiver);
@@ -49,12 +49,18 @@ class TradeOfferTest {
         assertFalse(sender.addItem(item(1)));
         receiver.setFullTrade(true);
         assertFalse(sender.addItem(item(0)));
-        assertFalse(sender.addItem(item(10)));
+        assertNull(offer(left, 1, 0));
+        assertNull(offer(left, 1, 19));
+        assertFalse(sender.canAddItem(left.getInventory(InventoryType.USE), (short) 1, (byte) 19));
         assertTrue(sender.addItem(item(1)));
         assertFalse(sender.addItem(offer(left, 1, 2))); // duplicate source
         assertFalse(sender.addItem(offer(left, 2, 1))); // duplicate target
-        for (int i = 2; i <= 9; i++) assertTrue(sender.addItem(item(i)));
-        assertEquals(9, sender.getItems().size());
+        for (int i = 2; i <= 10; i++) assertTrue(sender.addItem(item(i)));
+        assertFalse(sender.addItem(offer(left, 1, 11))); // 同一源格不能跨页重复报价
+        assertFalse(sender.addItem(offer(left, 11, 10))); // 第二页首格已占用
+        for (int i = 11; i <= 18; i++) assertTrue(sender.addItem(item(i)));
+        assertFalse(sender.addItem(item(19)));
+        assertEquals(18, sender.getItems().size());
         when(left.getTrade()).thenReturn(null);
         assertFalse(receiver.addItem(offer(right, 1, 1)));
     }

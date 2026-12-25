@@ -22,6 +22,9 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
@@ -45,10 +48,15 @@ class TradeSettlementTest {
         final Client client = mock(Client.class);
         final AtomicLong wallet;
         final Trade trade;
-        final Inventory bag = new Inventory(chr, InventoryType.USE, (short) 1);
+        final Inventory bag;
         final Item original;
 
         Side(int id, int count, long balance) {
+            this(id, count, balance, 1);
+        }
+
+        Side(int id, int count, long balance, int slots) {
+            bag = new Inventory(chr, InventoryType.USE, (short) slots);
             wallet = new AtomicLong(balance);
             field(chr, "meso", wallet);
             field(chr, "petLock", new ReentrantLock());
@@ -66,21 +74,33 @@ class TradeSettlementTest {
             when(chr.getInventory(InventoryType.USE)).thenReturn(bag);
             when(chr.getInventory(InventoryType.EQUIPPED)).thenReturn(
                     new Inventory(chr, InventoryType.EQUIPPED, (short) 24));
-            original = new Item(2000000 + id, (short) 1, (short) count);
-            bag.addItem(original);
+            for (short slot = 1; slot <= slots; slot++) {
+                bag.addItem(new Item(2000000 + id + 2 * (slot - 1), slot, (short) count));
+            }
+            original = bag.getItem((short) 1);
             trade.setFullTrade(true);
         }
 
         void offer(Side other, long amount) {
             trade.setPartner(other.trade);
             other.trade.setPartner(trade);
-            assertTrue(trade.addItem(TradeOffer.create(bag, original, original.getQuantity(), (byte) 1)));
+            for (byte slot = 1; slot <= bag.getSlotLimit(); slot++) {
+                Item item = bag.getItem(slot);
+                assertTrue(trade.addItem(TradeOffer.create(bag, item, item.getQuantity(), slot)));
+            }
             trade.setMeso(amount);
             assertSame(original, bag.getItem((short) 1));
         }
     }
 
-    private void runExchange(boolean changeBeforeConfirmation) {
+    private static void checkBag(Side side, int firstId, int count) {
+        for (short pos = 1; pos <= side.bag.getSlotLimit(); pos++) {
+            assertEquals(firstId + 2 * (pos - 1), side.bag.getItem(pos).getItemId());
+            assertEquals(count, side.bag.getItem(pos).getQuantity());
+        }
+    }
+
+    private void runExchange(boolean changeBeforeConfirmation, int slots) {
         try (var packets = mockStatic(PacketCreator.class);
              var settings = mockStatic(GameConfig.class);
              var itemData = mockStatic(ItemInformationProvider.class);
@@ -109,8 +129,8 @@ class TradeSettlementTest {
                 return false;
             });
             when(statement.getUpdateCount()).thenReturn(2);
-            Side a = new Side(1, 7, Long.MAX_VALUE);
-            Side b = new Side(2, 9, 180);
+            Side a = new Side(1, 7, Long.MAX_VALUE, slots);
+            Side b = new Side(2, 9, 180, slots);
             MapleMap shared = mock(MapleMap.class);
             when(a.chr.getMap()).thenReturn(shared);
             when(b.chr.getMap()).thenReturn(shared);
@@ -123,13 +143,15 @@ class TradeSettlementTest {
             Trade.completeTrade(a.chr);
             Trade.completeTrade(a.chr);
             assertSame(a.original, a.bag.getItem((short) 1));
-            if (changeBeforeConfirmation) a.original.setGiftFrom("changed");
+            if (changeBeforeConfirmation) a.bag.getItem((short) slots).setGiftFrom("changed");
             Trade.completeTrade(b.chr);
             Trade.completeTrade(b.chr);
             Trade.cancelTrade(a.chr, Trade.TradeResult.PARTNER_CANCEL);
             assertNull(a.chr.getTrade());
             assertNull(b.chr.getTrade());
             if (changeBeforeConfirmation) {
+                checkBag(a, 2000001, 7);
+                checkBag(b, 2000002, 9);
                 assertTrue(amounts.isEmpty());
                 assertEquals(0, written.get());
                 assertSame(a.original, a.bag.getItem((short) 1));
@@ -139,10 +161,9 @@ class TradeSettlementTest {
             } else {
                 assertEquals(List.of(100L, 0L, 100000L, 800L), amounts);
                 assertEquals(2, written.get());
-                assertEquals(2000002, a.bag.getItem((short) 1).getItemId());
-                assertEquals(9, a.bag.getItem((short) 1).getQuantity());
-                assertEquals(2000001, b.bag.getItem((short) 1).getItemId());
-                assertEquals(7, b.bag.getItem((short) 1).getQuantity());
+                checkBag(a, 2000002, 9);
+                checkBag(b, 2000001, 7);
+                packets.verify(() -> PacketCreator.modifyInventory(eq(true), anyList()), times(4 * slots));
                 assertEquals(Long.MAX_VALUE - 99900, a.wallet.get());
                 assertEquals(99280, b.wallet.get());
                 verify(a.chr).updateSingleStat(org.gms.client.Stat.MESO, Long.MAX_VALUE - 99900);
@@ -155,12 +176,58 @@ class TradeSettlementTest {
 
     @Test
     void bothConfirmSwapFullBagsAndApplyFeeExactlyOnce() {
-        runExchange(false);
+        runExchange(false, 1);
     }
 
     @Test
     void changedOfferAbortsBothSidesAndDoesNotWriteAReceipt() {
-        runExchange(true);
+        runExchange(true, 1);
+    }
+
+    @Test
+    void bothPagesSwapAllEighteenSlotsOnEachSide() {
+        runExchange(false, 18);
+    }
+
+    @Test
+    void changedEighteenthOfferAbortsTheWholeExchange() {
+        runExchange(true, 18);
+    }
+
+    private static void disconnect(Side side, CyclicBarrier barrier) throws Exception {
+        barrier.await(5, TimeUnit.SECONDS);
+        side.chr.closeTrade();
+    }
+
+    @Test
+    void concurrentDisconnectsCancelBothFullPagesOnlyOnce() throws Exception {
+        Side a = new Side(1, 7, 200, 18);
+        Side b = new Side(2, 9, 300, 18);
+        doCallRealMethod().when(a.chr).closeTrade();
+        doCallRealMethod().when(b.chr).closeTrade();
+        a.offer(b, 100);
+        b.offer(a, 150);
+        Trade.completeTrade(a.chr);
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> { disconnect(a, barrier); return null; });
+            var second = pool.submit(() -> { disconnect(b, barrier); return null; });
+            first.get(10, TimeUnit.SECONDS);
+            second.get(10, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        for (Side side : List.of(a, b)) {
+            assertNull(side.chr.getTrade());
+            verify(side.chr).setTrade(null);
+            assertTrue(side.trade.getItems().isEmpty());
+            verify(side.chr, never()).settleTrade(anyLong(), anyLong(), any());
+        }
+        checkBag(a, 2000001, 7);
+        checkBag(b, 2000002, 9);
+        assertEquals(200, a.wallet.get());
+        assertEquals(300, b.wallet.get());
     }
 
     @Test

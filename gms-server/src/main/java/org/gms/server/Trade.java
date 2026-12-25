@@ -196,7 +196,7 @@ public class Trade {
 
     public boolean canAddItem(Inventory inventory, short source, byte target) {
         synchronized (items) {
-            if (!canOffer() || target < 1 || target > 9 || items.size() >= 9
+            if (!canOffer() || !TradeOffer.validTarget(target) || items.size() >= TradeOffer.SLOT_COUNT
                     || inventory == null || chr.getInventory(inventory.getType()) != inventory) return false;
             for (TradeOffer offer : items) {
                 if (offer.item().getPosition() == target

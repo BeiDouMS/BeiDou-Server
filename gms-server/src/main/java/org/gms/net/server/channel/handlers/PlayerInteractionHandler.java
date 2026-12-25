@@ -481,7 +481,7 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                 }
                 Item item = chr.getInventory(ivType).getItem(pos);
 
-                if (targetSlot < 1 || targetSlot > 9) {
+                if (!TradeOffer.validTarget(targetSlot)) {
                     log.warn(I18nUtil.getLogMessage("PlayerInteractionHandler.warn1"), chr.getName());
                     c.sendPacket(PacketCreator.enableActions());
                     return;

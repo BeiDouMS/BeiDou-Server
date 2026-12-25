@@ -21,6 +21,11 @@ import static org.mockito.Mockito.*;
 
 class TradeBindingTest {
     private static void sendOffer(Item item, boolean restricted, boolean allowNoDrop, boolean cashBlocked, boolean accepted) {
+        sendOffer(item, restricted, allowNoDrop, cashBlocked, accepted, 1);
+    }
+
+    private static void sendOffer(Item item, boolean restricted, boolean allowNoDrop, boolean cashBlocked,
+                                  boolean accepted, int target) {
         try (var packets = mockStatic(PacketCreator.class);
              var settings = mockStatic(GameConfig.class);
              var data = mockStatic(ItemInformationProvider.class)) {
@@ -47,7 +52,7 @@ class TradeBindingTest {
             bag.addItem(item);
             when(chr.getInventory(type)).thenReturn(bag);
             ByteBuf body = Unpooled.buffer().writeByte(0x0F).writeByte(type.getType())
-                    .writeShortLE(1).writeShortLE(1).writeByte(1);
+                    .writeShortLE(1).writeShortLE(1).writeByte(target);
             try {
                 new PlayerInteractionHandler().handlePacket(new ByteBufInPacket(body), client);
             } finally {
@@ -58,6 +63,25 @@ class TradeBindingTest {
             assertEquals(1, item.getQuantity());
             assertEquals(accepted ? 1 : 0, trade.getItems().size());
             if (!accepted) packets.verify(PacketCreator::enableActions);
+            else assertEquals(target, trade.getItems().getFirst().getPosition());
+        }
+    }
+
+    @Test
+    void secondPageUsesAbsoluteSlotNumbersOnBothEnds() {
+        for (int target : new int[]{0, 1, 9, 10, 18, 19, 255}) {
+            Item item = new Item(2000000, (short) 1, (short) 1);
+            sendOffer(item, false, false, false, target >= 1 && target <= 18, target);
+        }
+        try (var data = mockStatic(ItemInformationProvider.class)) {
+            data.when(ItemInformationProvider::getInstance).thenReturn(mock(ItemInformationProvider.class));
+            Item item = new Item(2000000, (short) 18, (short) 1);
+            for (byte side : new byte[]{0, 1}) {
+                byte[] bytes = PacketCreator.getTradeItemAdd(side, item).getBytes();
+                assertEquals(0x0F, bytes[2]);
+                assertEquals(side, bytes[3]);
+                assertEquals(18, bytes[4]);
+            }
         }
     }
 

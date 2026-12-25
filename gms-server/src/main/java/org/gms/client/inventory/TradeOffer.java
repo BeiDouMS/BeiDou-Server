@@ -4,6 +4,13 @@ import java.util.Objects;
 
 /** 报价保留原物引用和展示副本。检查与提交必须在原背包锁内进行。 */
 public final class TradeOffer {
+    // 两页各 9 格，协议沿用从 1 开始的绝对格号，玩家背包栏位仍由各自背包控制。
+    public static final int SLOT_COUNT = 18;
+
+    public static boolean validTarget(int target) {
+        return target >= 1 && target <= SLOT_COUNT;
+    }
+
     private final Inventory inventory;
     private final Item source;
     private final short slot;
@@ -19,7 +26,7 @@ public final class TradeOffer {
     }
 
     public static TradeOffer create(Inventory inventory, Item source, short amount, byte target) {
-        if (source == null || source.getInventoryType() != inventory.getType() || target < 1 || target > 9
+        if (source == null || source.getInventoryType() != inventory.getType() || !validTarget(target)
                 || amount <= 0 || amount > source.getQuantity()) return null;
         Item quote = InventoryTransfer.copy(source);
         if (quote == null) return null;
