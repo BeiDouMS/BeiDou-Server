@@ -4,7 +4,7 @@ import org.gms.client.Character;
 import org.gms.client.inventory.Item;
 import org.junit.jupiter.api.Test;
 
-import java.util.function.BooleanSupplier;
+import org.gms.util.PacketCreator;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -61,11 +61,16 @@ class TradeOfferTest {
     void sumIsCheckedBeforeTakingAdditionalMoney() {
         sender.setFullTrade(true);
         receiver.setFullTrade(true);
-        when(left.settleShop(anyLong(), any())).thenAnswer(invocation ->
-                invocation.<BooleanSupplier>getArgument(1).getAsBoolean());
-        sender.setMeso(Long.MAX_VALUE);
-        sender.setMeso(1);
-        sender.setMeso(-1);
-        verify(left, times(1)).settleShop(anyLong(), any());
+        when(left.getMeso()).thenReturn(Long.MAX_VALUE);
+        try (var packets = mockStatic(PacketCreator.class); var config = mockStatic(org.gms.config.GameConfig.class)) {
+            sender.setMeso(Long.MAX_VALUE - 1);
+            sender.setMeso(1);
+            sender.setMeso(1);
+            packets.verify(() -> PacketCreator.getTradeMesoSet((byte) 0, Long.MAX_VALUE), times(1));
+            packets.verify(() -> PacketCreator.getTradeMesoSet((byte) 1, Long.MAX_VALUE), times(1));
+            Trade.cancelTrade(left, Trade.TradeResult.PARTNER_CANCEL);
+        }
+        verify(left, never()).settleShop(anyLong(), any());
+        verify(left, never()).gainMeso(anyLong(), anyBoolean(), anyBoolean(), anyBoolean());
     }
 }

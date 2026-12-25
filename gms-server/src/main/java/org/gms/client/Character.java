@@ -8516,8 +8516,10 @@ public class Character extends AbstractCharacterObject {
     }
 
     /** 面交两侧均落账后由 Trade 发余额通知；嵌套校验期间不发包。 */
-    public boolean settleTrade(long credit, BooleanSupplier delivery) {
-        return credit >= 0 && settleMeso(credit, delivery, false);
+    public boolean settleTrade(long debit, long credit, BooleanSupplier delivery) {
+        // 两个非负 long 的差不会溢出。锁内仍须全额支付，不能用对方的钱补足自己的报价。
+        return debit >= 0 && credit >= 0 && settleMeso(credit - debit,
+                () -> meso.get() >= debit && delivery.getAsBoolean(), false);
     }
 
     private boolean settleMeso(long delta, BooleanSupplier delivery, boolean notify) {

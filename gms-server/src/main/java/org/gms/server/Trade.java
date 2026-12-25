@@ -125,14 +125,15 @@ public class Trade {
 
     private void completeTrade(InventoryTransfer delivery) {
         items.clear();
+        boolean walletChanged = meso != 0 || exchangeMeso != 0;
         meso = 0;
 
         delivery.notifyPlayer(chr);
+        if (walletChanged) chr.updateSingleStat(Stat.MESO, chr.getMeso());
 
         if (exchangeMeso > 0) {//此处对金币交易进行扣税处理
             long fee = getFee(exchangeMeso);
 
-            chr.updateSingleStat(Stat.MESO, chr.getMeso());
             if (fee > 0) {
                 chr.dropMessage(1, I18nUtil.getMessage("Trade.message.fee", GameConstants.numberWithCommas(fee), GameConstants.numberWithCommas(exchangeMeso - fee)));
             } else {
@@ -174,9 +175,6 @@ public class Trade {
                     }
                 }
             }
-            if (meso > 0) {
-                chr.gainMeso(meso, show, true, show);
-            }
         } else {
             Trade p = partner;
             log.error(I18nUtil.getLogMessage("Trade.warn.cancel.bothLocked"),
@@ -207,29 +205,20 @@ public class Trade {
     }
 
     public void setMeso(long amount) {
-        // 报价为追加金额。钱包余额和报价上限必须先验证，失败时两边都不能变。
-        boolean accepted;
-        synchronized (chr) {
-            synchronized (items) {
-                if (!canOffer() || amount <= 0 || !fitsAmount(meso, amount, Long.MAX_VALUE)) {
-                    chr.sendPacket(PacketCreator.enableActions());
-                    return;
-                }
-                accepted = chr.settleShop(-amount, () -> {
-                    meso += amount;
-                    return true;
-                });
-                if (accepted) {
-                    chr.sendPacket(PacketCreator.getTradeMesoSet((byte) 0, meso));
-                    partner.chr.sendPacket(PacketCreator.getTradeMesoSet((byte) 1, meso));
-                }
+        // 报价只记录承诺，钱包直到双方确认才实际变化。取消无需再次加钱。
+        synchronized (items) {
+            if (!canOffer() || amount <= 0) {
+                chr.sendPacket(PacketCreator.enableActions());
+                return;
             }
-        }
-        if (!accepted) {
-            if (chr.getMeso() < amount) {
+            if (!fitsAmount(meso, amount, chr.getMeso())) {
                 chr.dropMessage(5, I18nUtil.getMessage("Character.increaseGuildCapacity.message1"));
+                chr.sendPacket(PacketCreator.enableActions());
+                return;
             }
-            chr.sendPacket(PacketCreator.enableActions());
+            meso += amount;
+            chr.sendPacket(PacketCreator.getTradeMesoSet((byte) 0, meso));
+            partner.chr.sendPacket(PacketCreator.getTradeMesoSet((byte) 1, meso));
         }
     }
 
@@ -289,7 +278,9 @@ public class Trade {
 
     private boolean fitsMeso() {
         long net = exchangeMeso - getFee(exchangeMeso);
-        return fitsAmount(chr.getMeso(), net, Long.MAX_VALUE) && chr.canHoldMeso(net);
+        long balance = chr.getMeso();
+        return balance >= meso && fitsAmount(balance - meso, net, Long.MAX_VALUE)
+                && chr.canHoldMeso(Math.max(0, net - meso));
     }
 
     private boolean exceedsDailyLimit(int level, int maximum) {
@@ -332,8 +323,8 @@ public class Trade {
         synchronized (first.chr) {
             synchronized (second.chr) {
                 if (first.chr.getTrade() != first || second.chr.getTrade() != second) return false;
-                return first.chr.settleTrade(firstNet, () ->
-                        second.chr.settleTrade(secondNet, () -> deliverBoth(firstItems, secondItems)));
+                return first.chr.settleTrade(first.meso, firstNet, () ->
+                        second.chr.settleTrade(second.meso, secondNet, () -> deliverBoth(firstItems, secondItems)));
             }
         }
     }
