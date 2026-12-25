@@ -28,6 +28,8 @@ import org.gms.net.packet.ByteBufInPacket;
 import org.gms.net.packet.Packet;
 import org.gms.net.server.Server;
 import org.gms.net.server.channel.handlers.MovePlayerHandler;
+import org.gms.provider.DataProvider;
+import org.gms.provider.DataProviderFactory;
 import org.gms.server.ItemInformationProvider;
 import org.gms.server.life.Monster;
 import org.gms.server.quest.Quest;
@@ -144,7 +146,12 @@ class MapleMapSustainedCombatTest {
             ddl.setCommentPrefixes("--", "#");
             ddl.populate(db);
         }
-        var quest = mock(Quest.class);
+        Quest quest;
+        try (var templates = mockStatic(DataProviderFactory.class)) {
+            var empty = mock(DataProvider.class);
+            templates.when(() -> DataProviderFactory.getDataProvider(any())).thenReturn(empty);
+            quest = mock(Quest.class);
+        }
         when(quest.getId()).thenReturn((short) 1001);
         var status = mock(QuestStatus.class);
         when(status.getQuest()).thenReturn(quest);
@@ -217,7 +224,7 @@ class MapleMapSustainedCombatTest {
             }
         }
     }
-    private record Input(Peer peer, byte[] message, int round) {}
+    private record Input(Peer peer, byte[] message, int round, long arrived) {}
 
     private static final class Endpoints implements AutoCloseable {
         final NioEventLoopGroup loop = new NioEventLoopGroup(LANES);
@@ -289,7 +296,7 @@ class MapleMapSustainedCombatTest {
                 @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf msg) {
                     var bytes = new byte[32];
                     msg.readBytes(bytes);
-                    if (!work.offer(new Input(Peer.this, bytes, round++))) ctx.close();
+                    if (!work.offer(new Input(Peer.this, bytes, round++, System.nanoTime()))) ctx.close();
                 }
             });
         }
@@ -325,12 +332,15 @@ class MapleMapSustainedCombatTest {
             long start = System.nanoTime();
             metrics.firstGame.accumulateAndGet(start, Math::min);
             metrics.queue[index] = start - metrics.sent.get(index);
+            metrics.inbound[index] = command.arrived() - metrics.sent.get(index);
+            metrics.wait[index] = Math.max(1, start - command.arrived());
             var buffer = Unpooled.wrappedBuffer(bytes, 0, 24);
             try {
                 movement.handlePacket(new ByteBufInPacket(buffer), this);
             } finally {
                 buffer.release();
             }
+            metrics.move[index] = System.nanoTime() - start;
             assertTrue(player.getMap().damageMonster(player, target, damage));
             player.getMap().broadcastMessage(PacketCreator.damageMonster(targetId, damage));
             metrics.game[index] = System.nanoTime() - start;
@@ -498,6 +508,7 @@ class MapleMapSustainedCombatTest {
         final long[] saveEnd = new long[PLAYERS * SAVES];
         final AtomicLong lastSave = new AtomicLong(), lastReceipt = new AtomicLong();
         final java.util.Queue<Long> lag = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        final long[] inbound = new long[count], wait = new long[count], move = new long[count];
         final long[] queue = new long[count], game = new long[count], ack = new long[count];
         final long[] save = new long[PLAYERS * SAVES];
         long start, total, maxPending;
@@ -522,11 +533,12 @@ class MapleMapSustainedCombatTest {
             assertTrue(during > 0, "No completed saves overlapped combat");
             System.out.printf(Locale.ROOT, "SUSTAINED players=%d slowClosed=%d rounds=%d seconds=%d commands=%d "
                     + "packets=%d saves=%d hp=%d elapsedMs=%.2f saveEndMs=%.2f peakPackets=%d peakBytes=%d "
-                    + "sampledQueued=%d flushes=%d savesDuringBattle=%d battleMs=%.2f receiptEndMs=%.2f %s %s %s %s %s%n", PLAYERS, SLOW, ROUNDS, SECONDS, count,
+                    + "sampledQueued=%d flushes=%d savesDuringBattle=%d battleMs=%.2f receiptEndMs=%.2f %s %s %s %s %s %s %s %s%n", PLAYERS, SLOW, ROUNDS, SECONDS, count,
                     writes - count, save.length, hp, total / 1e6, (lastSave.get() - start) / 1e6,
                     peak, peakBytes, maxPending, flushes, during,
                     (lastGame.get() - firstGame.get()) / 1e6, (lastReceipt.get() - start) / 1e6,
                     percentiles("eventLoopLag", lag.stream().mapToLong(Long::longValue).toArray()),
+                    percentiles("inbound", inbound), percentiles("workerWait", wait), percentiles("move", move),
                     percentiles("dispatch", queue), percentiles("game", game),
                     percentiles("ack", ack), percentiles("save", save));
         }
