@@ -91,25 +91,15 @@ public class Trade {
         this.chr = chr;
         this.number = number;
     }
-    /*
-    金币税率处理函数
-     */
-    public static int getFee(long meso) {
-        long fee = 0;
-        if (meso >= 100000000) {
-            fee = (meso * 6) / 100;
-        } else if (meso >= 25000000) {
-            fee = (meso * 5) / 100;
-        } else if (meso >= 10000000) {
-            fee = (meso * 4) / 100;
-        } else if (meso >= 5000000) {
-            fee = (meso * 3) / 100;
-        } else if (meso >= 1000000) {
-            fee = (meso * 18) / 1000;
-        } else if (meso >= 100000) {
-            fee = (meso * 8) / 1000;
-        }
-        return (int) fee;
+    /** 按千分率向下取整；先除再乘，最大有符号 long 也不会在计算比例时溢出。 */
+    public static long getFee(long meso) {
+        if (meso < 100_000L) return 0;
+        int rate = meso >= 100_000_000L ? 60
+                : meso >= 25_000_000L ? 50
+                : meso >= 10_000_000L ? 40
+                : meso >= 5_000_000L ? 30
+                : meso >= 1_000_000L ? 18 : 8;
+        return meso / 1000 * rate + meso % 1000 * rate / 1000;
     }
 
     private void lockTrade() {
@@ -123,7 +113,6 @@ public class Trade {
     }
 
     private void completeTrade() {
-        byte result;
         boolean show = GameConfig.getServerBoolean("use_debug");
         items.clear();
         meso = 0;
@@ -134,18 +123,14 @@ public class Trade {
         }
 
         if (exchangeMeso > 0) {//此处对金币交易进行扣税处理
-            int fee = getFee(exchangeMeso);
+            long fee = getFee(exchangeMeso);
 
             chr.gainMeso(exchangeMeso - fee, show, true, show);
             if (fee > 0) {
-                chr.dropMessage(1, I18nUtil.getMessage("Trade.message.fee",fee,GameConstants.numberWithCommas(exchangeMeso - fee)));
+                chr.dropMessage(1, I18nUtil.getMessage("Trade.message.fee", GameConstants.numberWithCommas(fee), GameConstants.numberWithCommas(exchangeMeso - fee)));
             } else {
                 chr.dropMessage(1, I18nUtil.getMessage("Trade.message.nofee",GameConstants.numberWithCommas(exchangeMeso)));
             }
-
-            result = TradeResult.NO_RESPONSE.getValue();
-        } else {
-            result = TradeResult.SUCCESSFUL.getValue();
         }
 
         exchangeMeso = 0;
@@ -153,7 +138,7 @@ public class Trade {
             exchangeItems.clear();
         }
 
-        chr.sendPacket(PacketCreator.getTradeResult(number, result));
+        chr.sendPacket(PacketCreator.getTradeResult(number, TradeResult.SUCCESSFUL.getValue()));
     }
 
     private void cancel(byte result) {
@@ -267,14 +252,18 @@ public class Trade {
         return exchangeMeso;
     }
 
+    static boolean fitsAmount(long current, long addition, long limit) {
+        return current >= 0 && addition >= 0 && current <= limit && addition <= limit - current;
+    }
+
     private boolean fitsMeso() {
-        // 2026-11-30：防御——手续费不得超过交易额导致净收益为负（当前费率不会触发）。
-        final long net = exchangeMeso - getFee(exchangeMeso);
-        if (net < 0) {
-            return false;
-        }
-        // canHoldMeso 恒 true 是项目有意设计（DB 已迁 BIGINT 无容量上限），非 bug。
-        return chr.canHoldMeso(net);
+        long net = exchangeMeso - getFee(exchangeMeso);
+        return fitsAmount(chr.getMeso(), net, Long.MAX_VALUE) && chr.canHoldMeso(net);
+    }
+
+    private boolean exceedsDailyLimit(int level, int maximum) {
+        return level != -1 && maximum != -1 && chr.getLevel() <= level
+                && !fitsAmount(chr.getMesosTraded(), exchangeMeso, maximum);
     }
 
     private boolean fitsInInventory() {
@@ -394,24 +383,17 @@ public class Trade {
             int mesomax = GameConfig.getServerInt("trade_limit_meso_max");
             if(level == 0) level = 15;
             if(mesomax == 0) mesomax = 1000000;
-            if (level != -1 && local.getChr().getLevel() <= level) {
-                if (mesomax != -1 && local.getChr().getMesosTraded() + local.exchangeMeso > mesomax) {
-                    unlockAndCancel(local.getChr(), TradeResult.NO_RESPONSE);
-                    local.getChr().sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Trade.message.Mesos.PerDayMax",level,mesomax)));
-                    partner.getChr().sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Trade.message.Mesos.PerDayMax1",level,mesomax)));
-                    return;
-                } else {
-                    local.getChr().addMesosTraded(local.exchangeMeso);
-                }
-            } else if (level != -1 && partner.getChr().getLevel() <= level) {
-                if (mesomax != -1 && partner.getChr().getMesosTraded() + partner.exchangeMeso > mesomax) {
-                    unlockAndCancel(partner.getChr(), TradeResult.NO_RESPONSE);
-                    partner.getChr().sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Trade.message.Mesos.PerDayMax",level,mesomax)));
-                    local.getChr().sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Trade.message.Mesos.PerDayMax1",level,mesomax)));
-                    return;
-                } else {
-                    partner.getChr().addMesosTraded(partner.exchangeMeso);
-                }
+            // 双方都可能受限，先校验两人再累计，失败不占用任何一方的当日额度。
+            if (local.exceedsDailyLimit(level, mesomax) || partner.exceedsDailyLimit(level, mesomax)) {
+                Trade blocked = local.exceedsDailyLimit(level, mesomax) ? local : partner;
+                unlockAndCancel(blocked.chr, TradeResult.UNSUCCESSFUL);
+                blocked.chr.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Trade.message.Mesos.PerDayMax", level, mesomax)));
+                blocked.partner.chr.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Trade.message.Mesos.PerDayMax1", level, mesomax)));
+                return;
+            }
+            if (level != -1 && mesomax != -1) {
+                if (local.chr.getLevel() <= level) local.chr.addMesosTraded(local.exchangeMeso);
+                if (partner.chr.getLevel() <= level) partner.chr.addMesosTraded(partner.exchangeMeso);
             }
 
             logTrade(local, partner);
@@ -619,11 +601,11 @@ public class Trade {
             message.append(I18nUtil.getLogMessage("Trade.info.inviteTrade.logTrade.msg1", name1, name2) + "\n");
             //Trade 1 to trade 2
 //        message.append(I18nUtil.getLogMessage("Trade.info.inviteTrade.logTrade.msg2" ) + "\n");
-            message.append(I18nUtil.getLogMessage("Trade.info.inviteTrade.logTrade.msg2", name1, name2, trade1.getExchangeMesos(), getFormattedItemLogMessage(trade1.getItems())) + "\n");
+            message.append(I18nUtil.getLogMessage("Trade.info.inviteTrade.logTrade.msg2", name1, name2, trade1.getMeso(), getFormattedItemLogMessage(trade1.getItems())) + "\n");
 
             //Trade 2 to trade 1
 //        message.append(I18nUtil.getLogMessage("Trade.info.inviteTrade.logTrade.msg2" ) + "\n");
-            message.append(I18nUtil.getLogMessage("Trade.info.inviteTrade.logTrade.msg2", name2, name1, trade2.getExchangeMesos(), getFormattedItemLogMessage(trade2.getItems())) + "\n");
+            message.append(I18nUtil.getLogMessage("Trade.info.inviteTrade.logTrade.msg2", name2, name1, trade2.getMeso(), getFormattedItemLogMessage(trade2.getItems())) + "\n");
 
             log.info(message.toString());
         } catch (Exception e) {
@@ -639,7 +621,7 @@ public class Trade {
              PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setInt(1, from.getChr().getId());
             ps.setInt(2, to.getChr().getId());
-            final long exchangeMeso = from.getExchangeMesos();
+            final long exchangeMeso = from.getMeso();
             ps.setLong(3, exchangeMeso);
             ps.setLong(4, getFee(exchangeMeso));
             ps.setString(5, getFormattedItemLogMessage(from.getItems()));

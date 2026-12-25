@@ -302,7 +302,7 @@ public class DueyProcessor {
                     c.disconnect(true, false);
                     return;
                 }
-                int fee = Trade.getFee(sendMesos);
+                long fee = Trade.getFee(sendMesos);
                 if (sendMessage != null && sendMessage.length() > 100) {
                     AutobanFactory.PACKET_EDIT.alert(c.getPlayer(), c.getPlayer().getName() + " tried to packet edit with Quick Delivery on duey.");
                     log.warn("Chr {} tried to use duey with too long of a text", c.getPlayer().getName());
@@ -318,7 +318,7 @@ public class DueyProcessor {
                     return;
                 }
 
-                long finalcost = (long) sendMesos + fee;
+                long finalcost = sendMesos > Integer.MAX_VALUE - fee ? -1 : sendMesos + fee;
                 if (finalcost < 0 || finalcost > Integer.MAX_VALUE || (amount < 1 && sendMesos == 0)) {
                     AutobanFactory.PACKET_EDIT.alert(c.getPlayer(), c.getPlayer().getName() + " tried to packet edit with duey.");
                     log.warn("Chr {} tried to use duey with mesos {} and amount {}", c.getPlayer().getName(), sendMesos, amount);
