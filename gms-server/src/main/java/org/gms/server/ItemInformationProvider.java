@@ -1892,6 +1892,9 @@ public class ItemInformationProvider {
 
     public Collection<Item> canWearEquipment(Character chr, Collection<Item> items) {
         Inventory inv = chr.getInventory(InventoryType.EQUIPPED);
+        // 此重载只供 addCharEquips 的单字节外观摘要使用，不能把龙槽减 100 后截成 byte。
+        // 在缓存与 GM 分支之前过滤，登录 addInventoryInfo 仍单独按原始 short 发送全部装备。
+        items = items.stream().filter(item -> !EquipSlot.isDragonPosition(item.getPosition())).toList();
         if (inv.checked()) {
             return items;
         }
@@ -1993,7 +1996,21 @@ public class ItemInformationProvider {
         }
 
         String islot = getEquipmentSlot(id);
-        if (!EquipSlot.getFromTextSlot(islot).isAllowed(dst, isCash(id))) {
+        EquipSlot slot = EquipSlot.forItem(id, islot);
+        Inventory eqpdInv = chr.getInventory(InventoryType.EQUIPPED);
+        Item otherHand = switch (dst) {
+            case -10 -> eqpdInv.getItem((short) -11);
+            case -11 -> eqpdInv.getItem((short) -10);
+            default -> null;
+        };
+        // 组合条件不足或旧端尝试把龙装放进坐骑位时正常拒绝，不触发封包异常告警。
+        if (islot == null || !slot.acceptsLoadout(id, chr.getJob().getId(), dst,
+                otherHand == null ? 0 : otherHand.getItemId())) {
+            equip.wear(false);
+            chr.dropMessage(1, slotRejectionHint(dst));
+            return false;
+        }
+        if (!slot.isAllowed(dst, isCash(id))) {
             equip.wear(false);
             String itemName = ItemInformationProvider.getInstance().getName(equip.getItemId());
             // 2026-11-25：对齐 197 MapleInventoryManipulator.equip():1031/1036/1041
@@ -2014,7 +2031,6 @@ public class ItemInformationProvider {
 
         // 2026-12-02：原生装备兼容位图判定（Angel RegisterEquipItemInfo@0x5CAC3D + IsItemSuitedForTamingMob/
         // IsAbleToStickWithWeapon/IsItemSuitedForPet）。位图从 WZ 配置构造，EquipCompatibility 懒加载缓存。
-        final org.gms.client.inventory.Inventory eqpdInv = chr.getInventory(InventoryType.EQUIPPED);
         final int itemId = equip.getItemId();
         if (dst == -18 && itemId / 10000 == 190) {
             // 穿驯服怪：宿主是已装备的鞍(-19)，待穿是驯服怪

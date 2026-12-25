@@ -30,7 +30,7 @@ public enum EquipSlot {
     GLOVES("GlGw", -8),
     CASH_GLOVES("Gv", -8),
     CAPE("Sr", -9, -109),
-    SHIELD("Si", -10),                 // 109 盾牌 only（既有 index 9，不动）
+    SHIELD("Si", -10),                 // 盾与 Si 副刀共用，不能同时穿
     WEAPON("Wp", -11),
     WEAPON_2("WpSi", -11),
     LOW_WEAPON("WpSp", -11),
@@ -44,6 +44,11 @@ public enum EquipSlot {
 
     TAMED_MOB("Tm", -18),
     SADDLE("Sd", -19),
+    // 龙装的 islot 也是 Tm。与客户端 EquipData 一样先按号段分槽，不占用坐骑或现金镜像。
+    DRAGON_MASK(null, -1000),
+    DRAGON_PENDANT(null, -1001),
+    DRAGON_WINGS(null, -1002),
+    DRAGON_TAIL(null, -1003),
     SHOULDER("Sh", -20),              // 护肩 115xxxx；勿用 Sd/-8（与手套冲突）
     // 口袋 −33 only（角色）；−133 仍属宠装拾取袋 → PET_BODY_PARTS / isPetEquipStorageSlot。
     // 客户端 PetBodyPart 已剔除 BP33，from_wire 不把 133 归一成 33。
@@ -139,6 +144,39 @@ public enum EquipSlot {
             return false;
         }
         return false;
+    }
+
+    public static EquipSlot forItem(int itemId, String slot) {
+        return switch (itemId / 10000) {
+            case 194 -> DRAGON_MASK;
+            case 195 -> DRAGON_PENDANT;
+            case 196 -> DRAGON_WINGS;
+            case 197 -> DRAGON_TAIL;
+            default -> getFromTextSlot(slot);
+        };
+    }
+
+    public static boolean isDragonPosition(int position) {
+        return position >= -1003 && position <= -1000;
+    }
+
+    /** 在通用槽位和属性检查之外，校验本次穿戴后仍成立的职业及主副手组合。 */
+    public boolean acceptsLoadout(int itemId, int jobId, int dst, int otherHandId) {
+        if (this == DRAGON_MASK || this == DRAGON_PENDANT || this == DRAGON_WINGS || this == DRAGON_TAIL) {
+            return (jobId == 2200 || jobId >= 2210 && jobId <= 2218) && isAllowed(dst, false);
+        }
+        // 只认 Si 副刀，不能把所有 134 或普通盾牌都重定向。副刀不开放 -110 镜像。
+        if (this == SHIELD && itemId / 10000 == 134) {
+            return dst == -10 && jobId >= 430 && jobId <= 434 && otherHandId / 10000 == 133;
+        }
+        // 反向换主手也要校验，不能只在穿上副刀时检查一次。
+        return !hasPairedBlade(dst, otherHandId)
+                || jobId >= 430 && jobId <= 434 && itemId / 10000 == 133;
+    }
+
+    /** 真正的副手位上是 134 时，须先卸副刀才能取下主手。 */
+    public static boolean hasPairedBlade(int mainPosition, int offHandId) {
+        return mainPosition == -11 && offHandId / 10000 == 134;
     }
 
     public static EquipSlot getFromTextSlot(String slot) {

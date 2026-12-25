@@ -33,6 +33,7 @@ import org.gms.client.inventory.Pet;
 import org.gms.model.pojo.NewYearCardRecord;
 import org.gms.config.GameConfig;
 import org.gms.constants.id.ItemId;
+import org.gms.constants.inventory.EquipSlot;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.util.I18nUtil;
 import org.slf4j.Logger;
@@ -793,17 +794,37 @@ public class InventoryManipulator {
         org.gms.reincarnation.ReincarnationSupport.onEquipped(chr, source.getItemId());
     }
 
+    /** 卸装和穿戴中直接丢弃都不能遗留孤立的副刀。副刀自身始终允许取下。 */
+    private static boolean mustRemoveBladeFirst(Client c, Inventory equipped, short src) {
+        if (src != -11) {
+            return false;
+        }
+        Item offHand = equipped.getItem((short) -10);
+        if (offHand == null || !EquipSlot.hasPairedBlade(src, offHand.getItemId())) {
+            return false;
+        }
+        c.sendPacket(PacketCreator.showItemUnavailable());
+        c.sendPacket(PacketCreator.enableActions());
+        return true;
+    }
+
     public static void unequip(Client c, short src, short dst) {
         Character chr = c.getPlayer();
         Inventory eqpInv = chr.getInventory(InventoryType.EQUIP);
         Inventory eqpdInv = chr.getInventory(InventoryType.EQUIPPED);
 
-        Equip source = (Equip) eqpdInv.getItem(src);
-        Equip target = (Equip) eqpInv.getItem(dst);
-        if (dst < 0) {
+        // addItemFromDB 不核背包容量，拒绝越界目的地，避免满包卸装写入不可见位置。
+        if (src >= 0 || dst <= 0 || dst > eqpInv.getSlotLimit()) {
+            c.sendPacket(PacketCreator.enableActions());
             return;
         }
+        if (mustRemoveBladeFirst(c, eqpdInv, src)) {
+            return;
+        }
+        Equip source = (Equip) eqpdInv.getItem(src);
+        Equip target = (Equip) eqpInv.getItem(dst);
         if (source == null) {
+            c.sendPacket(PacketCreator.enableActions());
             return;
         }
         // 2026-11-26 一次性全修：客户端背包视图与服务端库存不一致时，
@@ -919,6 +940,9 @@ public class InventoryManipulator {
 
         Character chr = c.getPlayer();
         Inventory inv = chr.getInventory(type);
+        if (mustRemoveBladeFirst(c, inv, src)) {
+            return;
+        }
         Item source = inv.getItem(src);
 
         if (chr.isGM() && chr.gmLevel() < GameConfig.getServerInt("minimum_gm_level_to_drop")) {
