@@ -65,6 +65,49 @@ function Get-FreePort {
     try { $server.Start(); return $server.LocalEndpoint.Port } finally { $server.Stop() }
 }
 
+# Windows can reserve a different range of ephemeral ports after a reboot.
+# Only move stopped, private dependencies. Never change the public API or a running process.
+function Repair-DependencyPorts {
+    $changed = $false
+    foreach ($name in 'mysql','redis') {
+        if (Get-InstanceProcess $name) { continue }
+        $key = $name + 'Port'
+        $port = [int]$state.$key
+        $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
+        $occupied = $port -in [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port
+        try {
+            if (!$occupied) {
+                $probe.ExclusiveAddressUse = $true
+                $probe.Start()
+            }
+        } catch [Net.Sockets.SocketException] {
+            if ($_.Exception.GetBaseException().SocketErrorCode -notin 'AccessDenied','AddressAlreadyInUse') { throw }
+            $occupied = $true
+        } finally {
+            $probe.Stop()
+        }
+        if ($occupied) {
+            if (Get-InstanceProcess 'api') {
+                throw "Cannot change $name port while the API is running. Stop this profile first."
+            }
+            $busy = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port
+            do { $next = Get-FreePort } while ($next -in $busy -or $next -in @($state.apiPort,$state.mysqlPort,$state.redisPort))
+            $state.$key = $next
+            $changed = $true
+            Write-Output "$Profile $name port $port unavailable; selected loopback port $next."
+        }
+    }
+    if ($changed) {
+        $temp = Join-Path $work ('settings-' + [guid]::NewGuid().ToString('N') + '.tmp')
+        try {
+            [IO.File]::WriteAllText($temp, ($state | ConvertTo-Json), $utf8)
+            [IO.File]::Replace($temp, $stateFile, [NullString]::Value)
+        } finally {
+            if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp }
+        }
+    }
+}
+
 function Initialize-Settings([int] $ApiPort = 0) {
     if ($ApiPort -eq 0) { $ApiPort = if ($Profile -eq 'Local') { 8687 } else { Get-FreePort } }
     $ports = @($ApiPort)
@@ -491,6 +534,7 @@ function Invoke-LocalAction {
             'Stop' { foreach ($name in 'api','redis','mysql') { Stop-Instance $name }; Show-LocalStatus; return }
             'Check' { Test-Backend; return }
         }
+        Repair-DependencyPorts
         Start-Database
         Start-Redis
         if ($Action -ne 'Prepare') { Initialize-Schema }
