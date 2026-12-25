@@ -67,7 +67,8 @@ public class EventManager {
     private final EventScriptScheduler ess = new EventScriptScheduler();  // 事件脚本调度器
     private final Map<String, EventInstanceManager> instances = new HashMap<>();  // 事件实例映射表
     private final Map<String, Integer> instanceLocks = new HashMap<>();  // 实例锁定映射表
-    private final Queue<Integer> queuedGuilds = new LinkedList<>();  // 排队中的公会队列
+    private final Deque<Integer> queuedGuilds = new LinkedList<>();  // 排队中的公会队列
+    private enum StartResult { STARTED, BUSY, REJECTED }
     private final Map<Integer, Integer> queuedGuildLeaders = new HashMap<>();  // 排队公会及其会长映射
     private final List<Pair<Boolean, Long>> openedLobbys;
     private final List<EventInstanceManager> readyInstances = new LinkedList<>();  // 准备就绪的实例队列
@@ -339,6 +340,15 @@ public class EventManager {
         }, SECONDS.toMillis(GameConfig.getServerLong("event_lobby_delay")));
     }
 
+    /** 仅处理尚未开局的拒绝，不允许按旧名称误删后来重用同一大厅的实例。 */
+    void discardPartyQuestInstance(EventInstanceManager instance) {
+        String name = instance.getName();
+        synchronized (instances) {
+            if (!instances.remove(name, instance)) return;
+        }
+        freeLobbyInstance(name);
+    }
+
     /**
      * 设置属性
      * @param key 属性键
@@ -579,8 +589,16 @@ public class EventManager {
 
                         eim.setLeader(leader);
 
+                        if (!eim.admitStartingExpedition(exped, leader)) {
+                            eim.rejectPartyQuestStart();
+                            return false;
+                        }
                         exped.start();
                         eim.registerExpedition(exped);
+                        if (!eim.hasStartingPlayers()) {
+                            eim.rejectPartyQuestStart();
+                            return false;
+                        }
 
                         eim.startEvent();
                     } catch (ScriptException | NoSuchMethodException ex) {
@@ -629,8 +647,12 @@ public class EventManager {
      * @return 是否成功启动
      */
     public boolean startInstance(int lobbyId, Character chr, Character leader, int difficulty) {
+        return startPlayer(lobbyId, chr, leader, difficulty) == StartResult.STARTED;
+    }
+
+    private StartResult startPlayer(int lobbyId, Character chr, Character leader, int difficulty) {
         if (this.isDisposed()) {
-            return false;
+            return StartResult.BUSY;
         }
 
         try {
@@ -643,11 +665,11 @@ public class EventManager {
                         if (lobbyId == -1) {
                             lobbyId = availableLobbyInstance();
                             if (lobbyId == -1) {
-                                return false;
+                                return StartResult.BUSY;
                             }
                         } else {
                             if (!startLobbyInstance(lobbyId)) {
-                                return false;
+                                return StartResult.BUSY;
                             }
                         }
 
@@ -664,20 +686,29 @@ public class EventManager {
                             if (lobbyId > -1) {
                                 setLockLobby(lobbyId, false);
                             }
-                            return false;
+                            return StartResult.BUSY;
                         }
                         eim.setLeader(leader);
 
+                        if (!eim.admitStartingPlayer(chr, leader)) {
+                            eim.rejectPartyQuestStart();
+                            return StartResult.REJECTED;
+                        }
                         if (chr != null) {
                             eim.registerPlayer(chr);
                         }
 
+                        if (!eim.hasStartingPlayers()) {
+                            eim.rejectPartyQuestStart();
+                            return StartResult.REJECTED;
+                        }
                         eim.startEvent();
                     } catch (ScriptException | NoSuchMethodException ex) {
                         log.error("Event script startInstance（事件脚本startInstance）", ex);
+                        return StartResult.REJECTED;
                     }
 
-                    return true;
+                    return StartResult.STARTED;
                 } finally {
                     startLock.unlock();
                     playerPermit.remove(leader.getId());
@@ -688,7 +719,7 @@ public class EventManager {
             playerPermit.remove(leader.getId());
         }
 
-        return false;
+        return StartResult.BUSY;
     }
 
     /**
@@ -761,8 +792,12 @@ public class EventManager {
 
                         eim.setLeader(leader);
 
-                        eim.registerParty(party, map);
+                        boolean registered = eim.registerStartingParty(party, map, leader);
                         party.setEligibleMembers(null);
+                        if (!registered) {
+                            eim.rejectPartyQuestStart();
+                            return false;
+                        }
 
                         eim.startEvent();
                     } catch (ScriptException | NoSuchMethodException ex) {
@@ -816,8 +851,17 @@ public class EventManager {
      * @return 是否成功启动
      */
     public boolean startInstance(int lobbyId, Party party, MapleMap map, int difficulty, Character leader) {
+        return startParty(lobbyId, party, map, difficulty, leader) == StartResult.STARTED;
+    }
+
+    /** Boss Rush 只有大厅忙时才继续换厅，资格拒绝已经由入口向队长说明。 */
+    public String startPartyQuestLobby(int lobbyId, Party party, MapleMap map, int difficulty) {
+        return startParty(lobbyId, party, map, difficulty, party.getLeader().getPlayer()).name();
+    }
+
+    private StartResult startParty(int lobbyId, Party party, MapleMap map, int difficulty, Character leader) {
         if (this.isDisposed()) {
-            return false;
+            return StartResult.BUSY;
         }
 
         try {
@@ -830,11 +874,11 @@ public class EventManager {
                         if (lobbyId == -1) {
                             lobbyId = availableLobbyInstance();
                             if (lobbyId == -1) {
-                                return false;
+                                return StartResult.BUSY;
                             }
                         } else {
                             if (!startLobbyInstance(lobbyId)) {
-                                return false;
+                                return StartResult.BUSY;
                             }
                         }
 
@@ -851,20 +895,25 @@ public class EventManager {
                             if (lobbyId > -1) {
                                 setLockLobby(lobbyId, false);
                             }
-                            return false;
+                            return StartResult.BUSY;
                         }
 
                         eim.setLeader(leader);
 
-                        eim.registerParty(party, map);
+                        boolean registered = eim.registerStartingParty(party, map, leader);
                         party.setEligibleMembers(null);
+                        if (!registered) {
+                            eim.rejectPartyQuestStart();
+                            return StartResult.REJECTED;
+                        }
 
                         eim.startEvent();
                     } catch (ScriptException | NoSuchMethodException ex) {
                         log.error("Event script startInstance（事件脚本启动实例）", ex);
+                        return StartResult.REJECTED;
                     }
 
-                    return true;
+                    return StartResult.STARTED;
                 } finally {
                     startLock.unlock();
                     playerPermit.remove(leader.getId());
@@ -875,7 +924,7 @@ public class EventManager {
             playerPermit.remove(leader.getId());
         }
 
-        return false;
+        return StartResult.BUSY;
     }
 
     /**
@@ -1149,9 +1198,9 @@ public class EventManager {
      * 添加公会到队列
      * @param guildId 公会ID
      * @param leaderId 会长ID
-     * @return 添加结果（-1=已在队列，0=队列已满，1=成功加入，2=成功并立即开始）
+     * @return 添加结果（-2=资格拒绝，-1=已在队列，0=队列已满，1=成功加入，2=成功并立即开始）
      */
-    public byte addGuildToQueue(Integer guildId, Integer leaderId) {
+    public synchronized byte addGuildToQueue(Integer guildId, Integer leaderId) {
         if (wserv.isGuildQueued(guildId)) {
             return -1;
         }
@@ -1170,15 +1219,9 @@ public class EventManager {
             }
 
             if (canStartAhead) {
-                if (!attemptStartGuildInstance()) {
-                    synchronized (queuedGuilds) {
-                        queuedGuilds.add(guildId);
-                        wserv.putGuildQueued(guildId);
-                        queuedGuildLeaders.put(guildId, leaderId);
-                    }
-                } else {
-                    return 2;
-                }
+                StartResult result = advanceGuildQueue();
+                if (result == StartResult.REJECTED) return -2;
+                if (result == StartResult.STARTED) return 2;
             }
 
             return 1;
@@ -1191,24 +1234,32 @@ public class EventManager {
      * 尝试启动公会实例
      * @return 是否成功启动
      */
-    public boolean attemptStartGuildInstance() {
-        Character chr = null;
-        List<Integer> guildInstance = null;
-        while (chr == null) {
-            guildInstance = getNextGuildQueue();
-            if (guildInstance == null) {
-                return false;
+    public synchronized boolean attemptStartGuildInstance() {
+        return advanceGuildQueue() == StartResult.STARTED;
+    }
+
+    private StartResult advanceGuildQueue() {
+        List<Integer> entry;
+        while ((entry = getNextGuildQueue()) != null) {
+            int guild = entry.get(0);
+            int leader = entry.get(1);
+            Character chr = cserv.getPlayerStorage().getCharacterById(leader);
+            if (chr == null) continue;
+            StartResult result = startPlayer(-1, chr, chr, 1);
+            if (result == StartResult.REJECTED) continue;
+            if (result == StartResult.STARTED) {
+                exportReadyGuild(guild);
+            } else {
+                // 仅大厅忙才将本次取出的公会放回队首。超限、关闭及登记失败不重复调度。
+                synchronized (queuedGuilds) {
+                    queuedGuilds.addFirst(guild);
+                    wserv.putGuildQueued(guild);
+                    queuedGuildLeaders.put(guild, leader);
+                }
             }
-
-            chr = cserv.getPlayerStorage().getCharacterById(guildInstance.get(1));
+            return result;
         }
-
-        if (startInstance(chr)) {
-            exportReadyGuild(guildInstance.get(0));
-            return true;
-        } else {
-            return false;
-        }
+        return StartResult.REJECTED;
     }
 
     /**

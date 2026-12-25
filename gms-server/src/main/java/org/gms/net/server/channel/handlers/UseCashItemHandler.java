@@ -147,8 +147,7 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
                 if (itemId / 1000 >= 5041 || mapId / 100000000 == player.getMapId() / 100000000) { //check vip or same continent
                     MapleMap targetMap = c.getChannelServer().getMapFactory().getMap(mapId);
                     if (!FieldLimit.CANNOTVIPROCK.check(targetMap.getFieldLimit()) && (targetMap.getForcedReturnId() == MapId.NONE || MapId.isMapleIsland(mapId))) {
-                        player.forceChangeMap(targetMap, targetMap.getRandomPlayerSpawnpoint());
-                        success = true;
+                        success = player.tryForceChangeMap(targetMap, targetMap.getRandomPlayerSpawnpoint());
                     } else {
                         player.dropMessage(1, error1);
                     }
@@ -163,8 +162,7 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
                     MapleMap targetMap = victim.getMap();
                     if (!FieldLimit.CANNOTVIPROCK.check(targetMap.getFieldLimit()) && (targetMap.getForcedReturnId() == MapId.NONE || MapId.isMapleIsland(targetMap.getId()))) {
                         if (!victim.isGM() || victim.gmLevel() <= player.gmLevel()) {   // thanks Yoboes for noticing non-GM's being unreachable through rocks
-                            player.forceChangeMap(targetMap, targetMap.findClosestPlayerSpawnpoint(victim.getPosition()));
-                            success = true;
+                            success = player.tryForceChangeMap(targetMap, targetMap.findClosestPlayerSpawnpoint(victim.getPosition()));
                         } else {
                             player.dropMessage(1, error1);
                         }

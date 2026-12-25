@@ -4,12 +4,55 @@ import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
 /** PQ 配置与访问审计，所有业务输入都以绑定参数传入。 */
 public interface PartyQuestMapper {
     record ChainConfig(String chainKey, int dailyLimit, boolean enabled, String remark) {}
+    record Member(int id, String name) {}
+    record Run(String id, String key, int world, int channel) {}
+
+    @Select("""
+            SELECT chain_key AS chainKey, daily_limit AS dailyLimit, enabled, COALESCE(remark,'') AS remark
+            FROM pq_chain WHERE chain_key=#{key} FOR UPDATE
+            """)
+    ChainConfig lockConfig(@Param("key") String key);
+
+    @Select("SELECT CURRENT_TIMESTAMP")
+    LocalDateTime currentTime();
+
+    // 同一入场批次的统计和落库使用同一个数据库时刻，跨午夜不会借用前一天的名额。
+    @Select("""
+            <script>
+            SELECT character_id FROM pq_visit_log
+             WHERE pq_type=#{run.key} AND event_type='ENTER'
+               AND character_id IN
+               <foreach collection="members" item="member" open="(" separator="," close=")">#{member.id}</foreach>
+               AND event_at &gt;= DATE(#{at}) AND event_at &lt; DATE(#{at}) + INTERVAL 1 DAY
+               AND (run_id IS NULL OR run_id &lt;&gt; #{run.id})
+             GROUP BY character_id HAVING COUNT(*) &gt;= #{limit}
+             ORDER BY character_id LIMIT 1
+            </script>
+            """)
+    Integer limitedMember(@Param("run") Run run, @Param("members") List<Member> members,
+                          @Param("limit") int limit, @Param("at") LocalDateTime at);
+
+    @Insert("""
+            <script>
+            INSERT INTO pq_visit_log (run_id, world_id, channel_id, pq_type, character_id, character_name,
+                                      event_type, duration_ms, detail, event_at)
+            VALUES
+            <foreach collection="members" item="member" separator=",">
+                (#{run.id},#{run.world},#{run.channel},#{run.key},#{member.id},#{member.name},
+                 #{event},#{duration},'',#{at})
+            </foreach>
+            ON DUPLICATE KEY UPDATE id=id
+            </script>
+            """)
+    void recordBatch(@Param("run") Run run, @Param("members") List<Member> members,
+                     @Param("event") String event, @Param("duration") long duration, @Param("at") LocalDateTime at);
 
     @Select("""
             <script>

@@ -212,7 +212,8 @@ public class Expedition {
         // 2026-12-08：远征事件审计——每个在线成员记录 JOIN（进入远征）
         int w = startMap.getWorldServer().getId();
         int ch = startMap.getChannelServer().getId();
-        boolean isPQ = org.gms.service.ExpeditionBossService.isPartyQuest(type.name());
+        // CWKPQ 的进入和完成由事件实例按队员统一记账，保留其余旧活动的远征审计。
+        boolean isPQ = type != ExpeditionType.CWKPQ && org.gms.service.ExpeditionBossService.isPartyQuest(type.name());
         for (Character chr : getActiveMembers()) {
             ExpeditionEventStore.logEvent(w, ch, type.name(), chr.getId(), chr.getName(),
                     ExpeditionEventStore.EV_JOIN, "expedition start, leader=" + leader.getName());
@@ -395,7 +396,7 @@ public class Expedition {
                     chr == null ? null : chr.getId(), killerName,
                     mvpCid == 0 ? null : mvpCid, mvpName, mvpDamage, totalDamage, detail));
             // 2026-12-08：借 Expedition 框架的 PQ 完成审计（COMPLETE，耗时=本次远征时长）
-            if (org.gms.service.ExpeditionBossService.isPartyQuest(type.name())) {
+            if (type != ExpeditionType.CWKPQ && org.gms.service.ExpeditionBossService.isPartyQuest(type.name())) {
                 org.gms.service.PartyQuestService.logVisit(startMap.getWorldServer().getId(), startMap.getChannelServer().getId(),
                         type.name(), chr == null ? (leaderChr == null ? 0 : leaderChr.getId()) : chr.getId(),
                         chr == null ? leaderName : killerName, "COMPLETE", durationMs, "boss=" + mob.getId());

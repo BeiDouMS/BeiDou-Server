@@ -1591,12 +1591,24 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void forceChangeMap(final MapleMap target, Portal pto) {
-        // will actually enter the map given as parameter, regardless of being an eventmap or whatnot       //将实际输入作为参数给出的映射，无论是事件映射还是其他什么
+        tryForceChangeMap(target, pto);
+    }
 
+    /** 目标实例接受入场后才退出原实例。缩地石等消耗品依据实际传送结果决定返还。 */
+    public boolean tryForceChangeMap(final MapleMap target, Portal pto) {
+        if (target == null) return false;
+        EventInstanceManager mapEim = target.getEventInstance();
+        if (mapEim != null) {
+            if (mapEim == getEventInstance()) {
+                if (mapEim.getPlayerById(getId()) != this) return false;
+                changeMap(target, pto);
+                return getMap() == target;
+            }
+            if (!mapEim.admitForcedPlayer(this)) return false;
+        }
         canWarpCounter++;
         eventChangedMap(MapId.NONE);
 
-        EventInstanceManager mapEim = target.getEventInstance();
         if (mapEim != null) {
             EventInstanceManager playerEim = this.getEventInstance();
             if (playerEim != null) {
@@ -1609,6 +1621,11 @@ public class Character extends AbstractCharacterObject {
             // thanks Thora for finding an issue with players not being actually warped into the target event map (rather sent to the event starting map)
             //感谢Thora发现玩家实际上没有被扭曲到目标事件地图中（而是被发送到事件开始地图）的问题
             mapEim.registerPlayer(this, false);
+            if (getEventInstance() != mapEim || mapEim.getPlayerById(getId()) != this) {
+                if (--canWarpCounter == 0) canWarpMap = true;
+                eventAfterChangedMap(getMapId());
+                return false;
+            }
         }
 
         if (pto == null) {
@@ -1623,6 +1640,7 @@ public class Character extends AbstractCharacterObject {
         }
 
         eventAfterChangedMap(this.getMapId());
+        return getMap() == target;
     }
 
     private boolean buffMapProtection() {
@@ -7532,10 +7550,6 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void reloadQuestExpirations() {
-        syncQuestExpirations(true);
-    }
-
-    public void syncQuestExpirations(boolean restoreDeadlines) {
         for (QuestStatus mqs : getStartedQuests()) {
             long expires = mqs.getExpirationTime();
             if (expires <= 0) {
@@ -7543,9 +7557,7 @@ public class Character extends AbstractCharacterObject {
             }
 
             Quest quest = mqs.getQuest();
-            if (restoreDeadlines) {
-                questTimeLimit2(quest, expires);
-            }
+            questTimeLimit2(quest, expires);
             // Only timeLimit has a visible countdown on initial acceptance.
             // Keep the saved deadline and the server-only timeLimit2 behaviour.
             long remaining = expires - System.currentTimeMillis();

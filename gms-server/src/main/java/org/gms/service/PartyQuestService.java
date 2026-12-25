@@ -4,8 +4,12 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.gms.dao.mapper.PartyQuestMapper;
 import org.gms.dao.mapper.PartyQuestMapper.ChainConfig;
+import org.gms.dao.mapper.PartyQuestMapper.Member;
+import org.gms.dao.mapper.PartyQuestMapper.Run;
 import org.gms.manager.ServerManager;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -48,6 +52,34 @@ public class PartyQuestService {
     );
 
     private static final List<String> CHAIN_KEYS = CHAINS.stream().map(ChainInfo::key).toList();
+
+    public static boolean manages(String eventName) {
+        return eventName != null && CHAIN_KEYS.contains(eventName);
+    }
+
+    /** 同一链路上限检查和整批入场写入串行。提交后才调用游戏脚本，不跨地图操作持库锁。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED, timeout = 5)
+    public PartyQuestRun.Denial enterRun(Run run, List<Member> members) {
+        if (members.isEmpty() || !manages(run.key())) throw new IllegalArgumentException();
+        ChainConfig config = mapper.lockConfig(run.key());
+        if (config != null && !config.enabled()) return new PartyQuestRun.Denial("PartyQuest.disabled", "");
+        var now = mapper.currentTime();
+        if (config != null && config.dailyLimit() > 0) {
+            Integer id = mapper.limitedMember(run, members, config.dailyLimit(), now);
+            if (id != null) {
+                String name = members.stream().filter(member -> member.id() == id)
+                        .map(Member::name).findFirst().orElse(String.valueOf(id));
+                return new PartyQuestRun.Denial("PartyQuest.limit", name);
+            }
+        }
+        mapper.recordBatch(run, members, "ENTER", 0, now);
+        return null;
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW, timeout = 5)
+    public void completeRun(Run run, List<Member> members, long duration) {
+        mapper.recordBatch(run, members, "COMPLETE", duration, mapper.currentTime());
+    }
 
     public List<Map<String, Object>> getChains() {
         // 缺少单条配置沿用默认值。数据库失败必须返回错误，不能显示成所有副本都已启用。

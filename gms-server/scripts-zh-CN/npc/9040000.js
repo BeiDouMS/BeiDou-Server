@@ -121,7 +121,10 @@ function action(mode, type, selection) {
         } else if (status == 2) {
             if (sel == 0) {
                 var entry = em.addGuildToQueue(cm.getPlayer().getGuildId(), cm.getPlayer().getId());
-                if (entry > 0) {
+                if (entry == -2) {
+                    cm.dispose();
+                    return;
+                } else if (entry > 0) {
                     cm.sendOk("您的公会已成功注册。一条消息将在您的聊天窗口中弹出，让您的公会了解注册状态。\r\n现在，#r重要#k：作为这个实例的领导者，#r在公会被召集进行策略时，您必须已经在该频道上#k。#b未能完成此操作将使#k您的公会注册作废，并立即召集下一个公会。还必须注意的是，如果您，作为这个实例的领导者，从策略时间结束到实例持续时间的任何时刻都不在场，将使任务中断，并立即将您的公会移出队列。");
                 } else if (entry == 0) {
                     cm.sendOk("这个频道的队列已经满了。请耐心等待一会儿，然后再试一次，或者尝试在另一个频道。");

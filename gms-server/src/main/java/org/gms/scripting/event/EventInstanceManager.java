@@ -25,10 +25,13 @@ import org.gms.client.Character;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
 import org.gms.config.GameConfig;
+import org.gms.dao.mapper.PartyQuestMapper.Member;
+import org.gms.service.PartyQuestRun;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.server.coordinator.world.EventRecallCoordinator;
 import org.gms.net.server.world.Party;
 import org.gms.net.server.world.PartyCharacter;
+import org.gms.util.I18nUtil;
 import org.gms.util.NumberTool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -74,6 +77,8 @@ public class EventInstanceManager {
     private final List<Monster> mobs = new LinkedList<>();// 事件中生成的怪物列表
     private final Map<Character, Integer> killCount = new HashMap<>();// 玩家击杀计数
     private EventManager em; // 所属事件管理器
+    private final PartyQuestRun partyQuest;
+    private boolean rejectedStart;
     private EventScriptScheduler ess; // 事件脚本调度器
     private MapManager mapManager; // 地图管理器
     private String name; // 事件实例名称
@@ -140,6 +145,7 @@ public class EventInstanceManager {
         this.name = name;
         this.ess = new EventScriptScheduler();
         this.mapManager = new MapManager(this, em.getWorldServer().getId(), em.getChannelServer().getId());
+        this.partyQuest = PartyQuestRun.create(em.getName(), em.getWorldServer().getId(), em.getChannelServer().getId());
 
         // 初始化读写锁
         ReadWriteLock readWriteLock = new ReentrantReadWriteLock(true);
@@ -271,6 +277,8 @@ public class EventInstanceManager {
         if (chr == null || !chr.isLoggedInWorld() || disposed) {
             return;
         }
+        // 家族任务补进、远征后加入和断线重连也必须走同一实例的入场检查。
+        if (partyQuest != null && !admitPartyQuest(chr, List.of(chr))) return;
 
         writeLock.lock(); // 获取写锁
         try {
@@ -289,7 +297,13 @@ public class EventInstanceManager {
                 invokeScriptFunction("playerEntry", EventInstanceManager.this, chr);// 调用玩家进入脚本函数
             } catch (ScriptException | NoSuchMethodException ex) {
                 ex.printStackTrace();
+                if (partyQuest != null && getPlayerById(chr.getId()) == chr) unregisterPlayer(chr);
+                return;
             }
+        }
+        if (partyQuest != null && !disposed && chr.isLoggedInWorld() && chr.getEventInstance() == this
+                && getPlayerById(chr.getId()) == chr) {
+            partyQuest.registered(chr.getId());
         }
     }
 
@@ -392,6 +406,10 @@ public class EventInstanceManager {
     }
 
     public void registerParty(Party party, MapleMap map) {
+        if (partyQuest != null) {
+            registerStartingParty(party, map, party.getLeader().getPlayer());
+            return;
+        }
         for (PartyCharacter mpc : party.getEligibleMembers()) {
             if (mpc.isOnline()) {   // thanks resinate
                 Character chr = map.getCharacterById(mpc.getId());
@@ -400,6 +418,62 @@ public class EventInstanceManager {
                 }
             }
         }
+    }
+
+    private boolean admitPartyQuest(Character leader, List<Character> members) {
+        if (partyQuest == null) return true;
+        if (leader == null || disposed || members.stream().noneMatch(chr -> chr.getId() == leader.getId())) {
+            if (leader != null) leader.dropMessage(5, I18nUtil.getMessage("PartyQuest.unavailable"));
+            return false;
+        }
+        var denial = partyQuest.enter(members.stream().map(chr -> new Member(chr.getId(), chr.getName())).toList());
+        if (denial == null) return true;
+        leader.dropMessage(5, I18nUtil.getMessage(denial.messageKey(), denial.memberName()));
+        return false;
+    }
+
+    public synchronized boolean admitForcedPlayer(Character player) {
+        if (disposed || player == null || !player.isLoggedInWorld() || getPlayerById(player.getId()) != null) {
+            return false;
+        }
+        return admitStartingPlayer(player, player);
+    }
+
+    boolean admitStartingPlayer(Character player, Character leader) {
+        if (partyQuest == null) return true;
+        return admitPartyQuest(leader, player != null && player.isLoggedInWorld() ? List.of(player) : List.of());
+    }
+
+    boolean admitStartingExpedition(Expedition exped, Character leader) {
+        if (partyQuest == null) return true;
+        int map = exped.getRecruitingMap().getId();
+        return admitPartyQuest(leader, exped.getActiveMembers().stream()
+                .filter(chr -> chr.getMapId() == map && chr.isLoggedInWorld()).toList());
+    }
+
+    boolean registerStartingParty(Party party, MapleMap map, Character leader) {
+        if (partyQuest == null) {
+            registerParty(party, map);
+            return true;
+        }
+        // 复用事件自己的等级、地图和组队条件。固定同一份名单，整批成功后再执行 playerEntry。
+        List<Character> roster = em.getEligibleParty(party).stream().filter(PartyCharacter::isOnline)
+                .map(member -> map.getCharacterById(member.getId())).filter(Objects::nonNull)
+                .filter(Character::isLoggedInWorld).toList();
+        if (!admitPartyQuest(leader, roster)) return false;
+        roster.forEach(this::registerPlayer);
+        return hasStartingPlayers();
+    }
+
+    boolean hasStartingPlayers() {
+        return partyQuest == null || (!disposed && getPlayerCount() > 0 && partyQuest.hasRegistrations());
+    }
+
+    /** 未开局的实例直接归还大厅，不触发退场冷却和家族任务重新排队脚本。 */
+    synchronized void rejectPartyQuestStart() {
+        if (partyQuest == null || eventStarted || disposed) return;
+        rejectedStart = true;
+        dispose(false);
     }
 
     public void registerExpedition(Expedition exped) {
@@ -649,7 +723,7 @@ public class EventInstanceManager {
         }
 
         try {
-            invokeScriptFunction("dispose", EventInstanceManager.this);
+            if (!rejectedStart) invokeScriptFunction("dispose", EventInstanceManager.this);
         } catch (ScriptException | NoSuchMethodException ex) {
             ex.printStackTrace();
         }
@@ -686,7 +760,9 @@ public class EventInstanceManager {
 
         scriptLock.lock();
         try {
-            if (!eventCleared) {
+            if (rejectedStart) {
+                em.discardPartyQuestInstance(this);
+            } else if (!eventCleared) {
                 em.disposeInstance(name);
             }
         } finally {
@@ -1130,7 +1206,13 @@ public class EventInstanceManager {
         }
     }
 
+    /** 仅记入通关统计。守卫泰利斯的出口不触发全队加分和停表，保持原脚本行为。 */
+    public final boolean recordPartyQuestCompletion() {
+        return partyQuest == null || (!disposed && partyQuest.complete());
+    }
+
     public final void setEventCleared() {
+        if (!recordPartyQuestCompletion()) return;
         eventCleared = true;
 
         for (Character chr : getPlayers()) {
