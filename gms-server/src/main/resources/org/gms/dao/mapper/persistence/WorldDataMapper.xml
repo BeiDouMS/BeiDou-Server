@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.WorldDataMapper">
+    <select id="getRelationshipCoupleFromDbSelectMarriages" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM marriages WHERE marriageid = #{marriageid}
+    </select>
+    <select id="getRelationshipCoupleFromDbSelectMarriages2" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM marriages WHERE husbandid = #{husbandid} OR wifeid = #{wifeid}
+    </select>
+    <update id="setOfflineGuildStatusUpdateCharacters">
+        UPDATE characters SET guildid = #{guildid}, guildrank = #{guildrank} WHERE id = #{id}
+    </update>
+    <insert id="addRelationshipToDbInsertMarriages" useGeneratedKeys="true" keyProperty="generated.value">
+        INSERT INTO marriages (husbandid, wifeid) VALUES (#{husbandid}, #{wifeid})
+    </insert>
+    <delete id="deleteRelationshipFromDbDeleteMarriages">
+        DELETE FROM marriages WHERE marriageid = #{marriageid}
+    </delete>
+</mapper>

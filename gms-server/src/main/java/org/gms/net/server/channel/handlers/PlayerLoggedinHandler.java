@@ -21,7 +21,10 @@
  */
 package org.gms.net.server.channel.handlers;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.PlayerLoggedinDataService;
+import org.springframework.stereotype.Service;
+
 import org.gms.client.BuddyList;
 import org.gms.client.BuddylistEntry;
 import org.gms.client.Character;
@@ -65,7 +68,6 @@ import org.slf4j.LoggerFactory;
 import org.gms.scripting.event.EventInstanceManager;
 import org.gms.server.life.MobSkill;
 import org.gms.service.NoteService;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 import org.gms.util.ExtendUtil;
@@ -73,9 +75,6 @@ import org.gms.constants.string.ExtendType;
 import org.gms.client.BuffStat;
 import java.util.Collections;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.*;
 import java.util.Map.Entry;
@@ -118,7 +117,6 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
     public final void handlePacket(InPacket p, Client c) {  //角色进入频道函数入口
         final int cid = p.readInt(); // TODO: investigate if this is the "client id" supplied in PacketCreator#getServerIP()
         final Server server = Server.getInstance();
-
 
         if (!c.tryacquireClient()) {
             // thanks MedicOP for assisting on concurrency protection here
@@ -640,7 +638,6 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
 
             // Tell the client to use the custom scripts available for the NPCs provided, instead of the WZ entries.
             if (GameConfig.getServerBoolean("use_npcs_scriptable")) {
-
                 // Create a copy to prevent always adding entries to the server's list.
                 Map<Integer, String> npcsIds = GameConfig.getServerObject("npcs_scriptable", new HashMap<>());
 
@@ -667,15 +664,12 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
     }
 
     private static void showDueyNotification(Client c, Character player) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(PlayerLoggedinHandler.class, "showDueyNotificationSelectDueypackages"))) {
-            ps.setInt(1, player.getId());
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(PlayerLoggedinHandler.class, "showDueyNotificationUpdateDueypackages"))) {
-                        ps2.setInt(1, player.getId());
-                        ps2.executeUpdate();
+        try (var store = PlayerLoggedinDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.showDueyNotificationSelectDueypackages(player.getId()));
+                if (rs != null) {
+                    {
+                        store.showDueyNotificationUpdateDueypackages(player.getId());
 
                         c.sendPacket(PacketCreator.sendDueyParcelNotification(rs.getInt("Type") == 1));
                     }

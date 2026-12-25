@@ -21,7 +21,10 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 package org.gms.net.server.world;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.GeneratedId;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.WorldDataService;
+
 import com.mybatisflex.core.query.QueryWrapper;
 import lombok.Getter;
 import lombok.Setter;
@@ -84,11 +87,7 @@ import org.gms.server.maps.MiniDungeonInfo;
 import org.gms.server.maps.PlayerShop;
 import org.gms.server.maps.PlayerShopItem;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -710,12 +709,8 @@ public class World {
     }
 
     public void setOfflineGuildStatus(int guildid, int guildrank, int cid) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(World.class, "setOfflineGuildStatusUpdateCharacters"))) {
-            ps.setInt(1, guildid);
-            ps.setInt(2, guildrank);
-            ps.setInt(3, cid);
-            ps.executeUpdate();
+        try (var store = WorldDataService.open()) {
+            store.setOfflineGuildStatusUpdateCharacters(guildid, guildrank, cid);
         } catch (SQLException se) {
             se.printStackTrace();
         }
@@ -1996,28 +1991,17 @@ public class World {
     }
 
     private static Pair<Integer, Pair<Integer, Integer>> getRelationshipCoupleFromDb(int id, boolean usingMarriageId) {
-        try (Connection con = DatabaseConnection.getConnection()) {
+        try (var store = WorldDataService.open()) {
             Integer mid = null, hid = null, wid = null;
 
-            PreparedStatement ps;
-            if (usingMarriageId) {
-                ps = con.prepareStatement(JdbcStatements.sql(World.class, "getRelationshipCoupleFromDbSelectMarriages"));
-                ps.setInt(1, id);
-            } else {
-                ps = con.prepareStatement(JdbcStatements.sql(World.class, "getRelationshipCoupleFromDbSelectMarriages2"));
-                ps.setInt(1, id);
-                ps.setInt(2, id);
-            }
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
+            {
+                StoreRow rs = StoreRow.first(usingMarriageId ? store.getRelationshipCoupleFromDbSelectMarriages(id) : store.getRelationshipCoupleFromDbSelectMarriages2(id, id));
+                if (rs != null) {
                     mid = rs.getInt("marriageid");
                     hid = rs.getInt("husbandid");
                     wid = rs.getInt("wifeid");
                 }
             }
-
-            ps.close();
 
             return (mid == null) ? null : new Pair<>(mid, new Pair<>(hid, wid));
         } catch (SQLException se) {
@@ -2034,15 +2018,13 @@ public class World {
     }
 
     private static int addRelationshipToDb(int groomId, int brideId) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(World.class, "addRelationshipToDbInsertMarriages"), Statement.RETURN_GENERATED_KEYS)) {
-            ps.setInt(1, groomId);
-            ps.setInt(2, brideId);
-            ps.executeUpdate();
+        try (var store = WorldDataService.open()) {
+            var generatedPs = new GeneratedId();
+            store.addRelationshipToDbInsertMarriages(groomId, brideId, generatedPs);
 
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                rs.next();
-                return rs.getInt(1);
+            {
+                generatedPs.required();
+                return Math.toIntExact(generatedPs.required());
             }
         } catch (SQLException se) {
             se.printStackTrace();
@@ -2060,10 +2042,8 @@ public class World {
     }
 
     private static void deleteRelationshipFromDb(int playerId) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(World.class, "deleteRelationshipFromDbDeleteMarriages"))) {
-            ps.setInt(1, playerId);
-            ps.executeUpdate();
+        try (var store = WorldDataService.open()) {
+            store.deleteRelationshipFromDbDeleteMarriages(playerId);
         } catch (SQLException se) {
             se.printStackTrace();
         }
