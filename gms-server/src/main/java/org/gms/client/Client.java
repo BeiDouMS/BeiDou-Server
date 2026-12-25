@@ -35,6 +35,7 @@ import io.netty.handler.timeout.IdleStateEvent;
 import org.gms.net.PacketHandler;
 import org.gms.net.PacketProcessor;
 import org.gms.net.netty.InvalidPacketHeaderException;
+import org.gms.net.opcodes.RecvOpcode;
 import org.gms.net.packet.InPacket;
 import org.gms.net.packet.Packet;
 import org.gms.net.packet.logging.LoggingUtil;
@@ -211,6 +212,15 @@ public class Client extends ChannelInboundHandlerAdapter {
         return remoteAddress;
     }
 
+    // 0x0E 包含开店或现金交易的生日验证。任何长度都不能落入明文调试、监控与异常日志。
+    static boolean containsTradeBirthday(short opcode, InPacket packet) {
+        if (opcode != RecvOpcode.PLAYER_INTERACTION.getValue() || packet.available() == 0) return false;
+        int pos = packet.getPosition();
+        byte mode = packet.readByte();
+        packet.seek(pos);
+        return mode == 0x0E;
+    }
+
     @Override
     public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
         Character current = player;
@@ -226,19 +236,20 @@ public class Client extends ChannelInboundHandlerAdapter {
         short opcode = packet.readShort();
         final PacketHandler handler = packetProcessor.getHandler(opcode);
 
-        if (GameConfig.getServerBoolean("use_debug_show_rcvd_packet") && !LoggingUtil.isIgnoredRecvPacket(opcode)) {
+        final boolean privatePacket = containsTradeBirthday(opcode, packet);
+        if (!privatePacket && GameConfig.getServerBoolean("use_debug_show_rcvd_packet") && !LoggingUtil.isIgnoredRecvPacket(opcode)) {
             log.info("收到封包 包头ID [{}] 内容： {}", String.format("0x%02X", opcode),packet);
         }
 
         if (handler != null && handler.validateState(this)) {
             try {
                 ThreadLocalUtil.setCurrentClient(this);
-                MonitoredChrLogger.logPacketIfMonitored(this, opcode, packet.getBytes());
+                if (!privatePacket) MonitoredChrLogger.logPacketIfMonitored(this, opcode, packet.getBytes());
                 handler.handlePacket(packet, this);
             } catch (final Throwable t) {
                 final String chrInfo = player != null ? player.getName() + " 地图 [" + player.getMap().getMapName() + "] (" + player.getMapId() + ")" : "?";
                 log.warn("封包处理器 {} 出错. 账号 {}, 玩家 {}. 封包: {}", handler.getClass().getSimpleName(),
-                        getAccountName(), chrInfo, packet, t);
+                        getAccountName(), chrInfo, privatePacket ? "[redacted]" : packet, t);
                 enableActions();//解除客户端假死
             } finally {
                 ThreadLocalUtil.removeCurrentClient();
