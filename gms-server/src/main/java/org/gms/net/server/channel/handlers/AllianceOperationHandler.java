@@ -43,12 +43,13 @@ public final class AllianceOperationHandler extends AbstractPacketHandler {
         Alliance alliance = null;
         Character chr = c.getPlayer();
 
-        if (chr.getGuild() == null) {
+        Guild ownGuild = chr == null ? null : chr.getGuild();
+        if (ownGuild == null) {
             c.sendPacket(PacketCreator.enableActions());
             return;
         }
 
-        if (chr.getGuild().getAllianceId() > 0) {
+        if (ownGuild.getAllianceId() > 0) {
             alliance = chr.getAlliance();
         }
 
@@ -65,7 +66,11 @@ public final class AllianceOperationHandler extends AbstractPacketHandler {
                 return;
             }
 
-            if (chr.getMGC().getAllianceRank() > 2 || !alliance.getGuilds().contains(chr.getGuildId())) {
+            // The roster is read-only. Keep all administrative operations officer-only.
+            if (ownGuild.getId() != chr.getGuildId() || ownGuild.getAllianceId() != alliance.getId()
+                    || !alliance.getGuilds().contains(ownGuild.getId())
+                    || ownGuild.getMGC(chr.getId()) == null || chr.getMGC() == null
+                    || (b != 0x01 && chr.getMGC().getAllianceRank() > 2)) {
                 c.sendPacket(PacketCreator.enableActions());
                 return;
             }
@@ -74,7 +79,9 @@ public final class AllianceOperationHandler extends AbstractPacketHandler {
         // "alliance" is only null at case 0x04
         switch (b) {
             case 0x01:
-                Server.getInstance().allianceMessage(alliance.getId(), GuildPackets.sendShowInfo(chr.getGuild().getAllianceId(), chr.getId()), -1, -1);
+                // Same full snapshot and notice as login, only to the member who requested them.
+                c.sendPacket(GuildPackets.updateAllianceInfo(alliance, c.getWorld()));
+                c.sendPacket(GuildPackets.allianceNotice(alliance.getId(), alliance.getNotice()));
                 break;
             case 0x02: { // Leave Alliance
                 if (chr.getGuild().getAllianceId() == 0 || chr.getGuildId() < 1 || chr.getGuildRank() != 1) {
