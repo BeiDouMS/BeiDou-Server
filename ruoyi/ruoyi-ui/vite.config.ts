@@ -32,7 +32,8 @@ export default defineConfig(({ mode, command }) => {
     },
     server: {
       host: '127.0.0.1', port: 8788, strictPort: true, open: false,
-      fs: { allow: [__dirname, maple, path.resolve(__dirname, '../../gms-ui/public/side-icons')] },
+      fs: { allow: [__dirname, maple, path.resolve(__dirname, '../../gms-ui/public/side-icons'),
+        path.resolve(__dirname, '../../gms-ui/src/views/game/file/types/beidoums-scripts.d.ts.txt')] },
       proxy: {
         '/dev-api/': proxy(backend, /^\/dev-api/),
         '^/v3/api-docs(?:[/?]|$)': proxy(backend, /^$/),

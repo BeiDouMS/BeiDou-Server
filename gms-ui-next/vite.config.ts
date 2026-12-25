@@ -18,7 +18,8 @@ export default defineConfig(({ mode }) => {
     ],
     resolve: { alias: { '@maple': fileURLToPath(new URL('./src', import.meta.url)) } },
     server: {
-      fs: { allow: [fileURLToPath(new URL('.', import.meta.url)), fileURLToPath(new URL('../gms-ui/public/side-icons', import.meta.url))] },
+      fs: { allow: [fileURLToPath(new URL('.', import.meta.url)), fileURLToPath(new URL('../gms-ui/public/side-icons', import.meta.url)),
+        fileURLToPath(new URL('../gms-ui/src/views/game/file/types/beidoums-scripts.d.ts.txt', import.meta.url))] },
       host: '127.0.0.1', port: 8788, strictPort: true,
       proxy: {
         '/api/': {

@@ -111,6 +111,22 @@ test('edit-only roles cannot write or create executable scripts', async ({page})
   await expect(button(page,'生成预览')).toBeVisible({ timeout:15000 })
   for (const name of ['新建脚本','另存为','部署并重载','重载脚本','删除脚本']) await expect(button(page,name)).toHaveCount(0)
 })
+test('script completions use local declarations including inherited methods without writing', async ({page}) => {
+  const calls = await open(page,'/game/file',{ ...scriptTree,
+    'POST /file/v1/tree/hash': () => version, 'POST /file/v1/tree/read': () => 'function start() {}' })
+  await browse(page)
+  const editor = page.locator('.tool-code textarea')
+  await editor.fill('cm.sendOk')
+  await expect(page.locator('.script-hints button').first()).toContainText('sendOk(text: string)')
+  await editor.press('Tab')
+  await expect(editor).toHaveValue('cm.sendOk()')
+  await editor.fill('qm.sendOk')
+  await expect(page.locator('.script-hints button').first()).toContainText('sendOk(')
+  await editor.press('Escape')
+  await expect(page.locator('.script-hints')).toHaveCount(0)
+  expect(calls('POST /file/v1/tree/write')).toHaveLength(0)
+})
+
 test('script editor submits a checked version, then locks on failure', async ({page}) => {
   const key = 'POST /file/v1/tree/write'
   const calls = await open(page,'/game/file',{ ...scriptTree,

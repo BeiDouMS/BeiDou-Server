@@ -4,6 +4,7 @@ import type { InputInstance } from 'element-plus'
 import ToolPane from './ToolPane.vue'
 import ScriptBrowser from './ScriptBrowser.vue'
 import { checkPath, confirmDiscard, isHash, keyOf, type ScriptFile } from './scripts'
+import { complete, type Hint } from './scriptHints'
 import { useTool } from './useTool'
 
 defineOptions({ name: 'MapleOpsFile' })
@@ -18,7 +19,40 @@ const editor = ref<InputInstance>()
 const automatic = ref(false)
 let timer: number | undefined
 const snippets = ['cm.sendNext("");', 'cm.sendOk("");', 'cm.sendYesNo("");', 'cm.sendSimple("");', 'cm.dispose();', 'qm.dispose();', 'rm.getPlayer();']
-function stop() { automatic.value = false; clearTimeout(timer) }
+const hintList = ref<ReturnType<typeof complete>>()
+const focusIndex = ref(0)
+function suggest() {
+  const input = editor.value?.textarea
+  hintList.value = input && input.selectionStart === input.selectionEnd && writable.value && !busy.value
+    ? complete(input.value, input.selectionStart) : undefined
+  focusIndex.value = 0
+}
+function acceptHint(hint: Hint) {
+  const input = editor.value?.textarea
+  const list = hintList.value
+  if (!input || !list || busy.value || !writable.value || input.selectionStart !== list.cursor) return
+  const paired = input.value[list.cursor] !== '('
+  input.setRangeText(hint.name + (paired ? '()' : ''), list.start, list.cursor, 'end')
+  if (paired && !hint.signature.startsWith(hint.name + '()')) input.setSelectionRange(input.selectionStart - 1, input.selectionStart - 1)
+  content.value = input.value
+  hintList.value = undefined
+  input.focus()
+  schedule()
+}
+function keyDown(event: Event) {
+  if (!(event instanceof KeyboardEvent) || event.isComposing) return
+  if (event.ctrlKey && event.code === 'Space') { event.preventDefault(); suggest(); return }
+  const hints = hintList.value?.hints
+  if (!hints) return
+  if (event.key === 'Tab' && !event.shiftKey) {
+    event.preventDefault()
+    acceptHint(hints[focusIndex.value])
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    focusIndex.value = (focusIndex.value + (event.key === 'ArrowDown' ? 1 : -1) + hints.length) % hints.length
+  } else if (event.key !== 'Shift') hintList.value = undefined
+}
+function stop() { hintList.value = undefined; automatic.value = false; clearTimeout(timer) }
 onBeforeUnmount(stop)
 onDeactivated(stop)
 
@@ -31,10 +65,13 @@ async function snapshot(target: ScriptFile) {
   return { text, hash: before }
 }
 function open(target: ScriptFile) {
+  const sameView = viewGuard()
   void run(async () => {
     stop()
     if (dirty.value && !await confirmDiscard(t)) return
+    if (!sameView()) return
     const data = await snapshot(target)
+    if (!sameView()) return
     file.value = target
     source.value = content.value = data.text
     hash.value = data.hash
@@ -123,10 +160,22 @@ function insert(code: string) {
           </el-select>
           <span class="tool-note">{{ hash.slice(0,12) }} · Ctrl / ⌘ + S</span>
         </div>
+        <small v-if="writable">{{ t('输入 cm. 等对象查看方法，↑ ↓ 选择，Tab 补全，Esc 关闭。', 'Type cm. or another object. Use ↑ ↓ to select, Tab to insert, Esc to close.') }}</small>
+        <div v-if="hintList" class="script-hints">
+          <button v-for="(hint, i) in hintList.hints" :key="hint.signature" type="button"
+            :class="{ picked: i === focusIndex }" @mousedown.prevent @click="acceptHint(hint)">{{ hint.signature }}</button>
+        </div>
         <el-input ref="editor" v-model="content" class="tool-code" spellcheck="false" type="textarea" :rows="24" :readonly="busy || !writable"
-          @input="schedule" @keydown.ctrl.s.prevent="save()" @keydown.meta.s.prevent="save()" />
+          @input="schedule(); suggest()" @keydown="keyDown" @blur="hintList = undefined" @click="suggest" @keydown.ctrl.s.prevent="save()" @keydown.meta.s.prevent="save()" />
       </div>
       <el-empty v-else :description="t('从左侧目录选择脚本', 'Select a script to open')" />
     </div>
   </ToolPane>
 </template>
+
+<style scoped>
+.script-hints { display: grid; min-width: 0; background: var(--el-bg-color); border: 1px solid var(--el-border-color); }
+.script-hints button { background: transparent; color: inherit; text-align: left; border: 0; cursor: pointer;
+  padding: 4px 9px; overflow-wrap: anywhere; font: 13px/1.35 Consolas, monospace; }
+.script-hints .picked, .script-hints button:hover { color: var(--el-text-color-primary); background: var(--el-color-primary-light-9); }
+</style>
