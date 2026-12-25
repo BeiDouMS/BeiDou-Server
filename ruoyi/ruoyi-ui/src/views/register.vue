@@ -51,7 +51,7 @@
 </template>
 
 <script setup lang="ts">
-import { ElMessageBox, type FormInstance } from 'element-plus'
+import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { register } from '@/api/login'
 import settings from '@/settings'
 import { usePasswordRule } from '@/utils/passwordRule'
@@ -80,7 +80,7 @@ const rules = {
   ],
   code: [{ required: true, trigger: 'blur', message: '请输入验证码' }]
 }
-const { captchaEnabled, ready, refreshing, codeUrl, refreshCaptcha, clearCaptcha } = useAdminCaptcha(form)
+const { captchaEnabled, ready, refreshing, codeUrl, refreshCaptcha, clearCaptcha, canSubmit } = useAdminCaptcha(form)
 let submitting = false
 onBeforeRouteLeave(() => !submitting)
 
@@ -89,12 +89,17 @@ async function handleRegister() {
   loading.value = true
   try {
     const valid = await registerRef.value?.validate().catch(() => false)
-    if (!valid || !ready.value || route.path !== '/register') return
+    if (!valid || !canSubmit() || route.path !== '/register') return
     const { username, password, code, uuid } = form
     const payload = { username, password, code, uuid }
     submitting = true
     try {
-      await register(payload)
+      const result = await register(payload)
+      if (result?.code !== 200) {
+        ElMessage.error('注册响应异常，请检查管理端服务。')
+        if (captchaEnabled.value) void refreshCaptcha()
+        return
+      }
     } catch {
       if (captchaEnabled.value) void refreshCaptcha()
       return

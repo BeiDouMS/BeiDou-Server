@@ -81,6 +81,19 @@ html.dark .maple-auth .el-form .el-button--primary {
   background-color: var(--el-button-active-bg-color);
   border-color: var(--el-button-active-border-color);
 }
+.login-options { display: flex; align-items: baseline; justify-content: space-between; }
+.login-help {
+  cursor: pointer;
+  color: var(--m83-accent);
+  padding: 4px 0;
+  font-size: 14px;
+  border: none;
+  background: transparent;
+}
+.login-help:hover { text-decoration: underline; }
+.login-guide { line-height: 1.65; overflow-wrap: anywhere; }
+.login-guide code { user-select: all; }
+.maple-auth .login-tip { margin: 0 0 14px; line-height: 1.5; color: var(--el-color-danger-dark-2); }
 .maple-auth .auth-challenge {
   display: grid;
   width: 100%;

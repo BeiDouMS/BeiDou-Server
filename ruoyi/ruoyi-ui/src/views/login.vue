@@ -3,32 +3,42 @@
     <section class="auth-panel" aria-labelledby="login-title">
       <header class="auth-header">
         <img :src="logo" alt="" width="44" height="44" />
-        <h1 id="login-title">{{ settings.title }}</h1>
+        <div>
+          <h1 id="login-title">{{ settings.title }}</h1>
+          <p>管理员登录 · 使用若依账号</p>
+        </div>
       </header>
       <el-form ref="loginRef" class="login-form" :model="form" :rules="rules" label-position="top" @submit.prevent="handleLogin">
         <el-form-item label="管理员账号" prop="username">
-          <el-input v-model.trim="form.username" size="large" autocomplete="username" placeholder="账号" :disabled="loading">
+          <el-input v-model.trim="form.username" size="large" autocomplete="username" placeholder="若依管理员账号" :disabled="loading">
             <template #prefix><svg-icon icon-class="user" /></template>
           </el-input>
         </el-form-item>
         <el-form-item label="密码" prop="password">
-          <el-input v-model="form.password" type="password" size="large" autocomplete="current-password"
-            placeholder="密码" show-password :disabled="loading">
+          <el-input ref="passwordRef" v-model="form.password" type="password" size="large" autocomplete="current-password"
+            placeholder="管理员密码" show-password :disabled="loading">
             <template #prefix><svg-icon icon-class="password" /></template>
           </el-input>
         </el-form-item>
         <el-form-item v-if="captchaEnabled" label="验证码" prop="code">
           <div class="auth-challenge">
-            <el-input v-model.trim="form.code" size="large" autocomplete="off" placeholder="输入验证码"
+            <el-input ref="codeRef" v-model.trim="form.code" size="large" autocomplete="off" placeholder="填写算式结果"
               aria-label="验证码" :disabled="!ready || loading" />
             <button class="auth-code" type="button" aria-label="刷新验证码" title="刷新验证码"
               :disabled="loading || refreshing" @click="refreshCaptcha">
               <img v-if="codeUrl" :src="codeUrl" alt="验证码" @error="clearCaptcha" />
-              <span v-else role="status">{{ refreshing ? '加载中…' : '点击重试' }}</span>
+              <span v-else role="status">{{ refreshing ? '加载中…' : expired ? '点击换一题' : '点击重试' }}</span>
             </button>
           </div>
         </el-form-item>
-        <el-checkbox v-model="rememberUsername" :disabled="loading" @change="forgetIfUnchecked">记住用户名</el-checkbox>
+        <p v-if="!ready && !refreshing" class="login-tip" role="alert">
+          {{ expired ? '验证码已过期，请点击换一题。' : '验证码加载失败，请点击重试。若反复失败，请检查管理端服务。' }}
+        </p>
+        <p v-else-if="errorTip" class="login-tip" role="alert">{{ errorTip }}</p>
+        <div class="login-options">
+          <el-checkbox v-model="rememberUsername" :disabled="loading" @change="forgetIfUnchecked">记住用户名</el-checkbox>
+          <button type="button" class="login-help" @click="help = true">登录帮助</button>
+        </div>
         <el-button type="primary" size="large" native-type="submit" :loading="loading" :disabled="!ready">
           {{ loading ? '登录中…' : '登录' }}
         </el-button>
@@ -38,12 +48,24 @@
         <router-link v-if="registrationEnabled" to="/register">注册账号</router-link>
       </footer>
     </section>
+    <el-dialog v-model="help" title="管理员登录帮助" width="min(420px, 92vw)" append-to-body>
+      <div class="login-guide">
+        <p>这里使用若依管理员账号。进入游戏管理后再验证游戏管理身份。玩家请从「玩家中心」登录。</p>
+        <p v-if="captchaEnabled">验证码为算式时，只填计算结果。每次提交后请看新图，点击图片可以换题。</p>
+        <template v-if="localDev">
+          <p>本机首次登录使用 admin。请在服务端仓库根目录打开 PowerShell，运行下方命令，按住窗口中的按钮查看初始密码。</p>
+          <code>.\tools\ruoyi083\Show-InitialPassword.ps1</code>
+          <p>如果已改过密码，请使用新密码。不要分享密码或验证码。</p>
+        </template>
+        <p>忘记密码或账号已锁定，请联系系统管理员，避免连续尝试。</p>
+      </div>
+    </el-dialog>
   </main>
 </template>
 
 <script setup lang="ts">
 import Cookies from 'js-cookie'
-import type { FormInstance } from 'element-plus'
+import type { FormInstance, InputInstance } from 'element-plus'
 import type { LoginForm } from '@/types/api/login'
 import { useAdminCaptcha } from '@/composables/useAdminCaptcha'
 import useUserStore from '@/store/modules/user'
@@ -55,6 +77,11 @@ const userStore = useUserStore()
 const route = useRoute()
 const router = useRouter()
 const loginRef = ref<FormInstance>()
+const passwordRef = ref<InputInstance>()
+const codeRef = ref<InputInstance>()
+const help = ref(false)
+const localDev = import.meta.env.DEV && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)
+const errorTip = ref('')
 const loading = ref(false)
 const registrationEnabled = false // 开启入口前需在系统参数中允许注册
 const remembered = Cookies.get('username') || ''
@@ -68,7 +95,7 @@ const rules = {
   password: [{ required: true, trigger: 'blur', message: '请输入密码' }],
   code: [{ required: true, trigger: 'blur', message: '请输入验证码' }]
 }
-const { captchaEnabled, ready, refreshing, codeUrl, refreshCaptcha, clearCaptcha } = useAdminCaptcha(form)
+const { captchaEnabled, ready, refreshing, codeUrl, expired, refreshCaptcha, clearCaptcha, canSubmit } = useAdminCaptcha(form)
 
 function forgetIfUnchecked() {
   if (!rememberUsername.value) Cookies.remove('username')
@@ -83,17 +110,35 @@ async function handleLogin() {
   loading.value = true
   try {
     const valid = await loginRef.value?.validate().catch(() => false)
-    if (!valid || !ready.value || route.path !== '/login') return
+    if (!valid || !canSubmit() || route.path !== '/login') return
+    errorTip.value = ''
     signingIn = true
     try {
       await userStore.login(form)
-    } catch {
-      if (captchaEnabled.value) void refreshCaptcha()
+    } catch (error) {
+      signingIn = false
+      const reason = error instanceof Error ? error.message : ''
+      const wrongCode = captchaEnabled.value && /验证码|captcha/i.test(reason)
+      if (!wrongCode) form.password = ''
+      if (wrongCode) {
+        errorTip.value = '验证码有误或已过期，请重新填写，算式只填结果。'
+      } else if (/锁定|次数/.test(reason)) {
+        errorTip.value = '请按系统提示稍后再试，或联系管理员。'
+      } else if (/用户不存在|密码错误|账号或密码/.test(reason)) {
+        errorTip.value = '请核对若依管理员账号和密码。首次登录可查看登录帮助。'
+      } else {
+        errorTip.value = '未能登录，请检查管理端服务或联系管理员。'
+      }
+      if (captchaEnabled.value) await refreshCaptcha()
+      loading.value = false
+      await nextTick()
+      if (wrongCode) codeRef.value?.focus()
+      else passwordRef.value?.focus()
       return
     } finally {
       signingIn = false
-      form.password = ''
     }
+    form.password = ''
     if (rememberUsername.value) {
       Cookies.set('username', form.username.trim(), { expires: 30, sameSite: 'strict', secure: location.protocol === 'https:' })
     } else {

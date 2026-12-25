@@ -53,6 +53,7 @@ const useUserStore = defineStore(
         const uuid = userInfo.uuid
         return new Promise<void>((resolve, reject) => {
           login(username, password, code, uuid).then(res => {
+            if (typeof res?.token !== 'string' || !res.token.trim()) throw new Error('登录响应缺少令牌')
             this.clearSession()
             setToken(res.token)
             this.token = res.token
