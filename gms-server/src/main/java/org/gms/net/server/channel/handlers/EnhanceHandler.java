@@ -14,7 +14,7 @@
  *   14..20 石净化/炼金/协同/卷轴协同/罐/MasterPiece/Soul —— 真实逻辑见 applyStonePurify 等，
  *          概率/奖池/权重全部来自 EnhanceConfig7（社区/跨版本初值，非 CMS192 官方）。
  *
- * mode：0=执行，1=预览（不改装备，回包携带预览值），2=应用预览结果。
+ * mode：0=普通执行，黑/白附加魔方仅 1=支付生成候选、2=接受已付候选；matSlot 为该候选流水。
  * 概率与数值全部来自 EnhanceConfig / EnhanceConfig7（非 192 实测，可单点改）。
  * DB 持久化照抄 CashOperationHandler action 0x40 的 DB 全量回写模式
  * （ItemFactory.INVENTORY.saveItems 传全物品，否则其它物品会被删除）。
@@ -39,8 +39,8 @@ import org.gms.client.inventory.Equip;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
+import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.ItemFactory;
-import org.gms.client.inventory.ModifyInventory;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.AbstractPacketHandler;
@@ -59,7 +59,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.WeakHashMap;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * 强化族通用请求 handler。
@@ -112,12 +114,25 @@ public final class EnhanceHandler extends AbstractPacketHandler {
 
     // 概率/奖池/阈值全部走 EnhanceConfig7，禁止在此硬编码数值。
 
-    /**
-     * 预览暂存：mode=1 生成候选值后按角色+装备槽缓存，mode=2 应用时取出同一份，
-     * 保证黑魔方/白附加的 Before→After 语义（预览与应用数值一致）。
-     * key=chrId:equipSlot，value=最近一次预览快照；应用后移除。
-     */
-    private static final Map<String, EquipSnapshot> PREVIEW_CACHE = new ConcurrentHashMap<>();
+    // 每个角色背包只保留最近一次已付款的候选，弱键避免角色退出后持有整个背包。
+    record CubeKey(byte action, short equipSlot, short cashSlot, int cashId, short token) {}
+    private record CubePreview(CubeKey key, Equip target, CubeState before, EquipSnapshot candidate) {}
+    private record CubeState(int p1, int p2, int p3, int a1, int a2, int a3, int grade, int additionalGrade,
+                             int optionLevel, int additionalLevel, int stars, int slots, int level, int hammers,
+                             int spark, int soul, int flag, long expiration) {
+        static CubeState of(Equip e) {
+            return new CubeState(e.getPotential1(), e.getPotential2(), e.getPotential3(),
+                    e.getBonusPotential1(), e.getBonusPotential2(), e.getBonusPotential3(),
+                    e.getPotState(), e.getAddState(), 0, 0,
+                    e.getStarForce(), e.getUpgradeSlots(), e.getLevel(), e.getVicious(),
+                    e.getSpark(), e.getSoul(), e.getFlag(), e.getExpiration());
+        }
+    }
+    private static final Map<Inventory, CubePreview> PREVIEW_CACHE = Collections.synchronizedMap(new WeakHashMap<>());
+    // 同一背包保留最近 64 笔已付款的凭据，接受或取消候选后迟到的重复请求也不能再次扣款。
+    // 和 PREVIEW_CACHE 一样只在装备背包锁内读写，弱键的值不引用背包或角色。
+    private static final Map<Inventory, java.util.ArrayDeque<CubeKey>> PAID_CUBES =
+            Collections.synchronizedMap(new WeakHashMap<>());
 
     /** 共享随机源（14..20 族的奖池/概率抽取；魔方族沿用其局部 Random，互不干扰）。 */
     private static final Random RANDOM = new Random();
@@ -143,11 +158,17 @@ public final class EnhanceHandler extends AbstractPacketHandler {
         if (!c.tryacquireClient()) {
             // 客户端并发锁未拿到：不处理，避免重复消耗。
             log.info("[Enhance] rejected: client busy, action={} player={}", action & 0xFF, chr.getName());
+            sendResult(c, action, RESULT_FAIL, equipSlot, emptySnapshot(), cashId);
+            c.enableActions();
             return;
         }
 
         try {
-            // 预览模式（mode=1）不改装备、不消耗道具；其它模式统一走执行/应用。
+            // 必须先拦截，星之力会在自身分支直接扣费，协同卷轴旧实现会自动选取前两张。
+            if (!modeAllowed(action, mode)) {
+                sendResult(c, action, RESULT_FAIL, equipSlot, emptySnapshot(), cashId);
+                return;
+            }
             final boolean preview = (mode == MODE_PREVIEW);
             // 14..20 为背包类族：消耗/产出由各族方法自行精确处理（含无 equip 场景）。
             final boolean itemFamily = (action >= STONE_PURIFY && action <= SOUL_COLLECTOR);
@@ -178,13 +199,17 @@ public final class EnhanceHandler extends AbstractPacketHandler {
 
             if (action >= CUBE_RED && action <= CUBE_10TH) {
                 // ---- 魔方族（1..9）----
-                result = applyCube(action, equip, snapshot, mode, chr.getId(), equipSlot, cashId);
-            } else if (action == HAMMER_GOLD || action == HAMMER_WHITE) {
-                // ---- 金锤 / 白金锤（10/11）----
-                result = applyHammer(action, equip, snapshot, mode, chr.getName());
+                CubeKey key = new CubeKey(action, equipSlot, cashSlot, cashId, matSlot);
+                result = applyCube(key, mode, equipInv, chr.getInventory(InventoryType.CASH), equip,
+                        snapshot, cost -> cost.notifyPlayer(chr));
             } else if (action == POTENTIAL_STAMP || action == ADDITIONAL_STAMP) {
                 // ---- 潜能印章 / 附加印章（12/13）----
-                result = applyStamp(action, equip, snapshot, mode);
+                if (action == POTENTIAL_STAMP ? cashId >= 5061001 && cashId <= 5061004
+                        : cashId >= 5061101 && cashId <= 5061103)
+                    result = withMaterial(equipInv, equipSlot, equip, chr.getInventory(InventoryType.CASH),
+                        cashSlot, cashId,
+                        stamp -> applyStamp(action, equip, snapshot, mode),
+                        cost -> cost.notifyPlayer(chr));
             } else if (starForceFamily) {
                 // ---- 21 星之力（197 ItemScrollHandler.java:600-709）：StarForceHandler 自带材料消耗 + 装备同步 ----
                 // matSlot = statMode（0普通/1抓星星/2防爆/3两者）；equipSlot 目标装备。
@@ -197,33 +222,14 @@ public final class EnhanceHandler extends AbstractPacketHandler {
                     snapshot.copyFrom(EquipSnapshot.of(equip));
                 }
             } else if (flameFamily) {
-                // ---- 22 涅槃火焰/火花（197 NirvanaFlame）：校验火焰道具→消耗→roll→同步 ----
-                // cashId=火焰道具（5064501 黑涅槃 / 5064502 觉醒涅槃），matSlot=品质上限（0=默认9）。
-                final int flameId = cashId;
-                if (flameId != 5064501 && flameId != 5064502) {
-                    log.info("[Enhance:22] flame reject: invalid flameId={} player={}", flameId, chr.getName());
-                    result = RESULT_FAIL;
-                } else if (chr.getItemQuantity(flameId, false) < 1) {
-                    log.info("[Enhance:22] flame reject: no flame item={} player={}", flameId, chr.getName());
-                    result = RESULT_FAIL;
-                } else if (preview) {
-                    result = RESULT_SUCCESS; // 预览：不消耗、不 roll
-                } else {
-                    consumeItem(c, chr, flameId, 1, FLAME);
-                    // 品质上限：黑涅槃(5064501)=4（可决定是否应用），觉醒(5064502)=9（最高水准），
-                    // 与 197 config/nflame.properties level.range.data 口径一致（此处取档位上限）。
-                    int cap = (flameId == 5064502) ? 9 : 4;
-                    if (matSlot > 0) cap = Math.min(cap, matSlot);
-                    FlameRollHandler.roll(equip, cap);
-                    // 装备同步 + Profile 重聚合（火焰的 boss/无视/总伤害来自 FlameStatProvider）。
-                    c.sendPacket(PacketCreator.modifyInventory(true,
-                            Collections.singletonList(new ModifyInventory(1, equip))));
-                    chr.forceUpdateItem(equip);
-                    chr.refreshCombatProfile();
-                    snapshot.copyFrom(EquipSnapshot.of(equip));
-                    result = RESULT_SUCCESS;
-                    log.info("[Enhance:22] flame success player={} item={} equipId={} cap={}",
-                            chr.getName(), flameId, equip.getItemId(), cap);
+                // 火花有消耗栏、现金栏两种，按编号定位栏位，再校验并消耗原槽。
+                if (cashId == 5064501 || cashId == 5064502) {
+                    Inventory items = chr.getInventory(ItemConstants.getInventoryType(cashId));
+                    int limit = cashId == 5064502 ? 9 : 4;
+                    int cap = matSlot > 0 ? Math.min(limit, matSlot) : limit;
+                    result = withMaterial(equipInv, equipSlot, equip, items, cashSlot, cashId,
+                            flame -> FlameRollHandler.roll(equip, cap) != null ? RESULT_SUCCESS : RESULT_FAIL,
+                            cost -> cost.notifyPlayer(chr));
                 }
             } else if (itemFamily) {
                 // ---- 14..20 真实逻辑族：分发到 7 个私有方法 ----
@@ -250,7 +256,13 @@ public final class EnhanceHandler extends AbstractPacketHandler {
                         result = applyMasterpiece(c, chr, cashId, equip, matSlot, equipSlot, preview);
                         break;
                     case SOUL_COLLECTOR:
-                        result = applySoulCollector(c, chr, cashId, equip, matSlot, preview);
+                        if (soulMaterial(cashId) && (matSlot == 0 || matSlot == cashSlot)) {
+                            InventoryType type = ItemConstants.getInventoryType(cashId);
+                            result = withMaterial(equipInv, equipSlot, equip, chr.getInventory(type),
+                                    cashSlot, cashId,
+                                    soul -> applySoulCollector(chr, cashId, equip, soul, preview),
+                                    cost -> cost.notifyPlayer(chr));
+                        }
                         break;
                     default:
                         // itemFamily 区间内理论可达不到，防御性处理。
@@ -264,36 +276,13 @@ public final class EnhanceHandler extends AbstractPacketHandler {
                 return;
             }
 
-            // 预览模式不消耗、不持久化、不改装备；执行/应用预览成功后才消耗与落库。
-            if (!preview && result == RESULT_SUCCESS) {
-                if (!itemFamily && !starForceFamily && !flameFamily) {
-                    // 魔方/锤/印章族：cashSlot>0 且 cashId 有效时，从 CASH 容器移除 1 个。
-                    // 14..20 各族已在自己的方法内按真实材料精确消耗，此处必须跳过以免二次扣除。
-                    // 21 星之力已在 StarForceHandler.apply 内扣星星，同样跳过。
-                    consumeCashItem(c, chr, cashSlot, cashId, action);
-                }
-
-                // 客户端缓存同步（关键：客户端 Equip 字段 private 且无 setter，只能由
-                // ItemParser.add_equip 重建对象）。仅当本次确实涉及 Equip（魔方族或铁砧/装魂族）
-                // 时发送；纯背包族（14/15/16/17/18/20 碎片分支）由 gainItem 自带背包包刷新。
-                // 21 星之力已在 StarForceHandler.apply 内做 modifyInventory+forceUpdateItem+refreshCombatProfile，跳过避免重复发包。
-                if (equip != null && !starForceFamily && !flameFamily) {
-                    c.sendPacket(PacketCreator.modifyInventory(true,
-                            Collections.singletonList(new ModifyInventory(1, equip))));
-                    chr.forceUpdateItem(equip);
-                    // 强化改动了 Equip 的潜在/星之力/宝珠字段 → CombatStatProfile 缓存必须同步刷新，
-                    // 否则伤害校验热点仍读旧 Profile（Character.java:286 的 volatile 快照，仅在
-                    // reapplyLocalStats 刷新，forceUpdateItem 只发包不重算）。refreshCombatProfile
-                    // 只重聚合 Profile、不动 local 属性，避免与本次强化上下文冲突。
+            // 付费候选也需要保存材料扣减。此时装备尚未变动，不能发重建包改变客户端实例编号。
+            if (result == RESULT_SUCCESS) {
+                if (!preview && equip != null && !starForceFamily && (action <= ADDITIONAL_STAMP
+                        || action == SOUL_COLLECTOR || action == FLAME)) {
                     chr.refreshCombatProfile();
-                    log.info("[Enhance] standard equip sync sent action={} player={} equipSlot={} "
-                            + "(modifyInventory + forceUpdateItem -> addItemInfo rebuild, profile refreshed)",
-                            action & 0xFF, chr.getName(), equipSlot);
+                    chr.forceUpdateItem(equip);
                 }
-
-                // DB 全量回写：ItemFactory.INVENTORY.saveItems 会先清空角色背包再重建，
-                // 必须传所有背包物品，不能只传当前装备，否则其它物品会被删除。
-                // 14..20 背包类族无 equip 也必须落库，故 persistInventory 对所有成功分支统一执行。
                 persistInventory(chr, action);
             }
 
@@ -577,51 +566,23 @@ public final class EnhanceHandler extends AbstractPacketHandler {
 
     /**
      * 族 20 — 灵魂收集 SoulCollector（CONTRACT-7 §族 20）。两条互斥分支：
-     *  A) 碎片兑换：cashId 属于 SOUL_SHARD_IDS，持有同种 ≥SOUL_SHARD_TO_SOUL(10) → 消耗 10 →
-     *     产出 1 个 Boss 魂（SOUL_RESULT_IDS 池随机；词缀/数值表 s9 无数据 → 用 id 列表随机，显式预留）。
-     *  B) 装魂：equipSlot 武器 + matSlot 魂（SOUL_RESULT_IDS）→ setSoul(optionId) + watk/matk 各 +SOUL_EQUIP_ATK，
-     *     覆盖旧魂（若旧 soul≠0 先减回旧 +N，避免重复叠加），100%。
-     *     option 数值表无数据 → optionId 取 SOUL_RESULT_IDS 随机 id（显式预留）。
+     * 旧占位碎片与魔方编号冲突，停用兑换。仅使用玩家指定的卷轴或宝珠。
      */
-    private byte applySoulCollector(Client c, Character chr, int cashId, Equip equip, short matSlot, boolean preview) {
-        // ---- 分支 A：碎片兑魂 ----
-        if (contains(EnhanceConfig7.SOUL_SHARD_IDS, cashId)) {
-            final int have = chr.getItemQuantity(cashId, false);
-            if (have < EnhanceConfig7.SOUL_SHARD_TO_SOUL) {
-                log.warn("[Enhance:20] soul reject: shard={} have={} need={} player={}",
-                        cashId, have, EnhanceConfig7.SOUL_SHARD_TO_SOUL, chr.getName());
-                return RESULT_FAIL;
-            }
-            if (preview) {
-                return RESULT_SUCCESS;
-            }
-            consumeItem(c, chr, cashId, EnhanceConfig7.SOUL_SHARD_TO_SOUL, (byte) SOUL_COLLECTOR);
-            final int[] pool = EnhanceConfig7.SOUL_RESULT_IDS;
-            final int soulId = pool[RANDOM.nextInt(pool.length)];
-            produceItem(c, soulId, 1, (byte) SOUL_COLLECTOR);
-            log.info("[Enhance:20] soul shard exchange success player={} shard={} soul={} "
-                    + "(soul option table unavailable: reserved)", chr.getName(), cashId, soulId);
-            return RESULT_SUCCESS;
-        }
-
+    private byte applySoulCollector(Character chr, int cashId, Equip equip, Item soulItem, boolean preview) {
         // ---- 分支 B：装魂到武器 ----
         if (equip == null || !ItemConstants.isWeapon(equip.getItemId())) {
             log.warn("[Enhance:20] soul reject: equipSlot has no weapon player={} equipId={}",
                     chr.getName(), equip == null ? 0 : equip.getItemId());
             return RESULT_FAIL;
         }
-        final Item soulItem = findSoulItem(chr, matSlot);
-        if (soulItem == null) {
-            log.warn("[Enhance:20] soul reject: no soul item at matSlot={} player={}", matSlot, chr.getName());
+        if (soulItem == null || !contains(EnhanceConfig7.SOUL_RESULT_IDS, soulItem.getItemId())) {
+            log.warn("[Enhance:20] soul reject: no soul item id={} player={}", cashId, chr.getName());
             return RESULT_FAIL;
         }
         if (preview) {
             return RESULT_SUCCESS;
         }
-        // 先扣魂（gainItem 负数自带 modifyInventory），再写装备字段。
-        consumeItem(c, chr, soulItem.getItemId(), 1, (byte) SOUL_COLLECTOR);
-        final int[] pool = EnhanceConfig7.SOUL_RESULT_IDS;
-        final int optionId = pool[RANDOM.nextInt(pool.length)]; // s9 无 option 数值表 → 用配置 id 随机（显式预留）
+        final int optionId = soulItem.getItemId();
         final int oldSoul = equip.getSoul();
         if (oldSoul != 0) {
             // 覆盖旧魂：先减回旧魂曾给的加成，避免 +N 无限叠加（数值来自配置，非 CMS192 官方）。
@@ -715,25 +676,115 @@ public final class EnhanceHandler extends AbstractPacketHandler {
         return contains(EnhanceConfig7.MASTERPIECE_ALLOWED_PARTS, itemId / 10000);
     }
 
-    /** 按槽位找魂道具；matSlot<=0 或槽位不匹配时退化为“任意 CASH/USE 魂道具”。 */
-    private Item findSoulItem(Character chr, short matSlot) {
-        InventoryType[] types = {InventoryType.CASH, InventoryType.USE};
-        if (matSlot > 0) {
-            for (InventoryType t : types) {
-                Item it = chr.getInventory(t).getItem(matSlot);
-                if (it != null && contains(EnhanceConfig7.SOUL_RESULT_IDS, it.getItemId())) {
-                    return it;
-                }
+    static String cubeTier(byte action, int cashId) {
+        if (cashId / 1_000_000 != 5) return null;
+        byte owner = switch (cashId) {
+            case 5062000, 5062002, 5062003, 5062006, 5062009, 5062010, 5062011,
+                    5062014, 5062015, 5062016, 5062017, 5062022, 5062023, 5062024, 5062100 -> CUBE_RED;
+            case 5062001, 5062013, 5062025, 5062026, 5062101, 5062102, 5062104,
+                    5062105, 5062108, 5062109, 5062110 -> CUBE_BLACK;
+            case 5062005, 5062008, 5062012, 5062018, 5062019, 5062020, 5062021 -> CUBE_ADDITIONAL;
+            case 5062103, 5062106, 5062107, 5062111, 5062112 -> CUBE_WHITE;
+            case 5062500, 5062501, 5062502, 5062503, 5062504 -> CUBE_MIRACLE;
+            default -> 0;
+        };
+        if (owner != action) return null;
+        return switch (action) {
+            case CUBE_RED -> "red";
+            case CUBE_BLACK -> "black";
+            case CUBE_ADDITIONAL -> "additional";
+            case CUBE_WHITE -> "white";
+            case CUBE_MIRACLE -> "miracle";
+            default -> null;
+        };
+    }
+
+    static boolean soulMaterial(int id) {
+        return id == 5062113 || (id >= 2590000 && id <= 2590018) || (id >= 2591000 && id <= 2591999);
+    }
+
+    static boolean modeAllowed(byte action, byte mode) {
+        return switch (action) {
+            case CUBE_BLACK, CUBE_WHITE -> mode == MODE_PREVIEW || mode == MODE_APPLY_PREVIEW;
+            case CUBE_RED, CUBE_ADDITIONAL, CUBE_MIRACLE, POTENTIAL_STAMP, ADDITIONAL_STAMP,
+                    STONE_PURIFY, JEWEL_CRAFT, ITEM_POT, SOUL_COLLECTOR, STAR_FORCE, FLAME -> mode == MODE_EXECUTE;
+            // 16/17/19 待指定材料、真实产出与失败回滚同时就绪再开启。10/11 改走实物金锤 0x4F。
+            default -> false;
+        };
+    }
+
+    static byte cubeRequest(CubeKey key, byte mode, Inventory equips, Inventory cash, Equip target,
+                            EquipSnapshot snapshot, Runnable roll, Runnable write, Consumer<InventoryTransfer> notify) {
+        if (!modeAllowed(key.action(), mode) || cubeTier(key.action(), key.cashId()) == null
+                || target == null || key.equipSlot() <= 0 || key.cashSlot() <= 0
+                || (mode != MODE_EXECUTE && key.token() <= 0)) return RESULT_FAIL;
+        if (mode == MODE_APPLY_PREVIEW) {
+            // 材料可能已经用完或被移动，只验付款凭据和原装备。拒绝后绝不补抽。
+            equips.lockInventory();
+            try {
+                CubePreview saved = PREVIEW_CACHE.get(equips);
+                if (saved == null || !saved.key().equals(key)) return RESULT_FAIL;
+                PREVIEW_CACHE.remove(equips);
+                if (saved.target() != target || equips.getItem(key.equipSlot()) != target
+                        || target.getPosition() != key.equipSlot() || target.getQuantity() != 1
+                        || !saved.before().equals(CubeState.of(target))) return RESULT_FAIL;
+                snapshot.copyFrom(saved.candidate());
+                write.run();
+                return RESULT_SUCCESS;
+            } finally {
+                equips.unlockInventory();
             }
         }
-        for (InventoryType t : types) {
-            for (Item it : chr.getInventory(t).list()) {
-                if (it != null && contains(EnhanceConfig7.SOUL_RESULT_IDS, it.getItemId())) {
-                    return it;
-                }
+        return withMaterial(equips, key.equipSlot(), target, cash, key.cashSlot(), key.cashId(), cube -> {
+            var paid = PAID_CUBES.get(equips);
+            if (mode == MODE_PREVIEW && paid != null && paid.contains(key)) return RESULT_FAIL;
+            roll.run();
+            if (mode == MODE_EXECUTE) write.run();
+            return RESULT_SUCCESS;
+        }, () -> {
+            // 只在 InventoryTransfer 已成功扣除一枚、仍持有装备锁时发布候选。
+            if (mode == MODE_PREVIEW) {
+                var paid = PAID_CUBES.computeIfAbsent(equips, ignored -> new java.util.ArrayDeque<>());
+                if (paid.size() >= 64) paid.removeFirst();
+                paid.addLast(key);
+                PREVIEW_CACHE.put(equips, new CubePreview(key, target, CubeState.of(target), snapshot.copy()));
+            } else {
+                PREVIEW_CACHE.remove(equips);
             }
+        }, notify);
+    }
+
+    static byte withMaterial(Inventory equips, short equipSlot, Equip target, Inventory items,
+                             short slot, int id, Function<Item, Byte> apply, Consumer<InventoryTransfer> notify) {
+        return withMaterial(equips, equipSlot, target, items, slot, id, apply, () -> {}, notify);
+    }
+
+    // 装备栏先锁，材料背包由 InventoryTransfer.tryLock 校验原物与数量。在同一临界区生效，出锁后回包。
+    private static byte withMaterial(Inventory equips, short equipSlot, Equip target, Inventory items,
+                                     short slot, int id, Function<Item, Byte> apply, Runnable paid,
+                                     Consumer<InventoryTransfer> notify) {
+        if (target == null || equipSlot <= 0 || equipSlot > equips.getSlotLimit()
+                || slot <= 0 || slot > items.getSlotLimit() || ItemConstants.getInventoryType(id) != items.getType()) {
+            return RESULT_FAIL;
         }
-        return null;
+        Item material = items.getItem(slot);
+        if (material == null || material.getItemId() != id || material.getPosition() != slot
+                || (material.getExpiration() != -1 && material.getExpiration() <= System.currentTimeMillis())
+                || material.getQuantity() <= 0 || material.getItemType() != 2) return RESULT_FAIL;
+        InventoryTransfer cost = InventoryTransfer.remove(items, material, (short) 1);
+        if (cost == null) return RESULT_FAIL;
+        equips.lockInventory();
+        try {
+            if (equips.getItem(equipSlot) != target || target.getPosition() != equipSlot
+                    || target.getQuantity() != 1) return RESULT_FAIL;
+            if (!cost.apply(() -> items.getItem(slot) == material && material.getPosition() == slot
+                    && apply.apply(material) == RESULT_SUCCESS)) return RESULT_FAIL;
+            paid.run();
+        } finally {
+            equips.unlockInventory();
+        }
+        notify.accept(cost);
+        return RESULT_SUCCESS;
     }
 
     // =========================================================================
@@ -747,34 +798,18 @@ public final class EnhanceHandler extends AbstractPacketHandler {
      *
      * @return 结果码（RESULT_SUCCESS / RESULT_FAIL）
      */
-    private byte applyCube(byte action, Equip equip, EquipSnapshot snapshot, byte mode,
-                           int chrId, short equipSlot, int cashId) {
+    private byte applyCube(CubeKey key, byte mode, Inventory equipInv, Inventory cash, Equip equip,
+                           EquipSnapshot snapshot, Consumer<InventoryTransfer> notify) {
+        byte action = key.action();
+        int cashId = key.cashId();
+        if (cubeTier(action, cashId) == null) return RESULT_FAIL;
         final Random r = new Random();
-        final String cacheKey = chrId + ":" + equipSlot;
+        return cubeRequest(key, mode, equipInv, cash, equip, snapshot,
+                () -> rollPotential(r, equip, snapshot, action, cashId),
+                () -> writeCube(equip, snapshot), notify);
+    }
 
-        if (mode == MODE_PREVIEW) {
-            // 预览：只生成候选值到 snapshot，不动 equip（黑/白附加的 Before/After 选择）。
-            rollPotential(r, equip, snapshot, action, cashId);
-            PREVIEW_CACHE.put(cacheKey, snapshot.copy());
-            return RESULT_SUCCESS;
-        }
-
-        if (mode == MODE_APPLY_PREVIEW) {
-            // 应用预览：取回上一包预览值，确保 Before/After 数值一致。
-            final EquipSnapshot cached = PREVIEW_CACHE.remove(cacheKey);
-            if (cached == null) {
-                // 无预览记录（客户端乱序/未预览直接应用）：回退到即时重随机，不崩。
-                log.info("[Enhance] apply-preview without cache, fallback to fresh roll action={} key={}",
-                        action & 0xFF, cacheKey);
-                rollPotential(r, equip, snapshot, action, cashId);
-            } else {
-                snapshot.copyFrom(cached);
-            }
-        } else {
-            // mode=0：直接执行，即时重随机。
-            rollPotential(r, equip, snapshot, action, cashId);
-        }
-
+    private static void writeCube(Equip equip, EquipSnapshot snapshot) {
         // 把最终数值写回 Equip（预览模式不会走到这里）。
         equip.setPotential1(snapshot.potential1);
         equip.setPotential2(snapshot.potential2);
@@ -784,7 +819,6 @@ public final class EnhanceHandler extends AbstractPacketHandler {
         equip.setBonusPotential3(snapshot.bonusPotential3);
         equip.setPotState(snapshot.potState);   // 2026-11-25 197 独立品级
         equip.setAddState(snapshot.addState);
-        return RESULT_SUCCESS;
     }
 
     /**
@@ -1067,7 +1101,7 @@ public final class EnhanceHandler extends AbstractPacketHandler {
      * 装备增强字段快照（与回包 5×short + spark/soul/starForce/vicious/slots 一一对应）。
      * 预览模式用独立快照，避免污染真实 Equip。
      */
-    private static final class EquipSnapshot {
+    static final class EquipSnapshot {
         int potential1, potential2, potential3, bonusPotential1, bonusPotential2, bonusPotential3;
         int spark, soul, starForce, vicious, slots;
         int potState, addState;  // 2026-11-25 197 独立品级（预览不改 Equip，随快照走）
