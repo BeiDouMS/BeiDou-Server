@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.MarketTradeLogDataMapper">
+    <insert id="recordInsertMarketTradeLog">
+        INSERT INTO market_trade_log (itemid, unit_price, quantity, buyer_name, seller_name, channel, trade_time) VALUES (#{value1}, #{value2}, #{value3}, #{value4}, #{value5}, #{value6}, NOW())
+    </insert>
+    <select id="statsSelectMarketTradeLog" resultType="org.gms.dao.model.StoreRow">
+        SELECT AVG(unit_price), COUNT(*), MAX(unit_price) FROM market_trade_log WHERE itemid = #{itemid} AND trade_time &gt;= DATE_SUB(NOW(), INTERVAL 7 DAY)
+    </select>
+    <select id="statsSelectMarketTradeLog2" resultType="org.gms.dao.model.StoreRow">
+        SELECT unit_price FROM market_trade_log WHERE itemid = #{itemid} ORDER BY trade_time DESC LIMIT 1
+    </select>
+</mapper>

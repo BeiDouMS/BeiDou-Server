@@ -1,13 +1,15 @@
 package org.gms.service.mesomarket;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.GeneratedId;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.MesoMarketDataService;
+import org.springframework.stereotype.Service;
+
 import org.gms.util.DatabaseConnection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,52 +47,36 @@ import java.util.List;
  * 与本端 AuctionService:495/561 的防超卖范式一致，提升并发安全。
  */
 public final class MesoMarketStore {
-
     private static final Logger log = LoggerFactory.getLogger(MesoMarketStore.class);
 
     // ---------------------------------------------------------------- SQL 常量（与 282 字节码逐字对齐）
     /** 282 placeAndMatch INSERT（javap:262）。 */
-    private static final String INSERT_ORDER =
-            JdbcStatements.sql(MesoMarketStore.class, "insertOrder");
+
     /** 282 lock SELECT（javap:403）。 */
-    private static final String SELECT_LOCK =
-            JdbcStatements.sql(MesoMarketStore.class, "selectLock");
+
     /** 282 match 撮合候选（BootstrapMethods #300，javap -v:2705）：买单价降、卖单价升，时间优先 id ASC。 */
-    private static final String SELECT_MATCH_PREFIX =
-            JdbcStatements.sql(MesoMarketStore.class, "selectMatchPrefix");
+
     /** 282 match 卖方结算（javap:608）：escrow 递减，pendingPoints/pendingMeso 累加，满额置 FILLED。 */
-    private static final String UPDATE_SELLER =
-            JdbcStatements.sql(MesoMarketStore.class, "updateSeller");
+
     /** 282 match 买方结算（javap:653）：只累加 pendingMeso，满额置 FILLED。 */
-    private static final String UPDATE_BUYER =
-            JdbcStatements.sql(MesoMarketStore.class, "updateBuyer");
+
     /** 282 match 成交记录（javap:692）：gross_meso / tax_meso。 */
-    private static final String INSERT_TRADE =
-            JdbcStatements.sql(MesoMarketStore.class, "insertTrade");
+
     /** 282 countCreatedToday（javap:87）。 */
-    private static final String COUNT_TODAY =
-            JdbcStatements.sql(MesoMarketStore.class, "countToday");
+
     /** 282 countOpen（javap:173）。 */
-    private static final String COUNT_OPEN =
-            JdbcStatements.sql(MesoMarketStore.class, "countOpen");
+
     /** 282 cancel（javap:816）。 */
-    private static final String UPDATE_CANCEL =
-            JdbcStatements.sql(MesoMarketStore.class, "updateCancel");
+
     /** 282 claim 汇总（javap:904）。 */
-    private static final String SELECT_PENDING =
-            JdbcStatements.sql(MesoMarketStore.class, "selectPending");
+
     /** 282 restorePending（javap:1146）。 */
-    private static final String UPDATE_RESTORE =
-            JdbcStatements.sql(MesoMarketStore.class, "updateRestore");
+
     /** 282 book（BootstrapMethods #306，javap -v:2712）：{@code ORDER BY price <DIR>} 由参数拼入。 */
-    private static final String SELECT_BOOK_PREFIX =
-            JdbcStatements.sql(MesoMarketStore.class, "selectBookPrefix");
+
     /** 282 ordersOf（javap:1343）。 */
-    private static final String SELECT_ORDERS =
-            JdbcStatements.sql(MesoMarketStore.class, "selectOrders");
+
     /** 282 lastTradePrice（javap:1430）。 */
-    private static final String SELECT_LAST_PRICE =
-            JdbcStatements.sql(MesoMarketStore.class, "selectLastPrice");
 
     private MesoMarketStore() {
     }
@@ -198,22 +184,20 @@ public final class MesoMarketStore {
 
     /** 282 countCreatedToday（javap:81-166）。 */
     public static int countCreatedToday(int userId) throws SQLException {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(COUNT_TODAY)) {
-            ps.setInt(1, userId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getInt(1) : 0;
+        try (var store = MesoMarketDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.countToday(userId));
+                return rs != null ? rs.getInt(1) : 0;
             }
         }
     }
 
     /** 282 countOpen（javap:167-252）。 */
     public static int countOpen(int userId) throws SQLException {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(COUNT_OPEN)) {
-            ps.setInt(1, userId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getInt(1) : 0;
+        try (var store = MesoMarketDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.countOpen(userId));
+                return rs != null ? rs.getInt(1) : 0;
             }
         }
     }
@@ -234,24 +218,21 @@ public final class MesoMarketStore {
             con.setAutoCommit(false); // 282 javap:258-260
 
             long orderId;
-            try (PreparedStatement ps = con.prepareStatement(INSERT_ORDER, PreparedStatement.RETURN_GENERATED_KEYS)) {
-                ps.setInt(1, worldId);
-                ps.setInt(2, userId);
-                ps.setInt(3, characterId);
-                ps.setBoolean(4, buy);
-                ps.setLong(5, price);
-                ps.setLong(6, count);
+            {
+                var generatedPs = new GeneratedId();
+
                 // 282 javap:290-299：is_buy ? multiplyExact(price,count) : 0
-                ps.setLong(7, buy ? Math.multiplyExact(price, count) : 0L);
-                if (ps.executeUpdate() != 1) { // 本端追加防超卖/落库失败判定（AuctionService:495 同款）
+
+                if (MesoMarketDataService.using(con).insertOrder(worldId, userId, characterId, buy, price, count, buy ? Math.multiplyExact(price, count) : 0L, generatedPs) != 1) { // 本端追加防超卖/落库失败判定（AuctionService:495 同款）
                     con.rollback();
                     throw new SQLException("insert meso market order affected 0 row");
                 }
-                try (ResultSet keys = ps.getGeneratedKeys()) { // 282 javap:303-317
-                    if (!keys.next()) {
+                {
+                     // 282 javap:303-317
+                    if (generatedPs.getValue() == null) {
                         throw new SQLException("no generated order id");
                     }
-                    orderId = keys.getLong(1);
+                    orderId = generatedPs.required();
                 }
             }
 
@@ -276,10 +257,10 @@ public final class MesoMarketStore {
 
     /** 282 lock（javap:400-462）：行锁读订单。 */
     private static MesoMarketOrder lock(Connection con, long orderId) throws SQLException {
-        try (PreparedStatement ps = con.prepareStatement(SELECT_LOCK)) {
-            ps.setLong(1, orderId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? MesoMarketOrder.read(rs) : null;
+        {
+            {
+                StoreRow rs = StoreRow.first(MesoMarketDataService.using(con).selectLock(orderId));
+                return rs != null ? MesoMarketOrder.read(rs) : null;
             }
         }
     }
@@ -293,19 +274,8 @@ public final class MesoMarketStore {
         MesoMarketOrder taker = lock(con, takerOrderId); // 282 javap:469-477
         while (taker != null && taker.open() && taker.remaining() > 0) {
             // 282 javap:484-489：买单找最低卖价，卖单找最高买价，同价按 id 升序（时间优先）。
-            String sql = SELECT_MATCH_PREFIX
-                    + (taker.buy() ? JdbcStatements.sql(MesoMarketStore.class, "matchPriceOrderByPriceAscIdAsc") : JdbcStatements.sql(MesoMarketStore.class, "matchPriceOrderByPriceDescIdAsc"))
-                    + JdbcStatements.sql(MesoMarketStore.class, "matchLimit1ForUpdate");
-            MesoMarketOrder maker;
-            try (PreparedStatement ps = con.prepareStatement(sql)) {
-                ps.setInt(1, taker.worldId());
-                ps.setBoolean(2, !taker.buy());
-                ps.setInt(3, taker.userId()); // 282 javap:510-513：跳过同账号自成交
-                ps.setLong(4, taker.price());
-                try (ResultSet rs = ps.executeQuery()) {
-                    maker = rs.next() ? MesoMarketOrder.read(rs) : null;
-                }
-            }
+            var picked = StoreRow.first(MesoMarketDataService.using(con).lockMatch(taker.worldId(), !taker.buy(), taker.userId(), taker.price()));
+            MesoMarketOrder maker = picked == null ? null : MesoMarketOrder.read(picked);
             if (maker == null) {
                 break; // 282 javap:564-566
             }
@@ -319,37 +289,22 @@ public final class MesoMarketStore {
             long sellPriceTotal = Math.multiplyExact(buyOrder.price(), qty); // 282 javap:598-602
             long sellerRefund = sellPriceTotal - gross;               // 282 javap:603-606
             // 282 javap:608-651：卖方 escrow 递减 + pendingPoints + pendingMeso + 满额 FILLED
-            try (PreparedStatement ps = con.prepareStatement(UPDATE_SELLER)) {
-                ps.setLong(1, qty);
-                ps.setLong(2, qty);
-                ps.setLong(3, sellPriceTotal);
-                ps.setLong(4, sellerRefund);
-                ps.setLong(5, sellOrder.id());
-                if (ps.executeUpdate() != 1) {
+            {
+                if (MesoMarketDataService.using(con).updateSeller(qty, qty, sellPriceTotal, sellerRefund, sellOrder.id()) != 1) {
                     con.rollback();
                     throw new SQLException("seller settlement lost, sellOrder=" + sellOrder.id());
                 }
             }
             // 282 javap:653-690：买方 pendingMeso 累加 + 满额 FILLED
-            try (PreparedStatement ps = con.prepareStatement(UPDATE_BUYER)) {
-                ps.setLong(1, qty);
-                ps.setLong(2, gross - tax);
-                ps.setLong(3, buyOrder.id());
-                if (ps.executeUpdate() != 1) {
+            {
+                if (MesoMarketDataService.using(con).updateBuyer(qty, gross - tax, buyOrder.id()) != 1) {
                     con.rollback();
                     throw new SQLException("buyer settlement lost, buyOrder=" + buyOrder.id());
                 }
             }
             // 282 javap:692-745：成交记录 gross_meso / tax_meso
-            try (PreparedStatement ps = con.prepareStatement(INSERT_TRADE)) {
-                ps.setInt(1, taker.worldId());
-                ps.setLong(2, buyOrder.id());
-                ps.setLong(3, sellOrder.id());
-                ps.setLong(4, makerPrice);
-                ps.setLong(5, qty);
-                ps.setLong(6, gross);
-                ps.setLong(7, tax);
-                if (ps.executeUpdate() != 1) {
+            {
+                if (MesoMarketDataService.using(con).insertTrade(taker.worldId(), buyOrder.id(), sellOrder.id(), makerPrice, qty, gross, tax) != 1) {
                     con.rollback();
                     throw new SQLException("insert meso market trade affected 0 row");
                 }
@@ -378,9 +333,8 @@ public final class MesoMarketStore {
                 con.rollback();
                 return null;
             }
-            try (PreparedStatement ps = con.prepareStatement(UPDATE_CANCEL)) {
-                ps.setLong(1, orderId);
-                if (ps.executeUpdate() != 1) { // 本端追加条件命中校验
+            {
+                if (MesoMarketDataService.using(con).updateCancel(orderId) != 1) { // 本端追加条件命中校验
                     con.rollback();
                     return null;
                 }
@@ -423,10 +377,10 @@ public final class MesoMarketStore {
             List<Long> orderIds = new ArrayList<>();
             long totalMeso = 0;
             long totalPoints = 0;
-            try (PreparedStatement ps = con.prepareStatement(SELECT_PENDING)) {
-                ps.setInt(1, characterId);
-                try (ResultSet rs = ps.executeQuery()) { // 282 javap:903-936
-                    while (rs.next()) {
+            {
+                {
+                     // 282 javap:903-936
+                    for (StoreRow rs : MesoMarketDataService.using(con).selectPending(characterId)) {
                         orderIds.add(rs.getLong(1));
                         totalMeso = Math.addExact(totalMeso, rs.getLong(2));
                         totalPoints = Math.addExact(totalPoints, rs.getLong(3));
@@ -443,12 +397,8 @@ public final class MesoMarketStore {
 
             // 282 javap:1028-1040：拼出的 UPDATE ... SET <meso部分><points部分> updated_at=CURRENT_TIMESTAMP(3)
             //   WHERE character_id=? AND (pending_meso>0 OR pending_points>0)
-            String set = (mesoOk ? JdbcStatements.sql(MesoMarketStore.class, "claimPendingMeso0") : "")
-                    + (pointsOk ? JdbcStatements.sql(MesoMarketStore.class, "claimReceivedCountReceivedCountPendingPointsPendi") : "");
-            try (PreparedStatement ps = con.prepareStatement(
-                    JdbcStatements.sql(MesoMarketStore.class, "claimUpdateTms282MesoMarket") + set + JdbcStatements.sql(MesoMarketStore.class, "claimUpdatedAtCurrentTimestamp3WhereCharacterId"))) {
-                ps.setInt(1, characterId);
-                if (ps.executeUpdate() < 1) { // 本端追加：并发下已被他人领取则回滚
+            {
+                    if (MesoMarketDataService.using(con).markClaimed(characterId, mesoOk, pointsOk) < 1) { // 本端追加：并发下已被他人领取则回滚
                     con.rollback();
                     throw new SQLException("claim affected 0 row, char=" + characterId);
                 }
@@ -473,13 +423,8 @@ public final class MesoMarketStore {
 
     /** 282 restorePending（javap:1141-1216）：补偿把已清零的 pending 退回订单。 */
     public static void restorePending(long orderId, long meso, long points) throws SQLException {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(UPDATE_RESTORE)) {
-            ps.setLong(1, meso);
-            ps.setLong(2, points);
-            ps.setLong(3, points);
-            ps.setLong(4, orderId);
-            if (ps.executeUpdate() != 1) { // 282 javap:1166-1174 原判定
+        try (var store = MesoMarketDataService.open()) {
+            if (store.updateRestore(meso, points, points, orderId) != 1) { // 282 javap:1166-1174 原判定
                 throw new SQLException("restore pending order " + orderId + " vanished");
             }
             log.warn("[金币市场] 补偿回滚 pending orderId={} meso={} points={}", orderId, meso, points);
@@ -489,14 +434,9 @@ public final class MesoMarketStore {
     /** 282 book（javap:1217-1332）：按价格聚合挂单量/笔数。buy=true 价格降序（买单在前）。 */
     public static List<PriceLevel> book(int worldId, boolean buy, int depth) throws SQLException {
         List<PriceLevel> levels = new ArrayList<>();
-        String sql = SELECT_BOOK_PREFIX + (buy ? JdbcStatements.sql(MesoMarketStore.class, "bookDesc") : JdbcStatements.sql(MesoMarketStore.class, "bookAsc")) + JdbcStatements.sql(MesoMarketStore.class, "bookLimit"); // BootstrapMethods #306
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setInt(1, worldId);
-            ps.setBoolean(2, buy);
-            ps.setInt(3, Math.max(1, depth)); // 282 javap:1242-1248
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = MesoMarketDataService.open()) {
+            {
+                for (StoreRow rs : store.listBook(worldId, buy, Math.max(1, depth))) {
                     levels.add(new PriceLevel(rs.getLong(1), rs.getLong(2), rs.getInt(3)));
                 }
             }
@@ -507,11 +447,9 @@ public final class MesoMarketStore {
     /** 282 ordersOf（javap:1333-1399）：我的订单（OPEN 或有 pending），最多 50 条。 */
     public static List<MesoMarketOrder> ordersOf(int characterId) throws SQLException {
         List<MesoMarketOrder> orders = new ArrayList<>();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(SELECT_ORDERS)) {
-            ps.setInt(1, characterId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = MesoMarketDataService.open()) {
+            {
+                for (StoreRow rs : store.selectOrders(characterId)) {
                     orders.add(MesoMarketOrder.read(rs));
                 }
             }
@@ -521,11 +459,10 @@ public final class MesoMarketStore {
 
     /** 282 lastTradePrice（javap:1424-1508）：最近一次成交价，无成交返回 0。 */
     public static long lastTradePrice(int worldId) throws SQLException {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(SELECT_LAST_PRICE)) {
-            ps.setInt(1, worldId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getLong(1) : 0L;
+        try (var store = MesoMarketDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.selectLastPrice(worldId));
+                return rs != null ? rs.getLong(1) : 0L;
             }
         }
     }

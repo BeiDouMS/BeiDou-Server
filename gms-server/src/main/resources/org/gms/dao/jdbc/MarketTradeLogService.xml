@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8" ?>
-<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="org.gms.dao.jdbc.MarketTradeLogService">
-    <sql id="recordInsertMarketTradeLog">INSERT INTO market_trade_log (itemid, unit_price, quantity, buyer_name, seller_name, channel, trade_time) VALUES (?, ?, ?, ?, ?, ?, NOW())</sql>
-    <sql id="statsSelectMarketTradeLog">SELECT AVG(unit_price), COUNT(*), MAX(unit_price) FROM market_trade_log WHERE itemid = ? AND trade_time &gt;= DATE_SUB(NOW(), INTERVAL 7 DAY)</sql>
-    <sql id="statsSelectMarketTradeLog2">SELECT unit_price FROM market_trade_log WHERE itemid = ? ORDER BY trade_time DESC LIMIT 1</sql>
-</mapper>

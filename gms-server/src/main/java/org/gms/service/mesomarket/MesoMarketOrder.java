@@ -1,6 +1,6 @@
 package org.gms.service.mesomarket;
 
-import java.sql.ResultSet;
+import org.gms.dao.model.StoreRow;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 
@@ -15,7 +15,7 @@ import java.sql.Timestamp;
  *   <li>状态常量：{@code MesoMarketOrder.javap.txt:33-36} —— OPEN / FILLED / CANCELLED。</li>
  *   <li>{@link #remaining()}：{@code MesoMarketOrder.javap.txt:85-92} —— count - tradeCount。</li>
  *   <li>{@link #open()}：{@code MesoMarketOrder.javap.txt:94-100} —— "OPEN".equals(state)。</li>
- *   <li>{@link #read(ResultSet)}：{@code MesoMarketOrder.javap.txt:102-149} —— 逐列 getLong/getTimestamp/
+ *   <li>{@link #read(StoreRow)}：{@code MesoMarketOrder.javap.txt:102-149} —— 逐列 getLong/getTimestamp/
  *       getInt/getBoolean/getString，列名与 V1.11.39__mesomarket.sql 完全一致。</li>
  * </ul>
  *
@@ -75,8 +75,8 @@ public final class MesoMarketOrder {
         return OPEN.equals(state);
     }
 
-    /** 282 MesoMarketOrder.read(ResultSet)（javap:102-149）：按列名读取一行订单。 */
-    static MesoMarketOrder read(ResultSet rs) throws SQLException {
+    /** 282 MesoMarketOrder.read(StoreRow)（javap:102-149）：按列名读取一行订单。 */
+    static MesoMarketOrder read(StoreRow rs) throws SQLException {
         return new MesoMarketOrder(
                 rs.getLong("id"),
                 rs.getTimestamp("created_at"),

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.MesoMarketDataMapper">
+    <select id="lockMatch" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM tms282_meso_market WHERE world_id=#{worldId} AND state='OPEN' AND is_buy=#{buying} AND user_id&lt;&gt;#{userId} AND <choose>
+            <when test="buying">price &gt;= #{price} ORDER BY price DESC, id ASC</when>
+            <otherwise>price &lt;= #{price} ORDER BY price ASC, id ASC</otherwise>
+        </choose> LIMIT 1 FOR UPDATE
+    </select>
+    <select id="listBook" resultType="org.gms.dao.model.StoreRow">
+        SELECT price, SUM(count-trade_count), COUNT(*) FROM tms282_meso_market WHERE world_id=#{worldId} AND state='OPEN' AND is_buy=#{buy} GROUP BY price ORDER BY price  <choose><when test="buy">DESC</when><otherwise>ASC</otherwise></choose> LIMIT #{depth}
+    </select>
+    <update id="markClaimed">
+        UPDATE tms282_meso_market SET
+        <if test="meso">pending_meso=0,</if>
+        <if test="points">received_count=received_count+pending_points, pending_points=0,</if>
+         updated_at=CURRENT_TIMESTAMP(3) WHERE character_id=#{characterId} AND (pending_meso&gt;0 OR pending_points&gt;0)
+    </update>
+    <select id="countToday" resultType="org.gms.dao.model.StoreRow">
+        SELECT COUNT(*) FROM tms282_meso_market WHERE user_id=#{userId} AND created_at&gt;=CURDATE()
+    </select>
+    <select id="countOpen" resultType="org.gms.dao.model.StoreRow">
+        SELECT COUNT(*) FROM tms282_meso_market WHERE user_id=#{userId} AND state='OPEN'
+    </select>
+    <insert id="insertOrder" useGeneratedKeys="true" keyProperty="generated.value">
+        INSERT INTO tms282_meso_market (world_id,user_id,character_id,is_buy,price,count,escrow_meso,state) VALUES (#{worldId},#{userId},#{characterId},#{isBuy},#{price},#{count},#{escrowMeso},'OPEN')
+    </insert>
+    <select id="selectLock" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM tms282_meso_market WHERE id=#{id} FOR UPDATE
+    </select>
+    <update id="updateSeller">
+        UPDATE tms282_meso_market SET trade_count=trade_count+#{value1}, pending_points=pending_points+#{value2}, escrow_meso=escrow_meso-#{value3}, pending_meso=pending_meso+#{value4}, state=IF(trade_count&gt;=count,'FILLED',state) WHERE id=#{id}
+    </update>
+    <update id="updateBuyer">
+        UPDATE tms282_meso_market SET trade_count=trade_count+#{value1}, pending_meso=pending_meso+#{value2}, state=IF(trade_count&gt;=count,'FILLED',state) WHERE id=#{id}
+    </update>
+    <insert id="insertTrade">
+        INSERT INTO tms282_meso_market_trade (world_id,buy_order_id,sell_order_id,price,count,gross_meso,tax_meso) VALUES (#{worldId},#{buyOrderId},#{sellOrderId},#{price},#{count},#{grossMeso},#{taxMeso})
+    </insert>
+    <update id="updateCancel">
+        UPDATE tms282_meso_market SET pending_meso=pending_meso+escrow_meso, escrow_meso=0, pending_points=pending_points+IF(is_buy=0,count-trade_count,0), state='CANCELLED' WHERE id=#{id}
+    </update>
+    <select id="selectPending" resultType="org.gms.dao.model.StoreRow">
+        SELECT id,pending_meso,pending_points FROM tms282_meso_market WHERE character_id=#{characterId} AND (pending_meso&gt;0 OR pending_points&gt;0) FOR UPDATE
+    </select>
+    <update id="updateRestore">
+        UPDATE tms282_meso_market SET pending_meso=pending_meso+#{value1}, pending_points=pending_points+#{value2}, received_count=GREATEST(0,received_count-#{value3}) WHERE id=#{id}
+    </update>
+    <select id="selectOrders" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM tms282_meso_market WHERE character_id=#{characterId} AND (state='OPEN' OR pending_meso&gt;0 OR pending_points&gt;0) ORDER BY id DESC LIMIT 50
+    </select>
+    <select id="selectLastPrice" resultType="org.gms.dao.model.StoreRow">
+        SELECT price FROM tms282_meso_market_trade WHERE world_id=#{worldId} ORDER BY id DESC LIMIT 1
+    </select>
+</mapper>
