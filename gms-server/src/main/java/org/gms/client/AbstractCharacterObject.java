@@ -645,6 +645,88 @@ public abstract class AbstractCharacterObject extends AbstractAnimatedMapObject 
         return assignStrDexIntLuk(null, null, null, x);
     }
 
+    /** 两端通过校验才交换一点。不借用剩余 AP，不经 short 打包截断高血量或无关属性。 */
+    public boolean resetAbilityPoint(Stat from, Stat to, int loss, int gain, boolean fixedRatio) {
+        if (from == null || to == null || from == to || loss <= 0 || gain <= 0) {
+            return false;
+        }
+        effLock.lock();
+        statWlock.lock();
+        try {
+            boolean fromPool = from == Stat.MAXHP || from == Stat.MAXMP;
+            boolean toPool = to == Stat.MAXHP || to == Stat.MAXMP;
+            if ((fromPool && hpMpApUsed < 1) || (!fromPool && loss != 1) || (!toPool && gain != 1)) {
+                return false;
+            }
+            int limit = GameConfig.getServerInt("max_ap");
+            int source = resetValue(from, -loss, limit);
+            int target = resetValue(to, gain, limit);
+            if (source < 0 || target < 0) {
+                return false;
+            }
+
+            statUpdates.clear();
+            applyResetValue(from, source);
+            applyResetValue(to, target);
+            hpMpApUsed += (toPool ? 1 : 0) - (fromPool ? 1 : 0);
+            if (!fixedRatio && from == Stat.MAXHP) {
+                setHp(Math.max(1, hp - loss));
+                statUpdates.put(Stat.HP, hp);
+            } else if (!fixedRatio && from == Stat.MAXMP) {
+                setMp(Math.max(0, mp - loss));
+                statUpdates.put(Stat.MP, mp);
+            }
+            if (fromPool || toPool) {
+                dispatchHpMpPoolUpdated();
+            } else {
+                dispatchStatUpdated();
+            }
+            dispatchStatPoolUpdateAnnounced();
+            return true;
+        } finally {
+            statWlock.unlock();
+            effLock.unlock();
+        }
+    }
+
+    private int resetValue(Stat stat, int delta, int maxAp) {
+        int current = switch (stat) {
+            case STR -> attrStr;
+            case DEX -> attrDex;
+            case INT -> attrInt;
+            case LUK -> attrLuk;
+            case MAXHP -> maxHp;
+            case MAXMP -> maxMp;
+            default -> -1;
+        };
+        boolean pool = stat == Stat.MAXHP || stat == Stat.MAXMP;
+        if (current < 0 || (pool && current >= 30000)) {
+            return -1;
+        }
+        long value = (long) current + delta;
+        int minimum = stat == Stat.MAXHP ? 50 : stat == Stat.MAXMP ? 5 : 4;
+        return value < minimum || value > (pool ? 30000 : maxAp) ? -1 : (int) value;
+    }
+
+    private void applyResetValue(Stat stat, int value) {
+        switch (stat) {
+            case STR -> setStr(value);
+            case DEX -> setDex(value);
+            case INT -> setInt(value);
+            case LUK -> setLuk(value);
+            case MAXHP -> {
+                setMaxHp(value);
+                statUpdates.put(Stat.HP, hp);
+            }
+            case MAXMP -> {
+                setMaxMp(value);
+                statUpdates.put(Stat.MP, mp);
+            }
+            default -> throw new IllegalArgumentException(stat.name());
+        }
+        statUpdates.put(stat, value);
+    }
+
     public boolean assignHP(int deltaHP, int deltaAp) {
         effLock.lock();
         statWlock.lock();

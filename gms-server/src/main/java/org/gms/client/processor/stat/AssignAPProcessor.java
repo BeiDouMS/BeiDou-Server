@@ -539,16 +539,6 @@ public class AssignAPProcessor {
     }
     /**
      * 执行AP重置操作，将一种属性转换为另一种属性
-     * 处理流程：
-     * 1. 锁定客户端防止并发操作
-     * 2. 验证源属性是否有足够点数可重置
-     * 3. 根据不同类型执行减点操作：
-     *    - STR/DEX/INT/LUK: 直接减少
-     *    - HP/MP: 特殊处理，有最小限制
-     * 4. 将减去的点数加到目标属性
-     * 5. 处理HP/MP变化时的血量/魔法值更新
-     * 6. 解锁客户端
-     *
      * @param c 客户端连接对象
      * @param APFrom 源属性类型
      * @param APTo 目标属性类型
@@ -560,15 +550,11 @@ public class AssignAPProcessor {
         try {
             Character player = c.getPlayer();
 
+            int loss = 1;
             switch (APFrom) {
                 case 64 -> { // str
                     if (player.getStr() < 5) {
                         player.message("你的力量(STR)不足，无法进行重置。");
-                        c.sendPacket(PacketCreator.enableActions());
-                        return false;
-                    }
-                    if (!player.assignStr(-1)) {
-                        player.message("AP重置操作执行失败。");
                         c.sendPacket(PacketCreator.enableActions());
                         return false;
                     }
@@ -579,11 +565,6 @@ public class AssignAPProcessor {
                         c.sendPacket(PacketCreator.enableActions());
                         return false;
                     }
-                    if (!player.assignDex(-1)) {
-                        player.message("AP重置操作执行失败。");
-                        c.sendPacket(PacketCreator.enableActions());
-                        return false;
-                    }
                 }
                 case 256 -> { // int
                     if (player.getInt() < 5) {
@@ -591,20 +572,10 @@ public class AssignAPProcessor {
                         c.sendPacket(PacketCreator.enableActions());
                         return false;
                     }
-                    if (!player.assignInt(-1)) {
-                        player.message("AP重置操作执行失败。");
-                        c.sendPacket(PacketCreator.enableActions());
-                        return false;
-                    }
                 }
                 case 512 -> { // luk
                     if (player.getLuk() < 5) {
                         player.message("你的运气(LUK)不足，无法进行重置。");
-                        c.sendPacket(PacketCreator.enableActions());
-                        return false;
-                    }
-                    if (!player.assignLuk(-1)) {
-                        player.message("AP重置操作执行失败。");
                         c.sendPacket(PacketCreator.enableActions());
                         return false;
                     }
@@ -629,12 +600,7 @@ public class AssignAPProcessor {
                         c.sendPacket(PacketCreator.enableActions());
                         return false;
                     }
-                    int curHp = player.getHp();
-                    int hplose = -takeHp(player.getJob());
-                    player.assignHP(hplose, -1);
-                    if (!useFixedRatioHpmpUpdate) {
-                        player.updateHp(Math.max(1, curHp + hplose));
-                    }
+                    loss = takeHp(player.getJob());
                 }
                 case 8192 -> { // MP
                     if (useEnforceHpmpSwap) {
@@ -667,12 +633,7 @@ public class AssignAPProcessor {
                         c.sendPacket(PacketCreator.enableActions());
                         return false;
                     }
-                    int curMp = player.getMp();
-                    int mplose = -takeMp(job);
-                    player.assignMP(mplose, -1);
-                    if (!useFixedRatioHpmpUpdate) {
-                        player.updateMp(Math.max(0, curMp + mplose));
-                    }
+                    loss = takeMp(job);
                 }
                 default -> {
                     c.sendPacket(PacketCreator.updatePlayerStats(PacketCreator.EMPTY_STATUPDATE, true, player));
@@ -680,7 +641,23 @@ public class AssignAPProcessor {
                 }
             }
 
-            addStat(player, APTo, true);
+            int gain = switch (APTo) {
+                case 2048 -> calcHpChange(player, true);
+                // 沿用先减后加时使用的智力值，但不提前扣点。
+                case 8192 -> calcMpChange(player, true, player.getInt() - (APFrom == 256 ? 1 : 0));
+                default -> 1;
+            };
+            if (!player.resetAbilityPoint(Stat.getByValue(APFrom), Stat.getByValue(APTo),
+                    loss, gain, useFixedRatioHpmpUpdate)) {
+                player.message("AP重置操作执行失败。");
+                c.sendPacket(PacketCreator.enableActions());
+                return false;
+            }
+            if (APTo == 2048) {
+                player.dropMessage(6, "[重置卷轴] 最大HP +" + gain + " ↑");
+            } else if (APTo == 8192) {
+                player.dropMessage(6, "[重置卷轴] 最大MP +" + gain + " ↑");
+            }
             return true;
         } finally {
             c.unlockClient();
@@ -700,13 +677,13 @@ public class AssignAPProcessor {
     public static void APAssignAction(Client c, int num) {
         c.lockClient();
         try {
-            addStat(c.getPlayer(), num, false);
+            addStat(c.getPlayer(), num);
         } finally {
             c.unlockClient();
         }
     }
 
-    private static boolean addStat(Character chr, int apTo, boolean usedAPReset) {
+    private static boolean addStat(Character chr, int apTo) {
         int maxHp, maxMp;
         switch (apTo) {
             case 64 -> { // 力量(STR)
@@ -738,23 +715,19 @@ public class AssignAPProcessor {
                 }
             }
             case 2048 -> { // HP
-                maxHp = calcHpChange(chr, usedAPReset);
+                maxHp = calcHpChange(chr, false);
                 if (!chr.assignHP(maxHp, 1)) {
                     chr.message("无法重新分配AP");
                     chr.sendPacket(PacketCreator.enableActions());
                     return false;
-                } else if (usedAPReset) {
-                    chr.dropMessage(6, "[重置卷轴] 最大HP +" + maxHp + " ↑");
                 }
             }
             case 8192 -> { // MP
-                maxMp = calcMpChange(chr, usedAPReset);
+                maxMp = calcMpChange(chr, false, chr.getInt());
                 if (!chr.assignMP(maxMp, 1)) {
                     chr.message("无法重新分配AP");
                     chr.sendPacket(PacketCreator.enableActions());
                     return false;
-                } else if (usedAPReset) {
-                    chr.dropMessage(6, "[重置卷轴] 最大MP +" + maxMp + " ↑");
                 }
             }
             default -> {
@@ -878,14 +851,14 @@ public class AssignAPProcessor {
      *
      * @param player 角色对象
      * @param usedAPReset 是否来自AP重置操作
+     * @param playerInt 本次加点时用于 MP 增长的基础智力
      * @return MP增加量
      */
-    private static int calcMpChange(Character player, boolean usedAPReset) {
+    private static int calcMpChange(Character player, boolean usedAPReset, int playerInt) {
         reloadConfig();  // 重新加载最新配置参数
 
         //========== 基础参数初始化 ==========//
         Job job = player.getJob();          // 获取当前职业
-        int playerInt = player.getInt();    // 缓存智力值（减少方法调用开销）
         int MaxMP = 0;                      // 最终MP增加值
 
         //========== 默认配置（适用于新手等未定义职业） ==========//
