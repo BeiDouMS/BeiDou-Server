@@ -9,7 +9,7 @@
       <el-icon><Search /></el-icon><span>{{ t('search') }}</span><kbd>Ctrl K</kbd>
     </button>
     <router-link class="portal-link" to="/portal" :title="t('enterPortal')" :aria-label="t('enterPortal')">
-      <GameIcon kind="bag" width="22" /><span>{{ t('portal') }}</span>
+      <GameIcon kind="bag" width="19" /><span>{{ t('portal') }}</span>
     </router-link>
     <Appearance />
     <button v-if="canFullscreen" class="icon-button wide" :title="t('fullscreen')" :aria-label="t('fullscreen')" @click="fullscreen">
@@ -96,22 +96,22 @@ async function signOut() {
 }
 </script>
 <style scoped>
-.portal-link { display: flex; align-items: center; gap: 5px; margin: 0 6px; font-size: 13px; font-weight: bold; }
+.portal-link { display: flex; align-items: center; gap: 5px; margin: 0 6px; font-size: 13px; font-weight: 500; }
 @media (max-width: 1100px) { .portal-link span { display: none; } }
 @media (max-width: 400px) { .portal-link { margin: 0; } .profile { padding-left: 6px !important; margin-left: 0 !important; } }
-header { display: flex; align-items: center; padding: 0 20px 0 14px; height: 62px; background: var(--el-bg-color); gap: 4px; }
+header { display: flex; align-items: center; padding: 0 20px 0 14px; height: 54px; background: var(--el-bg-color); gap: 4px; }
 .el-breadcrumb { margin-left: 8px; }
 .search { margin-left: auto; }
 .search span { font-size: 13px; }
-kbd { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; }
+kbd { font-size: 11px; border: 1px solid var(--line); border-radius: 2px; padding: 1px 4px; }
 .profile { padding-left: 18px; margin-left: 10px; display: flex; align-items: center; gap: 8px; border-left: 1px solid var(--line); }
-.profile span { background: var(--soft); color: var(--accent); width: 32px; line-height: 32px; font-weight: 650; border-radius: 50%; }
+.profile span { background: var(--soft); color: var(--accent); width: 28px; line-height: 28px; font-weight: 600; border-radius: 3px; }
 .profile b { max-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
 .results { margin-top: 10px; max-height: 45vh; overflow: auto; }
 .results a { padding: 10px; border-radius: 5px; }
 .results a:hover,.results a:focus { background: var(--soft); color: var(--accent); }
 .results small { color: var(--muted); }
-@media (min-width: 861px) { .search { padding: 0 9px; margin-right: 8px; background: var(--canvas); } }
+@media (min-width: 861px) { .search { padding: 0 9px; margin-right: 8px; border: 1px solid var(--line); height: 31px; background: var(--el-bg-color); } }
 @media (max-width: 860px) { .el-breadcrumb,.profile b,.search span,kbd { display: none; } header { padding: 0 12px; height: 54px; } }
 @media (max-width: 400px) { .wide { display: none; } }
 </style>

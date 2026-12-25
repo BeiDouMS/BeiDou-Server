@@ -1,16 +1,16 @@
 <template>
   <aside>
     <router-link :to="home.path" class="brand">
-      <img src="@/assets/xiao.svg" alt="" width="42" height="42" />{{ t('product') }}
+      <img src="@/assets/xiao.svg" alt="" width="32" height="32" />{{ t('product') }}
     </router-link>
     <nav>
       <el-menu :default-active="route.path" :default-openeds="expanded" background-color="transparent"
-        text-color="var(--ink)" active-text-color="white">
+        text-color="var(--ink)" active-text-color="var(--accent)">
         <el-menu-item :index="home.path">
-          <MenuLink :item="home"><GameIcon kind="star" width="24" /></MenuLink>
+          <MenuLink :item="home"><GameIcon kind="star" width="19" /></MenuLink>
         </el-menu-item>
         <el-sub-menu v-for="group in permissions.groups.filter(group => byGroup(group).length)" :key="group" :index="group">
-          <template #title><GameIcon :kind="groups[group].icon" width="23" />{{ t(group) }}</template>
+          <template #title><GameIcon :kind="groups[group].icon" width="19" />{{ t(group) }}</template>
           <el-menu-item v-for="item in byGroup(group)" :key="item.path" :index="item.path">
             <MenuLink :item="item" />
           </el-menu-item>
@@ -46,19 +46,19 @@ function byGroup(group: string) {
 }
 </script>
 <style scoped>
-aside { display: flex; flex-direction: column; height: 100dvh; background: var(--frame); border-right: 1px solid var(--rim); box-shadow: inset -2px 0 var(--shine), 2px 0 6px #1b437138; }
-.brand,.foot { display: flex; align-items: center; gap: 9px; flex-shrink: 0; color: var(--ink); }
-.brand { height: 62px; padding-left: 14px; font-size: 18px; font-weight: 800; border-bottom: 1px solid var(--rim); background: var(--title); }
-.foot { margin: 6px 8px 9px; justify-content: center; font-size: 13px; height: 34px; color: white; background: var(--blue-button); border: 1px solid var(--rim); border-radius: 5px; text-shadow: 0 1px #12416b; }
-nav { flex: 1; overflow-y: auto; padding: 8px; scrollbar-width: thin; }
-.el-menu { border: none; --el-menu-item-height: 41px; }
-:deep(.el-menu-item), :deep(.el-sub-menu__title) { border-radius: 4px; margin-bottom: 3px; }
-:deep(.el-sub-menu__title) { padding-left: 11px!important; background: var(--title); gap: 8px; font-weight: bold; border: 1px solid var(--edge); box-shadow: inset 0 0 0 1px var(--shine); }
+aside { display: flex; flex-direction: column; height: 100dvh; background: var(--el-bg-color); border-right: 1px solid var(--line); }
+.brand,.foot { display: flex; align-items: center; gap: 9px; flex-shrink: 0; }
+.brand { height: 54px; padding-left: 16px; font-size: 16px; font-weight: 600; color: var(--ink); border-bottom: 1px solid var(--line); }
+.foot { min-height: 42px; padding: 8px 18px; font-size: 13px; border-top: 1px solid var(--line); }
+.foot:hover { background: var(--soft); }
+nav { flex: 1; overflow-y: auto; padding: 8px 0; scrollbar-width: thin; }
+.el-menu { border: none; --el-menu-item-height: 38px; }
+:deep(.el-sub-menu__title) { padding-left: 16px!important; gap: 9px; font-weight: 500; }
 :deep(.el-menu-item) { padding: 0 !important; height: auto; white-space: normal; }
-:deep(.el-sub-menu__title:hover), :deep(.el-menu-item:hover) { background: var(--paper); }
-:deep(.el-menu-item:has(.router-link-active)) { color: white; background: var(--blue-button); box-shadow: inset 0 0 0 1px #26537d; text-shadow: 0 1px #173b66; }
+:deep(.el-sub-menu__title:hover), :deep(.el-menu-item:hover) { background: var(--frame); }
+:deep(.el-menu-item:has(.router-link-active)) { color: var(--accent); background: var(--soft); box-shadow: inset 3px 0 var(--accent); }
 :deep(.el-menu-item:not(:has(.router-link-active))) { color: var(--ink); }
-.menu-link { width: 100%; min-height: 41px; padding: 7px 12px; font-weight: bold; }
-.el-sub-menu .menu-link { min-height: 32px; padding: 5px 10px 5px 21px; font-size: 13px; font-weight: 500; }
-.el-sub-menu .menu-link::before { content: ''; width: 5px; height: 5px; background: currentColor; flex-shrink: 0; opacity: .6; transform: rotate(45deg); }
+.menu-link { width: 100%; min-height: 38px; padding: 6px 16px; font-weight: 500; gap: 9px; }
+.el-sub-menu .menu-link { padding: 6px 16px 6px 44px; font-size: 13px; min-height: 32px; font-weight: 400; }
+.el-sub-menu .router-link-active { font-weight: 600; }
 </style>

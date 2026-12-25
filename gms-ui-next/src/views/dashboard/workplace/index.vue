@@ -2,7 +2,7 @@
   <div class="workplace">
     <section class="page-panel status parchment">
       <div class="state">
-        <GameIcon kind="map" width="50" />
+        <GameIcon kind="map" width="36" />
         <div>
           <span>{{ t('status') }}</span>
           <strong :class="{ running: online === true, stopped: online === false }">
@@ -16,12 +16,12 @@
     </section>
     <section>
       <div class="tool-heading"><h2>{{ t('tools') }}</h2>
-        <button class="maple-button" @click="planning = true"><GameIcon kind="book" width="19" />{{ t('road') }}</button>
+        <button class="maple-button" @click="planning = true"><GameIcon kind="book" width="17" />{{ t('road') }}</button>
       </div>
       <Roadmap v-model="planning" />
       <div v-if="quick.length" class="tools">
         <router-link v-for="item in quick" :key="item.path" :to="item.path" class="page-panel">
-          <div class="slot"><GameIcon :kind="item.icon" width="33" /></div>
+          <div class="slot"><GameIcon :kind="item.icon" width="26" /></div>
           <div><strong>{{ t(item.key) }}</strong><p>{{ t(details[item.view!.name].tip) }}</p></div>
           <el-icon><ArrowRight /></el-icon>
         </router-link>
@@ -37,7 +37,7 @@
       </el-tabs>
       <div class="entries">
         <MenuLink v-for="item in results" :key="item.path" :item="item">
-          <GameIcon :kind="item.icon" width="21" />
+          <GameIcon :kind="item.icon" width="18" />
         </MenuLink>
       </div>
       <el-empty v-if="!results.length" :image-size="56" :description="t('empty')" />
@@ -92,34 +92,30 @@ onActivated(refresh)
 
 <style scoped>
 .tool-heading { display: flex; justify-content: space-between; align-items: center; }
-.slot { flex-shrink: 0; display: grid; place-items: center; width: 49px; height: 49px; border: 1px solid var(--edge); border-radius: 6px; background: var(--title); box-shadow: inset 0 2px 5px #1c374829; }
-.workplace .status { background: var(--speckle),var(--paper); }
-.workplace .tools a { background: var(--title); }
-.workplace .tools a:hover { outline: 2px solid #ffac44; }
-.workplace .entries a { border-bottom: 1px solid var(--line); border-radius: 0; padding: 8px; }
-.workplace { display: grid; gap: 16px; grid-template-columns: minmax(0,1fr); }
+.slot { flex-shrink: 0; display: grid; place-items: center; width: 32px; }
+.workplace { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr); }
 .status,.state,.tools a,header { display: flex; align-items: center; }
-.status { gap: 5%; }
+.status { gap: 5%; padding-block: 14px; }
 .status .el-button { margin-left: auto; }
 .state { gap: 16px; }
 .metric { border-left: 1px solid var(--line); padding-left: 6%; min-width: 0; }
 .status span:not(.el-button *) { color: var(--muted); font-size: 13px; }
-.status strong { display: block; margin-top: 6px; font-size: 17px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.status strong { display: block; margin-top: 3px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .running::before,.stopped::before { display: inline-block; content: ''; width: 8px; height: 8px; border-radius: 50%; background: #19af82; margin-right: 8px; vertical-align: 2px; }
 .stopped::before { background: #e08830; }
-.tools,.entries { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; margin-top: 12px; }
-.tools a { padding: 19px; gap: 14px; font-size: 15px; color: var(--ink); }
+.tools,.entries { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-top: 8px; }
+.tools a { padding: 14px 16px; gap: 12px; font-size: 14px; color: var(--ink); }
 .tools a .el-icon:last-child { margin-left: auto; color: var(--muted); }
-.tools a:hover { border-color: var(--accent); color: var(--accent); }
-p,footer { margin-top: 6px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.tools a:hover { border-color: var(--edge); background: var(--soft); color: var(--accent); }
+p,footer { margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 1.55; }
 header { justify-content: space-between; margin-bottom: 10px; gap: 10px; }
 header .el-input { width: min(45%,250px); }
 small { font-weight: 500; color: var(--muted); margin-left: 5px; }
 .entries { grid-template-columns: repeat(4,minmax(0,1fr)); margin: 0 -8px; gap: 1px 16px; }
-.entries a { padding: 10px; border-radius: 6px; font-size: 13px; }
+.entries a { border-bottom: 1px solid var(--line); padding: 8px; font-size: 13px; color: var(--ink); }
 .entries .el-icon { color: var(--muted); font-size: 16px; }
 .entries a:hover { background: var(--soft); color: var(--accent); }
-footer { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 16px; }
+footer { margin-top: 16px; }
 @media (max-width: 1200px) { .entries { grid-template-columns: repeat(3,minmax(0,1fr)); } .tools a { padding: 14px; gap: 10px; } }
 @media (max-width: 820px) {
   .tools { grid-template-columns: 1fr; gap: 8px; }

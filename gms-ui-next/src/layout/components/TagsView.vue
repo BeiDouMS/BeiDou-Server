@@ -49,12 +49,12 @@ watch(() => route.path, async () => {
 
 <style scoped>
 .tabs,nav,nav div,nav button { display: flex; align-items: center; }
-.tabs { padding: 0 14px 0 22px; border-block: 1px solid var(--line); background: var(--el-bg-color); }
-nav { flex: 1; overflow-x: auto; gap: 8px; padding-block: 7px; scrollbar-width: thin; }
-nav div { white-space: nowrap; border: 1px solid var(--line); border-radius: 5px; font-size: 13px; color: var(--muted); }
-nav div.active { background: var(--soft); border-color: transparent; color: var(--accent); font-weight: 600; }
-.active::before { content: ''; background: currentColor; margin-left: 10px; width: 6px; height: 6px; border-radius: 50%; }
-a { padding: 5px 10px; line-height: 17px; color: inherit; }
+.tabs { padding: 0 14px 0 20px; border-block: 1px solid var(--line); background: var(--el-bg-color); }
+nav { flex: 1; overflow-x: auto; gap: 3px; padding-top: 4px; scrollbar-width: thin; }
+nav div { white-space: nowrap; border: 1px solid transparent; border-bottom: 0; border-radius: 3px 3px 0 0; font-size: 13px; color: var(--muted); }
+nav div:hover { color: var(--accent); }
+nav div.active { background: var(--el-bg-color); border-color: var(--line); color: var(--accent); font-weight: 600; }
+a { padding: 7px 12px; line-height: 17px; color: inherit; }
 nav button { margin-right: 5px; padding: 3px; border-radius: 50%; }
 nav button:hover { background: var(--line); }
 </style>

@@ -14,5 +14,5 @@ const { t } = useI18n()
 </script>
 <style scoped>
 .menu-link { display: flex; align-items: center; gap: 8px; color: inherit; line-height: 1.45; }
-.legacy { font-size: 11px; white-space: nowrap; margin-left: auto; opacity: .78; }
+.legacy { font-size: 12px; white-space: nowrap; margin-left: auto; color: var(--muted); }
 </style>
