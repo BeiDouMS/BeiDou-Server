@@ -32,6 +32,11 @@
         <input type="checkbox" :checked="prefs.follow" @change="player.setFollow(($event.target as HTMLInputElement).checked)" />
         音乐跟随城镇
       </label>
+      <label v-if="!prefs.follow">固定曲目
+        <select v-model="prefs.track" aria-label="固定曲目">
+          <option v-for="item of towns" :key="item.id" :value="item.id">{{ item.track }} · {{ item.name }}</option>
+        </select>
+      </label>
       <label>后台背景浓度
         <input v-model.number="prefs.strength" type="range" min="0" max="70" aria-label="后台背景浓度" />
         <output>{{ prefs.strength ? prefs.strength + '%' : '关闭' }}</output>

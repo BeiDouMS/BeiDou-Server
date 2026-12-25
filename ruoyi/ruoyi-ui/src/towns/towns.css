@@ -64,6 +64,16 @@
 .town-options { padding: 6px 14px 10px; border-top: 1px solid var(--m83-line); }
 .town-options label { font-size: 13px; min-height: 30px; gap: 8px; font-weight: 400; }
 .town-options input[type=range] { flex: 1; }
+.town-options select {
+  flex: 1;
+  min-width: 0;
+  color: var(--m83-ink);
+  border-radius: 3px;
+  background: var(--m83-panel);
+  border: 1px solid var(--m83-rim);
+  padding: 5px;
+  font: inherit;
+}
 .town-options output { text-align: right; min-width: 36px; }
 .town-deck p { font-size: 13px; margin: 0 12px 12px; color: var(--m83-active-ink); }
 .town-trigger { font-size: 13px; gap: 5px; padding: 0 7px; margin: 0 4px; }
