@@ -18,6 +18,7 @@
  */
 package org.gms.server;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Client;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.InventoryTransfer;
@@ -73,7 +74,7 @@ public class Storage {
 
     private static Storage create(int id, int world) throws SQLException {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("INSERT INTO storages (accountid, world, slots, meso) VALUES (?, ?, 4, 0)")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Storage.class, "createInsertStorages"))) {
             ps.setInt(1, id);
             ps.setInt(2, world);
             ps.executeUpdate();
@@ -85,7 +86,7 @@ public class Storage {
     public static Storage loadOrCreateFromDB(int id, int world) {
         Storage ret;
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT storageid, slots, meso FROM storages WHERE accountid = ? AND world = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Storage.class, "loadOrCreateFromDBSelectStorages"))) {
             ps.setInt(1, id);
             ps.setInt(2, world);
 
@@ -144,7 +145,7 @@ public class Storage {
         } finally {
             lock.unlock();
         }
-        try (PreparedStatement ps = con.prepareStatement("UPDATE storages SET slots = ?, meso = ? WHERE storageid = ?")) {
+        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Storage.class, "saveToDBUpdateStorages"))) {
             ps.setInt(1, capacity);
             ps.setLong(2, amount);
             ps.setInt(3, id);

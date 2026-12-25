@@ -19,6 +19,7 @@
 */
 package org.gms.client;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.net.packet.Packet;
 import org.gms.net.server.Server;
 import org.slf4j.Logger;
@@ -189,7 +190,7 @@ public class FamilyEntry {
     }
 
     private static boolean updateFamilyEntryDB(Connection con, int cid, int familyid) {
-        try (PreparedStatement ps = con.prepareStatement("UPDATE family_character SET familyid = ? WHERE cid = ?")) {
+        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FamilyEntry.class, "updateFamilyEntryDBUpdateFamilyCharacter"))) {
             ps.setInt(1, familyid);
             ps.setInt(2, cid);
             ps.executeUpdate();
@@ -381,7 +382,7 @@ public class FamilyEntry {
     }
 
     private static boolean updateDBChangeFamily(Connection con, int cid, int familyid, int seniorid) {
-        try (PreparedStatement ps = con.prepareStatement("UPDATE family_character SET familyid = ?, seniorid = ?, reptosenior = 0 WHERE cid = ?")) {
+        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FamilyEntry.class, "updateDBChangeFamilyUpdateFamilyCharacter"))) {
             ps.setInt(1, familyid);
             ps.setInt(2, seniorid);
             ps.setInt(3, cid);
@@ -394,7 +395,7 @@ public class FamilyEntry {
     }
 
     private static boolean updateCharacterFamilyDB(Connection con, int charid, int familyid, boolean fork) {
-        try (PreparedStatement ps = con.prepareStatement("UPDATE characters SET familyid = ? WHERE id = ?")) {
+        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FamilyEntry.class, "updateCharacterFamilyDBUpdateCharacters"))) {
             ps.setInt(1, familyid);
             ps.setInt(2, charid);
             ps.executeUpdate();
@@ -548,7 +549,7 @@ public class FamilyEntry {
         if (entitlements[id] >= 1) {
             return false;
         }
-        try (Connection con = DatabaseConnection.getConnection(); PreparedStatement ps = con.prepareStatement("INSERT INTO family_entitlement (entitlementid, charid, timestamp) VALUES (?, ?, ?)")) {
+        try (Connection con = DatabaseConnection.getConnection(); PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FamilyEntry.class, "useEntitlementInsertFamilyEntitlement"))) {
             ps.setInt(1, id);
             ps.setInt(2, getChrId());
             ps.setLong(3, System.currentTimeMillis());
@@ -562,7 +563,7 @@ public class FamilyEntry {
 
     public boolean refundEntitlement(FamilyEntitlement entitlement) {
         int id = entitlement.ordinal();
-        try (Connection con = DatabaseConnection.getConnection(); PreparedStatement ps = con.prepareStatement("DELETE FROM family_entitlement WHERE entitlementid = ? AND charid = ?")) {
+        try (Connection con = DatabaseConnection.getConnection(); PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FamilyEntry.class, "refundEntitlementDeleteFamilyEntitlement"))) {
             ps.setInt(1, id);
             ps.setInt(2, getChrId());
             ps.executeUpdate();
@@ -607,7 +608,7 @@ public class FamilyEntry {
         if (!repChanged) {
             return true;
         }
-        try (PreparedStatement ps = con.prepareStatement("UPDATE family_character SET reputation = ?, todaysrep = ?, totalreputation = ?, reptosenior = ? WHERE cid = ?")) {
+        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FamilyEntry.class, "saveReputationUpdateFamilyCharacter"))) {
             ps.setInt(1, getReputation());
             ps.setInt(2, getTodaysRep());
             ps.setInt(3, getTotalReputation());

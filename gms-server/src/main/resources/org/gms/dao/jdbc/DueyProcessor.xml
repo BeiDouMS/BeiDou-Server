@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.DueyProcessor">
+    <sql id="getAccountCharacterIdFromCNAMESelectCharacters">SELECT id,accountid FROM characters WHERE name = ?</sql>
+    <sql id="showDueyNotificationSelectDueypackages">SELECT SenderName, Type FROM dueypackages WHERE ReceiverId = ? AND Checked = 1 ORDER BY Type DESC</sql>
+    <sql id="showDueyNotificationUpdateDueypackages">UPDATE dueypackages SET Checked = 0 where ReceiverId = ?</sql>
+    <sql id="removePackageFromDBDeleteDueypackages">DELETE FROM dueypackages WHERE PackageId = ?</sql>
+    <sql id="loadPackagesSelectDueypackages">SELECT * FROM dueypackages dp WHERE ReceiverId = ?</sql>
+    <sql id="createPackageInsertDueypackages">INSERT INTO `dueypackages` (ReceiverId, SenderName, Mesos, TimeStamp, Message, Type, Checked) VALUES (?, ?, ?, ?, ?, ?, 1)</sql>
+    <sql id="dueyClaimPackageSelectDueypackages">SELECT * FROM dueypackages dp WHERE PackageId = ?</sql>
+    <sql id="runDueyExpireScheduleSelectDueypackages">SELECT `PackageId` FROM dueypackages WHERE `TimeStamp` &lt; ?</sql>
+    <sql id="runDueyExpireScheduleDeleteDueypackages">DELETE FROM dueypackages WHERE `TimeStamp` &lt; ?</sql>
+</mapper>

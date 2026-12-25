@@ -21,6 +21,7 @@
  */
 package org.gms.scripting.portal;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Client;
 import org.gms.scripting.AbstractPlayerInteraction;
 import org.gms.scripting.map.MapScriptManager;
@@ -52,7 +53,7 @@ public class PortalPlayerInteraction extends AbstractPlayerInteraction {
 
     public boolean hasLevel30Character() {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT `level` FROM `characters` WHERE accountid = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(PortalPlayerInteraction.class, "hasLevel30CharacterSelectCharacters"))) {
             ps.setInt(1, getPlayer().getAccountId());
 
             try (ResultSet rs = ps.executeQuery()) {

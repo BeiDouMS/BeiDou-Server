@@ -4,6 +4,7 @@
  */
 package org.gms.server.expeditions;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.util.DatabaseConnection;
 import org.gms.util.I18nUtil;
 
@@ -25,8 +26,7 @@ public final class ExpeditionEventStore {
 
     public static void logEvent(int worldId, int channelId, String expeditionType,
                                 int cid, String name, String eventType, String detail) {
-        String sql = "insert into expedition_boss_event_log (world_id, channel_id, expedition_type, "
-                + "character_id, character_name, event_type, detail, event_at) values (?,?,?,?,?,?,?,now())";
+        String sql = JdbcStatements.sql(ExpeditionEventStore.class, "logEventInsertExpeditionBossEventLog");
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setInt(1, worldId);
@@ -44,8 +44,7 @@ public final class ExpeditionEventStore {
     }
 
     public static void logOp(String operator, String opType, String expeditionType, Integer targetCid, String detail) {
-        String sql = "insert into expedition_boss_op_log (operator, op_type, expedition_type, target_cid, detail, op_at) "
-                + "values (?,?,?,?,?,now())";
+        String sql = JdbcStatements.sql(ExpeditionEventStore.class, "logOpInsertExpeditionBossOpLog");
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setString(1, operator);

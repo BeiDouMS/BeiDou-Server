@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.ExpeditionBossQueryStore">
+    <sql id="queryUsageBosslogWeekly">bosslog_weekly</sql>
+    <sql id="queryUsageBosslogDaily">bosslog_daily</sql>
+    <sql id="queryUsageSelectLCharacteridCName">select l.characterid, c.name, l.bosstype, count(*) as used from </sql>
+    <sql id="queryUsageLLeftJoin"> l left join characters c on c.id = l.characterid where 1=1 </sql>
+    <sql id="queryUsageAndLAttempttime"> and l.attempttime &gt;= ? </sql>
+    <sql id="queryUsageAndLBosstype"> and l.bosstype=? </sql>
+    <sql id="queryUsageAndLCharacterid"> and l.characterid=? </sql>
+    <sql id="queryUsageAndCNameLike"> and c.name like ? </sql>
+    <sql id="queryUsageGroupByLCharacterid"> group by l.characterid, l.bosstype order by used desc limit ?,? </sql>
+    <sql id="queryKillsWhere11"> where 1=1 </sql>
+    <sql id="queryKillsAndWorldId"> and world_id=? </sql>
+    <sql id="queryKillsAndChannelId"> and channel_id=? </sql>
+    <sql id="queryKillsAndExpeditionType"> and expedition_type=? </sql>
+    <sql id="queryKillsAndBossNameLike"> and boss_name like ? </sql>
+    <sql id="queryKillsAndLeaderCid"> and leader_cid=? </sql>
+    <sql id="queryKillsAndLeaderNameLike"> and leader_name like ? </sql>
+    <sql id="queryKillsAndKillerCid"> and killer_cid=? </sql>
+    <sql id="queryKillsAndKillerNameLike"> and killer_name like ? </sql>
+    <sql id="queryKillsAndMvpCid"> and mvp_cid=? </sql>
+    <sql id="queryKillsAndKillAt"> and kill_at&gt;=? </sql>
+    <sql id="queryKillsAndKillAt2"> and kill_at&lt;=? </sql>
+    <sql id="queryKillsSelectExpeditionBossKillLog">select * from expedition_boss_kill_log </sql>
+    <sql id="queryKillsOrderByKillAtDescLimit"> order by kill_at desc limit ?,?</sql>
+    <sql id="queryEventsAndCharacterId"> and character_id=? </sql>
+    <sql id="queryEventsAndCharacterNameLike"> and character_name like ? </sql>
+    <sql id="queryEventsAndEventType"> and event_type=? </sql>
+    <sql id="queryEventsAndEventAt"> and event_at&gt;=? </sql>
+    <sql id="queryEventsAndEventAt2"> and event_at&lt;=? </sql>
+    <sql id="queryEventsSelectExpeditionBossEventLog">select * from expedition_boss_event_log </sql>
+    <sql id="queryEventsOrderByEventAtDescLimit"> order by event_at desc limit ?,?</sql>
+    <sql id="queryOpsAndOperatorLike"> and operator like ? </sql>
+    <sql id="queryOpsAndOpAt"> and op_at&gt;=? </sql>
+    <sql id="queryOpsAndOpAt2"> and op_at&lt;=? </sql>
+    <sql id="queryOpsSelectExpeditionBossOpLog">select * from expedition_boss_op_log </sql>
+    <sql id="queryOpsOrderByOpAtDescLimit"> order by op_at desc limit ?,?</sql>
+    <sql id="queryStatsBossName">boss_name</sql>
+    <sql id="queryStatsExpeditionType">expedition_type</sql>
+    <sql id="queryStatsSelect">select </sql>
+    <sql id="queryStatsAsExpeditionBossKillLog"> as k, count(*) as cnt, avg(duration_ms) as avg_ms, min(duration_ms) as min_ms, max(duration_ms) as max_ms, avg(participant_count) as avg_p from expedition_boss_kill_log where 1=1 </sql>
+    <sql id="queryStatsGroupBy"> group by </sql>
+    <sql id="queryStatsOrderByCntDesc"> order by cnt desc</sql>
+</mapper>

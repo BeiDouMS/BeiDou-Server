@@ -23,6 +23,7 @@
 */
 package org.gms.client.command.commands.gm4;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.command.Command;
@@ -60,14 +61,14 @@ public class PnpcRemoveCommand extends Command {
         try (Connection con = DatabaseConnection.getConnection()) {
             final PreparedStatement ps;
             if (npcId > -1) {
-                String select = "SELECT * FROM plife WHERE world = ? AND map = ? AND type LIKE ? AND life = ?";
+                String select = JdbcStatements.sql(PnpcRemoveCommand.class, "executeSelectPlife");
                 ps = con.prepareStatement(select, ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_UPDATABLE);
                 ps.setInt(1, player.getWorld());
                 ps.setInt(2, mapId);
                 ps.setString(3, "n");
                 ps.setInt(4, npcId);
             } else {
-                String select = "SELECT * FROM plife WHERE world = ? AND map = ? AND type LIKE ? AND x >= ? AND x <= ? AND y >= ? AND y <= ?";
+                String select = JdbcStatements.sql(PnpcRemoveCommand.class, "executeSelectPlife2");
                 ps = con.prepareStatement(select, ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_UPDATABLE);
                 ps.setInt(1, player.getWorld());
                 ps.setInt(2, mapId);

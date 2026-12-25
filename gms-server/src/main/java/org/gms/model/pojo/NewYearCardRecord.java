@@ -19,6 +19,7 @@
 */
 package org.gms.model.pojo;
 
+import org.gms.dao.JdbcStatements;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -98,7 +99,7 @@ public class NewYearCardRecord {
 
     public static void saveNewYearCard(NewYearCardRecord newyear) {
         try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement("INSERT INTO newyear VALUES (DEFAULT, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(NewYearCardRecord.class, "saveNewYearCardInsertNewyear"))) {
                 ps.setInt(1, newyear.senderId);
                 ps.setString(2, newyear.senderName);
                 ps.setInt(3, newyear.receiverId);
@@ -129,7 +130,7 @@ public class NewYearCardRecord {
         newyear.dateReceived = System.currentTimeMillis();
 
         try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement("UPDATE newyear SET received=1, timereceived=? WHERE id=?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(NewYearCardRecord.class, "updateNewYearCard"))) {
                 ps.setLong(1, newyear.dateReceived);
                 ps.setInt(2, newyear.id);
 
@@ -147,7 +148,7 @@ public class NewYearCardRecord {
         }
 
         try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement("SELECT * FROM newyear WHERE id = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(NewYearCardRecord.class, "loadNewYearCardSelectNewyear"))) {
                 ps.setInt(1, cardid);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
@@ -238,7 +239,7 @@ public class NewYearCardRecord {
         Server.getInstance().removeNewYearCard(id);
 
         try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement("DELETE FROM newyear WHERE id = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(NewYearCardRecord.class, "deleteNewYearCard"))) {
                 ps.setInt(1, id);
                 ps.executeUpdate();
             }

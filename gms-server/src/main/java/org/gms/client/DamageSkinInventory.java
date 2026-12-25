@@ -1,5 +1,6 @@
 package org.gms.client;
 
+import org.gms.dao.JdbcStatements;
 import lombok.extern.slf4j.Slf4j;
 import org.gms.util.DatabaseConnection;
 
@@ -45,7 +46,7 @@ public final class DamageSkinInventory {
         try { if (!owned.add(skinId)) return false; } finally { lock.unlock(); }
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(
-                     "INSERT IGNORE INTO xy_damageskin_inventory (characterId, skinId) VALUES (?, ?)")) {
+                     JdbcStatements.sql(DamageSkinInventory.class, "addSkinInsertXyDamageskinInventory"))) {
             ps.setInt(1, characterId);
             ps.setInt(2, skinId);
             ps.executeUpdate();
@@ -64,7 +65,7 @@ public final class DamageSkinInventory {
             owned.clear();
             try (Connection con = DatabaseConnection.getConnection();
                  PreparedStatement ps = con.prepareStatement(
-                         "SELECT skinId FROM xy_damageskin_inventory WHERE characterId = ?")) {
+                         JdbcStatements.sql(DamageSkinInventory.class, "loadSkinsSelectXyDamageskinInventory"))) {
                 ps.setInt(1, characterId);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) owned.add(rs.getInt("skinId"));

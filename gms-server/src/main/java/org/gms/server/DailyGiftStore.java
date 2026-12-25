@@ -15,6 +15,7 @@
  */
 package org.gms.server;
 
+import org.gms.dao.JdbcStatements;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.util.DatabaseConnection;
@@ -109,11 +110,7 @@ public final class DailyGiftStore {
         if (!tableUsable) return;
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(
-                     "INSERT INTO daily_gift_state (characterid, giftDay, giftClaimed, giftLastClaim, giftMonthKey, premiumLeft) "
-                             + "VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE "
-                             + "giftDay=VALUES(giftDay), giftClaimed=VALUES(giftClaimed), "
-                             + "giftLastClaim=VALUES(giftLastClaim), giftMonthKey=VALUES(giftMonthKey), "
-                             + "premiumLeft=VALUES(premiumLeft)")) {
+                     JdbcStatements.sql(DailyGiftStore.class, "saveInsertDailyGiftState"))) {
             ps.setInt(1, charId);
             ps.setInt(2, s.day);
             ps.setInt(3, s.claimedMask);
@@ -133,8 +130,7 @@ public final class DailyGiftStore {
         if (!tableUsable) return s;
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(
-                     "SELECT giftDay, giftClaimed, giftLastClaim, giftMonthKey, premiumLeft "
-                             + "FROM daily_gift_state WHERE characterid = ?")) {
+                     JdbcStatements.sql(DailyGiftStore.class, "loadSelectDailyGiftState"))) {
             ps.setInt(1, charId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {

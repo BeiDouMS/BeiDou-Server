@@ -21,6 +21,7 @@
  */
 package org.gms.client;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.net.packet.Packet;
 import org.gms.net.server.Server;
 import org.gms.net.server.world.World;
@@ -111,7 +112,7 @@ public class Family {
         this.preceptsMessage = message;
         if (save) {
             try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement("UPDATE family_character SET precepts = ? WHERE cid = ?")) {
+                 PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Family.class, "setMessageUpdateFamilyCharacter"))) {
                 ps.setString(1, message);
                 ps.setInt(2, getLeader().getChrId());
                 ps.executeUpdate();

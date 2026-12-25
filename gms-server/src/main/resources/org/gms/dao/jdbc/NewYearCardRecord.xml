@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.NewYearCardRecord">
+    <sql id="saveNewYearCardInsertNewyear">INSERT INTO newyear VALUES (DEFAULT, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)</sql>
+    <sql id="updateNewYearCard">UPDATE newyear SET received=1, timereceived=? WHERE id=?</sql>
+    <sql id="loadNewYearCardSelectNewyear">SELECT * FROM newyear WHERE id = ?</sql>
+    <sql id="deleteNewYearCard">DELETE FROM newyear WHERE id = ?</sql>
+</mapper>

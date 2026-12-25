@@ -5,6 +5,7 @@
  */
 package org.gms.server.wildboss;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.util.DatabaseConnection;
 
 import java.sql.Connection;
@@ -44,13 +45,7 @@ public final class WildBossStore {
     public static void upsertState(int worldId, int channelId, String defKey, String status,
                                    Integer mobObjectId, long hp, long maxHp, Timestamp nextSpawnAt,
                                    Timestamp lastKillAt, Integer lastKillerCid, String lastKillerName) {
-        String sql = "insert into wild_boss_state (world_id, channel_id, def_key, status, mob_object_id, hp, max_hp, "
-                + "next_spawn_at, last_kill_at, last_killer_cid, last_killer_name, update_time) "
-                + "values (?,?,?,?,?,?,?,?,?,?,?,now()) "
-                + "on duplicate key update status=values(status), mob_object_id=values(mob_object_id), "
-                + "hp=values(hp), max_hp=values(max_hp), next_spawn_at=values(next_spawn_at), "
-                + "last_kill_at=values(last_kill_at), last_killer_cid=values(last_killer_cid), "
-                + "last_killer_name=values(last_killer_name), update_time=now()";
+        String sql = JdbcStatements.sql(WildBossStore.class, "upsertStateInsertWildBossState");
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setInt(1, worldId);
@@ -85,9 +80,7 @@ public final class WildBossStore {
                                   Integer killerCid, String killerName, Long partyId,
                                   Timestamp killedAt, Timestamp respawnAt,
                                   List<KillParticipant> participants) {
-        String sql = "insert into wild_boss_kill (world_id, channel_id, def_key, mob_id, killer_cid, killer_name, "
-                + "party_id, participant_cid, participant_name, participant_damage, is_mvp, killed_at, respawn_at) "
-                + "values (?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        String sql = JdbcStatements.sql(WildBossStore.class, "insertKillInsertWildBossKill");
         try (Connection con = DatabaseConnection.getConnection()) {
             con.setAutoCommit(false);
             try (PreparedStatement ps = con.prepareStatement(sql)) {
@@ -130,23 +123,22 @@ public final class WildBossStore {
 
     /** 按条件分页查询击杀流水，逐参与者贡献一并返回。 */
     public static List<KillRow> queryKills(KillQuery q) {
-        StringBuilder where = new StringBuilder(" where 1=1 ");
+        StringBuilder where = new StringBuilder(JdbcStatements.sql(WildBossStore.class, "queryKillsWhere11"));
         List<Object> args = new ArrayList<>();
-        if (q.worldId() != null) { where.append(" and world_id=? "); args.add(q.worldId()); }
-        if (q.channelId() != null) { where.append(" and channel_id=? "); args.add(q.channelId()); }
-        if (q.defKey() != null && !q.defKey().isEmpty()) { where.append(" and def_key=? "); args.add(q.defKey()); }
-        if (q.killerCid() != null) { where.append(" and killer_cid=? "); args.add(q.killerCid()); }
+        if (q.worldId() != null) { where.append(JdbcStatements.sql(WildBossStore.class, "queryKillsAndWorldId")); args.add(q.worldId()); }
+        if (q.channelId() != null) { where.append(JdbcStatements.sql(WildBossStore.class, "queryKillsAndChannelId")); args.add(q.channelId()); }
+        if (q.defKey() != null && !q.defKey().isEmpty()) { where.append(JdbcStatements.sql(WildBossStore.class, "queryKillsAndDefKey")); args.add(q.defKey()); }
+        if (q.killerCid() != null) { where.append(JdbcStatements.sql(WildBossStore.class, "queryKillsAndKillerCid")); args.add(q.killerCid()); }
         // 2026-12-07：击杀者名称按模糊查询（ID 为精确匹配，见上一行)
-        if (q.killerName() != null && !q.killerName().isEmpty()) { where.append(" and killer_name like ? "); args.add("%" + q.killerName() + "%"); }
-        if (q.partyId() != null) { where.append(" and party_id=? "); args.add(q.partyId()); }
-        if (q.mvp() != null) { where.append(" and is_mvp=? "); args.add(q.mvp() ? 1 : 0); }
-        if (q.from() != null) { where.append(" and killed_at>=? "); args.add(q.from()); }
-        if (q.to() != null) { where.append(" and killed_at<=? "); args.add(q.to()); }
+        if (q.killerName() != null && !q.killerName().isEmpty()) { where.append(JdbcStatements.sql(WildBossStore.class, "queryKillsAndKillerNameLike")); args.add("%" + q.killerName() + "%"); }
+        if (q.partyId() != null) { where.append(JdbcStatements.sql(WildBossStore.class, "queryKillsAndPartyId")); args.add(q.partyId()); }
+        if (q.mvp() != null) { where.append(JdbcStatements.sql(WildBossStore.class, "queryKillsAndIsMvp")); args.add(q.mvp() ? 1 : 0); }
+        if (q.from() != null) { where.append(JdbcStatements.sql(WildBossStore.class, "queryKillsAndKilledAt")); args.add(q.from()); }
+        if (q.to() != null) { where.append(JdbcStatements.sql(WildBossStore.class, "queryKillsAndKilledAt2")); args.add(q.to()); }
 
         // 主行按 id 分组，参与者明细按 id 聚合
-        String mainSql = "select id, world_id, channel_id, def_key, mob_id, killer_cid, killer_name, party_id, "
-                + "killed_at, respawn_at from wild_boss_kill " + where
-                + " group by id order by killed_at desc limit ?,?";
+        String mainSql = JdbcStatements.sql(WildBossStore.class, "queryKillsSelectWildBossKill") + where
+                + JdbcStatements.sql(WildBossStore.class, "queryKillsGroupById");
         List<KillRow> rows = new ArrayList<>();
         try (Connection con = DatabaseConnection.getConnection()) {
             List<Long> ids = new ArrayList<>();
@@ -171,8 +163,7 @@ public final class WildBossStore {
             if (!ids.isEmpty()) {
                 StringBuilder in = new StringBuilder();
                 for (int i = 0; i < ids.size(); i++) { if (i > 0) in.append(','); in.append('?'); }
-                String partSql = "select id, participant_cid, participant_name, participant_damage, is_mvp "
-                        + "from wild_boss_kill where id in (" + in + ") order by id, participant_damage desc";
+                String partSql = JdbcStatements.sql(WildBossStore.class, "queryKillsSelectWildBossKill2") + in + JdbcStatements.sql(WildBossStore.class, "queryKillsOrderByIdParticipantDamageDesc");
                 Map<Long, List<KillParticipant>> byId = new LinkedHashMap<>();
                 try (PreparedStatement ps = con.prepareStatement(partSql)) {
                     for (int i = 0; i < ids.size(); i++) { ps.setLong(i + 1, ids.get(i)); }
@@ -204,8 +195,7 @@ public final class WildBossStore {
 
     public static void insertOp(String operator, String opType, Integer worldId, Integer channelId,
                                 String defKey, String detail) {
-        String sql = "insert into wild_boss_op_log (operator, op_type, world_id, channel_id, def_key, detail, op_at) "
-                + "values (?,?,?,?,?,?,now())";
+        String sql = JdbcStatements.sql(WildBossStore.class, "insertOpInsertWildBossOpLog");
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setString(1, operator);

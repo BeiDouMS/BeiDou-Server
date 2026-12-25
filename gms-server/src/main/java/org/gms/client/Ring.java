@@ -21,6 +21,7 @@
 */
 package org.gms.client;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.util.CashIdGenerator;
 import org.gms.util.DatabaseConnection;
 import org.gms.util.Pair;
@@ -52,7 +53,7 @@ public class Ring implements Comparable<Ring> {
     public static Ring loadFromDb(int ringId) {
         Ring ret = null;
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT * FROM rings WHERE id = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Ring.class, "loadFromDbSelectRings"))) {
             ps.setInt(1, ringId);
 
             try (ResultSet rs = ps.executeQuery()) {
@@ -74,7 +75,7 @@ public class Ring implements Comparable<Ring> {
             }
 
             try (Connection con = DatabaseConnection.getConnection()) {
-                try (PreparedStatement ps = con.prepareStatement("DELETE FROM rings WHERE id=?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Ring.class, "removeRingDeleteRings"))) {
                     ps.setInt(1, ring.getRingId());
                     ps.addBatch();
 
@@ -87,7 +88,7 @@ public class Ring implements Comparable<Ring> {
                 CashIdGenerator.freeCashId(ring.getRingId());
                 CashIdGenerator.freeCashId(ring.getPartnerRingId());
 
-                try (PreparedStatement ps = con.prepareStatement("UPDATE inventoryequipment SET ringid=-1 WHERE ringid=?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Ring.class, "removeRingUpdateInventoryequipment"))) {
                     ps.setInt(1, ring.getRingId());
                     ps.addBatch();
 
@@ -115,7 +116,7 @@ public class Ring implements Comparable<Ring> {
             ringID[1] = CashIdGenerator.generateCashId();
 
             try (Connection con = DatabaseConnection.getConnection()) {
-                try (PreparedStatement ps = con.prepareStatement("INSERT INTO rings (id, itemid, partnerRingId, partnerChrId, partnername) VALUES (?, ?, ?, ?, ?)")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Ring.class, "createRingInsertRings"))) {
                     ps.setInt(1, ringID[0]);
                     ps.setInt(2, itemid);
                     ps.setInt(3, ringID[1]);
@@ -124,7 +125,7 @@ public class Ring implements Comparable<Ring> {
                     ps.executeUpdate();
                 }
 
-                try (PreparedStatement ps = con.prepareStatement("INSERT INTO rings (id, itemid, partnerRingId, partnerChrId, partnername) VALUES (?, ?, ?, ?, ?)")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Ring.class, "createRingInsertRings"))) {
                     ps.setInt(1, ringID[1]);
                     ps.setInt(2, itemid);
                     ps.setInt(3, ringID[0]);

@@ -4,6 +4,7 @@
  */
 package org.gms.server.expeditions;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.util.DatabaseConnection;
 
 import java.sql.Connection;
@@ -43,16 +44,15 @@ public final class ExpeditionBossQueryStore {
     public static List<UsageRow> queryUsage(Integer worldId, String bossType, Integer cid,
                                             String name, Boolean weekly, int offset, int limit) {
         boolean w = Boolean.TRUE.equals(weekly);
-        String table = w ? "bosslog_weekly" : "bosslog_daily";
-        StringBuilder sql = new StringBuilder("select l.characterid, c.name, l.bosstype, count(*) as used "
-                + "from " + table + " l left join characters c on c.id = l.characterid where 1=1 ");
+        String table = w ? JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageBosslogWeekly") : JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageBosslogDaily");
+        StringBuilder sql = new StringBuilder(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageSelectLCharacteridCName") + table + JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageLLeftJoin"));
         List<Object> args = new ArrayList<>();
-        sql.append(" and l.attempttime >= ? ");
+        sql.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageAndLAttempttime"));
         args.add(new Timestamp(ExpeditionBossLog.getCycleBoundary(w).getTimeInMillis()));
-        if (bossType != null && !bossType.isEmpty()) { sql.append(" and l.bosstype=? "); args.add(bossType); }
-        if (cid != null && cid > 0) { sql.append(" and l.characterid=? "); args.add(cid); }
-        if (name != null && !name.isEmpty()) { sql.append(" and c.name like ? "); args.add("%" + name + "%"); }
-        sql.append(" group by l.characterid, l.bosstype order by used desc limit ?,? ");
+        if (bossType != null && !bossType.isEmpty()) { sql.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageAndLBosstype")); args.add(bossType); }
+        if (cid != null && cid > 0) { sql.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageAndLCharacterid")); args.add(cid); }
+        if (name != null && !name.isEmpty()) { sql.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageAndCNameLike")); args.add("%" + name + "%"); }
+        sql.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageGroupByLCharacterid"));
         args.add(offset); args.add(limit);
         List<UsageRow> out = new ArrayList<>();
         try (Connection con = DatabaseConnection.getConnection();
@@ -81,20 +81,20 @@ public final class ExpeditionBossQueryStore {
                                            String bossName, Integer leaderCid, String leaderName,
                                            Integer killerCid, String killerName, Integer mvpCid,
                                            Timestamp from, Timestamp to, int offset, int limit) {
-        StringBuilder where = new StringBuilder(" where 1=1 ");
+        StringBuilder where = new StringBuilder(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsWhere11"));
         List<Object> args = new ArrayList<>();
-        if (worldId != null) { where.append(" and world_id=? "); args.add(worldId); }
-        if (channelId != null) { where.append(" and channel_id=? "); args.add(channelId); }
-        if (expeditionType != null && !expeditionType.isEmpty()) { where.append(" and expedition_type=? "); args.add(expeditionType); }
-        if (bossName != null && !bossName.isEmpty()) { where.append(" and boss_name like ? "); args.add("%" + bossName + "%"); }
-        if (leaderCid != null && leaderCid > 0) { where.append(" and leader_cid=? "); args.add(leaderCid); }
-        if (leaderName != null && !leaderName.isEmpty()) { where.append(" and leader_name like ? "); args.add("%" + leaderName + "%"); }
-        if (killerCid != null && killerCid > 0) { where.append(" and killer_cid=? "); args.add(killerCid); }
-        if (killerName != null && !killerName.isEmpty()) { where.append(" and killer_name like ? "); args.add("%" + killerName + "%"); }
-        if (mvpCid != null && mvpCid > 0) { where.append(" and mvp_cid=? "); args.add(mvpCid); }
-        if (from != null) { where.append(" and kill_at>=? "); args.add(from); }
-        if (to != null) { where.append(" and kill_at<=? "); args.add(to); }
-        String sql = "select * from expedition_boss_kill_log " + where + " order by kill_at desc limit ?,?";
+        if (worldId != null) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndWorldId")); args.add(worldId); }
+        if (channelId != null) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndChannelId")); args.add(channelId); }
+        if (expeditionType != null && !expeditionType.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndExpeditionType")); args.add(expeditionType); }
+        if (bossName != null && !bossName.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndBossNameLike")); args.add("%" + bossName + "%"); }
+        if (leaderCid != null && leaderCid > 0) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndLeaderCid")); args.add(leaderCid); }
+        if (leaderName != null && !leaderName.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndLeaderNameLike")); args.add("%" + leaderName + "%"); }
+        if (killerCid != null && killerCid > 0) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndKillerCid")); args.add(killerCid); }
+        if (killerName != null && !killerName.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndKillerNameLike")); args.add("%" + killerName + "%"); }
+        if (mvpCid != null && mvpCid > 0) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndMvpCid")); args.add(mvpCid); }
+        if (from != null) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndKillAt")); args.add(from); }
+        if (to != null) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndKillAt2")); args.add(to); }
+        String sql = JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsSelectExpeditionBossKillLog") + where + JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsOrderByKillAtDescLimit");
         args.add(offset); args.add(limit);
         List<KillRow> out = new ArrayList<>();
         try (Connection con = DatabaseConnection.getConnection();
@@ -121,15 +121,15 @@ public final class ExpeditionBossQueryStore {
     /** 事件审计查询。 */
     public static List<EventRow> queryEvents(String expeditionType, Integer characterId, String characterName,
                                              String eventType, Timestamp from, Timestamp to, int offset, int limit) {
-        StringBuilder where = new StringBuilder(" where 1=1 ");
+        StringBuilder where = new StringBuilder(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsWhere11"));
         List<Object> args = new ArrayList<>();
-        if (expeditionType != null && !expeditionType.isEmpty()) { where.append(" and expedition_type=? "); args.add(expeditionType); }
-        if (characterId != null && characterId > 0) { where.append(" and character_id=? "); args.add(characterId); }
-        if (characterName != null && !characterName.isEmpty()) { where.append(" and character_name like ? "); args.add("%" + characterName + "%"); }
-        if (eventType != null && !eventType.isEmpty()) { where.append(" and event_type=? "); args.add(eventType); }
-        if (from != null) { where.append(" and event_at>=? "); args.add(from); }
-        if (to != null) { where.append(" and event_at<=? "); args.add(to); }
-        String sql = "select * from expedition_boss_event_log " + where + " order by event_at desc limit ?,?";
+        if (expeditionType != null && !expeditionType.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndExpeditionType")); args.add(expeditionType); }
+        if (characterId != null && characterId > 0) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryEventsAndCharacterId")); args.add(characterId); }
+        if (characterName != null && !characterName.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryEventsAndCharacterNameLike")); args.add("%" + characterName + "%"); }
+        if (eventType != null && !eventType.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryEventsAndEventType")); args.add(eventType); }
+        if (from != null) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryEventsAndEventAt")); args.add(from); }
+        if (to != null) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryEventsAndEventAt2")); args.add(to); }
+        String sql = JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryEventsSelectExpeditionBossEventLog") + where + JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryEventsOrderByEventAtDescLimit");
         args.add(offset); args.add(limit);
         List<EventRow> out = new ArrayList<>();
         try (Connection con = DatabaseConnection.getConnection();
@@ -151,13 +151,13 @@ public final class ExpeditionBossQueryStore {
     /** GM 操作审计查询。 */
     public static List<OpRow> queryOps(String operator, String expeditionType, Timestamp from, Timestamp to,
                                        int offset, int limit) {
-        StringBuilder where = new StringBuilder(" where 1=1 ");
+        StringBuilder where = new StringBuilder(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsWhere11"));
         List<Object> args = new ArrayList<>();
-        if (operator != null && !operator.isEmpty()) { where.append(" and operator like ? "); args.add("%" + operator + "%"); }
-        if (expeditionType != null && !expeditionType.isEmpty()) { where.append(" and expedition_type=? "); args.add(expeditionType); }
-        if (from != null) { where.append(" and op_at>=? "); args.add(from); }
-        if (to != null) { where.append(" and op_at<=? "); args.add(to); }
-        String sql = "select * from expedition_boss_op_log " + where + " order by op_at desc limit ?,?";
+        if (operator != null && !operator.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryOpsAndOperatorLike")); args.add("%" + operator + "%"); }
+        if (expeditionType != null && !expeditionType.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndExpeditionType")); args.add(expeditionType); }
+        if (from != null) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryOpsAndOpAt")); args.add(from); }
+        if (to != null) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryOpsAndOpAt2")); args.add(to); }
+        String sql = JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryOpsSelectExpeditionBossOpLog") + where + JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryOpsOrderByOpAtDescLimit");
         args.add(offset); args.add(limit);
         List<OpRow> out = new ArrayList<>();
         try (Connection con = DatabaseConnection.getConnection();
@@ -178,14 +178,12 @@ public final class ExpeditionBossQueryStore {
 
     /** 统计：按远征类型或 Boss 聚合击杀次数/耗时/参与人数。groupBy = type | boss。 */
     public static List<StatRow> queryStats(String groupBy, Timestamp from, Timestamp to) {
-        String keyExpr = "boss".equalsIgnoreCase(groupBy) ? "boss_name" : "expedition_type";
-        StringBuilder sql = new StringBuilder("select " + keyExpr + " as k, count(*) as cnt, "
-                + "avg(duration_ms) as avg_ms, min(duration_ms) as min_ms, max(duration_ms) as max_ms, "
-                + "avg(participant_count) as avg_p from expedition_boss_kill_log where 1=1 ");
+        String keyExpr = "boss".equalsIgnoreCase(groupBy) ? JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryStatsBossName") : JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryStatsExpeditionType");
+        StringBuilder sql = new StringBuilder(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryStatsSelect") + keyExpr + JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryStatsAsExpeditionBossKillLog"));
         List<Object> args = new ArrayList<>();
-        if (from != null) { sql.append(" and kill_at>=? "); args.add(from); }
-        if (to != null) { sql.append(" and kill_at<=? "); args.add(to); }
-        sql.append(" group by ").append(keyExpr).append(" order by cnt desc");
+        if (from != null) { sql.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndKillAt")); args.add(from); }
+        if (to != null) { sql.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndKillAt2")); args.add(to); }
+        sql.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryStatsGroupBy")).append(keyExpr).append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryStatsOrderByCntDesc"));
         List<StatRow> out = new ArrayList<>();
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql.toString())) {

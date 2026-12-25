@@ -21,6 +21,7 @@
  */
 package org.gms.server.maps;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.config.GameConfig;
 import org.gms.constants.id.MapId;
 import org.gms.provider.*;
@@ -81,7 +82,7 @@ public class MapFactory {
 
     private static void loadLifeFromDb(MapleMap map) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT * FROM plife WHERE map = ? and world = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MapFactory.class, "loadLifeFromDbSelectPlife"))) {
             ps.setInt(1, map.getId());
             ps.setInt(2, map.getWorld());
 

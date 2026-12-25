@@ -19,6 +19,7 @@
 */
 package org.gms.server.expeditions;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.config.GameConfig;
 import org.gms.util.I18nUtil;
@@ -150,7 +151,7 @@ public class ExpeditionBossLog {
 
         try (Connection con = DatabaseConnection.getConnection()) {
             for (Pair<Timestamp, BossLogEntry> p : resetTimestamps) {
-                try (PreparedStatement ps = con.prepareStatement("DELETE FROM " + getBossLogTable(week) + " WHERE attempttime < ? AND bosstype = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ExpeditionBossLog.class, "resetBossLogTableDeleteFrom") + getBossLogTable(week) + JdbcStatements.sql(ExpeditionBossLog.class, "resetBossLogTableWhereAttempttimeAndBosstype"))) {
                     ps.setTimestamp(1, p.getLeft());
                     ps.setString(2, p.getRight().name());
                     ps.executeUpdate();
@@ -162,13 +163,13 @@ public class ExpeditionBossLog {
     }
 
     private static String getBossLogTable(boolean week) {
-        return week ? "bosslog_weekly" : "bosslog_daily";
+        return week ? JdbcStatements.sql(ExpeditionBossLog.class, "getBossLogTableBosslogWeekly") : JdbcStatements.sql(ExpeditionBossLog.class, "getBossLogTableBosslogDaily");
     }
 
     private static int countPlayerEntries(int cid, BossLogEntry boss) {
         int ret_count = 0;
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT COUNT(*) FROM " + getBossLogTable(boss.week) + " WHERE characterid = ? AND bosstype = ? AND attempttime >= ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ExpeditionBossLog.class, "countPlayerEntriesSelectCountFrom") + getBossLogTable(boss.week) + JdbcStatements.sql(ExpeditionBossLog.class, "countPlayerEntriesWhereCharacterid"))) {
             ps.setInt(1, cid);
             ps.setString(2, boss.name());
             ps.setTimestamp(3, new Timestamp(getCycleBoundary(boss.week).getTimeInMillis()));
@@ -189,7 +190,7 @@ public class ExpeditionBossLog {
 
     private static void insertPlayerEntry(int cid, BossLogEntry boss) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("INSERT INTO " + getBossLogTable(boss.week) + " (characterid, bosstype) VALUES (?,?)")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ExpeditionBossLog.class, "insertPlayerEntryInsertInto") + getBossLogTable(boss.week) + JdbcStatements.sql(ExpeditionBossLog.class, "insertPlayerEntryCharacteridBosstypeValues"))) {
             ps.setInt(1, cid);
             ps.setString(2, boss.name());
             ps.executeUpdate();
@@ -239,8 +240,7 @@ public class ExpeditionBossLog {
         con.setAutoCommit(false);
         try {
             if (limit > 0) {
-                try (var check = con.prepareStatement("SELECT COUNT(*) FROM bosslog_daily "
-                        + "WHERE characterid=? AND bosstype=? AND attempttime>=?")) {
+                try (var check = con.prepareStatement(JdbcStatements.sql(ExpeditionBossLog.class, "chargePartySelectBosslogDaily"))) {
                     check.setString(2, boss.name());
                     check.setTimestamp(3, cutoff);
                     for (int id : ids) {
@@ -254,7 +254,7 @@ public class ExpeditionBossLog {
                     }
                 }
             }
-            try (var add = con.prepareStatement("INSERT INTO bosslog_daily (characterid, bosstype) VALUES (?, ?)")) {
+            try (var add = con.prepareStatement(JdbcStatements.sql(ExpeditionBossLog.class, "chargePartyInsertBosslogDaily"))) {
                 add.setString(2, boss.name());
                 for (int id : ids) {
                     add.setInt(1, id);

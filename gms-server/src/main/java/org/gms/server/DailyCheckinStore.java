@@ -11,6 +11,7 @@
  */
 package org.gms.server;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.util.DatabaseConnection;
 
 import java.sql.Connection;
@@ -75,10 +76,7 @@ public final class DailyCheckinStore {
         if (!tableUsable) return;
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(
-                     "INSERT INTO checkin_state (characterid, checkinDay, checkinClaimed, checkinLastClaim) "
-                             + "VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE "
-                             + "checkinDay=VALUES(checkinDay), checkinClaimed=VALUES(checkinClaimed), "
-                             + "checkinLastClaim=VALUES(checkinLastClaim)")) {
+                     JdbcStatements.sql(DailyCheckinStore.class, "saveInsertCheckinState"))) {
             ps.setInt(1, charId);
             ps.setInt(2, s.day);
             ps.setInt(3, s.claimedMask);
@@ -94,7 +92,7 @@ public final class DailyCheckinStore {
         if (!tableUsable) return s;
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(
-                     "SELECT checkinDay, checkinClaimed, checkinLastClaim FROM checkin_state WHERE characterid = ?")) {
+                     JdbcStatements.sql(DailyCheckinStore.class, "loadSelectCheckinState"))) {
             ps.setInt(1, charId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {

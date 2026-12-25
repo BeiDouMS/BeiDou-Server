@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.FamilyEntry">
+    <sql id="updateFamilyEntryDBUpdateFamilyCharacter">UPDATE family_character SET familyid = ? WHERE cid = ?</sql>
+    <sql id="updateDBChangeFamilyUpdateFamilyCharacter">UPDATE family_character SET familyid = ?, seniorid = ?, reptosenior = 0 WHERE cid = ?</sql>
+    <sql id="updateCharacterFamilyDBUpdateCharacters">UPDATE characters SET familyid = ? WHERE id = ?</sql>
+    <sql id="useEntitlementInsertFamilyEntitlement">INSERT INTO family_entitlement (entitlementid, charid, timestamp) VALUES (?, ?, ?)</sql>
+    <sql id="refundEntitlementDeleteFamilyEntitlement">DELETE FROM family_entitlement WHERE entitlementid = ? AND charid = ?</sql>
+    <sql id="saveReputationUpdateFamilyCharacter">UPDATE family_character SET reputation = ?, todaysrep = ?, totalreputation = ?, reptosenior = ? WHERE cid = ?</sql>
+</mapper>

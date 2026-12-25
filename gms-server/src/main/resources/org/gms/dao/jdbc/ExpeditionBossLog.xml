@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.ExpeditionBossLog">
+    <sql id="resetBossLogTableDeleteFrom">DELETE FROM </sql>
+    <sql id="resetBossLogTableWhereAttempttimeAndBosstype"> WHERE attempttime &lt; ? AND bosstype = ?</sql>
+    <sql id="getBossLogTableBosslogWeekly">bosslog_weekly</sql>
+    <sql id="getBossLogTableBosslogDaily">bosslog_daily</sql>
+    <sql id="countPlayerEntriesSelectCountFrom">SELECT COUNT(*) FROM </sql>
+    <sql id="countPlayerEntriesWhereCharacterid"> WHERE characterid = ? AND bosstype = ? AND attempttime &gt;= ?</sql>
+    <sql id="insertPlayerEntryInsertInto">INSERT INTO </sql>
+    <sql id="insertPlayerEntryCharacteridBosstypeValues"> (characterid, bosstype) VALUES (?,?)</sql>
+    <sql id="chargePartySelectBosslogDaily">SELECT COUNT(*) FROM bosslog_daily WHERE characterid=? AND bosstype=? AND attempttime&gt;=?</sql>
+    <sql id="chargePartyInsertBosslogDaily">INSERT INTO bosslog_daily (characterid, bosstype) VALUES (?, ?)</sql>
+</mapper>

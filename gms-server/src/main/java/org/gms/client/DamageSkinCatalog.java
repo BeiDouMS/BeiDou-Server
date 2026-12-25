@@ -1,5 +1,6 @@
 package org.gms.client;
 
+import org.gms.dao.JdbcStatements;
 import lombok.extern.slf4j.Slf4j;
 import org.gms.util.DatabaseConnection;
 
@@ -25,7 +26,7 @@ public final class DamageSkinCatalog {
         if (loaded) return;
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(
-                     "SELECT skinId, priceMesos FROM xy_damageskin_catalog ORDER BY skinId");
+                     JdbcStatements.sql(DamageSkinCatalog.class, "loadOrSeedSelectXyDamageskinCatalog"));
              ResultSet rs = ps.executeQuery()) {
             prices.clear();
             while (rs.next()) {

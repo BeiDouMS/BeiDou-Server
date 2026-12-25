@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.DailyCheckinStore">
+    <sql id="saveInsertCheckinState">INSERT INTO checkin_state (characterid, checkinDay, checkinClaimed, checkinLastClaim) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE checkinDay=VALUES(checkinDay), checkinClaimed=VALUES(checkinClaimed), checkinLastClaim=VALUES(checkinLastClaim)</sql>
+    <sql id="loadSelectCheckinState">SELECT checkinDay, checkinClaimed, checkinLastClaim FROM checkin_state WHERE characterid = ?</sql>
+</mapper>

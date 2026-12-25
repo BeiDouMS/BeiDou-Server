@@ -5,6 +5,7 @@
  */
 package org.gms.server.expeditions;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.util.DatabaseConnection;
 
 import java.sql.Connection;
@@ -26,10 +27,7 @@ public final class ExpeditionBossAuditStore {
     }
 
     public static void insert(AuditRow r) {
-        String sql = "insert into expedition_boss_kill_log (world_id, channel_id, expedition_type, boss_mob_id, "
-                + "boss_name, leader_cid, leader_name, start_at, kill_at, duration_ms, participant_count, "
-                + "party_member_count, killer_cid, killer_name, mvp_cid, mvp_name, mvp_damage, total_damage, damage_detail) "
-                + "values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        String sql = JdbcStatements.sql(ExpeditionBossAuditStore.class, "insertInsertExpeditionBossKillLog");
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setInt(1, r.worldId());

@@ -23,6 +23,7 @@
 */
 package org.gms.client.command.commands.gm3;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.command.Command;
@@ -57,7 +58,7 @@ public class BanCommand extends Command {
             //Ban ip
             try (Connection con = DatabaseConnection.getConnection()) {
                 if (ip.matches("[0-9]{1,3}\\..*")) {
-                    try (PreparedStatement ps = con.prepareStatement("INSERT INTO ipbans VALUES (DEFAULT, ?, ?)")) {
+                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BanCommand.class, "executeInsertIpbans"))) {
                         ps.setString(1, ip);
                         ps.setString(2, String.valueOf(target.getClient().getAccID()));
 

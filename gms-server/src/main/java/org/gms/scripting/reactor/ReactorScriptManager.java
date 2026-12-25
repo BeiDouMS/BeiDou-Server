@@ -21,6 +21,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 package org.gms.scripting.reactor;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Client;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -86,7 +87,7 @@ public class ReactorScriptManager extends AbstractScriptManager {
         if (ret == null) {
             ret = new LinkedList<>();
             try (Connection con = DatabaseConnection.getConnection()) {
-                try (PreparedStatement ps = con.prepareStatement("SELECT itemid, chance, questid FROM reactordrops WHERE reactorid = ? AND chance >= 0")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ReactorScriptManager.class, "getDropsSelectReactordrops"))) {
                     ps.setInt(1, reactorId);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {

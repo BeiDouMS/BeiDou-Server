@@ -23,6 +23,7 @@
 */
 package org.gms.client.processor.npc;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.autoban.AutobanFactory;
@@ -96,7 +97,7 @@ public class DueyProcessor {
     private static Pair<Integer, Integer> getAccountCharacterIdFromCNAME(String name) {
         Pair<Integer, Integer> ids = new Pair<>(-1, -1);
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT id,accountid FROM characters WHERE name = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "getAccountCharacterIdFromCNAMESelectCharacters"))) {
             ps.setString(1, name);
 
             try (ResultSet rs = ps.executeQuery()) {
@@ -114,12 +115,12 @@ public class DueyProcessor {
 
     private static void showDueyNotification(Client c, Character player) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT SenderName, Type FROM dueypackages WHERE ReceiverId = ? AND Checked = 1 ORDER BY Type DESC")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "showDueyNotificationSelectDueypackages"))) {
 
             ps.setInt(1, player.getId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    try (PreparedStatement ps2 = con.prepareStatement("UPDATE dueypackages SET Checked = 0 where ReceiverId = ?")) {
+                    try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "showDueyNotificationUpdateDueypackages"))) {
                         ps2.setInt(1, player.getId());
                         ps2.executeUpdate();
 
@@ -138,7 +139,7 @@ public class DueyProcessor {
 
     private static void removePackageFromDB(int packageId) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("DELETE FROM dueypackages WHERE PackageId = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "removePackageFromDBDeleteDueypackages"))) {
             ps.setInt(1, packageId);
             ps.executeUpdate();
 
@@ -177,7 +178,7 @@ public class DueyProcessor {
     private static List<DueyPackage> loadPackages(Character chr) {
         List<DueyPackage> packages = new LinkedList<>();
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT * FROM dueypackages dp WHERE ReceiverId = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "loadPackagesSelectDueypackages"))) {
             ps.setInt(1, chr.getId());
 
             try (ResultSet rs = ps.executeQuery()) {
@@ -200,7 +201,7 @@ public class DueyProcessor {
 
     private static int createPackage(long mesos, String message, String sender, int toCid, boolean quick) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("INSERT INTO `dueypackages` (ReceiverId, SenderName, Mesos, TimeStamp, Message, Type, Checked) VALUES (?, ?, ?, ?, ?, ?, 1)", Statement.RETURN_GENERATED_KEYS)) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "createPackageInsertDueypackages"), Statement.RETURN_GENERATED_KEYS)) {
             ps.setInt(1, toCid);
             ps.setString(2, sender);
             ps.setLong(3, mesos);
@@ -402,7 +403,7 @@ public class DueyProcessor {
         try {
             DueyPackage dp = null;
             try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement("SELECT * FROM dueypackages dp WHERE PackageId = ?")) {
+                 PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "dueyClaimPackageSelectDueypackages"))) {
                 ps.setInt(1, packageId);
 
                 try (ResultSet rs = ps.executeQuery()) {
@@ -495,7 +496,7 @@ public class DueyProcessor {
 
         try (Connection con = DatabaseConnection.getConnection()) {
             List<Integer> toRemove = new LinkedList<>();
-            try (PreparedStatement ps = con.prepareStatement("SELECT `PackageId` FROM dueypackages WHERE `TimeStamp` < ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "runDueyExpireScheduleSelectDueypackages"))) {
                 ps.setTimestamp(1, ts);
 
                 try (ResultSet rs = ps.executeQuery()) {
@@ -509,7 +510,7 @@ public class DueyProcessor {
                 removePackageFromDB(pid);
             }
 
-            try (PreparedStatement ps = con.prepareStatement("DELETE FROM dueypackages WHERE `TimeStamp` < ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "runDueyExpireScheduleDeleteDueypackages"))) {
                 ps.setTimestamp(1, ts);
                 ps.executeUpdate();
             }

@@ -21,6 +21,7 @@
 */
 package org.gms.client.inventory;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.util.CashIdGenerator;
 import org.gms.constants.game.ExpTable;
@@ -79,7 +80,7 @@ public class Pet extends Item {
     public static Pet loadFromDb(int itemid, short position, int petid) {
         Pet ret = new Pet(itemid, position, petid);
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT name, level, closeness, fullness, summoned, flag FROM pets WHERE petid = ?")) { // Get the pet details...
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Pet.class, "loadFromDbSelectPets"))) { // Get the pet details...
             ps.setInt(1, petid);
 
             try (ResultSet rs = ps.executeQuery()) {
@@ -110,7 +111,7 @@ public class Pet extends Item {
 
     public void saveToDb() {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("UPDATE pets SET name = ?, level = ?, closeness = ?, fullness = ?, summoned = ?, flag = ? WHERE petid = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Pet.class, "saveToDbUpdatePets"))) {
             ps.setString(1, getName());
             ps.setInt(2, getLevel());
             ps.setInt(3, getTameness());
@@ -126,7 +127,7 @@ public class Pet extends Item {
 
     public static int createPet(int itemid) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("INSERT INTO pets (petid, name, level, closeness, fullness, summoned, flag) VALUES (?, ?, 1, 0, 100, 0, 0)")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Pet.class, "createPetInsertPets"))) {
             int ret = CashIdGenerator.generateCashId();
             ps.setInt(1, ret);
             ps.setString(2, ItemInformationProvider.getInstance().getName(itemid));
@@ -140,7 +141,7 @@ public class Pet extends Item {
 
     public static int createPet(int itemid, byte level, int tameness, int fullness) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("INSERT INTO pets (petid, name, level, closeness, fullness, summoned, flag) VALUES (?, ?, ?, ?, ?, 0, 0)")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Pet.class, "createPetInsertPets2"))) {
             int ret = CashIdGenerator.generateCashId();
             ps.setInt(1, ret);
             ps.setString(2, ItemInformationProvider.getInstance().getName(itemid));

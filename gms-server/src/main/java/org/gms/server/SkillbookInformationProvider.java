@@ -19,6 +19,7 @@
 */
 package org.gms.server;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -170,7 +171,7 @@ public class SkillbookInformationProvider {
         Map<Integer, SkillBookEntry> loadedSkillbooks = new HashMap<>();
 
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT itemid FROM reactordrops WHERE itemid >= ? AND itemid < ?;")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(SkillbookInformationProvider.class, "fetchSkillbooksFromReactorsSelectReactordrops"))) {
             ps.setInt(1, SKILLBOOK_MIN_ITEMID);
             ps.setInt(2, SKILLBOOK_MAX_ITEMID);
 

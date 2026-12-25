@@ -23,6 +23,7 @@
 */
 package org.gms.client.command.commands.gm0;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Client;
 import org.gms.client.command.Command;
 import org.gms.util.DatabaseConnection;
@@ -62,7 +63,7 @@ public class ChangeLanguageCommand extends Command {
     // 把语言偏好回写 accounts.language，避免重连复位，使运行时切换真正闭环
     private void persistLanguage(int accountId, int lang) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("UPDATE accounts SET language = ? WHERE id = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ChangeLanguageCommand.class, "persistLanguageUpdateAccounts"))) {
             ps.setInt(1, lang);
             ps.setInt(2, accountId);
             ps.executeUpdate();

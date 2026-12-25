@@ -23,6 +23,7 @@
 */
 package org.gms.client.command.commands.gm1;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.command.Command;
@@ -62,7 +63,7 @@ public class WhoDropsCommand extends Command {
                         Pair<Integer, String> data = listIterator.next();
                         output.append("#b").append(data.getRight()).append("#k ").append(I18nUtil.getMessage("WhoDropsCommand.message3")).append("\r\n");
                         try (Connection con = DatabaseConnection.getConnection();
-                             PreparedStatement ps = con.prepareStatement("SELECT dropperid FROM drop_data WHERE itemid = ? LIMIT 50")) {
+                             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(WhoDropsCommand.class, "executeSelectDropData"))) {
                             ps.setInt(1, data.getLeft());
 
                             try (ResultSet rs = ps.executeQuery()) {

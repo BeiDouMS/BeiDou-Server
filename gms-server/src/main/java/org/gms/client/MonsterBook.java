@@ -21,6 +21,7 @@
 */
 package org.gms.client;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.dao.entity.MonsterbookDO;
 import org.gms.manager.ServerManager;
 import org.gms.service.MonsterBookService;
@@ -178,11 +179,7 @@ public final class MonsterBook {
     }
 
     public void saveCards(Connection con, int chrId) throws SQLException {
-        final String query = """
-                INSERT INTO monsterbook (charid, cardid, level)
-                VALUES (?, ?, ?)
-                ON DUPLICATE KEY UPDATE level = ?;
-                """;
+        final String query = JdbcStatements.sql(MonsterBook.class, "saveCardsInsertMonsterbook");
         try (final PreparedStatement ps = con.prepareStatement(query)) {
             for (Map.Entry<Integer, Integer> cardAndLevel : cards.entrySet()) {
                 final int card = cardAndLevel.getKey();
@@ -203,7 +200,7 @@ public final class MonsterBook {
 
     public static int[] getCardTierSize() {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT COUNT(*) FROM monstercarddata GROUP BY floor(cardid / 1000);", ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY);
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MonsterBook.class, "getCardTierSizeSelectMonstercarddata"), ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY);
              ResultSet rs = ps.executeQuery()) {
             rs.last();
             int[] tierSizes = new int[rs.getRow()];

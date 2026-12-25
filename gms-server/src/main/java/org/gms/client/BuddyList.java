@@ -21,6 +21,7 @@
 */
 package org.gms.client;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.net.packet.Packet;
 import org.gms.net.server.PlayerStorage;
 import org.gms.constants.game.GameConstants;
@@ -146,7 +147,7 @@ public class BuddyList {
 
     public void loadFromDb(int characterId) {
         try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement("SELECT b.buddyid, b.pending, b.group, c.name as buddyname FROM buddies as b, characters as c WHERE c.id = b.buddyid AND b.characterid = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BuddyList.class, "loadFromDbSelectBuddies"))) {
                 ps.setInt(1, characterId);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -159,7 +160,7 @@ public class BuddyList {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement("DELETE FROM buddies WHERE pending = 1 AND characterid = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BuddyList.class, "loadFromDbDeleteBuddies"))) {
                 ps.setInt(1, characterId);
                 ps.executeUpdate();
             }
@@ -177,13 +178,13 @@ public class BuddyList {
         // buddies 表无 (characterid,buddyid) 唯一约束，用 DELETE+INSERT 保证幂等。
         try (Connection con = DatabaseConnection.getConnection()) {
             try (PreparedStatement ps = con.prepareStatement(
-                    "DELETE FROM buddies WHERE characterid = ? AND buddyid = ?")) {
+                    JdbcStatements.sql(BuddyList.class, "addBuddyRequestDeleteBuddies"))) {
                 ps.setInt(1, c.getPlayer().getId()); // 被加方
                 ps.setInt(2, cidFrom);                // 发起方
                 ps.executeUpdate();
             }
             try (PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO buddies (characterid, `buddyid`, `pending`, `group`) VALUES (?, ?, 1, ?)")) {
+                    JdbcStatements.sql(BuddyList.class, "addBuddyRequestInsertBuddies"))) {
                 ps.setInt(1, c.getPlayer().getId());
                 ps.setInt(2, cidFrom);
                 ps.setString(3, GameConstants.DEFAULT_BUDDY_GROUP);

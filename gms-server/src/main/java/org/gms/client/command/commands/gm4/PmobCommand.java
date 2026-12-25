@@ -23,6 +23,7 @@
 */
 package org.gms.client.command.commands.gm4;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.command.Command;
@@ -69,7 +70,7 @@ public class PmobCommand extends Command {
             mob.setRx1(xpos - 50);
             mob.setFh(fh);
             try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement("INSERT INTO plife ( life, f, fh, cy, rx0, rx1, type, x, y, world, map, mobtime, hide ) VALUES ( ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? )")) {
+                 PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(PmobCommand.class, "executeInsertPlife"))) {
                 ps.setInt(1, mobId);
                 ps.setInt(2, 0);
                 ps.setInt(3, fh);

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.ExpeditionEventStore">
+    <sql id="logEventInsertExpeditionBossEventLog">insert into expedition_boss_event_log (world_id, channel_id, expedition_type, character_id, character_name, event_type, detail, event_at) values (?,?,?,?,?,?,?,now())</sql>
+    <sql id="logOpInsertExpeditionBossOpLog">insert into expedition_boss_op_log (operator, op_type, expedition_type, target_cid, detail, op_at) values (?,?,?,?,?,now())</sql>
+</mapper>
