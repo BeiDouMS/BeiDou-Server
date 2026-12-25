@@ -10,6 +10,7 @@
  */
 package org.gms.dao;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.inventory.VCoreSkillEntry;
 import org.gms.util.DatabaseConnection;
 import org.slf4j.Logger;
@@ -31,8 +32,7 @@ public final class VCoreDAO {
     public static List<VCoreSkillEntry> loadCores(Connection con, int characterId) throws Exception {
         List<VCoreSkillEntry> list = new ArrayList<>();
         try (PreparedStatement ps = con.prepareStatement(
-                "SELECT vcoreid, skill1, skill2, skill3, level, exp, dateexpire, slot, idx, `lock` AS core_lock " +
-                        "FROM vcores WHERE characterid = ? ORDER BY id ASC")) {
+                JdbcStatements.sql(VCoreDAO.class, "loadCoresSelectVcores"))) {
             ps.setInt(1, characterId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -50,7 +50,7 @@ public final class VCoreDAO {
     /** 读取角色碎片余额（vcorefragments 表；无行返回 0）。 */
     public static int loadFragments(Connection con, int characterId) throws Exception {
         try (PreparedStatement ps = con.prepareStatement(
-                "SELECT fragments FROM vcorefragments WHERE characterid = ?")) {
+                JdbcStatements.sql(VCoreDAO.class, "loadFragmentsSelectVcorefragments"))) {
             ps.setInt(1, characterId);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getInt("fragments") : 0;
@@ -62,7 +62,7 @@ public final class VCoreDAO {
     public static int[] loadSlotExtend(Connection con, int characterId, int slotMax) throws Exception {
         int[] extend = new int[slotMax];
         try (PreparedStatement ps = con.prepareStatement(
-                "SELECT slot, `extend` AS slot_extend FROM vmatrixslots WHERE characterid = ?")) {
+                JdbcStatements.sql(VCoreDAO.class, "loadSlotExtendSelectVmatrixslots"))) {
             ps.setInt(1, characterId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -78,7 +78,7 @@ public final class VCoreDAO {
 
     /** 覆盖写入角色全部核心（先删后插，同一 connection 由调用方控制事务）。 */
     public static void saveCores(Connection con, int characterId, List<VCoreSkillEntry> cores) throws Exception {
-        try (PreparedStatement del = con.prepareStatement("DELETE FROM vcores WHERE characterid = ?")) {
+        try (PreparedStatement del = con.prepareStatement(JdbcStatements.sql(VCoreDAO.class, "saveCoresDeleteVcores"))) {
             del.setInt(1, characterId);
             del.executeUpdate();
         }
@@ -86,8 +86,7 @@ public final class VCoreDAO {
             return;
         }
         try (PreparedStatement ins = con.prepareStatement(
-                "INSERT INTO vcores (characterid, vcoreid, skill1, skill2, skill3, level, exp, " +
-                        "dateexpire, slot, idx, `lock`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                JdbcStatements.sql(VCoreDAO.class, "saveCoresInsertVcores"))) {
             for (VCoreSkillEntry e : cores) {
                 ins.setInt(1, characterId);
                 ins.setInt(2, e.getVcoreid());
@@ -109,8 +108,7 @@ public final class VCoreDAO {
     /** 覆盖写入碎片余额。 */
     public static void saveFragments(Connection con, int characterId, int fragments) throws Exception {
         try (PreparedStatement ps = con.prepareStatement(
-                "INSERT INTO vcorefragments (characterid, fragments) VALUES (?, ?) AS new " +
-                        "ON DUPLICATE KEY UPDATE fragments = new.fragments")) {
+                JdbcStatements.sql(VCoreDAO.class, "saveFragmentsInsertVcorefragments"))) {
             ps.setInt(1, characterId);
             ps.setInt(2, fragments);
             ps.executeUpdate();
@@ -119,7 +117,7 @@ public final class VCoreDAO {
 
     /** 覆盖写入栏位 extend（仅写 extend>0 的栏位，减少行数）。 */
     public static void saveSlotExtend(Connection con, int characterId, int[] extend) throws Exception {
-        try (PreparedStatement del = con.prepareStatement("DELETE FROM vmatrixslots WHERE characterid = ?")) {
+        try (PreparedStatement del = con.prepareStatement(JdbcStatements.sql(VCoreDAO.class, "saveSlotExtendDeleteVmatrixslots"))) {
             del.setInt(1, characterId);
             del.executeUpdate();
         }
@@ -127,7 +125,7 @@ public final class VCoreDAO {
             return;
         }
         try (PreparedStatement ins = con.prepareStatement(
-                "INSERT INTO vmatrixslots (characterid, slot, `index`, `extend`, `unlock`) VALUES (?, ?, -1, ?, 0)")) {
+                JdbcStatements.sql(VCoreDAO.class, "saveSlotExtendInsertVmatrixslots"))) {
             for (int i = 0; i < extend.length; i++) {
                 if (extend[i] <= 0) {
                     continue;

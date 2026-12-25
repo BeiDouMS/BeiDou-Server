@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.ServerApplication">
+    <sql id="initDbSelectInformationSchema">SELECT 1 FROM information_schema.schemata WHERE schema_name = ?</sql>
+    <sql id="initDbCreateDatabaseIf">CREATE DATABASE IF NOT EXISTS `%s` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci</sql>
+</mapper>

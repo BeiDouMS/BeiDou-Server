@@ -17,6 +17,7 @@
  */
 package org.gms.dao;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.util.DatabaseConnection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,7 +60,7 @@ public final class ArcaneForceDAO {
 
     private static ForceRow loadFrom(Connection con, int characterId) throws SQLException {
         try (PreparedStatement ps = con.prepareStatement(
-                "SELECT arcaneForce, authenticForce FROM character_force WHERE characterid = ?")) {
+                JdbcStatements.sql(ArcaneForceDAO.class, "loadFromSelectCharacterForce"))) {
             ps.setInt(1, characterId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
@@ -95,9 +96,7 @@ public final class ArcaneForceDAO {
         try (Connection con = DatabaseConnection.getConnection()) {
             // 第一步：旧两列 UPSERT（V1.11.33 即可用）。
             try (PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO character_force (characterid, arcaneForce, authenticForce) VALUES (?, ?, ?) " +
-                            "AS new ON DUPLICATE KEY UPDATE arcaneForce = new.arcaneForce, " +
-                            "authenticForce = new.authenticForce")) {
+                    JdbcStatements.sql(ArcaneForceDAO.class, "saveInsertCharacterForce"))) {
                 ps.setInt(1, characterId);
                 ps.setInt(2, row.arcaneForce());
                 ps.setInt(3, row.authenticForce());
@@ -105,9 +104,7 @@ public final class ArcaneForceDAO {
             }
             // 第二步：新列 UPSERT（V1.11.40 可用时覆盖；未执行则 WARN 降级）。
             try (PreparedStatement ps = con.prepareStatement(
-                    "UPDATE character_force SET arcaneLevel = ?, authenticLevel = ?, " +
-                            "mysticUnlockMask = ?, mysticProgress = ?, mysticLevelGate = ? " +
-                            "WHERE characterid = ?")) {
+                    JdbcStatements.sql(ArcaneForceDAO.class, "saveUpdateCharacterForce"))) {
                 ps.setInt(1, row.arcaneLevel());
                 ps.setInt(2, row.authenticLevel());
                 ps.setInt(3, row.mysticUnlockMask());

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.HexaDAO">
+    <sql id="loadSkillsSelectHexaskills">SELECT id, charid, skillid, slv, enabled, disabled FROM hexaskills WHERE charid = ? ORDER BY id ASC</sql>
+    <sql id="loadStatsSelectHexastats">SELECT id, charid, `index`, coreid, stat0, level0, stat1, level1, stat2, level2 FROM hexastats WHERE charid = ? ORDER BY `index` ASC</sql>
+    <sql id="saveSkillsDeleteHexaskills">DELETE FROM hexaskills WHERE charid = ?</sql>
+    <sql id="saveSkillsInsertHexaskills">INSERT INTO hexaskills (charid, skillid, slv, enabled, disabled) VALUES (?, ?, ?, ?, ?)</sql>
+    <sql id="saveStatsDeleteHexastats">DELETE FROM hexastats WHERE charid = ?</sql>
+    <sql id="saveStatsInsertHexastats">INSERT INTO hexastats (charid, `index`, coreid, stat0, level0, stat1, level1, stat2, level2) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)</sql>
+</mapper>

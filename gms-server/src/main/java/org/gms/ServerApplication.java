@@ -1,5 +1,6 @@
 package org.gms;
 
+import org.gms.dao.JdbcStatements;
 import com.alibaba.fastjson2.JSONObject;
 import lombok.extern.slf4j.Slf4j;
 import org.gms.util.RequireUtil;
@@ -69,15 +70,18 @@ public class ServerApplication {
         String dbName = dbSplit[dbSplit.length - 1];
         String dbPrefix = urlPrefix.substring(0, urlPrefix.length() - dbName.length());
         try (Connection connection = getConnection(driver, dbPrefix + "mysql", username, password)) {
-            PreparedStatement preparedStatement = connection.prepareStatement("SHOW DATABASES LIKE '" + dbName + "'");
-            ResultSet resultSet = preparedStatement.executeQuery();
-            if (resultSet.next()) {
-                return;
+            try (PreparedStatement check = connection.prepareStatement(
+                    JdbcStatements.sql(ServerApplication.class, "initDbSelectInformationSchema"))) {
+                check.setString(1, dbName);
+                try (ResultSet result = check.executeQuery()) {
+                    if (result.next()) return;
+                }
             }
-            resultSet.close();
-            preparedStatement = connection.prepareStatement("CREATE DATABASE " + dbName + " DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci");
-            preparedStatement.executeUpdate();
-            preparedStatement.close();
+            String ddl = JdbcStatements.sql(ServerApplication.class, "initDbCreateDatabaseIf")
+                    .formatted(dbName.replace("`", "``"));
+            try (PreparedStatement create = connection.prepareStatement(ddl)) {
+                create.executeUpdate();
+            }
         }
     }
 

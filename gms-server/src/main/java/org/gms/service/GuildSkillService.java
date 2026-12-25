@@ -28,6 +28,7 @@
  */
 package org.gms.service;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
 import org.gms.server.StatEffect;
@@ -82,7 +83,7 @@ public final class GuildSkillService {
     private static Map<Integer, GuildSkillInfo> loadFromDb(int guildId) {
         Map<Integer, GuildSkillInfo> map = new TreeMap<>();
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT skillid, level, timestamp, purchaser, activator FROM guildskills WHERE guildid = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(GuildSkillService.class, "loadFromDbSelectGuildskills"))) {
             ps.setInt(1, guildId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -110,12 +111,12 @@ public final class GuildSkillService {
         Map<Integer, GuildSkillInfo> map = CACHE.get(guildId);
         if (map == null) return;
         try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement del = con.prepareStatement("DELETE FROM guildskills WHERE guildid = ?")) {
+            try (PreparedStatement del = con.prepareStatement(JdbcStatements.sql(GuildSkillService.class, "flushToDbDeleteGuildskills"))) {
                 del.setInt(1, guildId);
                 del.executeUpdate();
             }
             try (PreparedStatement ins = con.prepareStatement(
-                    "INSERT INTO guildskills(guildid, skillid, level, timestamp, purchaser, activator) VALUES(?,?,?,?,?,?)")) {
+                    JdbcStatements.sql(GuildSkillService.class, "flushToDbInsertGuildskills"))) {
                 ins.setInt(1, guildId);
                 for (GuildSkillInfo j : map.values()) {
                     ins.setInt(2, j.skillId());
@@ -242,7 +243,7 @@ public final class GuildSkillService {
         CACHE.remove(guildId);
         DIRTY.remove(guildId);
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("DELETE FROM guildskills WHERE guildid = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(GuildSkillService.class, "flushToDbDeleteGuildskills"))) {
             ps.setInt(1, guildId);
             ps.executeUpdate();
         } catch (SQLException e) {

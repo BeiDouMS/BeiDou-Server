@@ -1,5 +1,6 @@
 package org.gms.service;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.util.DatabaseConnection;
 
 import java.sql.Connection;
@@ -15,8 +16,7 @@ public final class MarketTradeLogService {
         if (itemid <= 0 || unitPrice <= 0 || qty <= 0) return;
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(
-                 "INSERT INTO market_trade_log (itemid, unit_price, quantity, buyer_name, seller_name, channel, trade_time) "
-                     + "VALUES (?, ?, ?, ?, ?, ?, NOW())")) {
+                 JdbcStatements.sql(MarketTradeLogService.class, "recordInsertMarketTradeLog"))) {
             ps.setInt(1, itemid);
             ps.setLong(2, unitPrice);
             ps.setInt(3, qty);
@@ -36,8 +36,7 @@ public final class MarketTradeLogService {
         long[] out = {0L, 0L, 0L};
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(
-                 "SELECT AVG(unit_price), COUNT(*), MAX(unit_price) FROM market_trade_log "
-                     + "WHERE itemid = ? AND trade_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)")) {
+                 JdbcStatements.sql(MarketTradeLogService.class, "statsSelectMarketTradeLog"))) {
             ps.setInt(1, itemid);
             try (java.sql.ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
@@ -48,7 +47,7 @@ public final class MarketTradeLogService {
                 }
             }
             try (PreparedStatement ps2 = con.prepareStatement(
-                     "SELECT unit_price FROM market_trade_log WHERE itemid = ? ORDER BY trade_time DESC LIMIT 1")) {
+                     JdbcStatements.sql(MarketTradeLogService.class, "statsSelectMarketTradeLog2"))) {
                 ps2.setInt(1, itemid);
                 try (java.sql.ResultSet rs2 = ps2.executeQuery()) {
                     if (rs2.next()) out[2] = rs2.getLong(1);

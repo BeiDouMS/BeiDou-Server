@@ -13,6 +13,7 @@
  */
 package org.gms.dao;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.inventory.HexaSkill;
 import org.gms.client.inventory.HexaStat;
 import org.gms.util.DatabaseConnection;
@@ -37,8 +38,7 @@ public final class HexaDAO {
     public static List<HexaSkill> loadSkills(Connection con, int characterId) throws Exception {
         List<HexaSkill> list = new ArrayList<>();
         try (PreparedStatement ps = con.prepareStatement(
-                "SELECT id, charid, skillid, slv, enabled, disabled FROM hexaskills "
-                        + "WHERE charid = ? ORDER BY id ASC")) {
+                JdbcStatements.sql(HexaDAO.class, "loadSkillsSelectHexaskills"))) {
             ps.setInt(1, characterId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -60,8 +60,7 @@ public final class HexaDAO {
     public static Map<Integer, HexaStat> loadStats(Connection con, int characterId) throws Exception {
         Map<Integer, HexaStat> map = new LinkedHashMap<>();
         try (PreparedStatement ps = con.prepareStatement(
-                "SELECT id, charid, `index`, coreid, stat0, level0, stat1, level1, stat2, level2 "
-                        + "FROM hexastats WHERE charid = ? ORDER BY `index` ASC")) {
+                JdbcStatements.sql(HexaDAO.class, "loadStatsSelectHexastats"))) {
             ps.setInt(1, characterId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -82,7 +81,7 @@ public final class HexaDAO {
 
     /** 覆盖写入角色全部技能（先删后插，单 connection；调用方控制事务）。 */
     public static void saveSkills(Connection con, int characterId, List<HexaSkill> skills) throws Exception {
-        try (PreparedStatement del = con.prepareStatement("DELETE FROM hexaskills WHERE charid = ?")) {
+        try (PreparedStatement del = con.prepareStatement(JdbcStatements.sql(HexaDAO.class, "saveSkillsDeleteHexaskills"))) {
             del.setInt(1, characterId);
             del.executeUpdate();
         }
@@ -90,7 +89,7 @@ public final class HexaDAO {
             return;
         }
         try (PreparedStatement ins = con.prepareStatement(
-                "INSERT INTO hexaskills (charid, skillid, slv, enabled, disabled) VALUES (?, ?, ?, ?, ?)")) {
+                JdbcStatements.sql(HexaDAO.class, "saveSkillsInsertHexaskills"))) {
             for (HexaSkill sk : skills) {
                 ins.setInt(1, characterId);
                 ins.setInt(2, sk.getSkillId());
@@ -105,7 +104,7 @@ public final class HexaDAO {
 
     /** 覆盖写入角色全部属性（先删后插；stat/level 三槽对齐 TMS282 HexaStat.saveToSQL:55-94）。 */
     public static void saveStats(Connection con, int characterId, Map<Integer, HexaStat> stats) throws Exception {
-        try (PreparedStatement del = con.prepareStatement("DELETE FROM hexastats WHERE charid = ?")) {
+        try (PreparedStatement del = con.prepareStatement(JdbcStatements.sql(HexaDAO.class, "saveStatsDeleteHexastats"))) {
             del.setInt(1, characterId);
             del.executeUpdate();
         }
@@ -113,8 +112,7 @@ public final class HexaDAO {
             return;
         }
         try (PreparedStatement ins = con.prepareStatement(
-                "INSERT INTO hexastats (charid, `index`, coreid, stat0, level0, stat1, level1, stat2, level2) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                JdbcStatements.sql(HexaDAO.class, "saveStatsInsertHexastats"))) {
             for (HexaStat st : stats.values()) {
                 ins.setInt(1, characterId);
                 ins.setInt(2, st.getPreset());

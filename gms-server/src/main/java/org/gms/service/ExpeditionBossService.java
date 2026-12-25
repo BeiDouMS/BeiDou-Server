@@ -1,5 +1,6 @@
 package org.gms.service;
 
+import org.gms.dao.JdbcStatements;
 import lombok.AllArgsConstructor;
 import org.gms.config.GameConfig;
 import org.gms.dao.entity.GameConfigDO;
@@ -161,8 +162,8 @@ public class ExpeditionBossService {
 
     /** GM 重置/增加玩家次数：删除当日(或本周)对应记录；delta>0 表示额外增加可进入次数（记负向补偿较复杂，本版仅支持清零）。 */
     public int resetUsage(int cid, String type, boolean weekly, String operator) {
-        String table = weekly ? "bosslog_weekly" : "bosslog_daily";
-        String sql = "delete from " + table + " where characterid=? and bosstype=?";
+        String table = weekly ? JdbcStatements.sql(ExpeditionBossService.class, "resetUsageBosslogWeekly") : JdbcStatements.sql(ExpeditionBossService.class, "resetUsageBosslogDaily");
+        String sql = JdbcStatements.sql(ExpeditionBossService.class, "resetUsageDeleteFrom") + table + JdbcStatements.sql(ExpeditionBossService.class, "resetUsageWhereCharacteridAndBosstype");
         int n = 0;
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql)) {
