@@ -109,7 +109,7 @@ public final class NPCTalkHandler extends AbstractPacketHandler {
                 } else if (GameConfig.getServerBoolean("use_rebirth_system") && npc.getId() == GameConfig.getServerInt("rebirth_npc_id")) {
                     NPCScriptManager.getInstance().start(c, npc.getId(), "rebirth", null);
                 } else {
-                    boolean hasNpcScript = NPCScriptManager.getInstance().start(c, npc.getId(), oid, null);
+                    boolean hasNpcScript = NPCScriptManager.getInstance().startMapNpc(c, npc.getId(), oid);
                     if (!hasNpcScript) {
                         if (!npc.hasShop()) {
                             // 2026-11-29：无脚本 NPC 不再静默 enableActions()（表现为

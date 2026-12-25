@@ -78,11 +78,16 @@ public class NPCScriptManager extends AbstractScriptManager {
     }
 
     public boolean start(Client c, int npc, int oid, String fileName, Character chr) {
-        return start(c, npc, oid, fileName, chr, false, "cm");
+        return start(c, npc, oid, fileName, chr, false, "cm", false);
+    }
+
+    // Only a map click has a caller that will open a shop or a default dialog.
+    public boolean startMapNpc(Client c, int npc, int oid) {
+        return start(c, npc, oid, null, null, false, "cm", true);
     }
 
     public boolean start(Client c, ScriptedItem scriptItem, Character chr) {
-        return start(c, scriptItem.getNpc(), -1, scriptItem.getScript(), chr, true, "im");
+        return start(c, scriptItem.getNpc(), -1, scriptItem.getScript(), chr, true, "im", false);
     }
 
     public void start(String filename, Client c, int npc, List<PartyCharacter> chrs) {
@@ -116,7 +121,7 @@ public class NPCScriptManager extends AbstractScriptManager {
         }
     }
 
-    private boolean start(Client c, int npc, int oid, String fileName, Character chr, boolean itemScript, String engineName) {
+    private boolean start(Client c, int npc, int oid, String fileName, Character chr, boolean itemScript, String engineName, boolean mapFallback) {
         try {
             final NPCConversationManager cm = new NPCConversationManager(c, npc, oid, fileName, itemScript);
             if (cms.containsKey(c)) {
@@ -140,6 +145,11 @@ public class NPCScriptManager extends AbstractScriptManager {
                 if (engine == null) {
                     engine = getInvocableScriptEngine("npc/" + npc + ".js", c);
                     cm.resetItemScript();
+                }
+                if (engine == null && mapFallback) {
+                    // No SEND_OK or enableActions before the caller's OPEN_SHOP.
+                    dispose(c);
+                    return false;
                 }
 
                 if (engine == null) {
