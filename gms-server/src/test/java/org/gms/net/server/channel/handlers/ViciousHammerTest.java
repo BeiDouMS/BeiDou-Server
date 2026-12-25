@@ -41,11 +41,20 @@ class ViciousHammerTest {
     }
 
     private ViciousHammer submit(int id, int slot, int expectedId) {
+        return submit(id, slot, expectedId, 0);
+    }
+
+    private ViciousHammer submit(int id, int slot, int expectedId, int roll) {
         // short 现金槽 + int 现金 ID 由 UseCashItemHandler 读取，剩余三项按客户端小端编码。
         ByteBuf body = Unpooled.buffer(12);
         try {
             body.writeIntLE(0).writeIntLE(slot).writeIntLE(expectedId);
-            return ViciousHammer.apply(new ByteBufInPacket(body), CASH, id, cash, equips, info, 1000L);
+            return ViciousHammer.apply(new ByteBufInPacket(body), CASH, id, cash, equips, info, 1000L,
+                    bound -> {
+                        assertEquals(100, bound);
+                        assertTrue(roll >= 0 && roll < bound, "rejected attempts must not roll");
+                        return roll;
+                    });
         } finally {
             body.release();
         }
@@ -70,12 +79,12 @@ class ViciousHammerTest {
     }
 
     @Test
-    void secondHammerWorksAloneAndReplayCannotUseAnotherStack() {
-        stock(5570001, CASH, 1);
-        Item other = stock(5570001, (short) 2, 1);
-        assertNotNull(submit(5570001, SLOT, WEAPON));
+    void replayCannotUseAnotherStack() {
+        stock(5570000, CASH, 1);
+        Item other = stock(5570000, (short) 2, 1);
+        assertNotNull(submit(5570000, SLOT, WEAPON));
         assertNull(cash.getItem(CASH));
-        assertNull(submit(5570001, SLOT, WEAPON));
+        assertNull(submit(5570000, SLOT, WEAPON));
         assertSame(other, cash.getItem((short) 2));
         assertEquals(1, target.getVicious());
         assertEquals(1, target.getUpgradeSlots());
@@ -89,31 +98,76 @@ class ViciousHammerTest {
         assertNull(submit(5570002, SLOT, WEAPON));
         assertSame(wrong, cash.getItem(CASH));
         assertSame(other, cash.getItem((short) 2));
-        stock(5570001, CASH, 0);
-        assertNull(submit(5570001, SLOT, WEAPON));
+        Item unknown = stock(5570001, CASH, 1);
+        assertNull(submit(5570001, SLOT, WEAPON, -1));
+        assertSame(unknown, cash.getItem(CASH));
+        stock(5570000, CASH, 0);
+        assertNull(submit(5570000, SLOT, WEAPON, -1));
         assertEquals(0, target.getVicious());
     }
 
     @Test
     void invalidTargetsOrTruncatedBodiesDoNotConsume() {
-        Item chosen = stock(5570001, CASH, 1);
+        Item chosen = stock(5570000, CASH, 1);
         for (int slot : new int[]{0, -1, 1, 193, 65536 + SLOT}) {
-            assertNull(submit(5570001, slot, WEAPON));
+            assertNull(submit(5570000, slot, WEAPON, -1));
         }
-        assertNull(submit(5570001, SLOT, -1));
-        assertNull(submit(5570001, SLOT, WEAPON + 1));
+        assertNull(submit(5570000, SLOT, -1, -1));
+        assertNull(submit(5570000, SLOT, WEAPON + 1, -1));
         for (int length : new int[]{0, 8, 11, 13}) {
             ByteBuf body = Unpooled.wrappedBuffer(new byte[length]);
             try {
-                assertNull(ViciousHammer.apply(new ByteBufInPacket(body), CASH, 5570001, cash, equips, info, 1000L));
+                assertNull(ViciousHammer.apply(new ByteBufInPacket(body), CASH, 5570000, cash, equips, info, 1000L));
             } finally {
                 body.release();
             }
         }
         equips.addItemFromDB(new Item(WEAPON, SLOT, (short) 1));
-        assertNull(submit(5570001, SLOT, WEAPON));
+        assertNull(submit(5570000, SLOT, WEAPON, -1));
         assertSame(chosen, cash.getItem(CASH));
         assertEquals(0, target.getVicious());
+    }
+
+    @Test
+    void seventyPercentChargesFailedRollsButOnlyCountsSuccesses() {
+        Item chosen = stock(5570000, CASH, 5);
+        ViciousHammer first = submit(5570000, SLOT, WEAPON, 69);
+        assertNotNull(first);
+        assertTrue(first.succeeded());
+        assertEquals(1, first.used());
+        assertEquals(4, chosen.getQuantity());
+        for (int roll : new int[]{70, 99}) {
+            int before = chosen.getQuantity();
+            ViciousHammer failed = submit(5570000, SLOT, WEAPON, roll);
+            assertNotNull(failed);
+            assertNotNull(failed.payment());
+            assertFalse(failed.succeeded());
+            assertEquals(-1, failed.used());
+            assertEquals(before - 1, chosen.getQuantity());
+            assertEquals(1, target.getVicious());
+            assertEquals(1, target.getUpgradeSlots());
+        }
+        assertEquals(2, submit(5570000, SLOT, WEAPON, 0).used());
+        assertNull(submit(5570000, SLOT, WEAPON, -1));
+        assertEquals(1, chosen.getQuantity());
+    }
+
+    @Test
+    void blackDragonNecklacesAndNonScrollableFamiliesAreRejectedBeforeRoll() {
+        Item chosen = stock(5570000, CASH, 1);
+        for (int id : new int[]{1122000, 1122076, 1902000, 1662000, 1672030, 1672031, 1672032}) {
+            when(info.getEquipStats(id)).thenReturn(TEMPLATE);
+            Equip blocked = new Equip(id, SLOT, 0);
+            equips.addItemFromDB(blocked);
+            assertNull(submit(5570000, SLOT, id, -1));
+            assertEquals(0, blocked.getVicious());
+            assertEquals(0, blocked.getUpgradeSlots());
+            assertSame(chosen, cash.getItem(CASH));
+        }
+        int permitted = 1672033;
+        when(info.getEquipStats(permitted)).thenReturn(TEMPLATE);
+        equips.addItemFromDB(new Equip(permitted, SLOT, 0));
+        assertTrue(submit(5570000, SLOT, permitted).succeeded());
     }
 
     @Test

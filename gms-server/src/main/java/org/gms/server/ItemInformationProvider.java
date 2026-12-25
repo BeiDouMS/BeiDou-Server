@@ -690,6 +690,10 @@ public class ItemInformationProvider {
         ret.put("cursed", DataTool.getInt("cursed", info, 0));
         ret.put("success", DataTool.getInt("success", info, 0));
         ret.put("fs", DataTool.getInt("fs", info, 0));
+        if (info.getChildByPath("bossReward") != null)
+            ret.put("bossReward", DataTool.getInt("bossReward", info, 0));
+        if (info.getChildByPath("reqEquipLevelMax") != null)
+            ret.put("reqEquipLevelMax", DataTool.getInt("reqEquipLevelMax", info, 0));
 
         equipStatsCache.put(itemId, ret);
         return ret;

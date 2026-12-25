@@ -101,7 +101,9 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
         if (timeNow - player.getLastUsedCashItem() < 3000) {
             if (p.available() >= Short.BYTES + Integer.BYTES) {
                 p.readShort();
-                if (p.readInt() / 10000 == 557) c.sendPacket(PacketCreator.sendHammerMessage());
+                int type = p.readInt() / 10000;
+                if (type == 557) c.sendPacket(PacketCreator.sendHammerMessage());
+                if (type == 561) c.sendPacket(PacketCreator.sendVegaScroll(0x42));
             }
             player.dropMessage(1, I18nUtil.getMessage("UseCashItemHandler.handlePacket.message9"));
             c.enableActions();
@@ -134,16 +136,44 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
         }
         if (itemType == 557) {
             // 金锤必须使用确认窗口提交的原槽，不允许下面的同 ID 跨槽回退。
-            ViciousHammer result = ViciousHammer.apply(p, position, itemId, cashInv,
-                    player.getInventory(InventoryType.EQUIP), ii, timeNow);
+            ViciousHammer result = c.getPlayer() == player && player.isAlive()
+                    ? ViciousHammer.apply(p, position, itemId, cashInv,
+                            player.getInventory(InventoryType.EQUIP), ii, timeNow) : null;
             if (result != null) {
                 result.payment().notifyPlayer(player);
                 c.sendPacket(PacketCreator.sendHammerData(result.used()));
-                player.forceUpdateItem(result.target());
+                if (result.succeeded()) player.forceUpdateItem(result.target());
             } else {
                 c.sendPacket(PacketCreator.sendHammerMessage());
             }
             c.enableActions();
+            return;
+        }
+        if (itemType == 561) {
+            // 维加只认原现金格。和金锤一样，必须在下方同 ID 跨格回退前处理。
+            if (!c.tryacquireClient()) {
+                c.sendPacket(PacketCreator.sendVegaScroll(0x42));
+                c.enableActions();
+                return;
+            }
+            try {
+                VegaResult result = c.getPlayer() == player && player.isAlive()
+                        ? applyVega(p, position, itemId, cashInv, player.getInventory(InventoryType.EQUIP),
+                                player.getInventory(InventoryType.USE), ii, player.isGM())
+                        : null;
+                if (result == null) {
+                    c.sendPacket(PacketCreator.sendVegaScroll(0x42));
+                    return;
+                }
+                c.sendPacket(PacketCreator.sendVegaScroll(0x40));
+                result.payment().notifyPlayer(player);
+                c.sendPacket(PacketCreator.modifyInventory(true, result.changes()));
+                c.sendPacket(PacketCreator.sendVegaScroll(result.effect() == ScrollResult.SUCCESS ? 0x41 : 0x43));
+                player.getMap().broadcastMessage(PacketCreator.getScrollEffect(player.getId(), result.effect(), false, false));
+            } finally {
+                c.releaseClient();
+                c.enableActions();
+            }
             return;
         }
         Item toUse = cashInv.getItem(position);
@@ -621,73 +651,77 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
             c.enableActions();
         } else if (itemType == 590) { // 融合外观（Anvil）cash item 5900000
             handleAnvil(c, player, position, p);
-        } else if (itemType == 561) { //VEGA'S SPELL
-            if (p.readInt() != 1) {
-                return;
-            }
-
-            final byte eSlot = (byte) p.readInt();
-            final Item eitem = player.getInventory(InventoryType.EQUIP).getItem(eSlot);
-
-            if (p.readInt() != 2) {
-                return;
-            }
-
-            final byte uSlot = (byte) p.readInt();
-            final Item uitem = player.getInventory(InventoryType.USE).getItem(uSlot);
-            if (eitem == null || uitem == null) {
-                return;
-            }
-
-            Equip toScroll = (Equip) eitem;
-            if (toScroll.getUpgradeSlots() < 1) {
-                c.sendPacket(PacketCreator.getInventoryFull());
-                return;
-            }
-
-            //should have a check here against PE hacks
-            if (itemId / 1000000 != 5) {
-                itemId = 0;
-            }
-
-            player.toggleBlockCashShop();
-
-            final int curlevel = toScroll.getLevel();
-            c.sendPacket(PacketCreator.sendVegaScroll(0x40));
-
-            final Equip scrolled = (Equip) ii.scrollEquipWithId(toScroll, uitem.getItemId(), false, itemId, player.isGM());
-            c.sendPacket(PacketCreator.sendVegaScroll(scrolled.getLevel() > curlevel ? 0x41 : 0x43));
-            //opcodes 0x42, 0x44: "this item cannot be used"; 0x39, 0x45: crashes
-
-            InventoryManipulator.removeFromSlot(c, InventoryType.USE, uSlot, (short) 1, false);
-            remove(c, position, itemId);
-
-            final Client client = c;
-            TimerManager.getInstance().schedule(() -> {
-                if (!player.isLoggedIn()) {
-                    return;
-                }
-
-                player.toggleBlockCashShop();
-
-                final List<ModifyInventory> mods = new ArrayList<>();
-                mods.add(new ModifyInventory(3, scrolled));
-                mods.add(new ModifyInventory(0, scrolled));
-                client.sendPacket(PacketCreator.modifyInventory(true, mods));
-
-                ScrollResult scrollResult = scrolled.getLevel() > curlevel ? ScrollResult.SUCCESS : ScrollResult.FAIL;
-                player.getMap().broadcastMessage(PacketCreator.getScrollEffect(player.getId(), scrollResult, false, false));
-                if (eSlot < 0 && (scrollResult == ScrollResult.SUCCESS)) {
-                    player.equipChanged();
-                }
-
-                client.enableActions();
-            }, SECONDS.toMillis(3));
         } else {
             log.warn("NEW CASH ITEM TYPE: {}, packet: {}", itemType, p);
             c.enableActions();
         }
         c.enableActions();
+    }
+
+    record VegaResult(InventoryTransfer payment, List<ModifyInventory> changes, ScrollResult effect) {}
+
+    // 旧协议为 1、装备格、2、卷轴格，四个 int。先校验完整值，不能把扩容格截为 byte。
+    static VegaResult applyVega(InPacket body, short cashSlot, int spellId, Inventory cash, Inventory equips,
+                                Inventory use, ItemInformationProvider info, boolean gm) {
+        if ((spellId != ItemId.VEGAS_SPELL_10 && spellId != ItemId.VEGAS_SPELL_60)
+                || cashSlot <= 0 || cashSlot > cash.getSlotLimit() || body.available() != 4 * Integer.BYTES
+                || body.readInt() != 1) return null;
+        int equipIndex = body.readInt();
+        if (body.readInt() != 2) return null;
+        int scrollIndex = body.readInt();
+        if (equipIndex <= 0 || equipIndex > equips.getSlotLimit()
+                || scrollIndex <= 0 || scrollIndex > use.getSlotLimit()) return null;
+        short equipSlot = (short) equipIndex;
+        short scrollSlot = (short) scrollIndex;
+        Item spell = cash.getItem(cashSlot);
+        Item scroll = use.getItem(scrollSlot);
+        if (!(equips.getItem(equipSlot) instanceof Equip target)
+                || spell == null || spell.getItemId() != spellId || spell.getItemType() != 2
+                || scroll == null || scroll.getItemType() != 2) return null;
+        int id = scroll.getItemId();
+        if (id / 10000 != 204 || HighVersionEnhanceItems.specialScroll(id)) return null;
+        var stats = info.getEquipStats(id);
+        int required = spellId == ItemId.VEGAS_SPELL_10 ? 10 : 60;
+        if (stats == null || stats.getOrDefault("success", 0) != required) return null;
+        var requirements = info.getScrollReqs(id);
+        if (!requirements.isEmpty() && !requirements.contains(target.getItemId())) return null;
+        InventoryTransfer payment = InventoryTransfer.remove(cash, spell, (short) 1);
+        if (payment == null) return null;
+
+        // 与普通砸卷保持同一锁顺序。现金格通过 tryLock 支付，三格全部通过才允许砸卷。
+        List<ModifyInventory> changes = new ArrayList<>();
+        equips.lockInventory();
+        try {
+            use.lockInventory();
+            try {
+                byte previous = target.getLevel();
+                boolean paid = payment.apply(() -> {
+                    long now = System.currentTimeMillis();
+                    if (!ScrollHandler.original(cash, cashSlot, spell, now)
+                            || !ScrollHandler.original(equips, equipSlot, target, now) || target.getQuantity() != 1
+                            || !ScrollHandler.original(use, scrollSlot, scroll, now) || target.getUpgradeSlots() <= 0
+                            || !ScrollHandler.applicable(id, target.getItemId(), target.getUpgradeSlots(), target.getFlag(), stats)
+                            || (ItemConstants.isCleanSlate(id) && !info.canUseCleanSlate(target))) return false;
+                    Item rolled = info.scrollEquipWithId(target, id, false, spellId, gm);
+                    ScrollHandler.consume(use, scroll, changes);
+                    changes.add(new ModifyInventory(3, target));
+                    if (rolled == null && !ItemId.isWeddingRing(target.getItemId())) {
+                        equips.removeItem(equipSlot);
+                    } else {
+                        changes.add(new ModifyInventory(0, target));
+                    }
+                    return true;
+                });
+                if (!paid) return null;
+                ScrollResult effect = equips.getItem(equipSlot) != target ? ScrollResult.CURSE
+                        : target.getLevel() > previous ? ScrollResult.SUCCESS : ScrollResult.FAIL;
+                return new VegaResult(payment, changes, effect);
+            } finally {
+                use.unlockInventory();
+            }
+        } finally {
+            equips.unlockInventory();
+        }
     }
 
     /**

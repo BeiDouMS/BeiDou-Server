@@ -54,6 +54,10 @@ public final class UseItemHandler extends AbstractPacketHandler {
         p.readInt();
         short slot = p.readShort();
         int itemId = p.readInt();
+        if (HighVersionEnhanceItems.specialScroll(itemId)) {
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
         Item toUse = chr.getInventory(InventoryType.USE).getItem(slot);
         // 2026-12-17 高版本武器突破石（26140xx）：原生语义是「拖到武器上」走砸卷协议，
         // 绝不能经 UseItemPacket 当普通消耗品吞掉。服务端兜底拒绝，防止旧客户端/异常包误损耗。

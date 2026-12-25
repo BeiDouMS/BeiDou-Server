@@ -83,11 +83,7 @@ public final class ScrollHandler extends AbstractPacketHandler {
     }
 
     private static boolean ordinary(int id) {
-        if (id / 10_000 != 204) return false;
-        return switch (id) {
-            case 2048400, 2048401, 2048402, 2048403, 2048406, 2048716, 2048717, 2048753 -> false;
-            default -> true;
-        };
+        return id / 10_000 == 204 && !HighVersionEnhanceItems.specialScroll(id);
     }
 
     static boolean applicable(int id, int equipId, int slots, short flags, Map<String, Integer> stats) {

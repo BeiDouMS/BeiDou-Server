@@ -8,16 +8,25 @@ import org.gms.client.inventory.Item;
 import org.gms.constants.id.ItemId;
 import org.gms.net.packet.InPacket;
 import org.gms.server.ItemInformationProvider;
+import org.gms.util.Randomizer;
 
 import java.util.Map;
+import java.util.function.IntUnaryOperator;
 
-/** 仅处理 0x4F 的实物金锤。返回成功时两格变更均已生效，出锁后再通知客户端。 */
+/** 现金金锤 0x4F。null 为未扣费的拒绝，合法尝试一定扣一枚，只有成功才改装备。 */
 record ViciousHammer(Equip target, int used, InventoryTransfer payment) {
-    private static final int SECOND_HAMMER = 5570001;
+    private static final int SUCCESS_PERCENT = 70; // 192 现金道具 5570000
+    private static final int FAILED_ATTEMPT = -1; // 0x39 回执区分已消耗的失败与 0x3D 拒绝
 
     static ViciousHammer apply(InPacket body, short cashSlot, int hammerId, Inventory cash,
                                Inventory equips, ItemInformationProvider provider, long now) {
-        if ((hammerId != ItemId.VICIOUS_HAMMER && hammerId != SECOND_HAMMER)
+        return apply(body, cashSlot, hammerId, cash, equips, provider, now, Randomizer::nextInt);
+    }
+
+    static ViciousHammer apply(InPacket body, short cashSlot, int hammerId, Inventory cash,
+                               Inventory equips, ItemInformationProvider provider, long now,
+                               IntUnaryOperator nextInt) {
+        if (hammerId != ItemId.VICIOUS_HAMMER
                 || body.available() != 3 * Integer.BYTES
                 || cashSlot <= 0 || cashSlot > cash.getSlotLimit()) {
             return null;
@@ -37,6 +46,7 @@ record ViciousHammer(Equip target, int used, InventoryTransfer payment) {
         short equipSlot = (short) slot;
         if (!(equips.getItem(equipSlot) instanceof Equip equip)
                 || equip.getInventoryType() != InventoryType.EQUIP
+                || !canHammer(equip.getItemId())
                 || (expectedId != 0 && equip.getItemId() != expectedId)) {
             return null;
         }
@@ -53,6 +63,7 @@ record ViciousHammer(Equip target, int used, InventoryTransfer payment) {
         // EQUIP 在前，InventoryTransfer.tryLock(CASH) 在后。两格未换人且数量仍足够才落位。
         equips.lockInventory();
         try {
+            int before = equip.getVicious();
             boolean accepted = cost.apply(() -> {
                 if (cash.getItem(cashSlot) != hammer || hammer.getPosition() != cashSlot
                         || equips.getItem(equipSlot) != equip || equip.getPosition() != equipSlot
@@ -61,14 +72,29 @@ record ViciousHammer(Equip target, int used, InventoryTransfer payment) {
                         || equip.getUpgradeSlots() < 0 || equip.getUpgradeSlots() == Byte.MAX_VALUE) {
                     return false;
                 }
-                equip.setVicious(equip.getVicious() + 1);
-                equip.setUpgradeSlots(equip.getUpgradeSlots() + 1);
+                if (nextInt.applyAsInt(100) < SUCCESS_PERCENT) {
+                    equip.setVicious(before + 1);
+                    equip.setUpgradeSlots(equip.getUpgradeSlots() + 1);
+                }
                 return true;
             });
-            return accepted ? new ViciousHammer(equip, equip.getVicious(), cost) : null;
+            if (!accepted) return null;
+            int used = equip.getVicious() == before ? FAILED_ATTEMPT : equip.getVicious();
+            return new ViciousHammer(equip, used, cost);
         } finally {
             equips.unlockInventory();
         }
+    }
+
+    boolean succeeded() {
+        return used != FAILED_ATTEMPT;
+    }
+
+    // 197 ItemConstants.canHammer / canScroll。不能给黑龙项链或禁止砸卷的装备额外开格。
+    private static boolean canHammer(int id) {
+        if (id == 1122000 || id == 1122076 || id / 100000 == 19) return false;
+        if (id / 100000 != 16) return true;
+        return id / 1000 == 1672 && (id < 1672030 || id > 1672032);
     }
 
     private static boolean expired(Item item, long now) {
