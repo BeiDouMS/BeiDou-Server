@@ -21,7 +21,9 @@
 */
 package org.gms.client.inventory;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.PetDataService;
+
 import org.gms.client.Character;
 import org.gms.util.CashIdGenerator;
 import org.gms.constants.game.ExpTable;
@@ -29,14 +31,10 @@ import org.gms.server.ItemInformationProvider;
 import org.gms.server.movement.AbsoluteLifeMovement;
 import org.gms.server.movement.LifeMovement;
 import org.gms.server.movement.LifeMovementFragment;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 
 import java.awt.*;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 
@@ -79,12 +77,11 @@ public class Pet extends Item {
 
     public static Pet loadFromDb(int itemid, short position, int petid) {
         Pet ret = new Pet(itemid, position, petid);
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Pet.class, "loadFromDbSelectPets"))) { // Get the pet details...
-            ps.setInt(1, petid);
+        try (var store = PetDataService.open()) { // Get the pet details...
 
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
+            {
+                StoreRow rs = StoreRow.required(store.loadFromDbSelectPets(petid));
+
                 ret.setName(rs.getString("name"));
                 ret.setTameness(Math.min(rs.getInt("closeness"), 30000));
                 ret.setLevel((byte) Math.min(rs.getByte("level"), 30));
@@ -110,28 +107,17 @@ public class Pet extends Item {
     }
 
     public void saveToDb() {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Pet.class, "saveToDbUpdatePets"))) {
-            ps.setString(1, getName());
-            ps.setInt(2, getLevel());
-            ps.setInt(3, getTameness());
-            ps.setInt(4, getFullness());
-            ps.setInt(5, isSummoned() ? 1 : 0);
-            ps.setInt(6, getPetAttribute());
-            ps.setInt(7, getUniqueId());
-            ps.executeUpdate();
+        try (var store = PetDataService.open()) {
+            store.saveToDbUpdatePets(getName(), getLevel(), getTameness(), getFullness(), isSummoned() ? 1 : 0, getPetAttribute(), getUniqueId());
         } catch (SQLException e) {
             e.printStackTrace();
         }
     }
 
     public static int createPet(int itemid) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Pet.class, "createPetInsertPets"))) {
+        try (var store = PetDataService.open()) {
             int ret = CashIdGenerator.generateCashId();
-            ps.setInt(1, ret);
-            ps.setString(2, ItemInformationProvider.getInstance().getName(itemid));
-            ps.executeUpdate();
+            store.createPetInsertPets(ret, ItemInformationProvider.getInstance().getName(itemid));
             return ret;
         } catch (SQLException e) {
             e.printStackTrace();
@@ -140,15 +126,9 @@ public class Pet extends Item {
     }
 
     public static int createPet(int itemid, byte level, int tameness, int fullness) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Pet.class, "createPetInsertPets2"))) {
+        try (var store = PetDataService.open()) {
             int ret = CashIdGenerator.generateCashId();
-            ps.setInt(1, ret);
-            ps.setString(2, ItemInformationProvider.getInstance().getName(itemid));
-            ps.setByte(3, level);
-            ps.setInt(4, tameness);
-            ps.setInt(5, fullness);
-            ps.executeUpdate();
+            store.createPetInsertPets2(ret, ItemInformationProvider.getInstance().getName(itemid), level, tameness, fullness);
             return ret;
         } catch (SQLException e) {
             e.printStackTrace();

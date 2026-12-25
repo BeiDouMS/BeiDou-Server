@@ -21,14 +21,13 @@
 */
 package org.gms.client;
 
-import org.gms.dao.JdbcStatements;
+import java.util.ArrayList;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.RingDataService;
+
 import org.gms.util.CashIdGenerator;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.Pair;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 
 /**
@@ -52,12 +51,10 @@ public class Ring implements Comparable<Ring> {
 
     public static Ring loadFromDb(int ringId) {
         Ring ret = null;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Ring.class, "loadFromDbSelectRings"))) {
-            ps.setInt(1, ringId);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
+        try (var store = RingDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.loadFromDbSelectRings(ringId));
+                if (rs != null) {
                     ret = new Ring(ringId, rs.getInt("partnerRingId"), rs.getInt("partnerChrId"), rs.getInt("itemid"), rs.getString("partnerName"));
                 }
             }
@@ -74,28 +71,26 @@ public class Ring implements Comparable<Ring> {
                 return;
             }
 
-            try (Connection con = DatabaseConnection.getConnection()) {
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Ring.class, "removeRingDeleteRings"))) {
-                    ps.setInt(1, ring.getRingId());
-                    ps.addBatch();
+            try (var store = RingDataService.open()) {
+                {
+                    var pending = new ArrayList<RingDataService.RemoveRingDeleteRingsRow>();
 
-                    ps.setInt(1, ring.getPartnerRingId());
-                    ps.addBatch();
+                    pending.add(new RingDataService.RemoveRingDeleteRingsRow(ring.getRingId()));
 
-                    ps.executeBatch();
+                    pending.add(new RingDataService.RemoveRingDeleteRingsRow(ring.getPartnerRingId()));
+                    store.removeRingDeleteRingsBatch(pending);
                 }
 
                 CashIdGenerator.freeCashId(ring.getRingId());
                 CashIdGenerator.freeCashId(ring.getPartnerRingId());
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Ring.class, "removeRingUpdateInventoryequipment"))) {
-                    ps.setInt(1, ring.getRingId());
-                    ps.addBatch();
+                {
+                    var pending = new ArrayList<RingDataService.RemoveRingUpdateInventoryequipmentRow>();
 
-                    ps.setInt(1, ring.getPartnerRingId());
-                    ps.addBatch();
+                    pending.add(new RingDataService.RemoveRingUpdateInventoryequipmentRow(ring.getRingId()));
 
-                    ps.executeBatch();
+                    pending.add(new RingDataService.RemoveRingUpdateInventoryequipmentRow(ring.getPartnerRingId()));
+                    store.removeRingUpdateInventoryequipmentBatch(pending);
                 }
             }
         } catch (SQLException ex) {
@@ -115,24 +110,10 @@ public class Ring implements Comparable<Ring> {
             ringID[0] = CashIdGenerator.generateCashId();
             ringID[1] = CashIdGenerator.generateCashId();
 
-            try (Connection con = DatabaseConnection.getConnection()) {
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Ring.class, "createRingInsertRings"))) {
-                    ps.setInt(1, ringID[0]);
-                    ps.setInt(2, itemid);
-                    ps.setInt(3, ringID[1]);
-                    ps.setInt(4, partner2.getId());
-                    ps.setString(5, partner2.getName());
-                    ps.executeUpdate();
-                }
+            try (var store = RingDataService.open()) {
+                store.createRingInsertRings(ringID[0], itemid, ringID[1], partner2.getId(), partner2.getName());
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Ring.class, "createRingInsertRings"))) {
-                    ps.setInt(1, ringID[1]);
-                    ps.setInt(2, itemid);
-                    ps.setInt(3, ringID[0]);
-                    ps.setInt(4, partner1.getId());
-                    ps.setString(5, partner1.getName());
-                    ps.executeUpdate();
-                }
+                store.createRingInsertRings(ringID[1], itemid, ringID[0], partner1.getId(), partner1.getName());
             }
             return new Pair<>(ringID[0], ringID[1]);
         } catch (SQLException ex) {

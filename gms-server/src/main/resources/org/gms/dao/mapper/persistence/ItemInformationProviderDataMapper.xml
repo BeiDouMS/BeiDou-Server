@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.ItemInformationProviderDataMapper">
+    <select id="loadCardIdDataSelectMonstercarddata" resultType="org.gms.dao.model.StoreRow">
+        SELECT cardid, mobid FROM monstercarddata
+    </select>
+    <select id="getMakerReagentStatUpgradeSelectMakerreagentdata" resultType="org.gms.dao.model.StoreRow">
+        SELECT stat, value FROM makerreagentdata WHERE itemid = #{itemid}
+    </select>
+    <select id="getMakerCrystalFromLeftoverSelectDropData" resultType="org.gms.dao.model.StoreRow">
+        SELECT dropperid FROM drop_data WHERE itemid = #{itemid} ORDER BY dropperid;
+    </select>
+    <select id="getMakerItemEntrySelectMakercreatedata" resultType="org.gms.dao.model.StoreRow">
+        SELECT req_level, req_maker_level, req_meso, quantity FROM makercreatedata WHERE itemid = #{itemid}
+    </select>
+    <select id="getMakerItemEntrySelectMakerrecipedata" resultType="org.gms.dao.model.StoreRow">
+        SELECT req_item, count FROM makerrecipedata WHERE itemid = #{itemid}
+    </select>
+    <select id="getMakerDisassembledItemsSelectMakerrecipedata" resultType="org.gms.dao.model.StoreRow">
+        SELECT req_item, count FROM makerrecipedata WHERE itemid = #{itemid} AND req_item &gt;= 4260000 AND req_item &lt; 4270000
+    </select>
+    <select id="getMakerDisassembledFeeSelectMakercreatedata" resultType="org.gms.dao.model.StoreRow">
+        SELECT req_meso FROM makercreatedata WHERE itemid = #{itemid}
+    </select>
+    <select id="getWhoDropsSelectDropData" resultType="org.gms.dao.model.StoreRow">
+        SELECT dropperid FROM drop_data WHERE itemid = #{itemid} LIMIT 50
+    </select>
+</mapper>

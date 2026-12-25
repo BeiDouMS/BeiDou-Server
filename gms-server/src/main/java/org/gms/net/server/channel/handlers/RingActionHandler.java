@@ -21,7 +21,9 @@
 */
 package org.gms.net.server.channel.handlers;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.RingActionDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.Ring;
@@ -40,14 +42,11 @@ import org.slf4j.LoggerFactory;
 import org.gms.scripting.event.EventInstanceManager;
 import org.gms.server.ItemInformationProvider;
 import org.gms.service.NoteService;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 import org.gms.util.packets.WeddingPackets;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 
 /**
@@ -150,41 +149,31 @@ public final class RingActionHandler extends AbstractPacketHandler {
     }
 
     private static void eraseEngagementOffline(int characterId) {
-        try (Connection con = DatabaseConnection.getConnection()) {
-            eraseEngagementOffline(characterId, con);
+        try (var store = RingActionDataService.open()) {
+            eraseEngagementOffline(characterId, store.connection());
         } catch (SQLException sqle) {
             sqle.printStackTrace();
         }
     }
 
     private static void eraseEngagementOffline(int characterId, Connection con) throws SQLException {
-        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(RingActionHandler.class, "eraseEngagementOfflineUpdateCharacters"))) {
-            ps.setInt(1, characterId);
-            ps.executeUpdate();
-        }
+        RingActionDataService.using(con).eraseEngagementOfflineUpdateCharacters(characterId);
     }
 
     private static void breakEngagementOffline(int characterId) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(RingActionHandler.class, "breakEngagementOfflineSelectCharacters"))) {
-            ps.setInt(1, characterId);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
+        try (var store = RingActionDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.breakEngagementOfflineSelectCharacters(characterId));
+                if (rs != null) {
                     int marriageItemId = rs.getInt("marriageItemId");
 
                     if (marriageItemId > 0) {
-                        try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(RingActionHandler.class, "breakEngagementOfflineUpdateInventoryitems"))) {
-                            ps2.setInt(1, marriageItemId);
-                            ps2.setInt(2, characterId);
-
-                            ps2.executeUpdate();
-                        }
+                        store.breakEngagementOfflineUpdateInventoryitems(marriageItemId, characterId);
                     }
                 }
             }
 
-            eraseEngagementOffline(characterId, con);
+            eraseEngagementOffline(characterId, store.connection());
         } catch (SQLException ex) {
             log.error("Error updating offline breakup", ex);
         }

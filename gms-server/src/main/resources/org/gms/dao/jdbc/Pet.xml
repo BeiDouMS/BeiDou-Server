@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8" ?>
-<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="org.gms.dao.jdbc.Pet">
-    <sql id="loadFromDbSelectPets">SELECT name, level, closeness, fullness, summoned, flag FROM pets WHERE petid = ?</sql>
-    <sql id="saveToDbUpdatePets">UPDATE pets SET name = ?, level = ?, closeness = ?, fullness = ?, summoned = ?, flag = ? WHERE petid = ?</sql>
-    <sql id="createPetInsertPets">INSERT INTO pets (petid, name, level, closeness, fullness, summoned, flag) VALUES (?, ?, 1, 0, 100, 0, 0)</sql>
-    <sql id="createPetInsertPets2">INSERT INTO pets (petid, name, level, closeness, fullness, summoned, flag) VALUES (?, ?, ?, ?, ?, 0, 0)</sql>
-</mapper>

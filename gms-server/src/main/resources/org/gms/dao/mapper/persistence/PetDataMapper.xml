@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.PetDataMapper">
+    <select id="loadFromDbSelectPets" resultType="org.gms.dao.model.StoreRow">
+        SELECT name, level, closeness, fullness, summoned, flag FROM pets WHERE petid = #{petid}
+    </select>
+    <update id="saveToDbUpdatePets">
+        UPDATE pets SET name = #{name}, level = #{level}, closeness = #{closeness}, fullness = #{fullness}, summoned = #{summoned}, flag = #{flag} WHERE petid = #{petid}
+    </update>
+    <insert id="createPetInsertPets">
+        INSERT INTO pets (petid, name, level, closeness, fullness, summoned, flag) VALUES (#{petid}, #{name}, 1, 0, 100, 0, 0)
+    </insert>
+    <insert id="createPetInsertPets2">
+        INSERT INTO pets (petid, name, level, closeness, fullness, summoned, flag) VALUES (#{petid}, #{name}, #{level}, #{closeness}, #{fullness}, 0, 0)
+    </insert>
+</mapper>

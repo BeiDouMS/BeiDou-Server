@@ -21,7 +21,9 @@
  */
 package org.gms.server;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.ItemInformationProviderDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.Job;
@@ -55,9 +57,6 @@ import org.gms.server.MakerItemFactory.MakerItemCreateEntry;
 import org.gms.server.life.LifeFactory;
 import org.gms.server.life.MonsterInformationProvider;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -155,7 +154,6 @@ public class ItemInformationProvider {
         isQuestItemCache.put(0, false);
         isPartyQuestItemCache.put(0, false);
     }
-
 
     public List<Pair<Integer, String>> getAllItems() {
         if (!itemNameCache.isEmpty()) {
@@ -421,7 +419,6 @@ public class ItemInformationProvider {
                 }
             }
         }
-
 
         return list;
     }
@@ -1696,10 +1693,8 @@ public class ItemInformationProvider {
     }
 
     private void loadCardIdData() {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ItemInformationProvider.class, "loadCardIdDataSelectMonstercarddata"));
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
+        try (var store = ItemInformationProviderDataService.open()) {
+            for (StoreRow rs : store.loadCardIdDataSelectMonstercarddata()) {
                 monsterBookID.put(rs.getInt(1), rs.getInt(2));
             }
         } catch (SQLException e) {
@@ -2299,12 +2294,10 @@ public class ItemInformationProvider {
                 return null;
             }
 
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ItemInformationProvider.class, "getMakerReagentStatUpgradeSelectMakerreagentdata"))) {
-                ps.setInt(1, itemId);
-
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
+            try (var store = ItemInformationProviderDataService.open()) {
+                {
+                    StoreRow rs = StoreRow.first(store.getMakerReagentStatUpgradeSelectMakerreagentdata(itemId));
+                    if (rs != null) {
                         String statType = rs.getString("stat");
                         int statGain = rs.getInt("value");
 
@@ -2330,12 +2323,10 @@ public class ItemInformationProvider {
 
             itemid = -1;
 
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ItemInformationProvider.class, "getMakerCrystalFromLeftoverSelectDropData"))) {
-                ps.setInt(1, leftoverId);
-
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
+            try (var store = ItemInformationProviderDataService.open()) {
+                {
+                    StoreRow rs = StoreRow.first(store.getMakerCrystalFromLeftoverSelectDropData(leftoverId));
+                    if (rs != null) {
                         int dropperid = rs.getInt("dropperid");
                         itemid = getCrystalForLevel(LifeFactory.getMonsterLevel(dropperid));
                     }
@@ -2357,15 +2348,15 @@ public class ItemInformationProvider {
         if ((makerEntry = makerItemCache.get(toCreate)) != null) {
             return new MakerItemCreateEntry(makerEntry);
         } else {
-            try (Connection con = DatabaseConnection.getConnection()) {
+            try (var store = ItemInformationProviderDataService.open()) {
                 int reqLevel = -1;
                 int reqMakerLevel = -1;
                 int cost = -1;
                 int toGive = -1;
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ItemInformationProvider.class, "getMakerItemEntrySelectMakercreatedata"))) {
-                    ps.setInt(1, toCreate);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (rs.next()) {
+                {
+                    {
+                        StoreRow rs = StoreRow.first(store.getMakerItemEntrySelectMakercreatedata(toCreate));
+                        if (rs != null) {
                             reqLevel = rs.getInt("req_level");
                             reqMakerLevel = rs.getInt("req_maker_level");
                             cost = rs.getInt("req_meso");
@@ -2377,11 +2368,9 @@ public class ItemInformationProvider {
                 makerEntry = new MakerItemCreateEntry(cost, reqLevel, reqMakerLevel);
                 makerEntry.addGainItem(toCreate, toGive);
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ItemInformationProvider.class, "getMakerItemEntrySelectMakerrecipedata"))) {
-                    ps.setInt(1, toCreate);
-
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
+                {
+                    {
+                        for (StoreRow rs : store.getMakerItemEntrySelectMakerrecipedata(toCreate)) {
                             makerEntry.addReqItem(rs.getInt("req_item"), rs.getInt("count"));
                         }
                     }
@@ -2419,12 +2408,9 @@ public class ItemInformationProvider {
     public List<Pair<Integer, Integer>> getMakerDisassembledItems(Integer itemId) {
         List<Pair<Integer, Integer>> items = new LinkedList<>();
 
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ItemInformationProvider.class, "getMakerDisassembledItemsSelectMakerrecipedata"))) {
-            ps.setInt(1, itemId);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = ItemInformationProviderDataService.open()) {
+            {
+                for (StoreRow rs : store.getMakerDisassembledItemsSelectMakerrecipedata(itemId)) {
                     items.add(new Pair<>(rs.getInt("req_item"), rs.getInt("count") / 2));   // return to the player half of the crystals needed
                 }
             }
@@ -2437,12 +2423,10 @@ public class ItemInformationProvider {
 
     public int getMakerDisassembledFee(Integer itemId) {
         int fee = -1;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ItemInformationProvider.class, "getMakerDisassembledFeeSelectMakercreatedata"))) {
-            ps.setInt(1, itemId);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {   // cost is 13.6363~ % of the original value, trim by 1000.
+        try (var store = ItemInformationProviderDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.getMakerDisassembledFeeSelectMakercreatedata(itemId));
+                if (rs != null) {   // cost is 13.6363~ % of the original value, trim by 1000.
                     float val = (float) (rs.getInt("req_meso") * 0.13636363636364);
                     fee = (int) (val / 1000);
                     fee *= 1000;
@@ -2477,12 +2461,9 @@ public class ItemInformationProvider {
 
     public Set<String> getWhoDrops(Integer itemId) {
         Set<String> list = new HashSet<>();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ItemInformationProvider.class, "getWhoDropsSelectDropData"))) {
-            ps.setInt(1, itemId);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = ItemInformationProviderDataService.open()) {
+            {
+                for (StoreRow rs : store.getWhoDropsSelectDropData(itemId)) {
                     String resultName = MonsterInformationProvider.getInstance().getMobNameFromId(rs.getInt("dropperid"));
                     if (!resultName.isEmpty()) {
                         list.add(resultName);
@@ -2579,7 +2560,6 @@ public class ItemInformationProvider {
     }
 
     public class ScriptedItem {
-
         private final boolean runOnPickup;
         private final int npc;
         private final String script;
@@ -2604,14 +2584,12 @@ public class ItemInformationProvider {
     }
 
     public static final class RewardItem {
-
         public int itemid, period, prob;
         public short quantity;
         public String effect, worldmsg;
     }
 
     public static final class QuestConsItem {
-
         public int questid, exp, grade;
         public Map<Integer, Integer> items;
 
@@ -2622,7 +2600,6 @@ public class ItemInformationProvider {
     }
 
     public static final class ItemCashInfo {
-
         public int maxDays;
         public long addTime;
 

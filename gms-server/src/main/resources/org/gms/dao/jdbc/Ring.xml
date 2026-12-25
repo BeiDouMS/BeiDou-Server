@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8" ?>
-<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="org.gms.dao.jdbc.Ring">
-    <sql id="loadFromDbSelectRings">SELECT * FROM rings WHERE id = ?</sql>
-    <sql id="removeRingDeleteRings">DELETE FROM rings WHERE id=?</sql>
-    <sql id="removeRingUpdateInventoryequipment">UPDATE inventoryequipment SET ringid=-1 WHERE ringid=?</sql>
-    <sql id="createRingInsertRings">INSERT INTO rings (id, itemid, partnerRingId, partnerChrId, partnername) VALUES (?, ?, ?, ?, ?)</sql>
-</mapper>

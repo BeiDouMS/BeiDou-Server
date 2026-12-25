@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.RingDataMapper">
+    <select id="loadFromDbSelectRings" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM rings WHERE id = #{id}
+    </select>
+    <delete id="removeRingDeleteRings">
+        DELETE FROM rings WHERE id=#{id}
+    </delete>
+    <update id="removeRingUpdateInventoryequipment">
+        UPDATE inventoryequipment SET ringid=-1 WHERE ringid=#{ringid}
+    </update>
+    <insert id="createRingInsertRings">
+        INSERT INTO rings (id, itemid, partnerRingId, partnerChrId, partnername) VALUES (#{id}, #{itemid}, #{partnerRingId}, #{partnerChrId}, #{partnername})
+    </insert>
+</mapper>

@@ -1,6 +1,8 @@
 package org.gms.net.server.channel.handlers;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.FusionUseDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.inventory.Inventory;
@@ -9,7 +11,6 @@ import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ModifyInventory;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.server.ItemInformationProvider;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 import org.gms.util.Randomizer;
 import org.slf4j.Logger;
@@ -76,12 +77,10 @@ final class FusionUse {
         }
         if (id == 2048401) {
             // Shop.createFromDB 与实际 NPC 商店共用 shopitems。检查必须在背包上锁前完成。
-            try (var connection = DatabaseConnection.getConnection();
-                 var stmt = connection.prepareStatement(JdbcStatements.sql(FusionUse.class, "settleSelectShopitems"))) {
-                stmt.setInt(1, firstId);
-                stmt.setInt(2, secondId);
-                try (var rows = stmt.executeQuery()) {
-                    if (rows.next()) return Result.reject("NPC 商店出售的配方不能用于融合。");
+            try (var store = FusionUseDataService.open()) {
+                {
+                    StoreRow rows = StoreRow.first(store.settleSelectShopitems(firstId, secondId));
+                    if (rows != null) return Result.reject("NPC 商店出售的配方不能用于融合。");
                 }
             } catch (SQLException | RuntimeException ex) {
                 log.warn("NPC recipe lookup failed for {} and {}", firstId, secondId, ex);

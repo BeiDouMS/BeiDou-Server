@@ -5,14 +5,12 @@ import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ModifyInventory;
 import org.gms.constants.inventory.ItemConstants;
+import org.gms.dao.model.StoreRow;
 import org.gms.server.ItemInformationProvider;
-import org.gms.util.DatabaseConnection;
+import org.gms.service.persistence.FusionUseDataService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
@@ -67,13 +65,10 @@ class FusionUseTest {
         Item unbound = put((short) 1, 2049146, 1);
         put(MACHINE, 2048401, 1);
         Item recipe = put(A, 2510001, 1);
-        try (var db = mockStatic(DatabaseConnection.class)) {
-            var connection = mock(Connection.class);
-            var stmt = mock(PreparedStatement.class);
-            var rows = mock(ResultSet.class);
-            db.when(DatabaseConnection::getConnection).thenReturn(connection);
-            when(connection.prepareStatement(contains("shopitems"))).thenReturn(stmt);
-            when(stmt.executeQuery()).thenReturn(rows);
+        try (var source = mockStatic(FusionUseDataService.class)) {
+            var store = mock(FusionUseDataService.class);
+            source.when(FusionUseDataService::open).thenReturn(store);
+            when(store.settleSelectShopitems(2510001, 2510001)).thenReturn(List.of());
             assertNotNull(FusionUse.settle(bag, MACHINE, 2048401, A, A, 2510001, 2510001, info, null, n -> 0).error());
             assertEquals(1, bag.countById(2048401));
             recipe.setQuantity((short) 2);
@@ -87,6 +82,7 @@ class FusionUseTest {
             assertEquals(2049146, bag.getItem((short) 2).getItemId());
             assertEquals(ItemConstants.UNTRADEABLE, bag.getItem((short) 2).getFlag());
             assertEquals(2, bag.countById(2049146));
+            verify(store, atLeastOnce()).settleSelectShopitems(2510001, 2510001);
         }
     }
 
@@ -95,18 +91,14 @@ class FusionUseTest {
         put(MACHINE, 2048401, 1);
         put(A, 2510000, 1);
         put(B, 2510001, 1);
-        try (var db = mockStatic(DatabaseConnection.class)) {
-            var connection = mock(Connection.class);
-            var stmt = mock(PreparedStatement.class);
-            var rows = mock(ResultSet.class);
-            db.when(DatabaseConnection::getConnection).thenReturn(connection).thenThrow(new SQLException("offline"));
-            when(connection.prepareStatement(contains("shopitems"))).thenReturn(stmt);
-            when(stmt.executeQuery()).thenReturn(rows);
-            when(rows.next()).thenReturn(true);
+        try (var source = mockStatic(FusionUseDataService.class)) {
+            var store = mock(FusionUseDataService.class);
+            source.when(FusionUseDataService::open).thenReturn(store).thenThrow(new SQLException("offline"));
+            when(store.settleSelectShopitems(2510000, 2510001)).thenReturn(List.of(new StoreRow()));
             assertTrue(submit(2048401, 2510000, 2510001).error().contains("NPC"));
-            verify(stmt).setInt(1, 2510000);
-            verify(stmt).setInt(2, 2510001);
+            verify(store).settleSelectShopitems(2510000, 2510001);
             assertTrue(submit(2048401, 2510000, 2510001).error().contains("无法核对"));
+            source.verify(FusionUseDataService::open, times(2));
             assertEquals(1, bag.countById(2048401));
             assertEquals(1, bag.countById(2510000));
             assertEquals(1, bag.countById(2510001));
