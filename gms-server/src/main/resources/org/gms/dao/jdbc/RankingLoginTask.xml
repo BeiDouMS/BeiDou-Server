@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.RankingLoginTask">
+    <sql id="reset">UPDATE characters SET rankMove = 0, jobRankMove = 0 WHERE rankMove &lt;&gt; 0 OR jobRankMove &lt;&gt; 0</sql>
+    <sql id="world">
+        SELECT c.id, c.job DIV 100 AS jobGroup, c.`rank` AS overallRank, c.rankMove, c.jobRank, c.jobRankMove,
+               a.lastlogin, a.loggedin
+        FROM characters c LEFT JOIN accounts a ON a.id = c.accountid
+        WHERE c.gm &lt; 2 AND c.world = ?
+        ORDER BY c.level DESC, c.exp DESC, c.lastExpGainTime ASC, c.fame DESC, c.meso DESC, c.id ASC
+    </sql>
+    <sql id="update">
+        UPDATE characters SET `rank` = ?, rankMove = ?,
+            jobRank = IF(?, ?, jobRank), jobRankMove = IF(?, ?, jobRankMove)
+        WHERE id = ? AND world = ? AND gm &lt; 2
+    </sql>
+</mapper>
