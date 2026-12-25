@@ -3,11 +3,12 @@
  * 旧版在 10 级就送了 20 级副刀，兼容背包中或已装备的旧奖励。
  */
 var STEPS = [
-    { from: 0, to: 430, lv: 10, name: "见习刀客", gift: 0 },
+    { from: 0, to: 430, lv: 10, name: "见习刀客", gift: 1332000 },
     { from: 430, to: 431, lv: 20, name: "双刀客", gift: 1342000 },
     { from: 431, to: 432, lv: 30, name: "双刀侠", gift: 1132021 }
 ];
 var pending = null;
+var daggerTip = "#t1332000#需要飞侠 12 级、敏捷 25、运气 25。20 级装备副刀前请先穿上短刀。";
 
 function guide(job) {
     if (job == 432) {
@@ -41,6 +42,7 @@ function start() {
                 ? "\r\n你已经拥有#t" + step.gift + "#，本次不重复发放。"
                 : "\r\n将获得#b#t" + step.gift + "##k，请在装备栏留一个空位。";
         }
+        if (step.to == 430) reward += "\r\n" + daggerTip;
         pending = step;
         cm.sendYesNo("你愿意晋升为#b" + step.name + "#k吗？" + reward);
         return;
@@ -80,6 +82,7 @@ function action(mode, type, selection) {
     // S9 的无参 resetStats 未覆盖 430，不能借用普通飞侠的重置逻辑。
     cm.changeJobById(step.to);
     var next = step.to == 432 ? guide(432) : "达到 #b" + (step.to == 430 ? 20 : 30) + " 级#k后再来找我。";
+    if (step.to == 430) next = daggerTip + "\r\n" + next;
     cm.sendOk(cm.getJobId() == step.to ? "你已成为#b" + step.name + "#k。\r\n" + next : "转职未完成，请重新和我对话。");
     cm.dispose();
 }

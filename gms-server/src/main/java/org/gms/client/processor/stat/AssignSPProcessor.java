@@ -66,7 +66,10 @@ public class AssignSPProcessor {
             }
 
             Character player = c.getPlayer();
-            int remainingSp = player.getRemainingSps()[GameConstants.getSkillBook(skillid / 10000)];
+            int[] books = player.getRemainingSps();
+            int debitBook = JobSkillRules.debitBook(player.getJob().getId(),
+                    GameConstants.getSkillBook(skillid / 10000), books);
+            int remainingSp = debitBook < 0 ? 0 : books[debitBook];
             boolean isBeginnerSkill = false;
 
             if (skillid % 10000000 > 999 && skillid % 10000000 < 1003) {
@@ -78,10 +81,16 @@ public class AssignSPProcessor {
                 isBeginnerSkill = true;
             }
             Skill skill = SkillFactory.getSkill(skillid);
+            if (skill == null) {
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
             int curLevel = player.getSkillLevel(skill);
-            if ((remainingSp > 0 && curLevel + 1 <= (skill.isFourthJob() ? player.getMasterLevel(skill) : skill.getMaxLevel()))) {
+            int maxLevel = JobSkillRules.learningLimit(skillid, skill.isFourthJob(),
+                    skill.getMaxLevel(), player.getMasterLevel(skill));
+            if (remainingSp > 0 && curLevel < maxLevel) {
                 if (!isBeginnerSkill) {
-                    player.gainSp(-1, GameConstants.getSkillBook(skillid / 10000), false);
+                    player.gainSp(-1, debitBook, false);
                 } else {
                     player.sendPacket(PacketCreator.enableActions());
                 }
@@ -94,7 +103,8 @@ public class AssignSPProcessor {
                     player.changeSkillLevel(SkillFactory.getSkill(Aran.HIDDEN_OVER_DOUBLE), player.getSkillLevel(skill), player.getMasterLevel(skill), player.getSkillExpiration(skill));
                     player.changeSkillLevel(SkillFactory.getSkill(Aran.HIDDEN_OVER_TRIPLE), player.getSkillLevel(skill), player.getMasterLevel(skill), player.getSkillExpiration(skill));
                 } else {
-                    player.changeSkillLevel(skill, (byte) (curLevel + 1), player.getMasterLevel(skill), player.getSkillExpiration(skill));
+                    int mastery = skillid / 10000 == 432 ? maxLevel : player.getMasterLevel(skill);
+                    player.changeSkillLevel(skill, (byte) (curLevel + 1), mastery, player.getSkillExpiration(skill));
                 }
             }
         } finally {

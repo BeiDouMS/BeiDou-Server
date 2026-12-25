@@ -45,6 +45,7 @@ import org.gms.client.inventory.ModifyInventory;
 import org.gms.client.inventory.Pet;
 import org.gms.client.keybind.KeyBinding;
 import org.gms.client.keybind.QuickslotBinding;
+import org.gms.client.processor.stat.JobSkillRules;
 import org.gms.constants.game.CommodityFlag;
 import org.gms.dao.entity.ModifiedCashItemDO;
 import org.gms.model.pojo.NewYearCardRecord;
@@ -154,7 +155,7 @@ public class PacketCreator {
     }
 
     private static void addRemainingSkillInfo(final OutPacket p, Character chr) {
-        int[] remainingSp = chr.getRemainingSps();
+        int[] remainingSp = JobSkillRules.visibleBooks(chr.getJob().getId(), chr.getRemainingSps());
         int effectiveLength = 0;
         for (int j : remainingSp) {
             if (j > 0) {

@@ -6,7 +6,7 @@
 var pending = null;
 
 var ADV = [
-    { from: 2001, to: 2200, lv: 10, name: "龙神一转" },
+    { from: 2001, to: 2200, lv: 10, name: "龙神一转", gift: 1372005 },
     { from: 2200, to: 2210, lv: 20, name: "龙神二转" },
     { from: 2210, to: 2211, lv: 30, name: "龙神三转" },
     { from: 2211, to: 2212, lv: 40, name: "龙神四转" },
@@ -32,7 +32,9 @@ function start() {
             return;
         }
         pending = step;
-        cm.sendYesNo("主人，新的力量正在苏醒。现在进行#b" + step.name + "#k吗？");
+        var reward = step.gift && !cm.haveItemWithId(step.gift, true)
+            ? "\r\n将获得#b#t1372005##k，请在装备栏留一个空位。" : "";
+        cm.sendYesNo("主人，新的力量正在苏醒。现在进行#b" + step.name + "#k吗？" + reward);
         return;
     }
     cm.sendOk(job == 2218 ? "主人，你已经完成了龙神十转。" : "只有龙神一族才能在这里转职。");
@@ -50,6 +52,19 @@ function action(mode, type, selection) {
     if (cm.getJobId() != step.from || cm.getLevel() < step.lv) {
         cm.sendOk("转职条件已改变，请重新和我对话。");
     } else {
+        if (step.gift && !cm.haveItemWithId(step.gift, true)) {
+            if (!cm.canHold(step.gift, 1)) {
+                cm.sendOk("请在#b装备栏#k留一个空位后再来转职。");
+                cm.dispose();
+                return;
+            }
+            cm.gainItem(step.gift, 1);
+            if (!cm.haveItemWithId(step.gift, true)) {
+                cm.sendOk("武器未放入背包，本次没有转职。请稍后再试。");
+                cm.dispose();
+                return;
+            }
+        }
         cm.changeJobById(step.to);
         cm.sendOk(cm.getJobId() == step.to ? "你已完成#b" + step.name + "#k。" : "转职未完成，请重新和我对话。");
     }

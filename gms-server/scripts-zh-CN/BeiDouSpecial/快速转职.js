@@ -1,26 +1,43 @@
 /**
  * 名称：快速转职
  * 功能：可快速转职：冒险家、战神、骑士团
- *      不开放其他职业可屏蔽37行>>>38行
+ *       双刀与龙神跳转对应的职业 NPC。
  * 作者：Jason
  * 版本：2.1
  * 日期：20260119
  * 修改：添加4转技能等级初始化（修正职业ID）
  */
-var status = 0;
+var status = -1;
+var offeredJob = -1;
+var choices = [];
+
+function openGuide(npc) {
+    status = 99;
+    cm.dispose();
+    cm.openNpc(npc);
+}
+
 function start() {
     status = -1;
+    choices = [];
+    offeredJob = cm.getJobId();
+    // 与地图 NPC 共用同一组逐段等级、确认及发装检查，切勿按尾数跳职业。
+    if (offeredJob == 2001 || offeredJob == 2200 || (offeredJob >= 2210 && offeredJob <= 2218)) {
+        return openGuide(1013000);
+    }
+    if (offeredJob == 430 || offeredJob == 431) return openGuide(1056000);
+    if (offeredJob == 432) return openGuide(2020011);
+    if (offeredJob == 433) return openGuide(2081400);
     action(1, 0, 0);
 }
+
 function action(mode, type, selection) {
-    if (mode == -1) {
-        cm.sendOk("天气很好哦~~如果你改变想法记的随时来找我。祝你好运！");
+    if (status >= 2 || mode != 1 || cm.getJobId() != offeredJob ||
+            (status <= 0 ? type != 0 : type != 4 || choices.indexOf(Number(selection)) < 0)) {
+        status = 99;
         cm.dispose();
     } else {
-        if (mode == 1)
-            status++;
-        else
-            status--;
+        status++;
         if (status == 0) {
             cm.sendNext("嗨，我是 #b全职业转职官#k 我可以帮助你快速转职哦~~！");
         } else if (status == 1) {
@@ -29,7 +46,7 @@ function action(mode, type, selection) {
             if (jobid % 100 == 0) {
                 switch (Math.floor(jobid / 100)) {
                     case 0:
-                        where += "#L100#战士#l #L200#法师#l #L300#弓箭手#l #L400#飞侠#l #L500#海盗#l \r\n";
+                        where += "#L100#战士#l #L200#法师#l #L300#弓箭手#l #L400#飞侠#l #L500#海盗#l #L430#双刀#l\r\n";
                         //where += "#L1100#魂骑士#l #L1200#炎术士#l #L1300#风灵使者#l #L1400#夜行者#l #L1500#奇袭者#l\r\n";
                         //where += "#L2100#战神#l \r\n";
                         break;
@@ -74,14 +91,21 @@ function action(mode, type, selection) {
                         break;
                 }
             } else if (jobid % 100 != 0) {
-                where += "#L" + (jobid + 1) + "#我要进行#r" + (jobid % 10 + 3) + "#k转#l \r\n";
+                var stage = jobid == 434 ? 5 : jobid % 10 + 3;
+                where += "#L" + (jobid + 1) + "#我要进行#r" + stage + "#k转#l \r\n";
                 // 2026-11-30：已学5转V技能则显示6转(HEXA)选项（job不变，用jobid+2做标记）
-                if (jobid % 10 == 2 && hasFifthSkills(jobid)) {
+                if ((jobid % 10 == 2 || jobid == 434) && hasFifthSkills(jobid)) {
                     where += "#L" + (jobid + 2) + "#我要进行#r6#k转(HEXA)#l \r\n";
                 }
             }
+            // 只有本轮实际显示过的选项才能提交，包括已有五转技能才出现的六转。
+            where.replace(/#L(\d+)#/g, function (match, id) {
+                choices.push(Number(id));
+                return match;
+            });
             cm.sendSimple(where);
         } else if (status == 2) {
+            if (offeredJob == 0 && selection == 430) return openGuide(1056000);
             var changeto = selection;
             var jobid = cm.getJobId();
             if (jobid % 1000 == 0) {
@@ -113,14 +137,14 @@ function action(mode, type, selection) {
                 } else if (cm.getChar().getLevel() >= 120) {
                     cm.changeJobById(changeto);
                     cm.dropMessage(5,"【转职系统】玩家 [" + cm.getPlayer() + "] 快速四转");
-                    
+
                     // 四转后自动初始化职业技能等级（使用四转后的职业ID）
                     initializeFourthJobSkills(changeto);
-                    
+
                 } else {
                     cm.sendOk("你还没有满足转职条件！");
                 }
-            } else if (jobid % 10 == 2 && selection == jobid + 1) {
+            } else if ((jobid % 10 == 2 || jobid == 434) && selection == jobid + 1) {
                 // 2026-11-30 五转：不改 job，按职业派发 V技能(4xxxxxxx)满级。
                 // 权威来源：197 Etc.wz/VCore.img.xml CoreData(type=0,job."0"精确匹配)；
                 // maxLevel=25(Skill.wz common/maxLevel)。每职业4个专属主动技能。
@@ -135,7 +159,7 @@ function action(mode, type, selection) {
                         cm.sendOk("该职业的 V 技能数据暂未配置。");
                     }
                 }
-            } else if (jobid % 10 == 2 && selection == jobid + 2) {
+            } else if ((jobid % 10 == 2 || jobid == 434) && selection == jobid + 2 && hasFifthSkills(jobid)) {
                 // 2026-11-30 六转：不改 job，按职业派发 HEXA 6转技能(尾号1500)满级。
                 if (cm.getChar().getLevel() < 260) {
                     cm.sendOk("六转需要达到 260 级！");
@@ -152,7 +176,7 @@ function action(mode, type, selection) {
                 cm.sendOk("所有转职已经完成！");
             }
             cm.dispose();
-        } 
+        }
     }
 }
 
