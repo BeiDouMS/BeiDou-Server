@@ -42,7 +42,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
@@ -89,6 +88,8 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
 
         List<Pair<Integer, Pair<Integer, Integer>>> ret = new LinkedList<>();
         if (!couponItems.isEmpty()) {
+            List<Object> bagItems = new LinkedList<>();
+            List<Object> bagQuantities = new LinkedList<>();
             for (Entry<Integer, Integer> e : couponItems.entrySet()) {
                 int item = e.getKey(), qty = e.getValue();
 
@@ -99,11 +100,18 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
                     log.warn("Error trying to redeem itemid {} from coupon codeid {}", item, codeid);
                 }
 
-                if (!chr.canHold(item, qty)) {
+                if (qty <= 0 || qty > Short.MAX_VALUE) {
                     return null;
+                }
+                if (!ItemInformationProvider.getInstance().isCash(item)) {
+                    bagItems.add(item);
+                    bagQuantities.add(qty);
                 }
 
                 ret.add(new Pair<>(5, new Pair<>(item, qty)));
+            }
+            if (!bagItems.isEmpty() && !chr.getAbstractPlayerInteraction().canHoldAll(bagItems, bagQuantities)) {
+                return null;
             }
         }
 
@@ -156,6 +164,10 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
                     if (pair.getLeft() >= 5 && ItemInformationProvider.getInstance().isCash(pair.getRight().getLeft())) {
                         incomingCashItems++;
                     }
+                }
+                // The 0x59 receipt has an unsigned byte for the number of cash rewards.
+                if (incomingCashItems > 255) {
+                    return new Pair<>(-4, null);
                 }
                 if (incomingCashItems > 0 && !chr.getCashShop().canAddToInventory(incomingCashItems)) {
                     return new Pair<>(-6, null);
@@ -264,22 +276,23 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
                                 if (ItemInformationProvider.getInstance().isCash(item)) {
                                     Item it = CashShop.generateCouponItem(item, qty);
 
-                                    cs.addToInventory(it);
+                                    if (!cs.addToInventory(it)) {
+                                        log.error("Coupon delivery failed for character {} and item {}", c.getPlayer().getId(), item);
+                                        c.sendPacket(PacketCreator.showCashShopMessage((byte) 0xB1));
+                                        c.enableCSActions();
+                                        return;
+                                    }
                                     cashItems.add(it);
                                 } else {
-                                    InventoryManipulator.addById(c, item, qty, "", -1);
+                                    if (!InventoryManipulator.addById(c, item, qty, "", -1)) {
+                                        log.error("Coupon delivery failed for character {} and item {}", c.getPlayer().getId(), item);
+                                        c.sendPacket(PacketCreator.showCashShopMessage((byte) 0xB1));
+                                        c.enableCSActions();
+                                        return;
+                                    }
                                     items.add(new Pair<>((int) qty, item));
                                 }
                                 break;
-                        }
-                    }
-                    if (cashItems.size() > 255) {
-                        List<Item> oldList = cashItems;
-                        cashItems = Arrays.asList(new Item[255]);
-                        int index = 0;
-                        for (Item item : oldList) {
-                            cashItems.set(index, item);
-                            index++;
                         }
                     }
                     if (nxCredit != 0 || nxPrepaid != 0) { //coupon packet can only show maple points (afaik)
