@@ -289,8 +289,7 @@ public final class AuctionService {
 
     private static List<AuctionItem> query(ListingQuery load) {
         List<AuctionItem> result = new ArrayList<>();
-        try {
-            var store = AuctionDataService.open();
+        try (var store = AuctionDataService.open()) {
             for (StoreRow row : load.fetch(store)) result.add(readItem(row));
         } catch (SQLException e) {
             log.warn("[拍卖] 查询失败: {}", e.toString());
