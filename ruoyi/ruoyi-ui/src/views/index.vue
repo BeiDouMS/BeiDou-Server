@@ -70,7 +70,8 @@ const visibleMenus = computed(() => {
       if (item.children) visit(item.children, path)
     }
   }
-  visit(permissions.addRoutes)
+  // 注册路由会折叠 ParentView，快捷入口还需要检查原始菜单中的每一级可见性。
+  visit(permissions.defaultRoutes)
   return labels
 })
 

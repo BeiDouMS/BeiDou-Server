@@ -25,7 +25,7 @@ const elementalConfig = {
   weak_base_mult: '1.5', resist_base_mult: '0.5', break_immune_pen: '0.3', break_immune_mult: '0.25'
 }
 
-async function fixture(page: Page, mode?: WorldCase) {
+async function fixture(page: Page, mode?: WorldCase, hiddenLogs = false) {
   const world = {
     name: 'MapleGroupWorld', path: 'world', component: 'ParentView', hidden: mode === 'hidden-group',
     meta: { title: '世界与副本', icon: 'international' },
@@ -34,6 +34,11 @@ async function fixture(page: Page, mode?: WorldCase) {
   }
   const gameTree = mode ? { ...maple, children: [...maple.children, world] } : maple
   const hostPermissions = ['maple:workplace:open', 'maple:inventory:open', 'system:menu:list']
+  const systemTree = hiddenLogs ? { ...system, children: [...system.children, {
+    name: 'Log', path: 'log', component: 'ParentView', hidden: true, meta: { title: '日志管理' },
+    children: [{ name: 'Operlog', path: 'operlog', component: 'monitor/operlog/index', meta: { title: '操作日志' } }]
+  }] } : system
+  if (hiddenLogs) hostPermissions.push('monitor:operlog:list')
   if (mode) hostPermissions.push('maple:elemental:open')
   if (mode && mode !== 'open') hostPermissions.push('maple:elemental:edit')
   const gameRoles = mode === 'game-denied' ? { permissions: [], menus: ['/dashboard/workplace'] }
@@ -59,7 +64,7 @@ async function fixture(page: Page, mode?: WorldCase) {
       code: 200, user: { userId: 7, userName: 'staff', nickName: state.gameAccess ? 'Staff' : 'Reader', avatar: '' },
       roles: ['employee'], permissions: state.gameAccess ? hostPermissions : ['system:menu:list']
     })
-    if (path === '/dev-api/getRouters') return ok(state.gameAccess ? [system, gameTree] : [system])
+    if (path === '/dev-api/getRouters') return ok(state.gameAccess ? [systemTree, gameTree] : [systemTree])
     if (path === '/dev-api/logout') {
       await state.delayLogout
       return ok(null)
@@ -155,6 +160,25 @@ for (const mode of ['game-denied', 'hidden-group', 'hidden-page'] as const) {
     expect(calls()).toHaveLength(0)
   })
 }
+
+test('top navigation keeps full game grants and the workbench respects hidden menu ancestors', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('layout-setting', JSON.stringify({ navType: 2 })))
+  await fixture(page, 'edit', true)
+  await page.goto('/login')
+  await login(page)
+  await expect(page.locator('.maple-workbench a[href="/system/menu"]')).toBeVisible()
+  await expect(page.locator('.maple-workbench a[href="/system/log/operlog"]')).toHaveCount(0)
+  await connect(page)
+  const elemental = page.locator('.entries a[href="' + elementalPath + '"]')
+  await expect(elemental).toBeVisible()
+  await page.locator('#topmenu-container').getByText('系统管理', { exact: true }).click()
+  await expect(page.locator('.sidebar-container').getByText('菜单管理', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(home)
+  await elemental.click()
+  await expect(page).toHaveURL(elementalPath)
+  await expect(page.getByRole('button', { name: '保存并生效', exact: true })).toBeVisible()
+})
 
 test('workbench uses the dynamic routes and narrows even a game superuser to the assigned menus', async ({ page }) => {
   const { matching } = await fixture(page)

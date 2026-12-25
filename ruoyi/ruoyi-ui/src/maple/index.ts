@@ -48,7 +48,8 @@ function visiblePages(nodes: Menu[], parent = ''): Set<string> {
   return paths
 }
 
-const visible = computed(() => visiblePages(usePermissionStore().sidebarRouters))
+// TopNav replaces sidebarRouters when a category is selected, even without navigation.
+const visible = computed(() => visiblePages(usePermissionStore().defaultRoutes))
 function hostPath(path: string) {
   const grouped = '/maple' + (groupedPaths[path] || path)
   return visible.value.has(grouped) ? grouped : '/maple' + path
