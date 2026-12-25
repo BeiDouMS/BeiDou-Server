@@ -41,6 +41,17 @@ public class GiveService {
     SponsorAuditService sponsorAuditService;
 
     public void give(GiveResourceReqDTO submitData) {
+        if (submitData == null || submitData.getPlayerId() == null || submitData.getPlayerId() < 0
+                || submitData.getType() == null) throw BizException.illegalArgument();
+        if (submitData.getType() == 5) {
+            if (submitData.getId() == null || submitData.getId() <= 0 || submitData.getQuantity() == null
+                    || submitData.getQuantity() < 1 || submitData.getQuantity() > Short.MAX_VALUE) {
+                throw BizException.illegalArgument();
+            }
+            if (submitData.getPlayerId() == 0 && ItemConstants.isPet(submitData.getId())) {
+                throw new BizException(I18nUtil.getExceptionMessage("Give.pet.singleOnly"));
+            }
+        }
         if (submitData.getPlayerId() == 0) {
             giveAllOnlineChr(submitData);
         } else {
@@ -67,7 +78,7 @@ public class GiveService {
                 giveExpAllOnlineChr(submitData.getQuantity());
                 break;
             case 5: // item
-                giveItemAllOnlineChr(submitData.getId(), Short.parseShort(submitData.getQuantity().toString()));
+                giveItemAllOnlineChr(submitData.getId(), submitData.getQuantity().shortValue());
                 break;
             case 6: // equip
                 giveEquipAllOnlineChr(submitData);
@@ -118,7 +129,7 @@ public class GiveService {
                 giveExpChr(chr, submitData.getQuantity());
                 break;
             case 5: // item
-                giveItemChr(chr, submitData.getId(), Short.parseShort(submitData.getQuantity().toString()));
+                giveItemChr(chr, submitData.getId(), submitData.getQuantity().shortValue());
                 break;
             case 6: // equip
                 giveEquipChr(chr, submitData);
@@ -211,35 +222,18 @@ public class GiveService {
             throw new BizException(I18nUtil.getExceptionMessage("ONLY_SUPPORT_GIVE_ITEM"));
         }
 
-        boolean isPet = ItemConstants.isPet(itemId);
-
-        long expiration;
-        int petId;
-        if (isPet) {
-            long days = Math.max(1, quantity);
-            expiration = System.currentTimeMillis() + DAYS.toMillis(days);
-            petId = Pet.createPet(itemId);
-        } else {
-            expiration = 0;
-            petId = 0;
-        }
-
-        Server.getInstance().getWorlds().forEach(world -> world.getPlayerStorage().getAllCharacters().forEach(chr -> {
-            if (isPet) {
-                InventoryManipulator.addById(chr.getClient(), itemId, quantity, "WAdmin", petId, expiration);
-                chr.message(I18nUtil.getMessage("Give.Pet.All", quantity, itemName));
-            } else {
-                InventoryManipulator.addById(chr.getClient(), itemId, quantity, "WAdmin", -1, (short) 0, -1);
-                chr.message(I18nUtil.getMessage("Give.Item.All", quantity, itemName));
+        boolean complete = true;
+        for (var world : Server.getInstance().getWorlds()) {
+            for (var chr : world.getPlayerStorage().getAllCharacters()) {
+                if (InventoryManipulator.addById(chr.getClient(), itemId, quantity, "WAdmin", -1, (short) 0, -1)) {
+                    chr.message(I18nUtil.getMessage("Give.Item.All", quantity, itemName));
+                } else {
+                    complete = false;
+                }
             }
-        }));
-
-        if (isPet) {
-            log.info(I18nUtil.getLogMessage("Give.Pet.All.info1", quantity, itemId, itemName));
-        } else {
-            log.info(I18nUtil.getLogMessage("Give.Item.All.info1", quantity, itemId, itemName));
         }
-
+        if (!complete) throw new BizException(I18nUtil.getExceptionMessage("Give.item.unconfirmed"));
+        log.info(I18nUtil.getLogMessage("Give.Item.All.info1", quantity, itemId, itemName));
     }
 
     private void giveItemChr(Character chr, int itemId, short quantity) {
@@ -253,27 +247,27 @@ public class GiveService {
             throw new BizException(I18nUtil.getExceptionMessage("ONLY_SUPPORT_GIVE_ITEM"));
         }
 
-        boolean isPet = ItemConstants.isPet(itemId);
-
-        long expiration = 0;
-        int petId = 0;
-        if (isPet) {
-            long days = Math.max(1, quantity);
-            expiration = System.currentTimeMillis() + DAYS.toMillis(days);
-            petId = Pet.createPet(itemId);
-        }
-
-        if (isPet) {
-            InventoryManipulator.addById(chr.getClient(), itemId, quantity, "WAdmin", petId, expiration);
+        if (ItemConstants.isPet(itemId)) {
+            // 宠物数量入参代表有效天数。每只宠物独占一个 ID、一个背包格，库存数量恒为一。
+            var inventory = chr.getInventory(ItemConstants.getInventoryType(itemId));
+            inventory.lockInventory();
+            try {
+                if (inventory.getNextFreeSlot() < 1) throw new BizException(I18nUtil.getExceptionMessage("Give.item.unconfirmed"));
+                int petId = Pet.createPet(itemId);
+                long expiration = System.currentTimeMillis() + DAYS.toMillis(quantity);
+                if (petId <= 0 || !InventoryManipulator.addById(chr.getClient(), itemId, (short) 1, "WAdmin", petId, expiration)) {
+                    throw new BizException(I18nUtil.getExceptionMessage("Give.item.unconfirmed"));
+                }
+            } finally {
+                inventory.unlockInventory();
+            }
             chr.message(I18nUtil.getMessage("Give.Pet.Chr", quantity, itemName));
-        } else {
-            InventoryManipulator.addById(chr.getClient(), itemId, quantity, "WAdmin", -1, (short) 0, -1);
-            chr.message(I18nUtil.getMessage("Give.Item.Chr", quantity, itemName));
-        }
-
-        if (isPet) {
             log.info(I18nUtil.getLogMessage("Give.Pet.Chr.info1", chr.getId(), chr.getName(), quantity, itemId, itemName));
         } else {
+            if (!InventoryManipulator.addById(chr.getClient(), itemId, quantity, "WAdmin", -1, (short) 0, -1)) {
+                throw new BizException(I18nUtil.getExceptionMessage("Give.item.unconfirmed"));
+            }
+            chr.message(I18nUtil.getMessage("Give.Item.Chr", quantity, itemName));
             log.info(I18nUtil.getLogMessage("Give.Item.Chr.info1", chr.getId(), chr.getName(), quantity, itemId, itemName));
         }
     }

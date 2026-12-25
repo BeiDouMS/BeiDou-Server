@@ -136,6 +136,7 @@ public class InventoryManipulator {
                 }
             } else {
                 Item nItem = new Item(itemId, (short) 0, quantity, petid);
+                if (petid > 0 && nItem.getPetId() != petid) return false;
                 nItem.setFlag(flag);
                 nItem.setExpiration(expiration);
                 short newSlot = inv.addItem(nItem);
