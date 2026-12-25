@@ -21,6 +21,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 package org.gms.server;
 
+import org.gms.dao.JdbcStatements;
 import lombok.Getter;
 import net.jcip.annotations.GuardedBy;
 import org.gms.client.inventory.Equip;
@@ -404,7 +405,7 @@ public class CashShop {
 
     public void gift(int recipient, String from, String message, int sn, int ringid) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("INSERT INTO `gifts` VALUES (DEFAULT, ?, ?, ?, ?, ?)")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CashShop.class, "giftInsertGifts"))) {
             ps.setInt(1, recipient);
             ps.setString(2, from);
             ps.setString(3, message);
@@ -421,7 +422,7 @@ public class CashShop {
 
         try (Connection con = DatabaseConnection.getConnection()) {
 
-            try (PreparedStatement ps = con.prepareStatement("SELECT * FROM `gifts` WHERE `to` = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CashShop.class, "loadGiftsSelectGifts"))) {
                 ps.setInt(1, characterId);
 
                 try (ResultSet rs = ps.executeQuery()) {
@@ -458,7 +459,7 @@ public class CashShop {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement("DELETE FROM `gifts` WHERE `to` = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CashShop.class, "loadGiftsDeleteGifts"))) {
                 ps.setInt(1, characterId);
                 ps.executeUpdate();
             }
@@ -478,7 +479,7 @@ public class CashShop {
     }
 
     public void save(Connection con) throws SQLException {
-        try (PreparedStatement ps = con.prepareStatement("UPDATE `accounts` SET `nxCredit` = ?, `maplePoint` = ?, `nxPrepaid` = ? WHERE `id` = ?")) {
+        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CashShop.class, "saveUpdateAccounts"))) {
             ps.setInt(1, nxCredit);
             ps.setInt(2, maplePoint);
             ps.setInt(3, nxPrepaid);
@@ -495,12 +496,12 @@ public class CashShop {
 
         factory.saveItems(itemsWithType, accountId, con);
 
-        try (PreparedStatement ps = con.prepareStatement("DELETE FROM `wishlists` WHERE `charid` = ?")) {
+        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CashShop.class, "saveDeleteWishlists"))) {
             ps.setInt(1, characterId);
             ps.executeUpdate();
         }
 
-        try (PreparedStatement ps = con.prepareStatement("INSERT INTO `wishlists` VALUES (DEFAULT, ?, ?)")) {
+        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CashShop.class, "saveInsertWishlists"))) {
             ps.setInt(1, characterId);
 
             for (int sn : wishList) {

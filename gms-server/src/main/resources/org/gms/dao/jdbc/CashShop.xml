@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.CashShop">
+    <sql id="giftInsertGifts">INSERT INTO `gifts` VALUES (DEFAULT, ?, ?, ?, ?, ?)</sql>
+    <sql id="loadGiftsSelectGifts">SELECT * FROM `gifts` WHERE `to` = ?</sql>
+    <sql id="loadGiftsDeleteGifts">DELETE FROM `gifts` WHERE `to` = ?</sql>
+    <sql id="saveUpdateAccounts">UPDATE `accounts` SET `nxCredit` = ?, `maplePoint` = ?, `nxPrepaid` = ? WHERE `id` = ?</sql>
+    <sql id="saveDeleteWishlists">DELETE FROM `wishlists` WHERE `charid` = ?</sql>
+    <sql id="saveInsertWishlists">INSERT INTO `wishlists` VALUES (DEFAULT, ?, ?)</sql>
+</mapper>

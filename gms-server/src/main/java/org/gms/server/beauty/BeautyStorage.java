@@ -1,5 +1,6 @@
 package org.gms.server.beauty;
 
+import org.gms.dao.JdbcStatements;
 import lombok.extern.slf4j.Slf4j;
 import org.gms.util.DatabaseConnection;
 
@@ -18,7 +19,7 @@ public final class BeautyStorage {
         List<BeautyData> out = new ArrayList<>();
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(
-                     "SELECT * FROM beautystorage WHERE characterid = ? ORDER BY slottype, slot")) {
+                     JdbcStatements.sql(BeautyStorage.class, "loadAllSelectBeautystorage"))) {
             ps.setInt(1, characterId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) out.add(fromResultSet(rs));
@@ -32,11 +33,7 @@ public final class BeautyStorage {
     public static void save(BeautyData d) {
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(
-                     "INSERT INTO beautystorage (characterid, slot, slottype, gender, skin, hair, face, hat, top, bottom, shoes, weapon, cashweapon) "
-                             + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
-                             + "ON DUPLICATE KEY UPDATE gender=VALUES(gender), skin=VALUES(skin), hair=VALUES(hair), "
-                             + "face=VALUES(face), hat=VALUES(hat), top=VALUES(top), bottom=VALUES(bottom), "
-                             + "shoes=VALUES(shoes), weapon=VALUES(weapon), cashweapon=VALUES(cashweapon)")) {
+                     JdbcStatements.sql(BeautyStorage.class, "saveInsertBeautystorage"))) {
             ps.setInt(1, d.characterId()); ps.setInt(2, d.slot()); ps.setInt(3, d.type());
             ps.setInt(4, d.gender()); ps.setInt(5, d.skin()); ps.setInt(6, d.hair());
             ps.setInt(7, d.face()); ps.setInt(8, d.hat()); ps.setInt(9, d.top());
@@ -51,7 +48,7 @@ public final class BeautyStorage {
     public static void delete(int characterId, int slot, int type) {
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(
-                     "DELETE FROM beautystorage WHERE characterid=? AND slot=? AND slottype=?")) {
+                     JdbcStatements.sql(BeautyStorage.class, "deleteDeleteBeautystorage"))) {
             ps.setInt(1, characterId); ps.setInt(2, slot); ps.setInt(3, type);
             ps.executeUpdate();
         } catch (Exception e) {
@@ -61,7 +58,7 @@ public final class BeautyStorage {
 
     public static int getUnlockedSlots(int characterId) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT slots FROM beautyunlock WHERE characterid=?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BeautyStorage.class, "getUnlockedSlotsSelectBeautyunlock"))) {
             ps.setInt(1, characterId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) return rs.getInt("slots");
@@ -75,8 +72,7 @@ public final class BeautyStorage {
     public static void setUnlockedSlots(int characterId, int slots) {
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(
-                     "INSERT INTO beautyunlock (characterid, slots) VALUES (?,?) "
-                             + "ON DUPLICATE KEY UPDATE slots=VALUES(slots)")) {
+                     JdbcStatements.sql(BeautyStorage.class, "setUnlockedSlotsInsertBeautyunlock"))) {
             ps.setInt(1, characterId);
             // 容量取服务端配置（默认60/硬上限60），配置从大改小时自动夹到新上限，不越界。
             ps.setInt(2, Math.min(BeautyConfig.capacity(), Math.max(0, slots)));

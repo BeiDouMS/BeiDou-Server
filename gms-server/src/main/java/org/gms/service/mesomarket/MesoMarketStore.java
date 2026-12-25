@@ -1,5 +1,6 @@
 package org.gms.service.mesomarket;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.util.DatabaseConnection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,57 +51,46 @@ public final class MesoMarketStore {
     // ---------------------------------------------------------------- SQL 常量（与 282 字节码逐字对齐）
     /** 282 placeAndMatch INSERT（javap:262）。 */
     private static final String INSERT_ORDER =
-            "INSERT INTO tms282_meso_market (world_id,user_id,character_id,is_buy,price,count,escrow_meso,state) "
-                    + "VALUES (?,?,?,?,?,?,?,'OPEN')";
+            JdbcStatements.sql(MesoMarketStore.class, "insertOrder");
     /** 282 lock SELECT（javap:403）。 */
     private static final String SELECT_LOCK =
-            "SELECT * FROM tms282_meso_market WHERE id=? FOR UPDATE";
+            JdbcStatements.sql(MesoMarketStore.class, "selectLock");
     /** 282 match 撮合候选（BootstrapMethods #300，javap -v:2705）：买单价降、卖单价升，时间优先 id ASC。 */
     private static final String SELECT_MATCH_PREFIX =
-            "SELECT * FROM tms282_meso_market WHERE world_id=? AND state='OPEN' AND is_buy=? "
-                    + "AND user_id<>? AND ";
+            JdbcStatements.sql(MesoMarketStore.class, "selectMatchPrefix");
     /** 282 match 卖方结算（javap:608）：escrow 递减，pendingPoints/pendingMeso 累加，满额置 FILLED。 */
     private static final String UPDATE_SELLER =
-            "UPDATE tms282_meso_market SET trade_count=trade_count+?, pending_points=pending_points+?, "
-                    + "escrow_meso=escrow_meso-?, pending_meso=pending_meso+?, "
-                    + "state=IF(trade_count>=count,'FILLED',state) WHERE id=?";
+            JdbcStatements.sql(MesoMarketStore.class, "updateSeller");
     /** 282 match 买方结算（javap:653）：只累加 pendingMeso，满额置 FILLED。 */
     private static final String UPDATE_BUYER =
-            "UPDATE tms282_meso_market SET trade_count=trade_count+?, pending_meso=pending_meso+?, "
-                    + "state=IF(trade_count>=count,'FILLED',state) WHERE id=?";
+            JdbcStatements.sql(MesoMarketStore.class, "updateBuyer");
     /** 282 match 成交记录（javap:692）：gross_meso / tax_meso。 */
     private static final String INSERT_TRADE =
-            "INSERT INTO tms282_meso_market_trade (world_id,buy_order_id,sell_order_id,price,count,gross_meso,tax_meso) "
-                    + "VALUES (?,?,?,?,?,?,?)";
+            JdbcStatements.sql(MesoMarketStore.class, "insertTrade");
     /** 282 countCreatedToday（javap:87）。 */
     private static final String COUNT_TODAY =
-            "SELECT COUNT(*) FROM tms282_meso_market WHERE user_id=? AND created_at>=CURDATE()";
+            JdbcStatements.sql(MesoMarketStore.class, "countToday");
     /** 282 countOpen（javap:173）。 */
     private static final String COUNT_OPEN =
-            "SELECT COUNT(*) FROM tms282_meso_market WHERE user_id=? AND state='OPEN'";
+            JdbcStatements.sql(MesoMarketStore.class, "countOpen");
     /** 282 cancel（javap:816）。 */
     private static final String UPDATE_CANCEL =
-            "UPDATE tms282_meso_market SET pending_meso=pending_meso+escrow_meso, escrow_meso=0, "
-                    + "pending_points=pending_points+IF(is_buy=0,count-trade_count,0), state='CANCELLED' WHERE id=?";
+            JdbcStatements.sql(MesoMarketStore.class, "updateCancel");
     /** 282 claim 汇总（javap:904）。 */
     private static final String SELECT_PENDING =
-            "SELECT id,pending_meso,pending_points FROM tms282_meso_market "
-                    + "WHERE character_id=? AND (pending_meso>0 OR pending_points>0) FOR UPDATE";
+            JdbcStatements.sql(MesoMarketStore.class, "selectPending");
     /** 282 restorePending（javap:1146）。 */
     private static final String UPDATE_RESTORE =
-            "UPDATE tms282_meso_market SET pending_meso=pending_meso+?, "
-                    + "pending_points=pending_points+?, received_count=GREATEST(0,received_count-?) WHERE id=?";
+            JdbcStatements.sql(MesoMarketStore.class, "updateRestore");
     /** 282 book（BootstrapMethods #306，javap -v:2712）：{@code ORDER BY price <DIR>} 由参数拼入。 */
     private static final String SELECT_BOOK_PREFIX =
-            "SELECT price, SUM(count-trade_count), COUNT(*) FROM tms282_meso_market "
-                    + "WHERE world_id=? AND state='OPEN' AND is_buy=? GROUP BY price ORDER BY price ";
+            JdbcStatements.sql(MesoMarketStore.class, "selectBookPrefix");
     /** 282 ordersOf（javap:1343）。 */
     private static final String SELECT_ORDERS =
-            "SELECT * FROM tms282_meso_market WHERE character_id=? "
-                    + "AND (state='OPEN' OR pending_meso>0 OR pending_points>0) ORDER BY id DESC LIMIT 50";
+            JdbcStatements.sql(MesoMarketStore.class, "selectOrders");
     /** 282 lastTradePrice（javap:1430）。 */
     private static final String SELECT_LAST_PRICE =
-            "SELECT price FROM tms282_meso_market_trade WHERE world_id=? ORDER BY id DESC LIMIT 1";
+            JdbcStatements.sql(MesoMarketStore.class, "selectLastPrice");
 
     private MesoMarketStore() {
     }
@@ -304,8 +294,8 @@ public final class MesoMarketStore {
         while (taker != null && taker.open() && taker.remaining() > 0) {
             // 282 javap:484-489：买单找最低卖价，卖单找最高买价，同价按 id 升序（时间优先）。
             String sql = SELECT_MATCH_PREFIX
-                    + (taker.buy() ? "price<=? ORDER BY price ASC, id ASC" : "price>=? ORDER BY price DESC, id ASC")
-                    + " LIMIT 1 FOR UPDATE";
+                    + (taker.buy() ? JdbcStatements.sql(MesoMarketStore.class, "matchPriceOrderByPriceAscIdAsc") : JdbcStatements.sql(MesoMarketStore.class, "matchPriceOrderByPriceDescIdAsc"))
+                    + JdbcStatements.sql(MesoMarketStore.class, "matchLimit1ForUpdate");
             MesoMarketOrder maker;
             try (PreparedStatement ps = con.prepareStatement(sql)) {
                 ps.setInt(1, taker.worldId());
@@ -453,11 +443,10 @@ public final class MesoMarketStore {
 
             // 282 javap:1028-1040：拼出的 UPDATE ... SET <meso部分><points部分> updated_at=CURRENT_TIMESTAMP(3)
             //   WHERE character_id=? AND (pending_meso>0 OR pending_points>0)
-            String set = (mesoOk ? "pending_meso=0, " : "")
-                    + (pointsOk ? "received_count=received_count+pending_points, pending_points=0, " : "");
+            String set = (mesoOk ? JdbcStatements.sql(MesoMarketStore.class, "claimPendingMeso0") : "")
+                    + (pointsOk ? JdbcStatements.sql(MesoMarketStore.class, "claimReceivedCountReceivedCountPendingPointsPendi") : "");
             try (PreparedStatement ps = con.prepareStatement(
-                    "UPDATE tms282_meso_market SET " + set + " updated_at=CURRENT_TIMESTAMP(3) "
-                            + "WHERE character_id=? AND (pending_meso>0 OR pending_points>0)")) {
+                    JdbcStatements.sql(MesoMarketStore.class, "claimUpdateTms282MesoMarket") + set + JdbcStatements.sql(MesoMarketStore.class, "claimUpdatedAtCurrentTimestamp3WhereCharacterId"))) {
                 ps.setInt(1, characterId);
                 if (ps.executeUpdate() < 1) { // 本端追加：并发下已被他人领取则回滚
                     con.rollback();
@@ -500,7 +489,7 @@ public final class MesoMarketStore {
     /** 282 book（javap:1217-1332）：按价格聚合挂单量/笔数。buy=true 价格降序（买单在前）。 */
     public static List<PriceLevel> book(int worldId, boolean buy, int depth) throws SQLException {
         List<PriceLevel> levels = new ArrayList<>();
-        String sql = SELECT_BOOK_PREFIX + (buy ? "DESC" : "ASC") + " LIMIT ?"; // BootstrapMethods #306
+        String sql = SELECT_BOOK_PREFIX + (buy ? JdbcStatements.sql(MesoMarketStore.class, "bookDesc") : JdbcStatements.sql(MesoMarketStore.class, "bookAsc")) + JdbcStatements.sql(MesoMarketStore.class, "bookLimit"); // BootstrapMethods #306
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setInt(1, worldId);

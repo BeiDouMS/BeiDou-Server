@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.MesoMarketStore">
+    <sql id="insertOrder">INSERT INTO tms282_meso_market (world_id,user_id,character_id,is_buy,price,count,escrow_meso,state) VALUES (?,?,?,?,?,?,?,'OPEN')</sql>
+    <sql id="selectLock">SELECT * FROM tms282_meso_market WHERE id=? FOR UPDATE</sql>
+    <sql id="selectMatchPrefix">SELECT * FROM tms282_meso_market WHERE world_id=? AND state='OPEN' AND is_buy=? AND user_id&lt;&gt;? AND </sql>
+    <sql id="updateSeller">UPDATE tms282_meso_market SET trade_count=trade_count+?, pending_points=pending_points+?, escrow_meso=escrow_meso-?, pending_meso=pending_meso+?, state=IF(trade_count&gt;=count,'FILLED',state) WHERE id=?</sql>
+    <sql id="updateBuyer">UPDATE tms282_meso_market SET trade_count=trade_count+?, pending_meso=pending_meso+?, state=IF(trade_count&gt;=count,'FILLED',state) WHERE id=?</sql>
+    <sql id="insertTrade">INSERT INTO tms282_meso_market_trade (world_id,buy_order_id,sell_order_id,price,count,gross_meso,tax_meso) VALUES (?,?,?,?,?,?,?)</sql>
+    <sql id="countToday">SELECT COUNT(*) FROM tms282_meso_market WHERE user_id=? AND created_at&gt;=CURDATE()</sql>
+    <sql id="countOpen">SELECT COUNT(*) FROM tms282_meso_market WHERE user_id=? AND state='OPEN'</sql>
+    <sql id="updateCancel">UPDATE tms282_meso_market SET pending_meso=pending_meso+escrow_meso, escrow_meso=0, pending_points=pending_points+IF(is_buy=0,count-trade_count,0), state='CANCELLED' WHERE id=?</sql>
+    <sql id="selectPending">SELECT id,pending_meso,pending_points FROM tms282_meso_market WHERE character_id=? AND (pending_meso&gt;0 OR pending_points&gt;0) FOR UPDATE</sql>
+    <sql id="updateRestore">UPDATE tms282_meso_market SET pending_meso=pending_meso+?, pending_points=pending_points+?, received_count=GREATEST(0,received_count-?) WHERE id=?</sql>
+    <sql id="selectBookPrefix">SELECT price, SUM(count-trade_count), COUNT(*) FROM tms282_meso_market WHERE world_id=? AND state='OPEN' AND is_buy=? GROUP BY price ORDER BY price </sql>
+    <sql id="selectOrders">SELECT * FROM tms282_meso_market WHERE character_id=? AND (state='OPEN' OR pending_meso&gt;0 OR pending_points&gt;0) ORDER BY id DESC LIMIT 50</sql>
+    <sql id="selectLastPrice">SELECT price FROM tms282_meso_market_trade WHERE world_id=? ORDER BY id DESC LIMIT 1</sql>
+    <sql id="matchPriceOrderByPriceAscIdAsc">price&lt;=? ORDER BY price ASC, id ASC</sql>
+    <sql id="matchPriceOrderByPriceDescIdAsc">price&gt;=? ORDER BY price DESC, id ASC</sql>
+    <sql id="matchLimit1ForUpdate"> LIMIT 1 FOR UPDATE</sql>
+    <sql id="claimPendingMeso0">pending_meso=0, </sql>
+    <sql id="claimReceivedCountReceivedCountPendingPointsPendi">received_count=received_count+pending_points, pending_points=0, </sql>
+    <sql id="claimUpdateTms282MesoMarket">UPDATE tms282_meso_market SET </sql>
+    <sql id="claimUpdatedAtCurrentTimestamp3WhereCharacterId"> updated_at=CURRENT_TIMESTAMP(3) WHERE character_id=? AND (pending_meso&gt;0 OR pending_points&gt;0)</sql>
+    <sql id="bookDesc">DESC</sql>
+    <sql id="bookAsc">ASC</sql>
+    <sql id="bookLimit"> LIMIT ?</sql>
+</mapper>

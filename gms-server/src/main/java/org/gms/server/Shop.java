@@ -21,6 +21,7 @@
 */
 package org.gms.server;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.inventory.Inventory;
@@ -367,9 +368,9 @@ public class Shop {
         try (Connection con = DatabaseConnection.getConnection()) {
             final String query;
             if (isShopId) {
-                query = "SELECT * FROM shops WHERE shopid = ?";
+                query = JdbcStatements.sql(Shop.class, "createFromDBSelectShops");
             } else {
-                query = "SELECT * FROM shops WHERE npcid = ?";
+                query = JdbcStatements.sql(Shop.class, "createFromDBSelectShops2");
             }
 
             try (PreparedStatement ps = con.prepareStatement(query)) {
@@ -385,7 +386,7 @@ public class Shop {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement("SELECT itemid, price, pitch FROM shopitems WHERE shopid = ? ORDER BY position DESC")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Shop.class, "createFromDBSelectShopitems"))) {
                 ps.setInt(1, shopId);
 
                 try (ResultSet rs = ps.executeQuery()) {

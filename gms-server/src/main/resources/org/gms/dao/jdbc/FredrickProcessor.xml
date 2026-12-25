@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.FredrickProcessor">
+    <sql id="netMesoSelectFredstorage">SELECT `timestamp` FROM fredstorage WHERE cid = ?</sql>
+    <sql id="netMesoForUpdate"> FOR UPDATE</sql>
+    <sql id="removeFredrickLogDeleteFredstorage">DELETE FROM `fredstorage` WHERE `cid` = ?</sql>
+    <sql id="insertFredrickLogInsertFredstorage">INSERT INTO `fredstorage` (`cid`, `daynotes`, `timestamp`) VALUES (?, 0, ?)</sql>
+    <sql id="removeFredrickRemindersDeleteNotes">DELETE FROM `notes` WHERE `from` LIKE ? AND `to` LIKE ?</sql>
+    <sql id="runFredrickScheduleSelectFredstorage">SELECT * FROM fredstorage f LEFT JOIN (SELECT id, name, world, lastLogoutTime FROM characters) AS c ON c.id = f.cid</sql>
+    <sql id="runFredrickScheduleDeleteInventoryitems">DELETE FROM `inventoryitems` WHERE `type` = ? AND `characterid` = ?</sql>
+    <sql id="runFredrickScheduleUpdateCharacters">UPDATE `characters` SET `MerchantMesos` = 0 WHERE `id` = ?</sql>
+    <sql id="runFredrickScheduleUpdateFredstorage">UPDATE `fredstorage` SET `daynotes` = ? WHERE `cid` = ?</sql>
+    <sql id="manifestSelectInventoryitems">SELECT i.inventoryitemid, m.bundles, i.quantity, i.inventorytype, i.petid FROM inventoryitems i LEFT JOIN inventorymerchant m ON m.inventoryitemid=i.inventoryitemid WHERE i.type=? AND i.characterid=? ORDER BY i.inventoryitemid</sql>
+    <sql id="writeSelectCharacters">SELECT MerchantMesos, HasMerchant FROM characters WHERE id=? FOR UPDATE</sql>
+    <sql id="writeDeleteInventoryitems">DELETE FROM inventoryitems WHERE type=? AND characterid=?</sql>
+    <sql id="writeUpdateCharacters">UPDATE characters SET meso=?, MerchantMesos=0 WHERE id=?</sql>
+</mapper>

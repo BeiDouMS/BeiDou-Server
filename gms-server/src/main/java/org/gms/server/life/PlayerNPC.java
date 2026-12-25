@@ -21,6 +21,7 @@
 */
 package org.gms.server.life;
 
+import org.gms.dao.JdbcStatements;
 import lombok.Getter;
 import org.gms.client.Character;
 import org.gms.client.Client;
@@ -214,7 +215,7 @@ public class PlayerNPC extends AbstractMapObject {
         FH = map.getFootholds().findBelow(newPos).getId();
 
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("UPDATE playernpcs SET x = ?, cy = ?, fh = ?, rx0 = ?, rx1 = ? WHERE id = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "updatePlayerNPCPositionUpdatePlayernpcs"))) {
             ps.setInt(1, newPos.x);
             ps.setInt(2, CY);
             ps.setInt(3, FH);
@@ -235,7 +236,7 @@ public class PlayerNPC extends AbstractMapObject {
 
             List<Integer> availables = new ArrayList<>(20);
             try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement("SELECT scriptid FROM playernpcs WHERE scriptid >= ? AND scriptid < ? ORDER BY scriptid")) {
+                 PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "fetchAvailableScriptIdsFromDbSelectPlayernpcs"))) {
                 ps.setInt(1, branchSid);
                 ps.setInt(2, nextBranchSid);
 
@@ -358,7 +359,7 @@ public class PlayerNPC extends AbstractMapObject {
         mapids.add(chr.getWorld());
 
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT id, map FROM playernpcs WHERE name LIKE ?" + (map != null ? " AND map = ?" : ""))) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "removePlayerNPCInternalSelectPlayernpcs") + (map != null ? JdbcStatements.sql(PlayerNPC.class, "removePlayerNPCInternalAndMap") : ""))) {
             ps.setString(1, chr.getName());
             if (map != null) {
                 ps.setInt(2, map.getId());
@@ -369,12 +370,12 @@ public class PlayerNPC extends AbstractMapObject {
                     updateMapids.add(rs.getInt("map"));
                     int npcId = rs.getInt("id");
 
-                    try (PreparedStatement ps2 = con.prepareStatement("DELETE FROM playernpcs WHERE id = ?")) {
+                    try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "removePlayerNPCInternalDeletePlayernpcs"))) {
                         ps2.setInt(1, npcId);
                         ps2.executeUpdate();
                     }
 
-                    try (PreparedStatement ps2 = con.prepareStatement("DELETE FROM playernpcs_equip WHERE npcid = ?")) {
+                    try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "removePlayerNPCInternalDeletePlayernpcsEquip"))) {
                         ps2.setInt(1, npcId);
                         ps2.executeUpdate();
                     }
@@ -476,7 +477,7 @@ public class PlayerNPC extends AbstractMapObject {
 
     public static void removeAllPlayerNPC() {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT DISTINCT world, map FROM playernpcs");
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "removeAllPlayerNPCSelectPlayernpcs"));
              ResultSet rs = ps.executeQuery()) {
             int wsize = Server.getInstance().getWorldsSize();
             while (rs.next()) {
@@ -497,15 +498,15 @@ public class PlayerNPC extends AbstractMapObject {
                 }
             }
 
-            try (PreparedStatement ps2 = con.prepareStatement("DELETE FROM playernpcs")) {
+            try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "removeAllPlayerNPCDeletePlayernpcs"))) {
                 ps2.executeUpdate();
             }
 
-            try (PreparedStatement ps2 = con.prepareStatement("DELETE FROM playernpcs_equip")) {
+            try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "removeAllPlayerNPCDeletePlayernpcsEquip"))) {
                 ps2.executeUpdate();
             }
 
-            try (PreparedStatement ps2 = con.prepareStatement("DELETE FROM playernpcs_field")) {
+            try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "removeAllPlayerNPCDeletePlayernpcsField"))) {
                 ps2.executeUpdate();
             }
 

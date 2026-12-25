@@ -21,6 +21,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 package org.gms.server.maps;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.inventory.Inventory;
@@ -341,7 +342,7 @@ public class HiredMerchant extends AbstractMapObject {
                     } else {
                         try (Connection con = DatabaseConnection.getConnection()) {
                             long merchantMesos = 0;
-                            try (PreparedStatement ps = con.prepareStatement("SELECT MerchantMesos FROM characters WHERE id = ?")) {
+                            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(HiredMerchant.class, "buySelectCharacters"))) {
                                 ps.setInt(1, ownerId);
                                 try (ResultSet rs = ps.executeQuery()) {
                                     if (rs.next()) {
@@ -351,7 +352,7 @@ public class HiredMerchant extends AbstractMapObject {
                             }
                             merchantMesos += price;
 
-                            try (PreparedStatement ps = con.prepareStatement("UPDATE characters SET MerchantMesos = ? WHERE id = ?", PreparedStatement.RETURN_GENERATED_KEYS)) {
+                            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(HiredMerchant.class, "buyUpdateCharacters"), PreparedStatement.RETURN_GENERATED_KEYS)) {
                                 ps.setLong(1, merchantMesos);
                                 ps.setInt(2, ownerId);
                                 ps.executeUpdate();
@@ -450,7 +451,7 @@ public class HiredMerchant extends AbstractMapObject {
             player.setHasMerchant(false);
         } else {
             try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement("UPDATE characters SET HasMerchant = 0 WHERE id = ?", PreparedStatement.RETURN_GENERATED_KEYS)) {
+                 PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(HiredMerchant.class, "forceCloseUpdateCharacters"), PreparedStatement.RETURN_GENERATED_KEYS)) {
                 ps.setInt(1, ownerId);
                 ps.executeUpdate();
             } catch (SQLException ex) {
@@ -511,7 +512,7 @@ public class HiredMerchant extends AbstractMapObject {
                 player.setHasMerchant(false);
             } else {
                 try (Connection con = DatabaseConnection.getConnection();
-                     PreparedStatement ps = con.prepareStatement("UPDATE characters SET HasMerchant = 0 WHERE id = ?", PreparedStatement.RETURN_GENERATED_KEYS)) {
+                     PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(HiredMerchant.class, "forceCloseUpdateCharacters"), PreparedStatement.RETURN_GENERATED_KEYS)) {
                     ps.setInt(1, ownerId);
                     ps.executeUpdate();
                 }

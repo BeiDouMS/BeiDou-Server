@@ -21,6 +21,7 @@
  */
 package org.gms.server;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.Job;
@@ -1696,7 +1697,7 @@ public class ItemInformationProvider {
 
     private void loadCardIdData() {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT cardid, mobid FROM monstercarddata");
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ItemInformationProvider.class, "loadCardIdDataSelectMonstercarddata"));
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
                 monsterBookID.put(rs.getInt(1), rs.getInt(2));
@@ -2299,7 +2300,7 @@ public class ItemInformationProvider {
             }
 
             try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement("SELECT stat, value FROM makerreagentdata WHERE itemid = ?")) {
+                 PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ItemInformationProvider.class, "getMakerReagentStatUpgradeSelectMakerreagentdata"))) {
                 ps.setInt(1, itemId);
 
                 try (ResultSet rs = ps.executeQuery()) {
@@ -2330,7 +2331,7 @@ public class ItemInformationProvider {
             itemid = -1;
 
             try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement("SELECT dropperid FROM drop_data WHERE itemid = ? ORDER BY dropperid;")) {
+                 PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ItemInformationProvider.class, "getMakerCrystalFromLeftoverSelectDropData"))) {
                 ps.setInt(1, leftoverId);
 
                 try (ResultSet rs = ps.executeQuery()) {
@@ -2361,7 +2362,7 @@ public class ItemInformationProvider {
                 int reqMakerLevel = -1;
                 int cost = -1;
                 int toGive = -1;
-                try (PreparedStatement ps = con.prepareStatement("SELECT req_level, req_maker_level, req_meso, quantity FROM makercreatedata WHERE itemid = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ItemInformationProvider.class, "getMakerItemEntrySelectMakercreatedata"))) {
                     ps.setInt(1, toCreate);
                     try (ResultSet rs = ps.executeQuery()) {
                         if (rs.next()) {
@@ -2376,7 +2377,7 @@ public class ItemInformationProvider {
                 makerEntry = new MakerItemCreateEntry(cost, reqLevel, reqMakerLevel);
                 makerEntry.addGainItem(toCreate, toGive);
 
-                try (PreparedStatement ps = con.prepareStatement("SELECT req_item, count FROM makerrecipedata WHERE itemid = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ItemInformationProvider.class, "getMakerItemEntrySelectMakerrecipedata"))) {
                     ps.setInt(1, toCreate);
 
                     try (ResultSet rs = ps.executeQuery()) {
@@ -2419,7 +2420,7 @@ public class ItemInformationProvider {
         List<Pair<Integer, Integer>> items = new LinkedList<>();
 
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT req_item, count FROM makerrecipedata WHERE itemid = ? AND req_item >= 4260000 AND req_item < 4270000")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ItemInformationProvider.class, "getMakerDisassembledItemsSelectMakerrecipedata"))) {
             ps.setInt(1, itemId);
 
             try (ResultSet rs = ps.executeQuery()) {
@@ -2437,7 +2438,7 @@ public class ItemInformationProvider {
     public int getMakerDisassembledFee(Integer itemId) {
         int fee = -1;
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT req_meso FROM makercreatedata WHERE itemid = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ItemInformationProvider.class, "getMakerDisassembledFeeSelectMakercreatedata"))) {
             ps.setInt(1, itemId);
 
             try (ResultSet rs = ps.executeQuery()) {
@@ -2477,7 +2478,7 @@ public class ItemInformationProvider {
     public Set<String> getWhoDrops(Integer itemId) {
         Set<String> list = new HashSet<>();
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT dropperid FROM drop_data WHERE itemid = ? LIMIT 50")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ItemInformationProvider.class, "getWhoDropsSelectDropData"))) {
             ps.setInt(1, itemId);
 
             try (ResultSet rs = ps.executeQuery()) {

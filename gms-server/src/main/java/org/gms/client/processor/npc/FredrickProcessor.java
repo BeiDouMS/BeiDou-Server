@@ -23,6 +23,7 @@
 */
 package org.gms.client.processor.npc;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.Stat;
@@ -77,7 +78,7 @@ public class FredrickProcessor {
     }
 
     public static long netMeso(Connection con, int cid, long amount, boolean lock) throws SQLException {
-        String sql = "SELECT `timestamp` FROM fredstorage WHERE cid = ?" + (lock ? " FOR UPDATE" : "");
+        String sql = JdbcStatements.sql(FredrickProcessor.class, "netMesoSelectFredstorage") + (lock ? JdbcStatements.sql(FredrickProcessor.class, "netMesoForUpdate") : "");
         try (PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setInt(1, cid);
             try (ResultSet rs = ps.executeQuery()) {
@@ -114,7 +115,7 @@ public class FredrickProcessor {
     }
 
     private static void removeFredrickLog(Connection con, int cid) throws SQLException {
-        try (PreparedStatement ps = con.prepareStatement("DELETE FROM `fredstorage` WHERE `cid` = ?")) {
+        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FredrickProcessor.class, "removeFredrickLogDeleteFredstorage"))) {
             ps.setInt(1, cid);
             ps.executeUpdate();
         }
@@ -124,7 +125,7 @@ public class FredrickProcessor {
         try (Connection con = DatabaseConnection.getConnection()) {
 
             removeFredrickLog(con, cid);
-            try (PreparedStatement ps = con.prepareStatement("INSERT INTO `fredstorage` (`cid`, `daynotes`, `timestamp`) VALUES (?, 0, ?)")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FredrickProcessor.class, "insertFredrickLogInsertFredstorage"))) {
                 ps.setInt(1, cid);
                 ps.setTimestamp(2, new Timestamp(System.currentTimeMillis()));
                 ps.executeUpdate();
@@ -144,7 +145,7 @@ public class FredrickProcessor {
         }
 
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("DELETE FROM `notes` WHERE `from` LIKE ? AND `to` LIKE ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FredrickProcessor.class, "removeFredrickRemindersDeleteNotes"))) {
             ps.setString(1, "FREDRICK");
 
             for (String cname : expiredCnames) {
@@ -160,7 +161,7 @@ public class FredrickProcessor {
         try (Connection con = DatabaseConnection.getConnection()) {
             List<Pair<Integer, Integer>> expiredCids = new LinkedList<>();
             List<Pair<Pair<Integer, String>, Integer>> notifCids = new LinkedList<>();
-            try (PreparedStatement ps = con.prepareStatement("SELECT * FROM fredstorage f LEFT JOIN (SELECT id, name, world, lastLogoutTime FROM characters) AS c ON c.id = f.cid");
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FredrickProcessor.class, "runFredrickScheduleSelectFredstorage"));
                  ResultSet rs = ps.executeQuery()) {
                 long curTime = System.currentTimeMillis();
 
@@ -196,7 +197,7 @@ public class FredrickProcessor {
             }
 
             if (!expiredCids.isEmpty()) {
-                try (PreparedStatement ps = con.prepareStatement("DELETE FROM `inventoryitems` WHERE `type` = ? AND `characterid` = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FredrickProcessor.class, "runFredrickScheduleDeleteInventoryitems"))) {
                     ps.setInt(1, ItemFactory.MERCHANT.getValue());
 
                     for (Pair<Integer, Integer> cid : expiredCids) {
@@ -207,7 +208,7 @@ public class FredrickProcessor {
                     ps.executeBatch();
                 }
 
-                try (PreparedStatement ps = con.prepareStatement("UPDATE `characters` SET `MerchantMesos` = 0 WHERE `id` = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FredrickProcessor.class, "runFredrickScheduleUpdateCharacters"))) {
                     for (Pair<Integer, Integer> cid : expiredCids) {
                         ps.setInt(1, cid.getLeft());
                         ps.addBatch();
@@ -226,7 +227,7 @@ public class FredrickProcessor {
 
                 removeFredrickReminders(expiredCids);
 
-                try (PreparedStatement ps = con.prepareStatement("DELETE FROM `fredstorage` WHERE `cid` = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FredrickProcessor.class, "removeFredrickLogDeleteFredstorage"))) {
                     for (Pair<Integer, Integer> cid : expiredCids) {
                         ps.setInt(1, cid.getLeft());
                         ps.addBatch();
@@ -237,7 +238,7 @@ public class FredrickProcessor {
             }
 
             if (!notifCids.isEmpty()) {
-                try (PreparedStatement ps = con.prepareStatement("UPDATE `fredstorage` SET `daynotes` = ? WHERE `cid` = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FredrickProcessor.class, "runFredrickScheduleUpdateFredstorage"))) {
                     for (Pair<Pair<Integer, String>, Integer> cid : notifCids) {
                         ps.setInt(1, cid.getRight());
                         ps.setInt(2, cid.getLeft().getLeft());
@@ -260,9 +261,7 @@ public class FredrickProcessor {
     }
 
     static List<Row> manifest(Connection con, int cid, boolean lock) throws SQLException {
-        String sql = "SELECT i.inventoryitemid, m.bundles, i.quantity, i.inventorytype, i.petid FROM inventoryitems i "
-                + "LEFT JOIN inventorymerchant m ON m.inventoryitemid=i.inventoryitemid "
-                + "WHERE i.type=? AND i.characterid=? ORDER BY i.inventoryitemid" + (lock ? " FOR UPDATE" : "");
+        String sql = JdbcStatements.sql(FredrickProcessor.class, "manifestSelectInventoryitems") + (lock ? JdbcStatements.sql(FredrickProcessor.class, "netMesoForUpdate") : "");
         try (PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setInt(1, ItemFactory.MERCHANT.getValue());
             ps.setInt(2, cid);
@@ -318,7 +317,7 @@ public class FredrickProcessor {
         public void write(Connection con, Character chr) throws SQLException {
             if (!matches(chr) || !transfer.valid() || !rows.equals(manifest(con, cid, true))) throw new SQLException();
             try (PreparedStatement ps = con.prepareStatement(
-                    "SELECT MerchantMesos, HasMerchant FROM characters WHERE id=? FOR UPDATE")) {
+                    JdbcStatements.sql(FredrickProcessor.class, "writeSelectCharacters"))) {
                 ps.setInt(1, cid);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next() || rs.getLong(1) != gross || rs.getBoolean(2)) throw new SQLException();
@@ -326,13 +325,13 @@ public class FredrickProcessor {
             }
             if (netMeso(con, cid, gross, true) != net) throw new SQLException();
             try (PreparedStatement ps = con.prepareStatement(
-                    "DELETE FROM inventoryitems WHERE type=? AND characterid=?")) {
+                    JdbcStatements.sql(FredrickProcessor.class, "writeDeleteInventoryitems"))) {
                 ps.setInt(1, ItemFactory.MERCHANT.getValue());
                 ps.setInt(2, cid);
                 if (ps.executeUpdate() != rows.size()) throw new SQLException();
             }
             try (PreparedStatement ps = con.prepareStatement(
-                    "UPDATE characters SET meso=?, MerchantMesos=0 WHERE id=?")) {
+                    JdbcStatements.sql(FredrickProcessor.class, "writeUpdateCharacters"))) {
                 ps.setLong(1, Math.addExact(wallet, net));
                 ps.setInt(2, cid);
                 ps.executeUpdate();

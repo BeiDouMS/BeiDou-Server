@@ -1,5 +1,6 @@
 package org.gms.server;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.util.DatabaseConnection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,7 +40,7 @@ public final class StorageBagSlotDAO {
      * @return 库内 slotLimit（>0）；无行 / 表缺失 / 异常时返回 {@link #DEFAULT_SLOT_LIMIT}
      */
     public static int loadSlotLimit(int characterId, int kind) {
-        final String sql = "SELECT `slotLimit` FROM `storage_bag_slot` WHERE `characterid` = ? AND `kind` = ?";
+        final String sql = JdbcStatements.sql(StorageBagSlotDAO.class, "loadSlotLimitSelectStorageBagSlot");
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setInt(1, characterId);
@@ -64,8 +65,7 @@ public final class StorageBagSlotDAO {
      * @return 写库成功 true；表缺失 / 异常时 WARN 并返回 false（调用方据此决定回滚点券）
      */
     public static boolean saveSlotLimit(int characterId, int kind, int slotLimit) {
-        final String sql = "INSERT INTO `storage_bag_slot` (`characterid`, `kind`, `slotLimit`) VALUES (?, ?, ?) "
-                + "ON DUPLICATE KEY UPDATE `slotLimit` = VALUES(`slotLimit`)";
+        final String sql = JdbcStatements.sql(StorageBagSlotDAO.class, "saveSlotLimitInsertStorageBagSlot");
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setInt(1, characterId);

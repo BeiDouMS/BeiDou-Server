@@ -1,5 +1,6 @@
 package org.gms.service;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.inventory.Equip;
 import org.gms.client.inventory.InventoryType;
@@ -201,17 +202,7 @@ public final class AuctionService {
     // ========================================================================
 
     private static final String SELECT_COLUMNS =
-            "SELECT a.inventoryitemid, a.type, a.characterid, a.accountid, a.itemid, a.inventorytype, "
-          + "a.position, a.quantity, a.owner, a.gmlog, a.petid, a.flag AS itemflag, a.expiration, "
-          + "a.giftfrom, a.uniqueid, a.equiponlyid, a.espos, a.extended, a.bid, a.meso, "
-          + "a.expiredate, a.bargain, a.ownername, a.buyer, a.buyeraccid, a.buyername, "
-          + "a.buytime, a.sellreceivetime, a.buyreceivetime, a.starttime, a.status, "
-          + "e.upgradeslots, e.level AS elevel, e.str, e.dex, e.`int` AS einte, e.luk, e.hp, e.mp, "
-          + "e.watk, e.matk, e.wdef, e.mdef, e.acc, e.avoid, e.hands, e.speed, e.jump, "
-          + "e.vicious, e.itemexp, e.itemlevel, e.flag AS eflag, e.potential1, e.potential2, e.potential3, "
-          + "e.bonuspotential1, e.bonuspotential2, e.bonuspotential3, e.potstate, e.addstate, "
-          + "e.ringid, e.spark, e.soul, e.starforce, e.anvilitemid "
-          + "FROM auctionitems a LEFT JOIN auctionequipment e ON a.inventoryitemid = e.inventoryitemid ";
+            JdbcStatements.sql(AuctionService.class, "selectColumns");
 
     private static AuctionItem readItem(ResultSet rs) throws SQLException {
         AuctionItem a = new AuctionItem();
@@ -312,38 +303,36 @@ public final class AuctionService {
     /** 在售列表（197 WorldAuction.getItems()：status=0 且数量>0 且未过期）。 */
     public static List<AuctionItem> loadSelling() {
         refreshExpired();
-        return query("WHERE a.status = ? AND a.quantity > 0 AND a.buyer = 0 ORDER BY a.inventoryitemid DESC",
+        return query(JdbcStatements.sql(AuctionService.class, "loadSellingWhereAStatus"),
                 STATUS_SELLING);
     }
 
     /** 行情列表（197 getQuotesItems()：已成交的历史）。 */
     public static List<AuctionItem> loadQuotes() {
-        return query("WHERE a.buyer > 0 AND a.status IN (2,17,18,27,28) ORDER BY a.buytime DESC");
+        return query(JdbcStatements.sql(AuctionService.class, "loadQuotesWhereABuyer"));
     }
 
     /** 我的出售窗口（197 getSellItems()）。 */
     public static List<AuctionItem> loadSellingByAccount(int accId) {
-        return query("WHERE a.buyer = 0 AND a.status = ? AND a.accountid = ? ORDER BY a.inventoryitemid DESC",
+        return query(JdbcStatements.sql(AuctionService.class, "loadSellingByAccountWhereABuyer"),
                 STATUS_SELLING, accId);
     }
 
     /** 完成窗口（197 getCompleteItems()）。 */
     public static List<AuctionItem> loadComplete(int accId) {
-        return query("WHERE ((a.accountid = ? AND a.status IN (2,4,9,17,18,27,28)) "
-                   + "OR (a.buyeraccid = ? AND a.buyer > 0 AND a.status IN (2,17,18,27,28))) "
-                   + "ORDER BY a.buytime DESC", accId, accId);
+        return query(JdbcStatements.sql(AuctionService.class, "loadCompleteWhereAAccountid"), accId, accId);
     }
 
     /** 按 invId 查单条（197 findByIid()）。 */
     public static AuctionItem findByInventoryId(long invId) {
-        List<AuctionItem> list = query("WHERE a.inventoryitemid = ?", invId);
+        List<AuctionItem> list = query(JdbcStatements.sql(AuctionService.class, "findByInventoryIdWhereAInventoryitemid"), invId);
         return list.isEmpty() ? null : list.get(0);
     }
 
     /** 卖家当前占用栏位数（197 getAuctionSolt()）。 */
     public static int countSellerSlots(int accId) {
-        return query("WHERE a.accountid = ? AND a.status IN (0,2,4,17)", accId).size()
-             + query("WHERE a.buyeraccid = ? AND a.buyer > 0 AND a.status IN (2,18)", accId).size();
+        return query(JdbcStatements.sql(AuctionService.class, "countSellerSlotsWhereAAccountid"), accId).size()
+             + query(JdbcStatements.sql(AuctionService.class, "countSellerSlotsWhereABuyeraccid"), accId).size();
     }
 
     /** 把已过期在售条目批量转为「下架待领回」，对齐 197 getItems() 内的惰性过期。 */
@@ -351,8 +340,7 @@ public final class AuctionService {
         long now = System.currentTimeMillis();
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(
-                     "UPDATE auctionitems SET status = ?, buytime = ?, sellreceivetime = ?, buyreceivetime = ? "
-                   + "WHERE status = ? AND quantity > 0 AND expiredate > 0 AND expiredate <= ?")) {
+                     JdbcStatements.sql(AuctionService.class, "refreshExpiredUpdateAuctionitems"))) {
             ps.setInt(1, STATUS_TAKEN_DOWN);
             ps.setLong(2, now);
             ps.setLong(3, now);
@@ -436,9 +424,7 @@ public final class AuctionService {
         long now = System.currentTimeMillis();
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(
-                     "UPDATE auctionitems SET status = ?, bid = ?, buyer = ?, buyeraccid = ?, "
-                   + "buyername = ?, buytime = ?, sellreceivetime = ?, buyreceivetime = ? "
-                   + "WHERE inventoryitemid = ? AND status = ? AND buyer = 0")) {
+                     JdbcStatements.sql(AuctionService.class, "buyUpdateAuctionitems"))) {
             ps.setInt(1, STATUS_SOLD);
             ps.setLong(2, payMeso);
             ps.setInt(3, buyer.getId());
@@ -483,8 +469,7 @@ public final class AuctionService {
             // ① 旧条目复活：4 → 0，清掉领取时间戳，重置 startTime 为当前时刻。
             long now = System.currentTimeMillis();
             try (PreparedStatement ps = con.prepareStatement(
-                    "UPDATE auctionitems SET status = ?, starttime = ?, sellreceivetime = ?, "
-                  + "buyreceivetime = ? WHERE inventoryitemid = ? AND accountid = ? AND status = ?")) {
+                    JdbcStatements.sql(AuctionService.class, "relistUpdateAuctionitems"))) {
                 ps.setInt(1, STATUS_SELLING);
                 ps.setLong(2, now);
                 ps.setLong(3, 0L);
@@ -551,8 +536,7 @@ public final class AuctionService {
             int remain = a.getQuantity() - count;
             int nextStatus = remain <= 0 ? STATUS_SOLD_OUT_CHILD : STATUS_SELLING;
             try (PreparedStatement ps = con.prepareStatement(
-                    "UPDATE auctionitems SET quantity = ?, status = ? "
-                  + "WHERE inventoryitemid = ? AND status = ? AND quantity >= ?")) {
+                    JdbcStatements.sql(AuctionService.class, "buyCountUpdateAuctionitems"))) {
                 ps.setInt(1, remain <= 0 ? 0 : remain);
                 ps.setInt(2, nextStatus);
                 ps.setLong(3, invId);
@@ -590,12 +574,7 @@ public final class AuctionService {
      * 197 用 type 字段区分历史快照）。装备附表一并复制，保证历史可追溯。
      */
     private static void insertRelistHistory(Connection con, AuctionItem a, long now) throws SQLException {
-        String sql = "INSERT INTO auctionitems "
-                + "(type, characterid, accountid, itemid, inventorytype, position, quantity, owner, "
-                + "gmlog, petid, flag, expiration, giftfrom, uniqueid, equiponlyid, espos, extended, "
-                + "bid, meso, expiredate, bargain, ownername, buyer, buyeraccid, buyername, "
-                + "buytime, sellreceivetime, buyreceivetime, starttime, status) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        String sql = JdbcStatements.sql(AuctionService.class, "insertRelistHistoryInsertAuctionitems");
         try (PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setInt(1, STATUS_RELIST_HISTORY); // type=9 历史快照
             ps.setInt(2, a.getCharacterId());
@@ -647,12 +626,7 @@ public final class AuctionService {
      */
     private static void insertBuyCountChild(Connection con, AuctionItem a, int count, long payMeso,
                                             Character buyer, long now) throws SQLException {
-        String sql = "INSERT INTO auctionitems "
-                + "(type, characterid, accountid, itemid, inventorytype, position, quantity, owner, "
-                + "gmlog, petid, flag, expiration, giftfrom, uniqueid, equiponlyid, espos, extended, "
-                + "bid, meso, expiredate, bargain, ownername, buyer, buyeraccid, buyername, "
-                + "buytime, sellreceivetime, buyreceivetime, starttime, status) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        String sql = JdbcStatements.sql(AuctionService.class, "insertRelistHistoryInsertAuctionitems");
         try (PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setInt(1, STATUS_SOLD); // type=2 已购子条目（197 纠错：不是 -1）
             ps.setInt(2, a.getCharacterId());
@@ -737,8 +711,7 @@ public final class AuctionService {
                                         long sellReceiveTime, long buyReceiveTime, long bid) {
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(
-                     "UPDATE auctionitems SET status = ?, buytime = ?, sellreceivetime = ?, "
-                   + "buyreceivetime = ?, bid = ? WHERE inventoryitemid = ?")) {
+                     JdbcStatements.sql(AuctionService.class, "updateStatusUpdateAuctionitems"))) {
             if (buyTime > 0) {
                 ps.setLong(1, buyTime);
             } else {
@@ -884,12 +857,7 @@ public final class AuctionService {
     }
 
     private static void insert(AuctionItem a) {
-        String sql = "INSERT INTO auctionitems "
-                + "(type, characterid, accountid, itemid, inventorytype, position, quantity, owner, "
-                + "gmlog, petid, flag, expiration, giftfrom, uniqueid, equiponlyid, espos, extended, "
-                + "bid, meso, expiredate, bargain, ownername, buyer, buyeraccid, buyername, "
-                + "buytime, sellreceivetime, buyreceivetime, starttime, status) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        String sql = JdbcStatements.sql(AuctionService.class, "insertRelistHistoryInsertAuctionitems");
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setInt(1, a.getItemType());
@@ -939,12 +907,7 @@ public final class AuctionService {
     }
 
     private static void insertEquip(Connection con, long invId, EquipSnapshot e) throws SQLException {
-        String sql = "INSERT INTO auctionequipment "
-                + "(inventoryitemid, upgradeslots, level, str, dex, `int`, luk, hp, mp, watk, matk, "
-                + "wdef, mdef, acc, avoid, hands, speed, jump, vicious, itemexp, itemlevel, flag, "
-                + "potential1, potential2, potential3, bonuspotential1, bonuspotential2, bonuspotential3, "
-                + "potstate, addstate, ringid, limitbreak, addlimitpoint, addlimitnum, spark, soul, starforce, anvilitemid) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        String sql = JdbcStatements.sql(AuctionService.class, "insertEquipInsertAuctionequipment");
         try (PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setLong(1, invId);
             ps.setInt(2, e.upgradeSlots);
