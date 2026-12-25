@@ -52,8 +52,17 @@ class AdminGiftBagScratchMysqlTest {
     private GiftBagAdminService setup(UnpooledDataSource ds) throws Exception {
         try (var connection = ds.getConnection(); var sql = connection.createStatement()) {
             for (String script : List.of("V1.11.62__xy_cdk.sql", "V1.11.64__sponsor_enhance.sql",
-                    "V1.12.103__portal_commerce.sql")) {
+                    "V1.12.103__portal_commerce.sql", "V1.12.108__asset_reference_indexes.sql",
+                    "V1.12.108__asset_reference_indexes.sql")) {
                 ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration/" + script));
+            }
+            try (var keys = sql.executeQuery("""
+                    SELECT COUNT(DISTINCT index_name) FROM information_schema.statistics
+                     WHERE table_schema=DATABASE() AND index_name IN
+                       ('idx_bd_exchange_code_result','idx_bd_batch_bag','idx_bd_product_bag_status')
+                    """)) {
+                assertTrue(keys.next());
+                assertEquals(3, keys.getInt(1));
             }
             sql.execute("""
                     CREATE TABLE bd_admin_role(role_key VARCHAR(40) PRIMARY KEY COMMENT '岗位编码')
