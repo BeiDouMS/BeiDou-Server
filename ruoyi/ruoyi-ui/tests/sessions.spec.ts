@@ -297,8 +297,8 @@ for (const stop of [false, true]) {
     await control.click()
     const panel = page.getByTestId('listener-control')
     await expect(panel).toContainText('4 / 4')
-    await expect(panel.getByRole('button', { name: '停止游戏服', exact: true })).toHaveCount(stop ? 1 : 0)
-    await expect(panel.getByRole('button', { name: '启动游戏服', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('dialog').getByRole('button', { name: '停止游戏服', exact: true })).toHaveCount(stop ? 1 : 0)
+    await expect(page.getByRole('dialog').getByRole('button', { name: '启动游戏服', exact: true })).toHaveCount(0)
     expect(session.matching(game + '/server/v1/listeners/stop')).toHaveLength(0)
   })
 }

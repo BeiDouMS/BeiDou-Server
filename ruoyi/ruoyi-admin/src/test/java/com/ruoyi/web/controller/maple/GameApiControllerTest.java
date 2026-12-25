@@ -107,12 +107,17 @@ class GameApiControllerTest
                     assertFalse(GameApiPolicy.allowed(mine, method, path), path);
                     mine.add(base + (fields[1].equals("export") ? "codes" : "artisan"));
                 }
+                if ("products".equals(fields[0]) && "publish".equals(fields[1]))
+                {
+                    assertFalse(GameApiPolicy.allowed(mine, method, path), path);
+                    mine.add(base + "edit");
+                }
                 assertTrue(GameApiPolicy.allowed(mine, method, path), path);
                 assertFalse(GameApiPolicy.allowed(Set.of("*:*:*"), method, path + "/x"), path);
             }
         }
         assertEquals(13, seen.size());
-        assertEquals(36, buttons.size());
+        assertEquals(37, buttons.size());
         for (String old : List.of("stopServer", "startServer", "shutdown", "restartServer"))
             assertFalse(GameApiPolicy.allowed(Set.of("*:*:*"), "GET", "/server/v1/" + old));
         var trace = new AtomicReference<String>();
