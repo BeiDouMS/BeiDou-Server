@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.ItemStoreMapper">
+    <!-- inventoryitems 的主键只由数据库生成。显式列避免新增有默认值的列时出现位置漂移。 -->
+    <resultMap id="item" type="org.gms.dao.entity.ItemStoreRow" autoMapping="false">
+        <id column="inventoryitemid" property="inventoryItemId"/>
+        <result column="characterid" property="characterId"/>
+        <result column="bundles" property="bundles"/>
+        <result column="itemid" property="itemId"/>
+        <result column="inventorytype" property="inventoryType"/>
+        <result column="position" property="position"/>
+        <result column="quantity" property="quantity"/>
+        <result column="owner" property="owner"/>
+        <result column="petid" property="petId"/>
+        <result column="flag" property="flag"/>
+        <result column="expiration" property="expiration"/>
+        <result column="giftFrom" property="giftFrom"/>
+        <result column="upgradeslots" property="upgradeSlots"/>
+        <result column="level" property="equipLevel"/>
+        <result column="str" property="str"/>
+        <result column="dex" property="dex"/>
+        <result column="int" property="intelligence"/>
+        <result column="luk" property="luk"/>
+        <result column="hp" property="hp"/>
+        <result column="mp" property="mp"/>
+        <result column="watk" property="watk"/>
+        <result column="matk" property="matk"/>
+        <result column="wdef" property="wdef"/>
+        <result column="mdef" property="mdef"/>
+        <result column="acc" property="acc"/>
+        <result column="avoid" property="avoid"/>
+        <result column="hands" property="hands"/>
+        <result column="speed" property="speed"/>
+        <result column="jump" property="jump"/>
+        <result column="vicious" property="vicious"/>
+        <result column="itemlevel" property="itemLevel"/>
+        <result column="itemexp" property="itemExp"/>
+        <result column="ringid" property="ringId"/>
+        <result column="potential1" property="potential1"/>
+        <result column="potential2" property="potential2"/>
+        <result column="potential3" property="potential3"/>
+        <result column="bonusPotential1" property="bonusPotential1"/>
+        <result column="bonusPotential2" property="bonusPotential2"/>
+        <result column="bonusPotential3" property="bonusPotential3"/>
+        <result column="potState" property="potState"/>
+        <result column="addState" property="addState"/>
+        <result column="spark" property="spark"/>
+        <result column="soul" property="soul"/>
+        <result column="starForce" property="starForce"/>
+        <result column="anvilItemId" property="anvilItemId"/>
+        <result column="limitBreak" property="limitBreak"/>
+        <result column="addLimitPoint" property="addLimitPoint"/>
+        <result column="addLimitNum" property="addLimitNum"/>
+        <result column="arcLevel" property="arcLevel"/>
+        <result column="arcExp" property="arcExp"/>
+        <result column="autLevel" property="autLevel"/>
+        <result column="autExp" property="autExp"/>
+        <result column="nstr" property="nstr"/>
+        <result column="ndex" property="ndex"/>
+        <result column="nint" property="nint"/>
+        <result column="nluk" property="nluk"/>
+        <result column="nhp" property="nhp"/>
+        <result column="nmp" property="nmp"/>
+        <result column="nwatk" property="nwatk"/>
+        <result column="nmatk" property="nmatk"/>
+        <result column="nwdef" property="nwdef"/>
+        <result column="nmdef" property="nmdef"/>
+        <result column="nacc" property="nacc"/>
+        <result column="navoid" property="navoid"/>
+        <result column="nhands" property="nhands"/>
+        <result column="nspeed" property="nspeed"/>
+        <result column="njump" property="njump"/>
+        <result column="nbossDamage" property="nbossDamage"/>
+        <result column="nignorePDR" property="nignorePDR"/>
+        <result column="ntotalDamage" property="ntotalDamage"/>
+        <result column="nallStat" property="nallStat"/>
+    </resultMap>
+
+    <sql id="columns">
+        i.`inventoryitemid`, i.`characterid`, i.`itemid`, i.`inventorytype`, i.`position`,
+        i.`quantity`, i.`owner`, i.`petid`, i.`flag`, i.`expiration`,
+        i.`giftFrom`, e.`upgradeslots`, e.`level`, e.`str`, e.`dex`,
+        e.`int`, e.`luk`, e.`hp`, e.`mp`, e.`watk`,
+        e.`matk`, e.`wdef`, e.`mdef`, e.`acc`, e.`avoid`,
+        e.`hands`, e.`speed`, e.`jump`, e.`vicious`, e.`itemlevel`,
+        e.`itemexp`, e.`ringid`, e.`potential1`, e.`potential2`, e.`potential3`,
+        e.`bonusPotential1`, e.`bonusPotential2`, e.`bonusPotential3`, e.`potState`, e.`addState`,
+        e.`spark`, e.`soul`, e.`starForce`, e.`anvilItemId`, e.`limitBreak`,
+        e.`addLimitPoint`, e.`addLimitNum`, e.`arcLevel`, e.`arcExp`, e.`autLevel`,
+        e.`autExp`, e.`nstr`, e.`ndex`, e.`nint`, e.`nluk`,
+        e.`nhp`, e.`nmp`, e.`nwatk`, e.`nmatk`, e.`nwdef`,
+        e.`nmdef`, e.`nacc`, e.`navoid`, e.`nhands`, e.`nspeed`,
+        e.`njump`, e.`nbossDamage`, e.`nignorePDR`, e.`ntotalDamage`, e.`nallStat`
+    </sql>
+
+    <sql id="owner">
+        i.type = #{storeType}
+        <choose>
+            <when test="account">AND i.accountid = #{ownerId}</when>
+            <otherwise>AND i.characterid = #{ownerId}</otherwise>
+        </choose>
+    </sql>
+
+    <select id="load" resultMap="item">
+        SELECT <include refid="columns"/>
+        <if test="merchant">, m.bundles</if>
+        FROM inventoryitems i
+        LEFT JOIN inventoryequipment e ON e.inventoryitemid = i.inventoryitemid
+        <if test="merchant">
+            LEFT JOIN inventorymerchant m ON m.inventoryitemid = i.inventoryitemid AND m.characterid = i.characterid
+        </if>
+        WHERE <include refid="owner"/>
+        <if test="inventoryType != null">AND i.inventorytype = #{inventoryType}</if>
+    </select>
+
+    <select id="loadEquipped" resultMap="item">
+        SELECT <include refid="columns"/>
+        FROM characters c
+        JOIN inventoryitems i ON i.characterid = c.id
+        LEFT JOIN inventoryequipment e ON e.inventoryitemid = i.inventoryitemid
+        WHERE
+        <choose>
+            <when test="account">c.accountid = #{ownerId}</when>
+            <otherwise>c.id = #{ownerId}</otherwise>
+        </choose>
+        <if test="inventoryType != null">AND i.inventorytype = #{inventoryType}</if>
+    </select>
+
+    <delete id="deleteMerchant">
+        DELETE FROM inventorymerchant WHERE characterid = #{ownerId}
+    </delete>
+
+    <delete id="deleteItems">
+        DELETE i, e FROM inventoryitems i
+        LEFT JOIN inventoryequipment e ON e.inventoryitemid = i.inventoryitemid
+        WHERE <include refid="owner"/>
+    </delete>
+
+    <insert id="insertItems" useGeneratedKeys="true" keyProperty="rows.inventoryItemId">
+        INSERT INTO inventoryitems (
+            `type`, `characterid`, `accountid`, `itemid`, `inventorytype`, `position`,
+            `quantity`, `owner`, `petid`, `flag`, `expiration`, `giftFrom`
+        ) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{storeType}, #{characterId,jdbcType=INTEGER}, #{accountId,jdbcType=INTEGER},
+             #{row.itemId}, #{row.inventoryType}, #{row.position}, #{row.quantity}, #{row.owner},
+             #{row.petId}, #{row.flag}, #{row.expiration}, #{row.giftFrom})
+        </foreach>
+    </insert>
+
+    <insert id="insertMerchant">
+        INSERT INTO inventorymerchant (inventoryitemid, characterid, bundles) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.inventoryItemId}, #{ownerId}, #{row.bundles})
+        </foreach>
+    </insert>
+
+    <insert id="insertEquipment">
+        INSERT INTO inventoryequipment (
+            `inventoryitemid`, `upgradeslots`, `level`, `str`, `dex`, `int`,
+            `luk`, `hp`, `mp`, `watk`, `matk`, `wdef`,
+            `mdef`, `acc`, `avoid`, `hands`, `speed`, `jump`,
+            `locked`, `vicious`, `itemlevel`, `itemexp`, `ringid`, `potential1`,
+            `potential2`, `potential3`, `bonusPotential1`, `bonusPotential2`, `bonusPotential3`, `potState`,
+            `addState`, `spark`, `soul`, `starForce`, `anvilItemId`, `limitBreak`,
+            `addLimitPoint`, `addLimitNum`, `arcLevel`, `arcExp`, `autLevel`, `autExp`,
+            `nstr`, `ndex`, `nint`, `nluk`, `nhp`, `nmp`,
+            `nwatk`, `nmatk`, `nwdef`, `nmdef`, `nacc`, `navoid`,
+            `nhands`, `nspeed`, `njump`, `nbossDamage`, `nignorePDR`, `ntotalDamage`,
+            `nallStat`
+        ) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.inventoryItemId}, #{row.upgradeSlots}, #{row.equipLevel}, #{row.str}, #{row.dex},
+             #{row.intelligence}, #{row.luk}, #{row.hp}, #{row.mp}, #{row.watk},
+             #{row.matk}, #{row.wdef}, #{row.mdef}, #{row.acc}, #{row.avoid},
+             #{row.hands}, #{row.speed}, #{row.jump}, 0, #{row.vicious},
+             #{row.itemLevel}, #{row.itemExp}, #{row.ringId}, #{row.potential1}, #{row.potential2},
+             #{row.potential3}, #{row.bonusPotential1}, #{row.bonusPotential2}, #{row.bonusPotential3}, #{row.potState},
+             #{row.addState}, #{row.spark}, #{row.soul}, #{row.starForce}, #{row.anvilItemId},
+             #{row.limitBreak}, #{row.addLimitPoint}, #{row.addLimitNum}, #{row.arcLevel}, #{row.arcExp},
+             #{row.autLevel}, #{row.autExp}, #{row.nstr}, #{row.ndex}, #{row.nint},
+             #{row.nluk}, #{row.nhp}, #{row.nmp}, #{row.nwatk}, #{row.nmatk},
+             #{row.nwdef}, #{row.nmdef}, #{row.nacc}, #{row.navoid}, #{row.nhands},
+             #{row.nspeed}, #{row.njump}, #{row.nbossDamage}, #{row.nignorePDR}, #{row.ntotalDamage},
+             #{row.nallStat})
+        </foreach>
+    </insert>
+</mapper>
