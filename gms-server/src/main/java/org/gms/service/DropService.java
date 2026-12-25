@@ -157,7 +157,7 @@ public class DropService {
             }
         }
         if (!MonsterInformationProvider.getInstance().clearDrops()) {
-            throw new IllegalStateException(org.gms.util.I18nUtil.getMessage("DropService.refreshFailed"));
+            throw new org.gms.exception.BizException(503, org.gms.util.I18nUtil.getMessage("DropService.refreshFailed"));
         }
         return dropDataId;
     }
