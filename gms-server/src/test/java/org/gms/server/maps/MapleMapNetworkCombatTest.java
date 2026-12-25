@@ -114,7 +114,7 @@ class MapleMapNetworkCombatTest {
         }
     }
 
-    private static Connection inCatalog(UnpooledDataSource source, String catalog) throws Exception {
+    static Connection inCatalog(UnpooledDataSource source, String catalog) throws Exception {
         source.setUrl(source.getUrl().replace("/?", "/" + catalog + "?"));
         var connection = source.getConnection();
         try {
@@ -127,7 +127,7 @@ class MapleMapNetworkCombatTest {
         }
     }
 
-    private static UnpooledDataSource scratchDataSource() throws IOException {
+    static UnpooledDataSource scratchDataSource() throws IOException {
         int port = Integer.parseInt(System.getenv("BD_SCRATCH_MYSQL_PORT"));
         assertTrue(port >= 1024 && port <= 65535 && port != 3306 && port != 33060);
         var path = Path.of(System.getenv("BD_SCRATCH_MYSQL_DATADIR"));
@@ -142,7 +142,7 @@ class MapleMapNetworkCombatTest {
                 "root", System.getenv("BD_SCRATCH_MYSQL_PASSWORD"));
     }
 
-    private static void verifyInstance(Connection connection) throws Exception {
+    static void verifyInstance(Connection connection) throws Exception {
         try (var sql = connection.createStatement();
              var rows = sql.executeQuery("SELECT @@datadir,@@port,@@bind_address,VERSION()")) {
             assertTrue(rows.next());
@@ -153,7 +153,7 @@ class MapleMapNetworkCombatTest {
         }
     }
 
-    private static Monster spawn(MapleMapBroadcastFixture scene) {
+    static Monster spawn(MapleMapBroadcastFixture scene) {
         MonsterStats stats = new MonsterStats();
         stats.setHp(HP);
         Monster target = new Monster(100100, stats);
