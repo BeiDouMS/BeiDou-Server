@@ -5,6 +5,7 @@ import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import org.gms.client.Client;
+import org.gms.net.netty.ChannelIngress;
 import org.gms.net.netty.ChannelOutbox;
 import org.gms.net.packet.InPacket;
 import org.gms.net.packet.Packet;
@@ -36,7 +37,7 @@ class Encrypted083PeerTest {
         return bytes;
     }
 
-    private static Socket connect(ServerSocketChannel listener) throws IOException {
+    static Socket connect(ServerSocketChannel listener) throws IOException {
         Socket socket = new Socket();
         try {
             socket.setSoTimeout(5000);
@@ -49,7 +50,12 @@ class Encrypted083PeerTest {
         }
     }
 
-    private static final class Link implements AutoCloseable {
+    @FunctionalInterface
+    interface Work {
+        void execute() throws Exception;
+    }
+
+    static final class Link implements AutoCloseable {
         final NioSocketChannel channel;
         final ChannelOutbox outbox;
         final ArrayBlockingQueue<byte[]> received = new ArrayBlockingQueue<>(32);
@@ -57,21 +63,32 @@ class Encrypted083PeerTest {
         final Encrypted083Peer wire;
 
         Link(NioEventLoopGroup loop, ServerSocketChannel listener, Socket socket) throws Exception {
+            this(loop, listener, socket, null);
+        }
+
+        Link(NioEventLoopGroup loop, ServerSocketChannel listener, Socket socket, Work work) throws Exception {
             channel = new NioSocketChannel(listener.accept());
             try {
                 assertEquals(socket.getLocalSocketAddress(), channel.remoteAddress());
                 var handshake = new Encrypted083Peer.Handshake();
                 outbox = new ChannelOutbox(channel);
-                channel.pipeline().addLast(handshake.codec(), outbox, new SimpleChannelInboundHandler<InPacket>() {
-                    @Override protected void channelRead0(ChannelHandlerContext ctx, InPacket incoming) {
-                        received.add(incoming.getBytes());
+                var target = new SimpleChannelInboundHandler<InPacket>() {
+                    @Override protected void channelRead0(ChannelHandlerContext ctx, InPacket incoming) throws Exception {
+                        byte[] data = incoming.getBytes();
+                        if (work != null) {
+                            assertFalse(ctx.executor().inEventLoop());
+                            work.execute();
+                            assertTrue(outbox.offer(() -> data));
+                        }
+                        received.add(data);
                     }
 
                     @Override public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
                         failure.compareAndSet(null, cause);
                         ctx.close();
                     }
-                });
+                };
+                channel.pipeline().addLast(handshake.codec(), outbox, work == null ? target : new ChannelIngress(target));
                 loop.register(channel).sync();
                 Client server = Client.createMock();
                 handshake.hello(channel, server);
