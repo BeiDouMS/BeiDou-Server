@@ -50,24 +50,6 @@
                 <b>{{ current.progress[index] }} / {{ total }}</b>
               </div>
             </div>
-            <template v-else-if="active === 'inventory' || active === 'equipment'">
-              <p>{{ t('tips') }} · {{ t('slots') }} {{ items.length }} / {{ count }}</p>
-              <div class="slots">
-                <template v-for="n in count" :key="n">
-                  <button v-if="items[n-1]" :aria-label="t('items.' + items[n-1].kind)" :class="{ picked: n === picked }" @click="picked = n">
-                    <GameIcon :kind="items[n-1].kind" width="36" />
-                    <b v-if="active === 'inventory'">{{ items[n-1].qty }}</b>
-                  </button>
-                  <span v-else />
-                </template>
-              </div>
-              <div v-if="selected" class="detail">
-                <GameIcon :kind="selected.kind" width="48" />
-                <div><strong>{{ t('items.' + selected.kind) }}</strong>
-                  <p>{{ active === 'inventory' ? t('qty') + ' × ' + selected.qty : t('equipped') }}</p>
-                </div>
-              </div>
-            </template>
             <Rewards v-show="!!service" :character="current" :section="service" />
           </div>
         </section>
@@ -79,7 +61,7 @@
   </main>
 </template>
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import Appearance from '@maple/components/Appearance.vue'
@@ -102,13 +84,6 @@ const values = computed(() => {
 })
 const progress = [['daily', 7], ['party', 3], ['explore', 12]] as const
 const reading = ref(false)
-const items = computed(() => active.value === 'inventory'
-  ? current.value.inventory.map(([kind, qty]) => ({ kind, qty }))
-  : current.value.equipment.map(kind => ({ kind, qty: 1 })))
-const count = computed(() => active.value === 'inventory' ? 24 : 8)
-const picked = ref(1)
-const selected = computed(() => items.value[picked.value-1])
-watch([active, actor], () => { picked.value = 1 })
 const router = useRouter()
 function leave() {
   endPreview()

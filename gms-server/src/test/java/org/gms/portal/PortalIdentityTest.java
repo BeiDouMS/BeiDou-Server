@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.util.AntPathMatcher;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -84,19 +86,43 @@ class PortalIdentityTest {
 
     @Test
     void otherIdentityDomainsCannotQueryCharacters() {
+        var service = new PortalPlayerService(players, owner, limits);
         authenticate("41", "ROLE_ADMIN");
         assertEquals(401, assertThrows(BizException.class, owner::accountId).getErrorCode());
+        assertEquals(401, assertThrows(BizException.class, () -> service.progress(27)).getErrorCode());
+        verify(players, never()).progress(anyInt(), anyInt());
         authenticate("41", "ROLE_PORTAL");
         when(players.owns(41, 27)).thenReturn(true);
         assertEquals(41, owner.requireCharacter(27));
         assertEquals(404, assertThrows(BizException.class, () -> owner.requireCharacter(28)).getErrorCode());
-        var service = new PortalPlayerService(players, owner, limits);
-        assertThrows(BizException.class, () -> service.inventory(28));
-        verify(players, never()).inventory(anyInt(), anyInt());
-        assertTrue(service.inventory(27).equipment().isEmpty());
-        verify(players).inventory(41, 27);
-        assertThrows(BizException.class, () -> service.progress(28));
+        assertEquals(404, assertThrows(BizException.class, () -> service.character(28)).getErrorCode());
+        verify(players).characters(41, 28);
+        var progress = new PortalPlayerMapper.Progress(3, 2, 1, 0);
+        when(players.progress(41, 27)).thenReturn(progress);
+        assertEquals(progress, service.progress(27));
+        assertEquals(404, assertThrows(BizException.class, () -> service.progress(28)).getErrorCode());
         verify(players).progress(41, 28);
+    }
+
+    @Test
+    void playerRoutesKeepCharacterDetailsAndProgressWithoutInventoryOrEquipment() {
+        var routes = new RequestMappingHandlerMapping() {
+            boolean exposes(String path) {
+                var matcher = new AntPathMatcher();
+                for (var method : PortalPlayerController.class.getDeclaredMethods()) {
+                    var mapping = getMappingForMethod(method, PortalPlayerController.class);
+                    if (mapping != null && mapping.getPatternValues().stream().anyMatch(p -> matcher.match(p, path))) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        };
+        String character = "/portal/v1/characters/27";
+        assertTrue(routes.exposes(character));
+        assertTrue(routes.exposes(character + "/progress"));
+        assertFalse(routes.exposes(character + "/inventory"));
+        assertFalse(routes.exposes(character + "/equipment"));
     }
 
     private void authenticate(String principal, String authority) {

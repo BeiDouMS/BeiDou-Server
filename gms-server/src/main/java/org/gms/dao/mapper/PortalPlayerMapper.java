@@ -35,21 +35,6 @@ public interface PortalPlayerMapper {
             """)
     List<CharacterRow> characters(@Param("account") int account, @Param("cid") Integer cid);
 
-    record ItemRow(int id, int slot, int type, int quantity, Integer upgradeSlots, Integer str, Integer dex,
-                   Integer intelligence, Integer luk, Integer watk, Integer matk) {}
-
-    // ItemFactory.INVENTORY = 1，排除仓库、寄售、商城等其他容器。
-    @Select("""
-            SELECT i.itemid AS id, i.position AS slot, i.inventorytype AS type, i.quantity,
-                   e.upgradeslots AS upgradeSlots, e.str, e.dex, e.`int` AS intelligence, e.luk, e.watk, e.matk
-            FROM characters c JOIN inventoryitems i ON i.characterid = c.id
-            LEFT JOIN inventoryequipment e ON e.inventoryitemid = i.inventoryitemid
-            WHERE c.accountid = #{account} AND c.id = #{cid} AND i.type = 1
-              AND i.inventorytype IN (-1, 1, 2, 3, 4, 5)
-            ORDER BY i.inventorytype, i.position, i.inventoryitemid
-            """)
-    List<ItemRow> inventory(@Param("account") int account, @Param("cid") int cid);
-
     record Progress(long questsCompleted, long questsActive, long partyVisits, long partyCompletions) {}
 
     @Select("""

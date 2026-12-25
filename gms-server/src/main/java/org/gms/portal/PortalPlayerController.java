@@ -53,11 +53,6 @@ public class PortalPlayerController {
         return ResultBody.success(players.character(cid));
     }
 
-    @GetMapping("/characters/{cid}/inventory")
-    public ResultBody<PortalPlayerService.Inventory> inventory(@PathVariable("cid") int cid) {
-        return ResultBody.success(players.inventory(cid));
-    }
-
     @GetMapping("/characters/{cid}/progress")
     public ResultBody<PortalPlayerMapper.Progress> progress(@PathVariable("cid") int cid) {
         return ResultBody.success(players.progress(cid));

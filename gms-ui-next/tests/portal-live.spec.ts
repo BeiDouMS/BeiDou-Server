@@ -6,7 +6,7 @@ const prefix = '/api/portal/v1'
 const sampleCode = 'AB12CD34EF56AB12CD34'
 const characters = [11, 22].map((id, i) => ({
   id, name: i ? '橡果' : '蓝帆', level: 45 + i, world: i, worldName: '星空', job: 100, jobName: '战士',
-  map: 100000000, hp: 800, mp: 200, maxHp: 1000, maxMp: 300, meso: 1200, exp: 3456, fame: 17
+  map: 100000000 + i, hp: 800, mp: 200, maxHp: 1000, maxMp: 300, meso: 1200, exp: 3456, fame: 17
 }))
 const products = ['GIFT', 'EXCHANGE', 'MEMBER', 'TOPUP'].map((kind, index) => ({
   id: index + 1, kind, title: ['启程礼盒', '蓝色药水', '银星会员', '补给档'][index], enabled: true,
@@ -79,13 +79,9 @@ test.beforeEach(async ({ page }) => {
       case 'GET /characters': return ok(state.empty ? [] : characters)
       case 'GET /characters/11': return ok(characters[0])
       case 'GET /characters/22': return ok(characters[1])
-      case 'GET /characters/11/inventory':
-      case 'GET /characters/22/inventory':
-        return ok({ inventory: [{ id: 2000000, name: api.includes('/11/') ? '蓝航药水' : '橡果药水', type: 2, slot: 1, quantity: 7 }],
-          equipment: [{ id: 1000001, name: '木盔', type: -1, slot: -1, quantity: 1, str: 3, upgradeSlots: 0 }] })
       case 'GET /characters/11/progress':
       case 'GET /characters/22/progress':
-        return ok({ questsCompleted: 108, questsActive: 6, partyVisits: 4, partyCompletions: 2 })
+        return ok({ questsCompleted: api.includes('/11/') ? 108 : 57, questsActive: 6, partyVisits: 4, partyCompletions: 2 })
       case 'GET /commerce/catalog':
         return ok({ characterId: cid, balance: 60, totalSponsor: 100, membershipUntil: null, products })
       case 'GET /commerce/orders':
@@ -110,7 +106,11 @@ test.beforeEach(async ({ page }) => {
     }
   })
 })
-test.afterEach(({ page }) => { expect(sessions.get(page)?.issues).toEqual([]) })
+test.afterEach(({ page }) => {
+  const state = sessions.get(page)!
+  expect(state.issues).toEqual([])
+  expect(state.calls.filter(call => /\/(inventory|equipment)\b/.test(call))).toEqual([])
+})
 
 async function credentials(page: Page) {
   await page.locator('#player-account').fill('player')
@@ -163,7 +163,7 @@ test('empty roster, retry and private errors never show sample data', async ({ p
   await page.getByRole('button', { name: '重试' }).click()
   await expect(page.getByText('100000000', { exact: true })).toBeVisible()
   state.denied = true
-  await nav(page, 'inventory')
+  await nav(page, 'progress')
   await expect(page.getByText('当前账号无权执行此操作。')).toBeVisible()
   state.denied = false
   state.expire = true
@@ -201,19 +201,20 @@ test('leaving during a player sign-in prevents a late session on the admin site'
   expect(await page.evaluate(() => sessionStorage.getItem('bd.portal.session'))).toBeNull()
 })
 
-test('real inventory, worn items and saved progress follow the selected character', async ({ page }) => {
+test('player profile and saved progress follow the selected character without item queries', async ({ page }) => {
   await enter(page)
-  await nav(page, 'inventory')
-  await expect(page.getByText('蓝航药水', { exact: false })).toBeVisible()
-  await byId(page, 'character').click()
-  await page.getByRole('option', { name: /橡果/ }).click()
-  await expect(page.getByText('橡果药水', { exact: false })).toBeVisible()
-  await expect(page.getByText('蓝航药水', { exact: false })).toHaveCount(0)
-  await nav(page, 'equipment')
-  await expect(page.getByText('力量 3')).toBeVisible()
-  await expect(page.getByText('升级次数 0')).toBeVisible()
+  await expect(byId(page, 'nav-inventory')).toHaveCount(0)
+  await expect(byId(page, 'nav-equipment')).toHaveCount(0)
   await nav(page, 'progress')
   await expect(page.getByText('108', { exact: true })).toBeVisible()
+  await byId(page, 'character').click()
+  await page.getByRole('option', { name: /橡果/ }).click()
+  await expect(page.getByText('57', { exact: true })).toBeVisible()
+  await expect(page.getByText('108', { exact: true })).toHaveCount(0)
+  await nav(page, 'profile')
+  await expect(page.getByText('100000001', { exact: true })).toBeVisible()
+  await expect(page.getByText('100000000', { exact: true })).toHaveCount(0)
+  await expect(page.locator('nav [data-testid^="nav-"]')).toHaveCount(8)
 })
 
 test('expired sessions remove private data on a trailing-slash player route', async ({ page }) => {
@@ -222,7 +223,7 @@ test('expired sessions remove private data on a trailing-slash player route', as
   await page.goto('/#/portal/me/')
   await expect(page.getByText('100000000', { exact: true })).toBeVisible()
   state.expire = true
-  await nav(page, 'inventory')
+  await nav(page, 'progress')
   await expect(byId(page, 'player-login')).toBeVisible()
   await expect(byId(page, 'live-center')).toHaveCount(0)
   expect(await page.evaluate(() => sessionStorage.getItem('bd.portal.session'))).toBeNull()

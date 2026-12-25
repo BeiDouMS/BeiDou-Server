@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import GameIcon from '@maple/components/GameIcon.vue'
-import { failure, hero, inventory, progress, type Hero, type Item, type Inventory, type PlayerError, type Progress } from './api'
+import { failure, hero, progress, type Hero, type PlayerError, type Progress } from './api'
 import { usePlayerText } from './liveText'
 import type { personal } from './portal'
 import Articles from './Articles.vue'
@@ -12,11 +12,8 @@ const { t, locale } = usePlayerText()
 const busy = ref(false)
 const error = ref<PlayerError>()
 const revision = ref(0)
-const bag = ref<Inventory>()
 const quests = ref<Progress>()
-const group = computed(() => props.section === 'equipment' ? 'inventory' : props.section)
 const questLabels = ['questsCompleted', 'questsActive', 'partyVisits', 'partyCompletions'] as const
-const stats = ['str', 'dex', 'intelligence', 'luk', 'watk', 'matk', 'upgradeSlots'] as const
 const number = (value: number) => value?.toLocaleString(locale.value) ?? '—'
 const fields = computed(() => {
   const c = props.character
@@ -26,36 +23,12 @@ const fields = computed(() => {
     exp: number(c.exp), fame: number(c.fame)
   }
 })
-const filter = ref('')
-const kind = ref(0)
-const picked = ref(0)
-const page = ref(1)
-const size = 24
-const filtered = computed(() => {
-  const items = props.section === 'equipment' ? bag.value?.equipment : bag.value?.inventory
-  const term = filter.value.toLowerCase().trim()
-  return (items || []).filter(item => (!kind.value || item.type === kind.value)
-    && ((item.name || '').toLowerCase().includes(term) || String(item.id).includes(term)))
-})
-const rows = computed(() => filtered.value.slice((page.value - 1) * size, page.value * size))
-const selected = computed(() => rows.value[picked.value])
-function icon(item: Item) {
-  if (item.type === 1 || props.section === 'equipment') return Math.floor(item.id / 10000) === 100 ? 'helm' : 'sword'
-  return ({ 2: 'potion', 3: 'chest', 4: 'scroll', 5: 'gift' } as Record<number, string>)[item.type] || 'bag'
-}
-watch(() => props.section, () => {
-  filter.value = ''
-  kind.value = 0
-})
-watch([filter, kind, revision, () => props.section], () => { page.value = 1; picked.value = 0 })
-watch(page, () => { picked.value = 0 })
-watch([group, revision], async ([view], _, cleanup) => {
+watch([() => props.section, revision], async ([view], _, cleanup) => {
   const controller = new AbortController()
   const { signal } = controller
   cleanup(() => controller.abort())
   busy.value = true
   error.value = undefined
-  bag.value = undefined
   quests.value = undefined
   try {
     const id = props.character.id
@@ -63,11 +36,7 @@ watch([group, revision], async ([view], _, cleanup) => {
       const row = await hero(id, signal)
       if (row?.id !== id) throw new Error()
       if (!signal.aborted) emit('updated', row)
-    } else if (view === 'inventory') {
-      const data = await inventory(id, signal)
-      if (!Array.isArray(data?.inventory) || !Array.isArray(data.equipment)) throw new Error()
-      if (!signal.aborted) bag.value = data
-    } else {
+    } else if (view === 'progress') {
       const data = await progress(id, signal)
       if (!questLabels.every(key => Number.isFinite(data?.[key]))) throw new Error()
       if (!signal.aborted) quests.value = data
@@ -85,12 +54,6 @@ watch([group, revision], async ([view], _, cleanup) => {
     <div class="tools">
       <span v-if="busy">{{ t('loading') }}</span>
       <span v-else-if="error" role="alert">{{ error.detail || t(error.key) }}</span>
-      <template v-else-if="bag">
-        <el-input v-model="filter" clearable :placeholder="t('search')" :aria-label="t('search')" />
-        <el-select v-if="section === 'inventory'" v-model="kind" :aria-label="t('inventory')">
-          <el-option v-for="n in 6" :key="n" :value="n - 1" :label="t(n === 1 ? 'all' : 'type' + (n - 1))" />
-        </el-select>
-      </template>
       <el-button :disabled="busy" @click="revision++">{{ t(error ? 'retry' : 'refresh') }}</el-button>
     </div>
 
@@ -107,46 +70,14 @@ watch([group, revision], async ([view], _, cleanup) => {
           <div>{{ t(key) }}</div><b>{{ number(quests[key]) }}</b>
         </div>
       </template>
-      <template v-else-if="bag">
-        <p>{{ t('tips') }} · {{ t('slots') }} {{ filtered.length }}</p>
-        <div v-if="rows.length" class="slots">
-          <button v-for="(item, index) in rows" :key="item.type + '/' + item.slot + '/' + index"
-            :aria-label="item.name || String(item.id)" :title="item.name || String(item.id)"
-            :class="{ picked: picked === index }" @click="picked = index">
-            <GameIcon :kind="icon(item)" width="32" />
-            <b v-if="section === 'inventory'">{{ item.quantity }}</b>
-          </button>
-        </div>
-        <p v-else class="empty">{{ t('noItems') }}</p>
-        <el-pagination v-if="filtered.length > size" v-model:current-page="page" :page-size="size" :pager-count="5"
-          :total="filtered.length" layout="prev, pager, next" size="small" />
-        <div v-if="selected" class="detail">
-          <GameIcon :kind="icon(selected)" width="44" />
-          <div>
-            <strong>{{ selected.name || selected.id }} · #{{ selected.id }}</strong>
-            <p>{{ section === 'inventory' ? t('qty') + ' × ' + selected.quantity : t('equipped') }}
-              · {{ t('slot') }} {{ selected.slot }}</p>
-            <div class="stats">
-              <template v-for="key in stats" :key="key">
-                <span v-if="selected[key] != null">{{ t(key) }} {{ selected[key] }}</span>
-              </template>
-            </div>
-          </div>
-        </div>
-      </template>
     </template>
   </div>
 </template>
 
 <style scoped src="./center.css"></style>
 <style scoped>
-.tools, .stats { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; }
-.tools, dl, .el-pagination { margin: 0 0 8px; }
+.tools { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; }
+.tools, dl { margin: 0 0 8px; }
 .tools .el-button { margin-left: auto; }
-.tools .el-input { flex: 1 1 190px; }
-.tools .el-select { width: 122px; }
-.empty, .stats { margin-top: 5px; font-size: 12px; }
-.stats { color: var(--accent); }
-.tools span, .detail { min-width: 0; overflow-wrap: anywhere; }
-.el-pagination { overflow-x: auto; }
+.tools span { min-width: 0; overflow-wrap: anywhere; }
 </style>

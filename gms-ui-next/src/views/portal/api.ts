@@ -8,11 +8,6 @@ export type Hero = {
   id: number, name: string, level: number, world: number, worldName: string, job: number, jobName: string,
   map: number, hp: number, mp: number, maxHp: number, maxMp: number, meso: number, exp: number, fame: number
 }
-export type Item = {
-  id: number, slot: number, type: number, quantity: number, name: string, upgradeSlots?: number,
-  str?: number, dex?: number, intelligence?: number, luk?: number, watk?: number, matk?: number
-}
-export type Inventory = { inventory: Item[], equipment: Item[] }
 export type Progress = { questsCompleted: number, questsActive: number, partyVisits: number, partyCompletions: number }
 export type Article = { id: number, category: string, title: string, body: string, locale: string, updatedAt: string }
 
@@ -105,8 +100,6 @@ export const logout = () => playerRequest<boolean>('/auth/logout', { data: {} })
 export const me = (signal: AbortSignal) => playerRequest<Account>('/me', { signal })
 export const heroes = (signal: AbortSignal) => playerRequest<Hero[]>('/characters', { signal })
 export const hero = (id: number, signal: AbortSignal) => playerRequest<Hero>('/characters/' + id, { signal })
-export const inventory = (id: number, signal: AbortSignal) =>
-  playerRequest<Inventory>('/characters/' + id + '/inventory', { signal })
 export const progress = (id: number, signal: AbortSignal) =>
   playerRequest<Progress>('/characters/' + id + '/progress', { signal })
 export function articles(category: string, locale: string, signal: AbortSignal) {

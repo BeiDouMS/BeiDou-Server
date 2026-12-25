@@ -53,6 +53,16 @@ test('an existing admin token is never sent on player entry or reload', async ({
   expect(await page.evaluate(() => sessionStorage.getItem('bd.admin.session'))).toBe('never-send-me')
 })
 
+test('obsolete player links stay in the player portal', async ({ page }) => {
+  await center(page)
+  for (const path of ['me/inventory', 'center/equipment']) {
+    await page.goto('/#/portal/' + path)
+    await expect(page).toHaveURL(/#\/portal$/)
+    await expect(page.getByTestId('player-login')).toBeVisible()
+    await expect(page.getByTestId('nav-history')).toHaveCount(0)
+  }
+})
+
 test('guest content, identity guard and no access to management', async ({ page }) => {
   await page.goto('/#/portal/center')
   await expect(page).toHaveURL(/#\/portal$/)
@@ -76,23 +86,20 @@ test('guest content, identity guard and no access to management', async ({ page 
   await expect(page.getByTestId('nav-profile')).toHaveCount(0)
 })
 
-test('character inventory, gear, progress, and language switch', async ({ page }) => {
+test('player preview shows profile and progress for the chosen character in both languages', async ({ page }) => {
   await center(page)
-  await page.getByTestId('nav-inventory').click()
-  await expect(page.getByText('持有数量 × 24')).toBeVisible()
-  await byName(page, '星星碎片').click()
-  await expect(page.getByText('持有数量 × 6')).toBeVisible()
-  await capture(page, 'inventory')
+  await expect(page.getByTestId('nav-inventory')).toHaveCount(0)
+  await expect(page.getByTestId('nav-equipment')).toHaveCount(0)
+  await expect(page.getByText('风车小丘', { exact: true })).toBeVisible()
   await page.getByTestId('character').click()
   await page.getByRole('option', { name: /青芽小雨/ }).click()
-  await expect(page.getByText('持有数量 × 12')).toBeVisible()
-  await page.getByTestId('nav-equipment').click()
-  await byName(page, '魔法手册').click()
-  await expect(page.getByText('已装备', { exact: true })).toBeVisible()
+  await expect(page.getByText('晨雾山谷', { exact: true })).toBeVisible()
   await page.getByTestId('nav-progress').click()
   await expect(page.getByText('2 / 7')).toBeVisible()
+  await capture(page, 'player-progress')
   await byName(page, '切换语言').click()
   await expect(page.getByText('Weekly check-ins')).toBeVisible()
+  await expect(page.locator('nav')).not.toContainText(/Inventory|Equipment/)
   await byName(page, 'Toggle theme').click()
   await expect(page.locator('html')).toHaveClass('dark')
   await page.getByTestId('nav-exchange').click()
@@ -167,11 +174,10 @@ test('skill tabs retain selection on hover, keyboard navigation and theme change
   await byName(page, '冒险手册').press('Tab')
   await expect(exit).toHaveCSS('outline-color', 'rgb(255, 255, 255)')
   await byName(page, '切换主题').click()
-  const inventory = page.getByTestId('nav-inventory')
-  await inventory.click()
-  await expect(inventory).toHaveCSS('box-shadow', /rgb\(238, 102, 136\)/)
+  const progress = page.getByTestId('nav-progress')
+  await progress.click()
+  await expect(progress).toHaveCSS('box-shadow', /rgb\(238, 102, 136\)/)
   await expect(page.getByTestId('nav-profile')).toHaveCSS('box-shadow', 'none')
-  await expect(page.locator('.slots .picked')).toHaveCSS('border-top-color', rose)
 })
 
 test('small screens keep controls inside the layout in both languages', async ({ page }) => {
@@ -179,7 +185,8 @@ test('small screens keep controls inside the layout in both languages', async ({
   await center(page)
   for (const lang of ['zh-CN', 'en-US']) {
     if (lang === 'en-US') await byName(page, '切换语言').click()
-    for (const screen of ['profile','inventory','equipment','progress','cdk','gift','exchange','member','charge','history']) {
+    await expect(page.locator('nav [data-testid^="nav-"]')).toHaveCount(8)
+    for (const screen of ['profile','progress','cdk','gift','exchange','member','charge','history']) {
       await page.getByTestId('nav-' + screen).click()
       expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth), screen + lang).toBeTruthy()
       if (lang === 'zh-CN' && screen === 'exchange') await capture(page, 'mobile-exchange')
