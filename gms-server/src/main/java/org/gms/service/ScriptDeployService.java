@@ -96,6 +96,14 @@ public class ScriptDeployService {
         writeAtomic(target, content, expectedHash, r);
     }
 
+    public void createNew(String directory, String filename, String content) throws IOException {
+        ManagedScripts.validateName(filename);
+        Path target = scriptRoot().resolve(directory).resolve(filename).normalize();
+        ManagedScripts.check(BASE, target);
+        Files.createDirectories(target.getParent());
+        Files.writeString(target, content, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
+    }
+
     /** 计算文件当前 hash（供前端读取时回填 expectedHash）。 */
     public String currentHash(String relativePath) {
         Path p = resolveScriptPath(relativePath);
@@ -109,12 +117,13 @@ public class ScriptDeployService {
     }
 
     /** 删除前先备份到 backups/lowcode，再删除工作区文件（git 由调用方提交）。 */
-    public void backupThenDelete(Path target) {
+    public void backupThenDelete(Path target, String expectedHash) {
+        ManagedScripts.check(BASE, target);
         ReentrantLock lock = locks.computeIfAbsent(target.toString(), k -> new ReentrantLock());
         lock.lock();
         try {
-            if (!Files.exists(target)) return;
             String hash = hashOf(target);
+            ManagedScripts.checkVersion(expectedHash, hash);
             String rel = BASE.relativize(target).toString().replace('\\', '/');
             Path backup = BACKUP_ROOT.resolve(TS.format(LocalDateTime.now()) + "-DEL-" + hash.substring(0, 8)
                     + "__" + encodePath(rel) + ".bak");
@@ -147,6 +156,7 @@ public class ScriptDeployService {
 
     // ---------------- 核心原子写 ----------------
     private void writeAtomic(Path target, String content, String expectedHash, DeployResult r) {
+        ManagedScripts.check(BASE, target);
         ReentrantLock lock = locks.computeIfAbsent(target.toString(), k -> new ReentrantLock());
         lock.lock();
         Path backup = null;
@@ -156,8 +166,7 @@ public class ScriptDeployService {
             byte[] current = Files.readAllBytes(target);
             String currentHash = sha256(current);
             r.previousHash = currentHash;
-            if (expectedHash != null && !expectedHash.isBlank() && !expectedHash.equals(currentHash))
-                throw new BizException("文件已被他人修改（hash 不一致），请刷新后重试");
+            ManagedScripts.checkVersion(expectedHash, currentHash);
 
             // 1) 备份
             String gitCommit = shortGitHead();
@@ -234,6 +243,7 @@ public class ScriptDeployService {
         if (!p.startsWith(BASE)) throw new BizException("检测到路径逃逸");
         boolean allowed = ALLOWED_DIRS.stream().anyMatch(d -> p.startsWith(BASE.resolve(d)));
         if (!allowed) throw new BizException("仅允许写入 scripts / scripts-zh-CN 目录");
+        ManagedScripts.check(BASE, p);
         return p;
     }
 
@@ -266,10 +276,10 @@ public class ScriptDeployService {
 
     public String gitCommitAndAdd(String path, String oldHash, String newHash) {
         try {
-            new ProcessBuilder("git", "add", "--", path).directory(BASE.toFile())
+            new ProcessBuilder("git", "--literal-pathspecs", "add", "--", path).directory(BASE.toFile())
                     .redirectErrorStream(true).start().waitFor();
             String msg = "lowcode: deploy " + path + " " + oldHash + "->" + newHash;
-            Process commit = new ProcessBuilder("git", "commit", "-m", msg)
+            Process commit = new ProcessBuilder("git", "--literal-pathspecs", "commit", "--only", "-m", msg, "--", path)
                     .directory(BASE.toFile()).redirectErrorStream(true).start();
             String out = new String(commit.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
             commit.waitFor();

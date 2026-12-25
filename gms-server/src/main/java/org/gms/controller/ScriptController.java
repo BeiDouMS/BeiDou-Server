@@ -14,8 +14,6 @@ import org.gms.service.ScriptDeployService;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -111,17 +109,10 @@ public class ScriptController {
         Map<String, String> d = request.getData();
         String fileName = d.get("fileName");
         String kind = d.getOrDefault("kind", "npc");
-        if (fileName == null || !fileName.endsWith(".js"))
-            throw new org.gms.exception.BizException("文件名须以 .js 结尾");
         String dir = kindDir(kind);
-        Path target = ScriptDeployService.scriptRoot().resolve(dir).resolve(fileName).normalize();
-        if (!target.startsWith(ScriptDeployService.scriptRoot()))
-            throw new org.gms.exception.BizException("检测到路径逃逸");
-        if (Files.exists(target)) throw new org.gms.exception.BizException("文件已存在: " + fileName);
         String tpl = "/* LOWCODE: new " + kind + " script */\nfunction start() {\n  cm.dispose();\n}\n";
         try {
-            Files.createDirectories(target.getParent());
-            Files.writeString(target, tpl, java.nio.charset.StandardCharsets.UTF_8);
+            scriptDeployService.createNew(dir, fileName, tpl);
         } catch (IOException e) {
             throw new org.gms.exception.BizException("创建失败: " + e.getMessage());
         }
@@ -138,17 +129,10 @@ public class ScriptController {
         Map<String, String> d = request.getData();
         String newName = d.get("newName");
         String kind = d.getOrDefault("kind", "npc");
-        if (newName == null || !newName.endsWith(".js"))
-            throw new org.gms.exception.BizException("新文件名须以 .js 结尾");
         String dir = kindDir(kind);
         String rel = "scripts-zh-CN/" + dir + "/" + newName;
-        // 复用 deployRaw 的安全写（staging + 原子替换 + git），但目标文件允许不存在，故直接写
-        Path target = ScriptDeployService.scriptRoot().resolve(dir).resolve(newName).normalize();
-        if (!target.startsWith(ScriptDeployService.scriptRoot()))
-            throw new org.gms.exception.BizException("检测到路径逃逸");
         try {
-            Files.createDirectories(target.getParent());
-            Files.writeString(target, d.getOrDefault("content", ""), java.nio.charset.StandardCharsets.UTF_8);
+            scriptDeployService.createNew(dir, newName, d.getOrDefault("content", ""));
         } catch (IOException e) {
             throw new org.gms.exception.BizException("另存失败: " + e.getMessage());
         }
@@ -166,7 +150,7 @@ public class ScriptController {
         java.io.File file = fileTreeService.resolveByTreeKey(d.get("currentKey"));
         if (!file.getName().equals(d.get("title")))
             throw new org.gms.exception.BizException("文件目录发生变动，请重新选择");
-        scriptDeployService.backupThenDelete(file.toPath());
+        scriptDeployService.backupThenDelete(file.toPath(), d.get("expectedHash"));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("deleted", d.get("title"));
         return ResultBody.success(request, out);

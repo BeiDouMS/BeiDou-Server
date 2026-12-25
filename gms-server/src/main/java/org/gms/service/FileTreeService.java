@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.gms.exception.BizException;
 import org.gms.model.dto.FileTreeNodeDTO;
+import org.gms.util.I18nUtil;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -35,8 +36,6 @@ public class FileTreeService {
     static {
         FILE_TREE_LIMITED_PATTERNS.add("scripts");
         FILE_TREE_LIMITED_PATTERNS.add("scripts-zh-CN");
-        FILE_TREE_LIMITED_PATTERNS.add("wz");
-        FILE_TREE_LIMITED_PATTERNS.add("wz-zh-CN");
     }
 
     public String readFile(String currentKey, String filename) {
@@ -62,7 +61,7 @@ public class FileTreeService {
         writeFile(currentKey, filename, content, null);
     }
 
-    /** 带乐观锁的写入：expectedHash 非空时比对当前内容 hash，不一致拒绝（防并发覆盖）。 */
+    /** 带乐观锁的写入：必须提供当前内容的 expectedHash，不一致拒绝（防并发覆盖）。 */
     public void writeFile(String currentKey, String filename, String content, String expectedHash) {
         File file = resolveByTreeKey(currentKey);
         if (!filename.equals(file.getName())) throw new BizException("文件目录发生变动，请重新写入");
@@ -88,6 +87,8 @@ public class FileTreeService {
             if (!parentIsMatch && !matchAnyLimitPattern(currentSubFile.toPath())) {
                 continue;
             }
+            if (Files.isSymbolicLink(currentSubFile.toPath())
+                    || (!currentSubFile.isDirectory() && !currentSubFile.getName().endsWith(".js"))) continue;
             String childKey = String.valueOf(i);
             String key = root ? childKey : String.join(FILE_TREE_KEY_DELIMITER, currentKey, childKey);
             nodes.add(new FileTreeNodeDTO(currentSubFile, key));
@@ -104,6 +105,8 @@ public class FileTreeService {
             for (String keyStr : keyArray) {
                 int key = Integer.parseInt(keyStr);
                 current = Objects.requireNonNull(current.listFiles())[key];
+                if (!matchAnyLimitPattern(current.toPath())) throw new BizException(I18nUtil.getExceptionMessage("adminweb.invalid"));
+                ManagedScripts.rejectLinks(FILE_TREE_BASE_DIR_PATH, current.toPath());
             }
         } catch (NullPointerException | NumberFormatException | ArrayIndexOutOfBoundsException e) {
             log.error("file not exists", e);
@@ -123,6 +126,7 @@ public class FileTreeService {
                 throw new BizException("检测到路径逃逸尝试");
             }
         }
+        if (!current.isDirectory()) ManagedScripts.check(FILE_TREE_BASE_DIR_PATH, current.toPath());
         return current;
     }
 
