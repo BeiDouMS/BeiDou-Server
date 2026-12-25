@@ -73,26 +73,22 @@ public class Storage {
         this.meso = meso;
     }
 
-    private static Storage create(int id, int world) throws SQLException {
-        try (var store = StorageDataService.open()) {
-            store.createInsertStorages(id, world);
-        }
-
-        return loadOrCreateFromDB(id, world);
-    }
-
     public static Storage loadOrCreateFromDB(int id, int world) {
         Storage ret;
         try (var store = StorageDataService.open()) {
             {
                 StoreRow rs = StoreRow.first(store.loadOrCreateFromDBSelectStorages(id, world));
-                if (rs != null) {
+                if (rs == null) {
+                    // 同一连接完成创建与复读，避免并发登录占满连接池后再次借用连接。
+                    store.createInsertStorages(id, world);
+                    rs = StoreRow.first(store.loadOrCreateFromDBSelectStorages(id, world));
+                    if (rs == null) throw new SQLException("Storage creation did not produce a row");
+                }
+                {
                     ret = new Storage(rs.getInt("storageid"), (byte) rs.getInt("slots"), rs.getLong("meso"));
-                    for (Pair<Item, InventoryType> item : ItemFactory.STORAGE.loadItems(ret.id, false, ret.storeVersion)) {
+                    for (Pair<Item, InventoryType> item : ItemFactory.STORAGE.loadItems(store.connection(), ret.id, false, ret.storeVersion)) {
                         ret.items.add(item.getLeft());
                     }
-                } else {
-                    ret = create(id, world);
                 }
             }
 

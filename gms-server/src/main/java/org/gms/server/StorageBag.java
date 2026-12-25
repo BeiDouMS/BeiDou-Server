@@ -185,7 +185,7 @@ public final class StorageBag {
             // 避免 loadItems 中途异常把共享实例清空（旧数据是调用方回滚的唯一依据）。
             List<Item> loaded = new ArrayList<>();
             var loadedVersion = new ItemContainerVersion();
-            for (Pair<Item, InventoryType> p : bag.factory.loadItems(characterId, false, loadedVersion)) {
+            for (Pair<Item, InventoryType> p : bag.factory.loadItems(con, characterId, false, loadedVersion)) {
                 Item it = p.getLeft();
                 // 2026-12-04 P0：历史脏数据 quantity=0（V1.0.17 DEFAULT 0 + 入库未赋值），
                 // 快照下发0→客户端上轮"隐藏0"做成-1不显示数量。非装备补1。
