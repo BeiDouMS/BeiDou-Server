@@ -41,6 +41,7 @@ public class InventoryService {
     private final RingsMapper ringsMapper;
     private final PetsMapper petsMapper;
     private final PetignoresMapper petignoresMapper;
+    private final ItemStoreMapper itemStoreMapper;
 
     public List<InventoryTypeRtnDTO> getInventoryTypeList() {
         List<InventoryTypeRtnDTO> list = new ArrayList<>();
@@ -478,8 +479,11 @@ public class InventoryService {
     }
 
     private InventoryitemsDO getModifyItemOffline(InventorySearchRtnDTO data) {
+        // 离线管理只能写角色背包，不能按相同槽位误改商店、包裹或其他容器。
+        itemStoreMapper.invalidateVersion(ItemFactory.INVENTORY.getValue(), data.getCharacterId());
         QueryWrapper itemQueryWrapper = QueryWrapper.create()
-                .where(INVENTORYITEMS_D_O.CHARACTERID.eq(data.getCharacterId()))
+                .where(INVENTORYITEMS_D_O.TYPE.eq(ItemFactory.INVENTORY.getValue()))
+                .and(INVENTORYITEMS_D_O.CHARACTERID.eq(data.getCharacterId()))
                 .and(INVENTORYITEMS_D_O.ITEMID.eq(data.getItemId()))
                 .and(INVENTORYITEMS_D_O.POSITION.eq(data.getPosition()))
                 .and(INVENTORYITEMS_D_O.INVENTORYTYPE.eq(data.getInventoryType()));
