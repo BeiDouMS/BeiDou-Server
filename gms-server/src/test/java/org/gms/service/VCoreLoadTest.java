@@ -52,9 +52,8 @@ class VCoreLoadTest {
             source.when(VCoreDataService::open).thenReturn(store);
             source.when(() -> VCoreDataService.using(db)).thenReturn(store);
             when(store.loadSlotExtendSelectVmatrixslots(-13)).thenThrow(new SQLException("slots"));
-            assertFalse(VCoreDAO.loadAll(-13, 6, c -> fail(), f -> fail(), s -> fail(), p -> fail()));
+            assertFalse(VCoreDAO.loadAll(-13, 6, c -> fail(), f -> fail(), s -> fail()));
             verify(store).loadSlotExtendSelectVmatrixslots(-13);
-            verify(store, never()).loadAllSelectVmatrixslots(anyInt());
         }
     }
 
