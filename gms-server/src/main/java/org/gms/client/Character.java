@@ -495,6 +495,8 @@ public class Character extends AbstractCharacterObject {
     private final Set<Integer> disabledPartySearchInvites = ConcurrentHashMap.newKeySet();
     private long portaldelay = 0;
     // 记录最近一次“瞬移类位移”发生时间（单调时钟纳秒，用于短时间内的距离检测防误判）
+    // 存档持有角色锁直到数据库提交。位移校验只保护坐标、时限与剩余次数，避免阻塞频道处理。
+    private final Object movementContextLock = new Object();
     private volatile long lastTeleportLikeMoveTime = 0;
     // 传送距离误判修正上下文：用于“传送前坐标 + 当前坐标”双坐标校验
     private static final long TELEPORT_DISTANCE_CONTEXT_EXPIRE_NS = MILLISECONDS.toNanos(1200L); // 保护窗口，过长会增加可利用面
@@ -10020,37 +10022,41 @@ public class Character extends AbstractCharacterObject {
      *
      * <p>只在位移明显时建立上下文，避免普通小步移动误入传送保护逻辑。</p>
      */
-    public synchronized void markTeleportLikeMove(Point beforePos, Point afterPos) {
-        long now = monotonicNow();
-        this.lastTeleportLikeMoveTime = now;
+    public void markTeleportLikeMove(Point beforePos, Point afterPos) {
+        synchronized (movementContextLock) {
+            long now = monotonicNow();
+            this.lastTeleportLikeMoveTime = now;
 
-        if (!shouldBuildTeleportDistanceContext(beforePos, afterPos)) {
-            clearTeleportDistanceContextLocked();
-            return;
+            if (!shouldBuildTeleportDistanceContext(beforePos, afterPos)) {
+                clearTeleportDistanceContextLocked();
+                return;
+            }
+
+            this.teleportBeforePos = copyPoint(beforePos);
+            this.teleportAfterPos = copyPoint(afterPos);
+            this.teleportContextMapId = getMapId();
+            this.teleportContextExpireTime = now + TELEPORT_DISTANCE_CONTEXT_EXPIRE_NS;
+            this.teleportContextRemainingChecks = TELEPORT_DISTANCE_CONTEXT_MAX_ATTACK_CHECKS;
         }
-
-        this.teleportBeforePos = copyPoint(beforePos);
-        this.teleportAfterPos = copyPoint(afterPos);
-        this.teleportContextMapId = getMapId();
-        this.teleportContextExpireTime = now + TELEPORT_DISTANCE_CONTEXT_EXPIRE_NS;
-        this.teleportContextRemainingChecks = TELEPORT_DISTANCE_CONTEXT_MAX_ATTACK_CHECKS;
     }
 
     /**
      * 记录一次普通移动前后坐标，用于极短时间窗内的攻击距离双坐标校验。
      */
-    public synchronized void markRegularMove(Point beforePos, Point afterPos) {
-        long now = monotonicNow();
-        if (!shouldBuildMovementDistanceContext(beforePos, afterPos)) {
-            clearMovementDistanceContextLocked();
-            return;
-        }
+    public void markRegularMove(Point beforePos, Point afterPos) {
+        synchronized (movementContextLock) {
+            long now = monotonicNow();
+            if (!shouldBuildMovementDistanceContext(beforePos, afterPos)) {
+                clearMovementDistanceContextLocked();
+                return;
+            }
 
-        this.movementBeforePos = copyPoint(beforePos);
-        this.movementAfterPos = copyPoint(afterPos);
-        this.movementContextMapId = getMapId();
-        this.movementContextExpireTime = now + MOVEMENT_DISTANCE_CONTEXT_EXPIRE_NS;
-        this.movementContextRemainingChecks = MOVEMENT_DISTANCE_CONTEXT_MAX_ATTACK_CHECKS;
+            this.movementBeforePos = copyPoint(beforePos);
+            this.movementAfterPos = copyPoint(afterPos);
+            this.movementContextMapId = getMapId();
+            this.movementContextExpireTime = now + MOVEMENT_DISTANCE_CONTEXT_EXPIRE_NS;
+            this.movementContextRemainingChecks = MOVEMENT_DISTANCE_CONTEXT_MAX_ATTACK_CHECKS;
+        }
     }
 
     /**
@@ -10065,23 +10071,27 @@ public class Character extends AbstractCharacterObject {
      *
      * <p>仅在上下文仍有效时返回，超时/跨图/次数耗尽会自动清理。</p>
      */
-    public synchronized Point getTeleportBeforePositionForDistanceCheck() {
-        if (!isTeleportDistanceContextActiveLocked(monotonicNow())) {
-            clearTeleportDistanceContextLocked();
-            return null;
+    public Point getTeleportBeforePositionForDistanceCheck() {
+        synchronized (movementContextLock) {
+            if (!isTeleportDistanceContextActiveLocked(monotonicNow())) {
+                clearTeleportDistanceContextLocked();
+                return null;
+            }
+            return copyPoint(teleportBeforePos);
         }
-        return copyPoint(teleportBeforePos);
     }
 
     /**
      * 获取用于攻击距离校验的“普通移动前坐标”。
      */
-    public synchronized Point getMovementBeforePositionForDistanceCheck() {
-        if (!isMovementDistanceContextActiveLocked(monotonicNow())) {
-            clearMovementDistanceContextLocked();
-            return null;
+    public Point getMovementBeforePositionForDistanceCheck() {
+        synchronized (movementContextLock) {
+            if (!isMovementDistanceContextActiveLocked(monotonicNow())) {
+                clearMovementDistanceContextLocked();
+                return null;
+            }
+            return copyPoint(movementBeforePos);
         }
-        return copyPoint(movementBeforePos);
     }
 
     /**
@@ -10111,30 +10121,34 @@ public class Character extends AbstractCharacterObject {
     /**
      * 消费一次传送距离保护校验次数（按攻击包维度消费）。
      */
-    public synchronized void consumeTeleportDistanceCheckContext() {
-        if (!isTeleportDistanceContextActiveLocked(monotonicNow())) {
-            clearTeleportDistanceContextLocked();
-            return;
-        }
+    public void consumeTeleportDistanceCheckContext() {
+        synchronized (movementContextLock) {
+            if (!isTeleportDistanceContextActiveLocked(monotonicNow())) {
+                clearTeleportDistanceContextLocked();
+                return;
+            }
 
-        teleportContextRemainingChecks--;
-        if (teleportContextRemainingChecks <= 0) {
-            clearTeleportDistanceContextLocked();
+            teleportContextRemainingChecks--;
+            if (teleportContextRemainingChecks <= 0) {
+                clearTeleportDistanceContextLocked();
+            }
         }
     }
 
     /**
      * 消费一次普通移动距离保护校验次数。
      */
-    public synchronized void consumeMovementDistanceCheckContext() {
-        if (!isMovementDistanceContextActiveLocked(monotonicNow())) {
-            clearMovementDistanceContextLocked();
-            return;
-        }
+    public void consumeMovementDistanceCheckContext() {
+        synchronized (movementContextLock) {
+            if (!isMovementDistanceContextActiveLocked(monotonicNow())) {
+                clearMovementDistanceContextLocked();
+                return;
+            }
 
-        movementContextRemainingChecks--;
-        if (movementContextRemainingChecks <= 0) {
-            clearMovementDistanceContextLocked();
+            movementContextRemainingChecks--;
+            if (movementContextRemainingChecks <= 0) {
+                clearMovementDistanceContextLocked();
+            }
         }
     }
 
@@ -10143,10 +10157,12 @@ public class Character extends AbstractCharacterObject {
      *
      * <p>用于跨图切换等关键状态变更点，确保不会携带旧地图上下文参与后续判定。</p>
      */
-    public synchronized void clearTeleportDistanceContext() {
-        clearTeleportDistanceContextLocked();
-        clearMovementDistanceContextLocked();
-        lastTeleportLikeMoveTime = 0L;
+    public void clearTeleportDistanceContext() {
+        synchronized (movementContextLock) {
+            clearTeleportDistanceContextLocked();
+            clearMovementDistanceContextLocked();
+            lastTeleportLikeMoveTime = 0L;
+        }
     }
 
     private boolean isTeleportDistanceContextActiveLocked(long now) {

@@ -22,6 +22,28 @@ class MapleMapBroadcastTest {
     private static final Packet MARKER = () -> new byte[]{1};
 
     @Test
+    void movementChecksContinueWhileCharacterSaveHoldsThePlayerMonitor() throws Exception {
+        var scene = new MapleMapBroadcastFixture(2);
+        var actor = scene.clients[0].getPlayer();
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            synchronized (actor) { // saveCharToDB 的事务边界
+                var worker = pool.submit(() -> {
+                    actor.markRegularMove(new Point(0, 40), new Point(70, 40));
+                    actor.getMovementBeforePositionForDistanceCheck();
+                    actor.consumeMovementDistanceCheckContext();
+                    actor.markTeleportLikeMove(new Point(70, 40), new Point(650, 40));
+                    actor.getTeleportBeforePositionForDistanceCheck();
+                    actor.consumeTeleportDistanceCheckContext();
+                    actor.clearTeleportDistanceContext();
+                    assertNull(actor.getMovementBeforePositionForDistanceCheck());
+                    assertNull(actor.getTeleportBeforePositionForDistanceCheck());
+                });
+                worker.get(3, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    @Test
     void largeAudienceSkipsSenderAndDisconnectWithoutReorderingMessages() throws Exception {
         var scene = new MapleMapBroadcastFixture(64);
         var source = scene.clients[9].getPlayer();
