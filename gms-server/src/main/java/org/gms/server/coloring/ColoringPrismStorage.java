@@ -9,14 +9,12 @@
  */
 package org.gms.server.coloring;
 
-import org.gms.dao.JdbcStatements;
-import org.gms.util.DatabaseConnection;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.ColoringPrismStorageDataService;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -58,24 +56,19 @@ public final class ColoringPrismStorage {
         byChar.computeIfAbsent(dye.characterId(), k -> new ConcurrentHashMap<>())
                .put(dye.tintKey(), dye);
         if (!readyForDb("upsert")) return;
-        try (Connection con = DatabaseConnection.getConnection()) {
+        try (var store = ColoringPrismStorageDataService.open()) {
             if (isLook(dye.tintKey())) {
                 String col = lookPrefix(dye.tintKey());
-                exec(con, JdbcStatements.sql(ColoringPrismStorage.class, "upsertUpdateCharacters").formatted(col, col, col),
-                        dye.hue(), dye.chroma(), dye.bright(), dye.characterId());
+                store.upsertUpdateCharacters(col, dye.hue(), dye.chroma(), dye.bright(), dye.characterId());
             } else if (isSkill(dye.tintKey())) {
-                exec(con, JdbcStatements.sql(ColoringPrismStorage.class, "upsertInsertSkilltints"),
-                        dye.characterId(), dye.tintKey() - 30000000, dye.hue(), dye.chroma(), dye.bright());
+                store.upsertInsertSkilltints(dye.characterId(), dye.tintKey() - 30000000, dye.hue(), dye.chroma(), dye.bright());
             } else if (isEffect(dye.tintKey())) {
                 int itemId = dye.tintKey() - 10000000;
-                exec(con, JdbcStatements.sql(ColoringPrismStorage.class, "upsertUpdateInventoryequipment"),
-                        dye.hue(), dye.chroma(), dye.bright(), dye.characterId(), itemId);
+                store.upsertUpdateInventoryequipment(dye.hue(), dye.chroma(), dye.bright(), dye.characterId(), itemId);
             } else if (isCashEffect(dye.tintKey())) {
-                exec(con, JdbcStatements.sql(ColoringPrismStorage.class, "upsertUpdateInventoryitems"),
-                        dye.hue(), dye.chroma(), dye.bright(), dye.characterId(), dye.tintKey());
+                store.upsertUpdateInventoryitems(dye.hue(), dye.chroma(), dye.bright(), dye.characterId(), dye.tintKey());
             } else {
-                exec(con, JdbcStatements.sql(ColoringPrismStorage.class, "upsertUpdateInventoryequipment2"),
-                        dye.hue(), dye.chroma(), dye.bright(), dye.characterId(), dye.tintKey());
+                store.upsertUpdateInventoryequipment2(dye.hue(), dye.chroma(), dye.bright(), dye.characterId(), dye.tintKey());
             }
         } catch (SQLException e) {
             markDbDown("upsert", e);
@@ -87,24 +80,19 @@ public final class ColoringPrismStorage {
         Map<Integer, ColoringPrismDye> m = byChar.get(charId);
         if (m != null) m.remove(tintKey);
         if (!readyForDb("delete")) return;
-        try (Connection con = DatabaseConnection.getConnection()) {
+        try (var store = ColoringPrismStorageDataService.open()) {
             if (isLook(tintKey)) {
                 String col = lookPrefix(tintKey);
-                exec(con, JdbcStatements.sql(ColoringPrismStorage.class, "deleteUpdateCharacters").formatted(col, col, col),
-                        charId);
+                store.deleteUpdateCharacters(col, charId);
             } else if (isSkill(tintKey)) {
-                exec(con, JdbcStatements.sql(ColoringPrismStorage.class, "deleteDeleteSkilltints"),
-                        charId, tintKey - 30000000);
+                store.deleteDeleteSkilltints(charId, tintKey - 30000000);
             } else if (isEffect(tintKey)) {
                 int itemId = tintKey - 10000000;
-                exec(con, JdbcStatements.sql(ColoringPrismStorage.class, "deleteUpdateInventoryequipment"),
-                        charId, itemId);
+                store.deleteUpdateInventoryequipment(charId, itemId);
             } else if (isCashEffect(tintKey)) {
-                exec(con, JdbcStatements.sql(ColoringPrismStorage.class, "deleteUpdateInventoryitems"),
-                        charId, tintKey);
+                store.deleteUpdateInventoryitems(charId, tintKey);
             } else {
-                exec(con, JdbcStatements.sql(ColoringPrismStorage.class, "deleteUpdateInventoryequipment2"),
-                        charId, tintKey);
+                store.deleteUpdateInventoryequipment2(charId, tintKey);
             }
         } catch (SQLException e) {
             markDbDown("delete", e);
@@ -116,23 +104,15 @@ public final class ColoringPrismStorage {
         byChar.remove(charId);
     }
 
-    private static void exec(Connection con, String sql, Object... args) throws SQLException {
-        try (PreparedStatement ps = con.prepareStatement(sql)) {
-            for (int i = 0; i < args.length; i++) ps.setObject(i + 1, args[i]);
-            ps.executeUpdate();
-        }
-    }
-
     private Map<Integer, ColoringPrismDye> loadFromDb(int charId) {
         Map<Integer, ColoringPrismDye> out = new ConcurrentHashMap<>();
         if (!readyForDb("loadFromDb")) return out;
-        try (Connection con = DatabaseConnection.getConnection()) {
+        try (var store = ColoringPrismStorageDataService.open()) {
             // 角色自身 发/眼/肤
-            try (PreparedStatement ps = con.prepareStatement(
-                    JdbcStatements.sql(ColoringPrismStorage.class, "loadFromDbSelectCharacters"))) {
-                ps.setInt(1, charId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
+            {
+                {
+                    StoreRow rs = StoreRow.first(store.loadFromDbSelectCharacters(charId));
+                    if (rs != null) {
                         add(out, new ColoringPrismDye(charId, 1,
                                 rs.getInt("hairtinthue"), rs.getInt("hairtintchroma"), rs.getInt("hairtintbright")));
                         add(out, new ColoringPrismDye(charId, 2,
@@ -143,11 +123,9 @@ public final class ColoringPrismStorage {
                 }
             }
             // 已穿戴 + 背包装备本体与特效图层
-            try (PreparedStatement ps = con.prepareStatement(
-                    JdbcStatements.sql(ColoringPrismStorage.class, "loadFromDbSelectInventoryitems"))) {
-                ps.setInt(1, charId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
+            {
+                {
+                    for (StoreRow rs : store.loadFromDbSelectInventoryitems(charId)) {
                         int itemId = rs.getInt("itemid");
                         add(out, new ColoringPrismDye(charId, itemId,
                                 rs.getInt("tinthue"), rs.getInt("tintchroma"), rs.getInt("tintbright")));
@@ -157,22 +135,18 @@ public final class ColoringPrismStorage {
                 }
             }
             // 现金特效道具
-            try (PreparedStatement ps = con.prepareStatement(
-                    JdbcStatements.sql(ColoringPrismStorage.class, "loadFromDbSelectInventoryitems2"))) {
-                ps.setInt(1, charId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
+            {
+                {
+                    for (StoreRow rs : store.loadFromDbSelectInventoryitems2(charId)) {
                         add(out, new ColoringPrismDye(charId, rs.getInt("itemid"),
                                 rs.getInt("efftinthue"), rs.getInt("efftintchroma"), rs.getInt("efftintbright")));
                     }
                 }
             }
             // 技能
-            try (PreparedStatement ps = con.prepareStatement(
-                    JdbcStatements.sql(ColoringPrismStorage.class, "loadFromDbSelectSkilltints"))) {
-                ps.setInt(1, charId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
+            {
+                {
+                    for (StoreRow rs : store.loadFromDbSelectSkilltints(charId)) {
                         add(out, new ColoringPrismDye(charId, rs.getInt("skillid") + 30000000,
                                 rs.getInt("tinthue"), rs.getInt("tintchroma"), rs.getInt("tintbright")));
                     }
@@ -199,9 +173,8 @@ public final class ColoringPrismStorage {
 
     private boolean readyForDb(String op) {
         if (tableUsable) return true;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ColoringPrismStorage.class, "readyForDbSelectSkilltints"));
-             ResultSet rs = ps.executeQuery()) {
+        try (var store = ColoringPrismStorageDataService.open()) {
+            store.readyForDbSelectSkilltints();
             tableUsable = true;
             log.info("[ColorPrism] DB recovered, resuming persistence (op={})", op);
             return true;

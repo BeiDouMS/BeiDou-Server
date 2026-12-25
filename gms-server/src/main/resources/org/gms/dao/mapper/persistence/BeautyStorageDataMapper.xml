@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.BeautyStorageDataMapper">
+    <select id="loadAllSelectBeautystorage" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM beautystorage WHERE characterid = #{characterid} ORDER BY slottype, slot
+    </select>
+    <insert id="saveInsertBeautystorage">
+        INSERT INTO beautystorage (characterid, slot, slottype, gender, skin, hair, face, hat, top, bottom, shoes, weapon, cashweapon) VALUES (#{characterid},#{slot},#{slottype},#{gender},#{skin},#{hair},#{face},#{hat},#{top},#{bottom},#{shoes},#{weapon},#{cashweapon}) ON DUPLICATE KEY UPDATE gender=VALUES(gender), skin=VALUES(skin), hair=VALUES(hair), face=VALUES(face), hat=VALUES(hat), top=VALUES(top), bottom=VALUES(bottom), shoes=VALUES(shoes), weapon=VALUES(weapon), cashweapon=VALUES(cashweapon)
+    </insert>
+    <delete id="deleteDeleteBeautystorage">
+        DELETE FROM beautystorage WHERE characterid=#{characterid} AND slot=#{slot} AND slottype=#{slottype}
+    </delete>
+    <select id="getUnlockedSlotsSelectBeautyunlock" resultType="org.gms.dao.model.StoreRow">
+        SELECT slots FROM beautyunlock WHERE characterid=#{characterid}
+    </select>
+    <insert id="setUnlockedSlotsInsertBeautyunlock">
+        INSERT INTO beautyunlock (characterid, slots) VALUES (#{characterid},#{slots}) ON DUPLICATE KEY UPDATE slots=VALUES(slots)
+    </insert>
+</mapper>

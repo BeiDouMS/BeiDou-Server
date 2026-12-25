@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8" ?>
-<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="org.gms.dao.jdbc.BeautyStorage">
-    <sql id="loadAllSelectBeautystorage">SELECT * FROM beautystorage WHERE characterid = ? ORDER BY slottype, slot</sql>
-    <sql id="saveInsertBeautystorage">INSERT INTO beautystorage (characterid, slot, slottype, gender, skin, hair, face, hat, top, bottom, shoes, weapon, cashweapon) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE gender=VALUES(gender), skin=VALUES(skin), hair=VALUES(hair), face=VALUES(face), hat=VALUES(hat), top=VALUES(top), bottom=VALUES(bottom), shoes=VALUES(shoes), weapon=VALUES(weapon), cashweapon=VALUES(cashweapon)</sql>
-    <sql id="deleteDeleteBeautystorage">DELETE FROM beautystorage WHERE characterid=? AND slot=? AND slottype=?</sql>
-    <sql id="getUnlockedSlotsSelectBeautyunlock">SELECT slots FROM beautyunlock WHERE characterid=?</sql>
-    <sql id="setUnlockedSlotsInsertBeautyunlock">INSERT INTO beautyunlock (characterid, slots) VALUES (?,?) ON DUPLICATE KEY UPDATE slots=VALUES(slots)</sql>
-</mapper>

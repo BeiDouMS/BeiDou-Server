@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.ColoringPrismStorageDataMapper">
+    <update id="upsertUpdateCharacters">
+        <choose>
+            <when test="prefix == 'hairtint'">UPDATE characters SET hairtinthue=#{shue}, hairtintchroma=#{schroma}, hairtintbright=#{sbright} WHERE id=#{id}</when>
+            <when test="prefix == 'facetint'">UPDATE characters SET facetinthue=#{shue}, facetintchroma=#{schroma}, facetintbright=#{sbright} WHERE id=#{id}</when>
+            <otherwise>UPDATE characters SET skintinthue=#{shue}, skintintchroma=#{schroma}, skintintbright=#{sbright} WHERE id=#{id}</otherwise>
+        </choose>
+    </update>
+    <insert id="upsertInsertSkilltints">
+        INSERT INTO skilltints (characterid, skillid, tinthue, tintchroma, tintbright) VALUES (#{characterid}, #{skillid}, #{tinthue}, #{tintchroma}, #{tintbright}) ON DUPLICATE KEY UPDATE tinthue=VALUES(tinthue), tintchroma=VALUES(tintchroma), tintbright=VALUES(tintbright)
+    </insert>
+    <update id="upsertUpdateInventoryequipment">
+        UPDATE inventoryequipment ie JOIN inventoryitems ii USING(inventoryitemid) SET ie.tintfxhue=#{tintfxhue}, ie.tintfxchroma=#{tintfxchroma}, ie.tintfxbright=#{tintfxbright} WHERE ii.characterid=#{characterid} AND ii.itemid=#{itemid} LIMIT 1
+    </update>
+    <update id="upsertUpdateInventoryitems">
+        UPDATE inventoryitems SET efftinthue=#{efftinthue}, efftintchroma=#{efftintchroma}, efftintbright=#{efftintbright} WHERE characterid=#{characterid} AND itemid=#{itemid} LIMIT 1
+    </update>
+    <update id="upsertUpdateInventoryequipment2">
+        UPDATE inventoryequipment ie JOIN inventoryitems ii USING(inventoryitemid) SET ie.tinthue=#{tinthue}, ie.tintchroma=#{tintchroma}, ie.tintbright=#{tintbright} WHERE ii.characterid=#{characterid} AND ii.itemid=#{itemid} LIMIT 1
+    </update>
+    <update id="deleteUpdateCharacters">
+        <choose>
+            <when test="prefix == 'hairtint'">UPDATE characters SET hairtinthue=0, hairtintchroma=0, hairtintbright=0 WHERE id=#{id}</when>
+            <when test="prefix == 'facetint'">UPDATE characters SET facetinthue=0, facetintchroma=0, facetintbright=0 WHERE id=#{id}</when>
+            <otherwise>UPDATE characters SET skintinthue=0, skintintchroma=0, skintintbright=0 WHERE id=#{id}</otherwise>
+        </choose>
+    </update>
+    <delete id="deleteDeleteSkilltints">
+        DELETE FROM skilltints WHERE characterid=#{characterid} AND skillid=#{skillid}
+    </delete>
+    <update id="deleteUpdateInventoryequipment">
+        UPDATE inventoryequipment ie JOIN inventoryitems ii USING(inventoryitemid) SET ie.tintfxhue=0, ie.tintfxchroma=0, ie.tintfxbright=0 WHERE ii.characterid=#{characterid} AND ii.itemid=#{itemid}
+    </update>
+    <update id="deleteUpdateInventoryitems">
+        UPDATE inventoryitems SET efftinthue=0, efftintchroma=0, efftintbright=0 WHERE characterid=#{characterid} AND itemid=#{itemid}
+    </update>
+    <update id="deleteUpdateInventoryequipment2">
+        UPDATE inventoryequipment ie JOIN inventoryitems ii USING(inventoryitemid) SET ie.tinthue=0, ie.tintchroma=0, ie.tintbright=0 WHERE ii.characterid=#{characterid} AND ii.itemid=#{itemid}
+    </update>
+    <select id="loadFromDbSelectCharacters" resultType="org.gms.dao.model.StoreRow">
+        SELECT hairtinthue, hairtintchroma, hairtintbright, facetinthue, facetintchroma, facetintbright, skintinthue, skintintchroma, skintintbright FROM characters WHERE id=#{id}
+    </select>
+    <select id="loadFromDbSelectInventoryitems" resultType="org.gms.dao.model.StoreRow">
+        SELECT ii.itemid, ie.tinthue, ie.tintchroma, ie.tintbright, ie.tintfxhue, ie.tintfxchroma, ie.tintfxbright FROM inventoryitems ii JOIN inventoryequipment ie USING(inventoryitemid) WHERE ii.characterid=#{characterid}
+    </select>
+    <select id="loadFromDbSelectInventoryitems2" resultType="org.gms.dao.model.StoreRow">
+        SELECT itemid, efftinthue, efftintchroma, efftintbright FROM inventoryitems WHERE characterid=#{characterid} AND itemid BETWEEN 5010000 AND 5019999
+    </select>
+    <select id="loadFromDbSelectSkilltints" resultType="org.gms.dao.model.StoreRow">
+        SELECT skillid, tinthue, tintchroma, tintbright FROM skilltints WHERE characterid=#{characterid}
+    </select>
+    <select id="readyForDbSelectSkilltints" resultType="org.gms.dao.model.StoreRow">
+        SELECT 1 FROM skilltints LIMIT 1
+    </select>
+</mapper>

@@ -1,12 +1,11 @@
 package org.gms.client;
 
-import org.gms.dao.JdbcStatements;
-import lombok.extern.slf4j.Slf4j;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.DamageSkinInventoryDataService;
 import org.gms.util.DatabaseConnection;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
+import lombok.extern.slf4j.Slf4j;
+
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
@@ -44,12 +43,8 @@ public final class DamageSkinInventory {
         if (skinId == DEFAULT_SKIN_ID) return false;
         lock.lock();
         try { if (!owned.add(skinId)) return false; } finally { lock.unlock(); }
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(
-                     JdbcStatements.sql(DamageSkinInventory.class, "addSkinInsertXyDamageskinInventory"))) {
-            ps.setInt(1, characterId);
-            ps.setInt(2, skinId);
-            ps.executeUpdate();
+        try (var store = DamageSkinInventoryDataService.open()) {
+            store.addSkinInsertXyDamageskinInventory(characterId, skinId);
             return true;
         } catch (Exception e) {
             lock.lock();
@@ -63,12 +58,9 @@ public final class DamageSkinInventory {
         lock.lock();
         try {
             owned.clear();
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement(
-                         JdbcStatements.sql(DamageSkinInventory.class, "loadSkinsSelectXyDamageskinInventory"))) {
-                ps.setInt(1, characterId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) owned.add(rs.getInt("skinId"));
+            try (var store = DamageSkinInventoryDataService.open()) {
+                {
+                    for (StoreRow rs : store.loadSkinsSelectXyDamageskinInventory(characterId)) owned.add(rs.getInt("skinId"));
                 }
             }
         } catch (Exception e) {

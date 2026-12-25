@@ -1,12 +1,10 @@
 package org.gms.client;
 
-import org.gms.dao.JdbcStatements;
-import lombok.extern.slf4j.Slf4j;
-import org.gms.util.DatabaseConnection;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.DamageSkinCatalogDataService;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
+import lombok.extern.slf4j.Slf4j;
+
 import java.util.Collections;
 import java.util.Map;
 import java.util.TreeMap;
@@ -24,12 +22,10 @@ public final class DamageSkinCatalog {
 
     public static synchronized void loadOrSeed() {
         if (loaded) return;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(
-                     JdbcStatements.sql(DamageSkinCatalog.class, "loadOrSeedSelectXyDamageskinCatalog"));
-             ResultSet rs = ps.executeQuery()) {
+        try (var store = DamageSkinCatalogDataService.open()) {
+            var rsList = store.loadOrSeedSelectXyDamageskinCatalog();
             prices.clear();
-            while (rs.next()) {
+            for (StoreRow rs : rsList) {
                 int id = rs.getInt("skinId");
                 if (id > 0) prices.put(id, rs.getLong("priceMesos"));
             }
