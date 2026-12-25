@@ -53,10 +53,10 @@
       <div class="login-guide">
         <p>这里使用若依管理员账号。进入游戏管理后再验证游戏管理身份。玩家请从「玩家中心」登录。</p>
         <p v-if="captchaEnabled">验证码为算式时，只填计算结果。每次提交后请看新图，点击图片可以换题。</p>
-        <template v-if="localDev">
-          <p>本机首次登录使用 admin。请在服务端仓库根目录打开 PowerShell，运行下方命令，按住窗口中的按钮查看初始密码。</p>
-          <code>.\tools\ruoyi083\Show-InitialPassword.ps1</code>
-          <p>如果已改过密码，请使用新密码。不要分享密码或验证码。</p>
+        <template v-if="localGuide">
+          <p>{{ localGuide.instructions }}</p>
+          <code>{{ localGuide.command }}</code>
+          <p>{{ localGuide.reminder }}</p>
         </template>
         <p>忘记密码或账号已锁定，请联系系统管理员，避免连续尝试。</p>
       </div>
@@ -82,7 +82,11 @@ const loginRef = ref<FormInstance>()
 const passwordRef = ref<InputInstance>()
 const codeRef = ref<InputInstance>()
 const help = ref(false)
-const localDev = import.meta.env.DEV && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)
+const localGuide = import.meta.env.DEV && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname) ? {
+  instructions: '本机首次登录使用 admin。双击服务端 tools/ruoyi083 下的 Show-InitialPassword.cmd，或从服务端根目录运行下方 PowerShell 命令。',
+  command: '.\\tools\\ruoyi083\\Show-InitialPassword.ps1',
+  reminder: '请在本机私密环境按住按钮查看初始密码。改密后请使用新密码。不要分享密码或验证码。'
+} : undefined
 const errorTip = ref('')
 const loading = ref(false)
 const registrationEnabled = false // 开启入口前需在系统参数中允许注册
