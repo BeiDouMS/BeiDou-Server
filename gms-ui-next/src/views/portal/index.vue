@@ -3,7 +3,7 @@ import { onBeforeUnmount, ref } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { Lock, User } from '@element-plus/icons-vue'
 import Appearance from '@/components/Appearance.vue'
-import { hasPlayerSession, savePlayerSession } from './session'
+import { hasPlayerSession, isPreview, savePlayerSession, startPreview } from './session'
 import { failure, login, type PlayerError } from './api'
 import { usePlayerText } from './liveText'
 import Articles from './Articles.vue'
@@ -11,6 +11,7 @@ import Articles from './Articles.vue'
 const { t } = usePlayerText()
 const router = useRouter()
 const route = useRoute()
+const resume = isPreview()
 const signedIn = ref(hasPlayerSession())
 const username = ref('')
 const password = ref('')
@@ -20,6 +21,12 @@ let request: AbortController | undefined
 // Cancel before a lazy-loaded admin page resolves, not only after unmount.
 onBeforeRouteLeave(() => request?.abort())
 onBeforeUnmount(() => request?.abort())
+
+function enterPreview() {
+  if (busy.value) return
+  startPreview()
+  void router.push('/portal/center')
+}
 
 async function submit() {
   if (busy.value) return
@@ -63,6 +70,8 @@ function openCenter() {
           <p v-else-if="route.query.expired === '1'" role="alert">{{ t('expired') }}</p>
           <el-button type="primary" native-type="submit" size="large" :loading="busy" data-testid="player-login">{{ t('submit') }}</el-button>
         </form>
+        <el-button plain type="primary" class="wide" :disabled="busy" @click="enterPreview">{{ t(resume ? 'back' : 'enter') }}</el-button>
+        <p>{{ t('hint') }}</p>
         <Articles />
       </div>
       <router-link to="/login">{{ t('admin') }} ↗</router-link>
