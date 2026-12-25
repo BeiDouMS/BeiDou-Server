@@ -11,7 +11,10 @@ import org.gms.constants.id.ItemId;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.server.Server;
 import org.gms.server.CashShop;
+import org.gms.service.SlotPurchaseService;
+import org.gms.util.I18nUtil;
 import org.gms.server.ItemInformationProvider;
+import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -92,18 +95,41 @@ public final class CashShopWindowPurchase {
         return InventorySlotCashItems.isSlotCoupon(itemId);
     }
 
-    /** InventoryType.getType(): 1=EQUIP … 4=ETC。 */
-    private static int inventorySlotCouponType(int itemId) {
-        final InventorySlotCashItems.Spec s = InventorySlotCashItems.get(itemId);
-        return s == null ? -1 : s.invType();
+    static Result buySlots(Client c, Character chr, int[] itemIds) {
+        int[] amounts = new int[5];
+        long total = 0;
+        for (int itemId : itemIds) {
+            var spec = InventorySlotCashItems.get(itemId);
+            if (spec == null) {
+                chr.dropMessage(1, I18nUtil.getMessage("SlotPurchase.separate"));
+                return new Result(CashShopWindowPackets.BUY_BAD_CART, itemId, 0, 0);
+            }
+            CashShopCatalog.Row row = CashShopCatalog.byItemId(itemId);
+            if (row == null || row.itemId() != itemId || row.price() <= 0 || row.count() != 1) {
+                return new Result(CashShopWindowPackets.BUY_BAD_CART, itemId, 0, 0);
+            }
+            amounts[spec.invType()] += spec.qty();
+            total += row.price();
+        }
+        if (total > chr.getCashShop().getCash(CashShop.NX_CREDIT)) {
+            return new Result(CashShopWindowPackets.BUY_NO_NX, 0, 0, 0);
+        }
+        for (int type = 1; type <= 4; type++) {
+            if (amounts[type] > 0 && !chr.canGainSlots(type, amounts[type])) {
+                return new Result(CashShopWindowPackets.BUY_BAD_CART, 0, 0, 0);
+            }
+        }
+        if (!SlotPurchaseService.purchase(c, chr, CashShop.NX_CREDIT, (int) total, amounts)) {
+            if (c.isSessionActive()) chr.dropMessage(1, I18nUtil.getMessage("SlotPurchase.retry"));
+            return new Result(CashShopWindowPackets.BUY_BAD_CART, 0, 0, 0);
+        }
+        for (int type = 1; type <= 4; type++) {
+            if (amounts[type] > 0) c.sendPacket(PacketCreator.updateInventorySlotLimit(type, chr.getSlots(type)));
+        }
+        return new Result(CashShopWindowPackets.BUY_OK, 0, itemIds.length, (int) total);
     }
 
-    private static int inventorySlotCouponQty(int itemId) {
-        final InventorySlotCashItems.Spec s = InventorySlotCashItems.get(itemId);
-        return s == null ? 0 : s.qty();
-    }
-
-    /** 购物车原子购买：任一道具校验失败即整单失败且不发货、不扣点。 */
+    /** 扩栏券使用独立的整单事务，不能与其他提交路径混用。 */
     public static Result buy(Client c, Character chr, int[] sns) {
         if (sns == null || sns.length == 0 || sns.length > MAX_CART) {
             return new Result(CashShopWindowPackets.BUY_BAD_CART, 0, 0, 0);
@@ -112,6 +138,9 @@ public final class CashShopWindowPurchase {
             return new Result(CashShopWindowPackets.BUY_BUSY, 0, 0, 0);
         }
         try {
+            for (int itemId : sns) {
+                if (isInventorySlotCoupon(itemId)) return buySlots(c, chr, sns);
+            }
             final ItemInformationProvider ii = ItemInformationProvider.getInstance();
 
             final List<CashShopCatalog.Row> items = new ArrayList<>(sns.length);
@@ -139,19 +168,9 @@ public final class CashShopWindowPurchase {
             final List<Pair<Item, InventoryType>> probes = new LinkedList<>();
             final List<Integer> uniques = new LinkedList<>();
             final Set<Integer> restricted = new java.util.HashSet<>();
-            final int[] slotNeed = new int[5]; // index by InventoryType.getType()
             int petLines = 0;
             for (CashShopCatalog.Row r : items) {
                 final int itemId = r.itemId();
-                if (isInventorySlotCoupon(itemId)) {
-                    final int invType = inventorySlotCouponType(itemId);
-                    final int qty = inventorySlotCouponQty(itemId);
-                    if (invType < 0 || qty <= 0) {
-                        return new Result(CashShopWindowPackets.BUY_BAD_CART, itemId, 0, 0);
-                    }
-                    slotNeed[invType] += qty;
-                    continue;
-                }
                 if (ii.isPickupRestricted(itemId) && !restricted.add(itemId)) {
                     return new Result(CashShopWindowPackets.BUY_BAD_CART, r.itemId(), 0, 0);
                 }
@@ -163,11 +182,6 @@ public final class CashShopWindowPurchase {
                 }
                 probes.add(new Pair<>(new Item(itemId, (short) 0, (short) r.count()),
                         ItemConstants.getInventoryType(itemId)));
-            }
-            for (int t = 1; t <= 4; t++) {
-                if (slotNeed[t] > 0 && !chr.canGainSlots(t, slotNeed[t])) {
-                    return new Result(CashShopWindowPackets.BUY_BAD_CART, 0, 0, 0);
-                }
             }
             if (!uniques.isEmpty() && !chr.canHoldUniques(uniques)) {
                 return new Result(CashShopWindowPackets.BUY_BAD_CART, 0, 0, 0);
@@ -191,15 +205,6 @@ public final class CashShopWindowPurchase {
 
             int delivered = 0;
             for (CashShopCatalog.Row r : items) {
-                if (isInventorySlotCoupon(r.itemId())) {
-                    final int invType = inventorySlotCouponType(r.itemId());
-                    final int qty = inventorySlotCouponQty(r.itemId());
-                    if (!chr.gainSlots(invType, qty, true)) {
-                        return new Result(CashShopWindowPackets.BUY_BAD_CART, r.itemId(), delivered, 0);
-                    }
-                    delivered++;
-                    continue;
-                }
                 final Item built = toItem(r);
                 if (built == null) {
                     log.error("Cash Shop cart: could not build item {} for {}",
@@ -263,15 +268,16 @@ public final class CashShopWindowPurchase {
         if (!chr.canGainSlots(invType, EXPAND_SLOT_QTY)) {
             return ExpandResult.FULL;
         }
-        cs.gainCash(payType, -EXPAND_SLOT_COST);
-        if (chr.gainSlots(invType, EXPAND_SLOT_QTY, true)) {
-            log.info("{} expanded invType={} by {} for {} NX (window expand)",
-                    chr.getName(), invType, EXPAND_SLOT_QTY, EXPAND_SLOT_COST);
+        Client client = chr.getClient();
+        if (client == null || !client.tryacquireClient()) return ExpandResult.FAILED;
+        try {
+            if (!SlotPurchaseService.purchase(client, chr, payType, EXPAND_SLOT_COST, invType, EXPAND_SLOT_QTY)) {
+                return ExpandResult.FAILED;
+            }
+            client.sendPacket(PacketCreator.updateInventorySlotLimit(invType, chr.getSlots(invType)));
             return ExpandResult.OK;
+        } finally {
+            client.releaseClient();
         }
-        cs.gainCash(payType, EXPAND_SLOT_COST);
-        log.warn("Could not expand invType={} for {} after NX deduct; rolled back",
-                invType, chr.getName());
-        return ExpandResult.FAILED;
     }
 }

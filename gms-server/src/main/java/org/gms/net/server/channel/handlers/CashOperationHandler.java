@@ -45,6 +45,7 @@ import org.gms.server.CashShop;
 import org.gms.server.CashShop.CashItemFactory;
 import org.gms.server.ItemInformationProvider;
 import org.gms.service.NoteService;
+import org.gms.service.SlotPurchaseService;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 
@@ -271,122 +272,8 @@ public final class CashOperationHandler extends AbstractPacketHandler {
                         }
                     }
                     c.sendPacket(PacketCreator.showWishList(chr, true));
-                } else if (action == 0x06) { // Increase Inventory Slots
-                    p.skip(1);
-                    int cash = p.readInt();
-                    byte mode = p.readByte();
-                    if (mode == 0) {
-                        byte type = p.readByte();
-                        if (cs.getCash(cash) < 4000) {
-                            c.enableCSActions();
-                            return;
-                        }
-                        int qty = 4;
-                        if (!chr.canGainSlots(type, qty)) {
-                            c.enableCSActions();
-                            return;
-                        }
-                        cs.gainCash(cash, -4000);
-                        if (chr.gainSlots(type, qty, false)) {
-                            c.sendPacket(PacketCreator.showBoughtInventorySlots(type, chr.getSlots(type)));
-                            c.sendPacket(PacketCreator.showCash(chr));
-                        } else {
-                            log.warn("Could not add {} slots of type {} for chr {}", qty, type, Character.makeMapleReadable(chr.getName()));
-                        }
-                    } else {
-                        ModifiedCashItemDO cItem = CashItemFactory.getItem(p.readInt());
-                        if(cItem == null) {
-                            c.enableCSActions();
-                            return;
-                        }
-                        int type = (cItem.getItemId() - 9110000) / 1000;
-                        if (!canBuy(chr, cItem, cs.getCash(cash))) {
-                            c.enableCSActions();
-                            return;
-                        }
-                        int qty = 8;
-                        if (!chr.canGainSlots(type, qty)) {
-                            c.enableCSActions();
-                            return;
-                        }
-                        cs.gainCash(cash, cItem, chr.getWorld());
-                        if (chr.gainSlots(type, qty, false)) {
-                            c.sendPacket(PacketCreator.showBoughtInventorySlots(type, chr.getSlots(type)));
-                            c.sendPacket(PacketCreator.showCash(chr));
-                        } else {
-                            log.warn("Could not add {} slots of type {} for chr {}", qty, type, Character.makeMapleReadable(chr.getName()));
-                        }
-                    }
-                } else if (action == 0x07) { // Increase Storage Slots
-                    p.skip(1);
-                    int cash = p.readInt();
-                    byte mode = p.readByte();
-                    if (mode == 0) {
-                        if (cs.getCash(cash) < 4000) {
-                            c.enableCSActions();
-                            return;
-                        }
-                        int qty = 4;
-                        if (!chr.getStorage().canGainSlots(qty)) {
-                            c.enableCSActions();
-                            return;
-                        }
-                        cs.gainCash(cash, -4000);
-                        if (chr.getStorage().gainSlots(qty)) {
-                            log.debug("Chr {} bought {} slots to their account storage.", c.getPlayer().getName(), qty);
-                            chr.setUsedStorage();
-
-                            c.sendPacket(PacketCreator.showBoughtStorageSlots(chr.getStorage().getSlots()));
-                            c.sendPacket(PacketCreator.showCash(chr));
-                        } else {
-                            log.warn("Could not add {} slots to {}'s account.", qty, Character.makeMapleReadable(chr.getName()));
-                        }
-                    } else {
-                        ModifiedCashItemDO cItem = CashItemFactory.getItem(p.readInt());
-
-                        if (!canBuy(chr, cItem, cs.getCash(cash))) {
-                            c.enableCSActions();
-                            return;
-                        }
-                        int qty = 8;
-                        if (!chr.getStorage().canGainSlots(qty)) {
-                            c.enableCSActions();
-                            return;
-                        }
-                        cs.gainCash(cash, cItem, chr.getWorld());
-                        if (chr.getStorage().gainSlots(qty)) {    // thanks ABaldParrot & Thora for detecting storage issues here
-                            log.debug("Chr {} bought {} slots to their account storage", c.getPlayer().getName(), qty);
-                            chr.setUsedStorage();
-
-                            c.sendPacket(PacketCreator.showBoughtStorageSlots(chr.getStorage().getSlots()));
-                            c.sendPacket(PacketCreator.showCash(chr));
-                        } else {
-                            log.warn("Could not add {} slots to {}'s account", qty, Character.makeMapleReadable(chr.getName()));
-                        }
-                    }
-                } else if (action == 0x08) { // Increase Character Slots
-                    p.skip(1);
-                    int cash = p.readInt();
-                    ModifiedCashItemDO cItem = CashItemFactory.getItem(p.readInt());
-
-                    if (!canBuy(chr, cItem, cs.getCash(cash))) {
-                        c.enableCSActions();
-                        return;
-                    }
-                    if (!c.canGainCharacterSlot()) {
-                        chr.dropMessage(1, I18nUtil.getMessage("CashOperationHandler.characterSlot.maxReached", GameConstants.MAX_CHARACTER_SLOTS));
-                        c.enableCSActions();
-                        return;
-                    }
-                    cs.gainCash(cash, cItem, chr.getWorld());
-                    if (c.gainCharacterSlot()) {
-                        c.sendPacket(PacketCreator.showBoughtCharacterSlot(c.getCharacterSlots()));
-                        c.sendPacket(PacketCreator.showCash(chr));
-                    } else {
-                        log.warn("Could not add a chr slot to {}'s account", Character.makeMapleReadable(chr.getName()));
-                        c.enableCSActions();
-                        return;
-                    }
+                } else if (action >= 0x06 && action <= 0x08) {
+                    if (!buySlots(p, c, chr, action)) c.enableCSActions();
                 } else if (action == 0x0D) { // Take from Cash Inventory
                     Item item = cs.findByCashId(p.readInt());
                     if (item == null) {
@@ -608,6 +495,67 @@ public final class CashOperationHandler extends AbstractPacketHandler {
         } else {
             c.sendPacket(PacketCreator.enableActions());
         }
+    }
+
+    private static boolean buySlots(InPacket p, Client c, Character chr, int action) {
+        if (p.available() < (action == 0x08 ? 9 : 6)) return false;
+        p.skip(1);
+        int currency = p.readInt();
+        int mode = action == 0x08 ? 1 : p.readByte();
+        if (mode != 0 && mode != 1) return false;
+        int cost = 4000;
+        int amount = 4;
+        int type = SlotPurchaseService.WAREHOUSE;
+        ModifiedCashItemDO item = null;
+        if (mode == 0) {
+            if (action == 0x06) {
+                if (p.available() < 1) return false;
+                type = p.readByte();
+                if (type < 1 || type > 4) return false;
+            }
+        } else {
+            if (p.available() < 4) return false;
+            int sn = p.readInt();
+            item = CashItemFactory.getItem(sn);
+            if (item == null || item.getSn() == null || item.getSn() != sn || !item.isSelling()
+                    || item.getPrice() == null || item.getPrice() <= 0 || item.getItemId() == null) return false;
+            cost = item.getPrice();
+            type = slotProduct(action, item.getItemId());
+            if (type < 0) return false;
+            amount = action == 0x08 ? 1 : 8;
+        }
+        if (type == SlotPurchaseService.ACCOUNT && !c.canGainCharacterSlot()) {
+            chr.dropMessage(1, I18nUtil.getMessage("CashOperationHandler.characterSlot.maxReached",
+                    GameConstants.MAX_CHARACTER_SLOTS));
+            return false;
+        }
+        if (!SlotPurchaseService.purchase(c, chr, currency, cost, type, amount)) {
+            if (c.isSessionActive()) chr.dropMessage(1, I18nUtil.getMessage("SlotPurchase.retry"));
+            return false;
+        }
+        switch (type) {
+            case SlotPurchaseService.ACCOUNT -> c.sendPacket(PacketCreator.showBoughtCharacterSlot(c.getCharacterSlots()));
+            case SlotPurchaseService.WAREHOUSE -> c.sendPacket(PacketCreator.showBoughtStorageSlots(chr.getStorage().getSlots()));
+            default -> c.sendPacket(PacketCreator.showBoughtInventorySlots(type, chr.getSlots(type)));
+        }
+        c.sendPacket(PacketCreator.showCash(chr));
+        if (item != null && !GameConfig.getServerBoolean("use_enforce_item_suggestion")) {
+            Server.getInstance().getWorld(chr.getWorld()).addCashItemBought(item.getSn());
+        }
+        return true;
+    }
+
+    /** 旧商城按商品号精确匹配，不能通过任意廉价商品的 SN 指定扩容种类。 */
+    static int slotProduct(int action, int itemId) {
+        return switch (action) {
+            case 0x06 -> switch (itemId) {
+                case 9111000, 9112000, 9113000, 9114000 -> (itemId - 9110000) / 1000;
+                default -> -1;
+            };
+            case 0x07 -> itemId == 9110000 ? SlotPurchaseService.WAREHOUSE : -1;
+            case 0x08 -> itemId == SlotPurchaseService.SLOT_COUPON ? SlotPurchaseService.ACCOUNT : -1;
+            default -> -1;
+        };
     }
 
     public static boolean checkBirthday(Client c, int idate) {

@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.SlotPurchaseMapper">
+    <select id="lockAccount" resultType="int">
+        SELECT id FROM accounts WHERE id = #{owner.accountId} AND loggedin = 2
+          AND characterslots = #{owner.characterSlots} FOR UPDATE
+    </select>
+
+    <select id="lockCharacter" resultType="int">
+        SELECT id FROM characters WHERE id = #{owner.characterId} AND accountid = #{owner.accountId}
+          AND world = #{owner.world} FOR UPDATE
+    </select>
+
+    <select id="createdCharacters" resultType="int">
+        SELECT id FROM characters WHERE accountid = #{owner.accountId}
+        <if test="!collective">AND world = #{owner.world}</if>
+        FOR UPDATE
+    </select>
+
+    <sql id="currency">
+        <choose>
+            <when test="charge.currency == 1">nxCredit</when>
+            <when test="charge.currency == 2">maplePoint</when>
+            <when test="charge.currency == 4">nxPrepaid</when>
+        </choose>
+    </sql>
+
+    <update id="charge">
+        UPDATE accounts SET <include refid="currency"/> = #{charge.balance} - #{charge.cost}
+        WHERE id = #{owner.accountId} AND <include refid="currency"/> = #{charge.balance}
+          AND #{charge.cost} &gt; 0 AND #{charge.balance} &gt;= #{charge.cost}
+    </update>
+
+    <update id="increaseCharacterSlots">
+        UPDATE accounts SET characterslots = characterslots + 1
+        WHERE id = #{owner.accountId} AND characterslots = #{owner.characterSlots}
+          AND characterslots &lt; #{limit}
+    </update>
+
+    <sql id="capacity">
+        <choose>
+            <when test="change.type == 1">equipslots</when>
+            <when test="change.type == 2">useslots</when>
+            <when test="change.type == 3">setupslots</when>
+            <when test="change.type == 4">etcslots</when>
+        </choose>
+    </sql>
+
+    <update id="increaseInventory">
+        UPDATE characters SET <include refid="capacity"/> = #{change.before} + #{change.amount}
+        WHERE id = #{owner.characterId} AND accountid = #{owner.accountId} AND world = #{owner.world}
+          AND <include refid="capacity"/> = #{change.before}
+          AND #{change.amount} &gt; 0 AND #{change.before} + #{change.amount} &lt;= #{change.limit}
+    </update>
+
+    <update id="increaseStorage">
+        UPDATE storages SET slots = slots + #{change.amount}
+        WHERE accountid = #{owner.accountId} AND world = #{owner.world} AND slots = #{change.before}
+          AND #{change.amount} &gt; 0 AND slots + #{change.amount} &lt;= 48
+    </update>
+
+    <sql id="sourceCard">
+        WHERE characterid = #{owner.characterId} AND type = 1 AND inventorytype = 5
+          AND position = #{card.position} AND itemid = #{card.itemId} AND quantity = #{card.count}
+          AND expiration = #{card.expiration}
+    </sql>
+    <delete id="deleteCard">
+        DELETE FROM inventoryitems <include refid="sourceCard"/> AND quantity = 1
+    </delete>
+    <update id="decrementCard">
+        UPDATE inventoryitems SET quantity = quantity - 1 <include refid="sourceCard"/> AND quantity &gt; 1
+    </update>
+</mapper>

@@ -8379,7 +8379,9 @@ public class Character extends AbstractCharacterObject {
 
                 CharacterDataStore.skills(con, id, snapshotSkillsForSave(), true);
 
+                SlotPurchaseService.writeCharacterCard(con, this);
                 transaction.commit();
+                SlotPurchaseService.completeCharacterCard(this);
                 if (savedKeys != null) {
                     this.quickSlotLoaded = savedKeys;
                 }
@@ -8453,6 +8455,15 @@ public class Character extends AbstractCharacterObject {
     }
 
     private transient volatile boolean merchantReloadRequired;
+
+    /** 扩栏与角色存档共用角色监视器。上次钱包状态未核实时不可继续结算。 */
+    public boolean readyForSlotPurchase() {
+        return Thread.holdsLock(this) && !merchantReloadRequired && pendingWalletCheck == null && isLoggedIn();
+    }
+
+    public synchronized void requireSlotPurchaseReload() {
+        merchantReloadRequired = true;
+    }
 
     public boolean requiresMerchantReload() {
         return merchantReloadRequired;

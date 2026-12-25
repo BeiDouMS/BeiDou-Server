@@ -61,7 +61,7 @@ public class Storage {
     private final int id;
     private int currentNpcid;
     private long meso;
-    private byte slots;
+    private volatile byte slots;
     private final Map<InventoryType, List<Item>> typeItems = new HashMap<>();
     private List<Item> items = new LinkedList<>();
     private final Lock lock = new ReentrantLock(true);
@@ -113,14 +113,18 @@ public class Storage {
     }
 
     public boolean canGainSlots(int slots) {
-        slots += this.slots;
-        return slots <= 48;
+        return slots > 0 && slots <= 48 - this.slots;
     }
 
     public boolean gainSlots(int slots) {
+        return applyPurchasedSlots(this.slots, slots);
+    }
+
+    /** 在所属角色的存档锁内发布数据库已提交的仓库扩容，拒绝覆盖已变化的容量。 */
+    public boolean applyPurchasedSlots(int expected, int slots) {
         lock.lock();
         try {
-            if (canGainSlots(slots)) {
+            if (this.slots == expected && canGainSlots(slots)) {
                 slots += this.slots;
                 this.slots = (byte) slots;
                 return true;

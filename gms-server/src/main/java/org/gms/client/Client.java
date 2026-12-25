@@ -129,7 +129,8 @@ public class Client extends ChannelInboundHandlerAdapter {
     private int gmlevel;
     private Set<String> macs = new HashSet<>();
     private Map<String, ScriptEngine> engines = new ConcurrentHashMap<>(); // 2026-12-05 热重载线程安全
-    private byte characterSlots = 3;
+    private volatile byte characterSlots = 3;
+    private volatile long lastSlotPurchaseNanos;
     private byte loginattempt = 0;
     private String pin = "";
     private int pinattempt = 0;
@@ -1241,13 +1242,15 @@ public class Client extends ChannelInboundHandlerAdapter {
         return characterSlots < GameConstants.MAX_CHARACTER_SLOTS;
     }
 
-    public synchronized boolean gainCharacterSlot() {
-        if (canGainCharacterSlot()) {
-            characterSlots++;
-            accountData("changeSlots", mapper -> mapper.changeSlots(accId, characterSlots), 0);
-            return true;
-        }
-        return false;
+    /** 083 扩栏包没有请求号，避免同一连接紧邻的重复点击。持久化另有账户原值校验。 */
+    public boolean slotPurchaseReady() {
+        long last = lastSlotPurchaseNanos;
+        return (last == 0 || System.nanoTime() - last >= 1_500_000_000L)
+                && SessionCoordinator.getInstance().ownsOnlineClient(this);
+    }
+
+    public void recordSlotPurchase() {
+        lastSlotPurchaseNanos = System.nanoTime();
     }
 
     public final byte getGReason() {

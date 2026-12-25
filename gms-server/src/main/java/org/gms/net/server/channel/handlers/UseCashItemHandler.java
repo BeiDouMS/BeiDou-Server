@@ -56,6 +56,7 @@ import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.net.packet.out.SendNoteSuccessPacket;
 import org.gms.net.server.Server;
+import org.gms.service.SlotPurchaseService;
 import org.gms.util.I18nUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -170,6 +171,20 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
                 c.sendPacket(PacketCreator.modifyInventory(true, result.changes()));
                 c.sendPacket(PacketCreator.sendVegaScroll(result.effect() == ScrollResult.SUCCESS ? 0x41 : 0x43));
                 player.getMap().broadcastMessage(PacketCreator.getScrollEffect(player.getId(), result.effect(), false, false));
+            } finally {
+                c.releaseClient();
+                c.enableActions();
+            }
+            return;
+        }
+        if (itemType == 543) {
+            // 只允许提交时的原格，不能借用下方同 ID 查找回退。
+            if (!c.tryacquireClient()) {
+                c.enableActions();
+                return;
+            }
+            try {
+                useCharacterCard(p, c, player, position, itemId);
             } finally {
                 c.releaseClient();
                 c.enableActions();
@@ -537,47 +552,6 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
             }
             remove(c, position, itemId);
             c.enableActions();
-        } else if (itemType == 543) {//角色卡
-            if (itemId == ItemId.MAPLE_LIFE_B && !c.gainCharacterSlot()) {
-                player.dropMessage(1, I18nUtil.getMessage("UseCashItemHandler.handlePacket.message7"));
-                c.enableActions();
-                return;
-            }
-
-            String name = p.readString();
-            int face = p.readInt();
-            int hair = p.readInt();
-            int haircolor = p.readInt();
-            int skin = p.readInt();
-            int gender = p.readInt();
-            int jobid = p.readInt();
-            int improveSp = p.readInt();
-            if (ItemConstants.notValidHairColor(haircolor)) {
-                log.warn("{} want to create a character with a not valid hair color {}", player.getName(), haircolor);
-                c.enableActions();
-                return;
-            }
-
-            int createStatus = switch (jobid) {
-                case 0 -> WarriorCreator.createCharacter(c, name, face, hair + haircolor, skin, gender, improveSp);
-                case 1 -> MagicianCreator.createCharacter(c, name, face, hair + haircolor, skin, gender, improveSp);
-                case 2 -> BowmanCreator.createCharacter(c, name, face, hair + haircolor, skin, gender, improveSp);
-                case 3 -> ThiefCreator.createCharacter(c, name, face, hair + haircolor, skin, gender, improveSp);
-                default -> PirateCreator.createCharacter(c, name, face, hair + haircolor, skin, gender, improveSp);
-            };
-
-            if (createStatus == 0) {
-                c.sendPacket(PacketCreator.sendMapleLifeError(0));   // success!
-
-                player.showHint(I18nUtil.getMessage("UseCashItemHandler.handlePacket.message8"));
-                remove(c, position, itemId);
-            } else {
-                if (createStatus == -1) {    // check name
-                    c.sendPacket(PacketCreator.sendMapleLifeNameError());
-                } else {
-                    c.sendPacket(PacketCreator.sendMapleLifeError(-1 * createStatus));
-                }
-            }
         } else if (itemType == 545) { // MiuMiu's travel store  //包裹商人妙妙
             if (player.getShop() == null) {
                 Shop shop = ShopFactory.getInstance().getShop(1338);
@@ -868,6 +842,60 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
         }
         if (updated) {
             player.sendMacros();
+        }
+    }
+
+    static boolean validCardJob(int job, int improveSp) {
+        // 战士 hpGain、法师 mpGain 均为 11 项。其余职业未使用此参数，保留原协议。
+        return switch (job) {
+            case 0, 1 -> improveSp >= 0 && improveSp <= 10;
+            case 2, 3, 4 -> true;
+            default -> false;
+        };
+    }
+
+    private static void useCharacterCard(InPacket p, Client c, Character player, short position, int itemId) {
+        int status;
+        if (itemId == SlotPurchaseService.SLOT_COUPON) {
+            status = SlotPurchaseService.useCharacterCard(c, player, position, itemId, null);
+        } else {
+            if (p.available() < 30) return;
+            String name = p.readString();
+            if (p.available() < 28) return;
+            int face = p.readInt();
+            int hair = p.readInt();
+            int hairColor = p.readInt();
+            int skin = p.readInt();
+            int gender = p.readInt();
+            int job = p.readInt();
+            int improveSp = p.readInt();
+            if (ItemConstants.notValidHairColor(hairColor) || gender < 0 || gender > 1
+                    || !validCardJob(job, improveSp) || hair < 0 || hair > Integer.MAX_VALUE - hairColor) {
+                c.sendPacket(PacketCreator.sendMapleLifeError(2));
+                return;
+            }
+            int style = hair + hairColor;
+            status = SlotPurchaseService.useCharacterCard(c, player, position, itemId, () -> switch (job) {
+                case 0 -> WarriorCreator.createCharacter(c, name, face, style, skin, gender, improveSp);
+                case 1 -> MagicianCreator.createCharacter(c, name, face, style, skin, gender, improveSp);
+                case 2 -> BowmanCreator.createCharacter(c, name, face, style, skin, gender, improveSp);
+                case 3 -> ThiefCreator.createCharacter(c, name, face, style, skin, gender, improveSp);
+                default -> PirateCreator.createCharacter(c, name, face, style, skin, gender, improveSp);
+            });
+        }
+        if (!c.isSessionActive()) return;
+        if (status == -3) {
+            player.dropMessage(1, I18nUtil.getMessage("UseCashItemHandler.handlePacket.message7"));
+        } else if (status == -1) {
+            c.sendPacket(PacketCreator.sendMapleLifeNameError());
+        } else if (status != 0) {
+            c.sendPacket(PacketCreator.sendMapleLifeError(-status));
+            player.dropMessage(1, I18nUtil.getMessage("SlotPurchase.retry"));
+        } else if (itemId == SlotPurchaseService.SLOT_COUPON) {
+            c.sendPacket(PacketCreator.showBoughtCharacterSlot(c.getCharacterSlots()));
+        } else {
+            c.sendPacket(PacketCreator.sendMapleLifeError(0));
+            player.showHint(I18nUtil.getMessage("UseCashItemHandler.handlePacket.message8"));
         }
     }
 
