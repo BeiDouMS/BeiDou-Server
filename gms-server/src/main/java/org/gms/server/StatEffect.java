@@ -1036,9 +1036,17 @@ public class StatEffect {
          AutobanFactory.MPCON.addPoint(applyfrom.getAutobanManager(), "mpCon hack for skill:" + sourceid + "; Player MP: " + applyto.getMp() + " MP Needed: " + getMpCon());
          } */
 
+        int beforeHeal = applyto.getHp();
         if (!applyto.applyHpMpChange(hpCon, hpchange, mpchange)) {
             applyto.sendPacket(PacketCreator.enableActions());
             return false;
+        }
+        if (applyfrom != applyto && hpchange > 0 && applyto.getHp() > beforeHeal
+                && applyfrom.getMap() == applyto.getMap()) {
+            var instance = applyto.getEventInstance();
+            if (instance != null && instance == applyfrom.getEventInstance()) {
+                instance.getArtisanRun().support(applyfrom.getId(), applyfrom.getMapId());
+            }
         }
 
         if (moveTo != -1) {

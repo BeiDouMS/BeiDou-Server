@@ -21,6 +21,7 @@
  */
 package org.gms.scripting.event;
 
+import org.gms.server.artisan.ArtisanRun;
 import org.gms.client.Character;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
@@ -78,6 +79,11 @@ public class EventInstanceManager {
     private final Map<Character, Integer> killCount = new HashMap<>();// 玩家击杀计数
     private EventManager em; // 所属事件管理器
     private final PartyQuestRun partyQuest;
+    private final ArtisanRun artisanRun;
+
+    public ArtisanRun getArtisanRun() {
+        return artisanRun;
+    }
     private boolean rejectedStart;
     private EventScriptScheduler ess; // 事件脚本调度器
     private MapManager mapManager; // 地图管理器
@@ -142,6 +148,7 @@ public class EventInstanceManager {
      */
     public EventInstanceManager(EventManager em, String name) {
         this.em = em;
+        this.artisanRun = new ArtisanRun(em.getName());
         this.name = name;
         this.ess = new EventScriptScheduler();
         this.mapManager = new MapManager(this, em.getWorldServer().getId(), em.getChannelServer().getId());
@@ -279,6 +286,7 @@ public class EventInstanceManager {
         }
         // 家族任务补进、远征后加入和断线重连也必须走同一实例的入场检查。
         if (partyQuest != null && !admitPartyQuest(chr, List.of(chr))) return;
+        artisanRun.capture(chr);
 
         writeLock.lock(); // 获取写锁
         try {
@@ -287,6 +295,7 @@ public class EventInstanceManager {
             }
 
             chars.put(chr.getId(), chr); // 添加玩家到集合
+            artisanRun.enter(chr.getId());
             chr.setEventInstance(this); // 设置玩家事件实例
         } finally {
             writeLock.unlock(); // 释放写锁
@@ -501,6 +510,7 @@ public class EventInstanceManager {
         writeLock.lock();
         try {
             chars.remove(chr.getId());
+            artisanRun.exit(chr.getId());
             chr.setEventInstance(null);
         } finally {
             writeLock.unlock();
@@ -603,10 +613,16 @@ public class EventInstanceManager {
         }
 
         if (scriptResult > 0) {
+            boolean wasClear = eventCleared;
             try {
                 invokeScriptFunction("monsterKilled", mob, EventInstanceManager.this, hasKiller);
             } catch (ScriptException | NoSuchMethodException ex) {
                 ex.printStackTrace();
+            } finally {
+                // 仅认可原事件确认的胜利。取消、清图、变身和奖励箱不会触发个人结算。
+                if (!wasClear && eventCleared && hasKiller) {
+                    artisanRun.settle(this, mob, true, true);
+                }
             }
 
             if (scriptResult > 1) {

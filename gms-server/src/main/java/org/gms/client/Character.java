@@ -22,6 +22,8 @@
  */
 package org.gms.client;
 
+import org.gms.server.artisan.ArtisanProgress;
+import org.gms.net.packet.OutPacket;
 import lombok.Getter;
 import lombok.Setter;
 import org.gms.client.autoban.AutobanManager;
@@ -116,6 +118,13 @@ import java.util.stream.Collectors;
 import static java.util.concurrent.TimeUnit.*;
 
 public class Character extends AbstractCharacterObject {
+    @Getter
+    private final transient ArtisanProgress artisan = new ArtisanProgress();
+    private transient volatile ArtisanProgress.Bonus artisanBonus = ArtisanProgress.NONE;
+
+    public void invalidateArtisanStats() {
+        equipchanged = true;
+    }
     private static final Logger log = LoggerFactory.getLogger(Character.class);
     public static final int DAMAGE_RANK_DOT_SKILL_ID = -1;
 
@@ -2955,7 +2964,9 @@ public class Character extends AbstractCharacterObject {
     /** 下发战斗面板属性 0x175（fdR/damR/bossR/无视防御/暴击等），换装/登录/热更时调用。 */
     public void sendCombatPanelStats() {
         try {
-            sendPacket(PacketCreator.setItemFinalDamageBonus(getCombatStatProfile(), getDamageSkin()));
+            Packet panel = PacketCreator.setItemFinalDamageBonus(getCombatStatProfile(), getDamageSkin());
+            if (panel instanceof OutPacket out) artisanBonus.writeTo(out);
+            sendPacket(panel);
         } catch (Exception ignored) {
             // 启动早期/缓存未就绪时跳过，不影响属性主流程
         }
@@ -6555,7 +6566,7 @@ public class Character extends AbstractCharacterObject {
     }
 
     public boolean isBeginnerJob() {
-        return (job.getId() == 0 || job.getId() == 1000 || job.getId() == 2000);
+        return (job.getId() == 0 || job.getId() == 1000 || job.getId() == 2000 || job.getId() == 2001);
     }
 
     public boolean isGM() {
@@ -7810,11 +7821,23 @@ public class Character extends AbstractCharacterObject {
             equipluk = 0;
             equipmagic = 0;
             equipwatk = 0;
+            ArtisanProgress.Bonus totalCrafted = ArtisanProgress.NONE;
             //equipspeed = 0;
             //equipjump = 0;
 
             for (Item item : getInventory(InventoryType.EQUIPPED)) {
                 Equip equip = (Equip) item;
+                // 只加当前已穿部位的工坊值。换装重新计算，不写进可交易物品。
+                var crafted = artisan.bonus(equip);
+                totalCrafted = totalCrafted.plus(crafted);
+                equipstr += crafted.all();
+                equipdex += crafted.all();
+                equipint_ += crafted.all();
+                equipluk += crafted.all();
+                equipmagic += crafted.all() + crafted.magic();
+                equipwatk += crafted.attack();
+                equipmaxhp += crafted.life();
+                equipmaxmp += crafted.life();
                 equipmaxhp += equip.getHp();
                 equipmaxmp += equip.getMp();
                 equipdex += equip.getDex();
@@ -7843,6 +7866,7 @@ public class Character extends AbstractCharacterObject {
                 // 不在此处伪造加成；待 s9 为这些属性建立 local 字段后再接（见报告“未做项”）。
             }
 
+            artisanBonus = totalCrafted;
             equipchanged = false;
         }
 

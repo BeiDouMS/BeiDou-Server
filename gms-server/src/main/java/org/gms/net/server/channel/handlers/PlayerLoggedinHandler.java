@@ -304,10 +304,6 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
                 player.refreshCombatProfile();
             } catch (Exception ignored) {
             }
-            try {
-                player.sendCombatPanelStats();
-            } catch (Exception ignored) {
-            }
             cserv.addPlayer(player);
             wserv.addPlayer(player);
             player.setEnteredChannelWorld();
@@ -390,6 +386,8 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
             // 轮回：先清理 DB 残留的 1005/1021 键位宏，再下发进图包。
             org.gms.reincarnation.ReincarnationSupport.onLogin(player);
             c.sendPacket(PacketCreator.getCharInfo(player));    //这里发送登录成功封包
+            // 当前角色必须先创建，旧顺序会让登录快照写到切角前的 Player。
+            player.sendCombatPanelStats();
             // 破功值（单段伤害上限）同步：客户端 0x3730 handler 同时写标题与 clamp。
             // 方案 C 后值 = 角色破功值 + 主/副武器突破汇总（computeEffectiveDamageCap）。
             c.sendPacket(PacketCreator.limitBreakSync(player.computeEffectiveDamageCap()));

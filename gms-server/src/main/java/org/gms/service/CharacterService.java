@@ -1,5 +1,6 @@
 package org.gms.service;
 
+import org.gms.server.artisan.ArtisanWorkshop;
 import com.mybatisflex.core.paginate.Page;
 import com.mybatisflex.core.query.QueryWrapper;
 import lombok.AllArgsConstructor;
@@ -523,6 +524,11 @@ public class CharacterService {
             accountStorage = world.getAccountStorage(charactersDO.getAccountid());
         }
         chr.setStorage(accountStorage);
+        // 在恢复当前血蓝之前装入主手成长，避免按旧上限截断。
+        if (channelServer) {
+            ArtisanWorkshop.restore(chr);
+            chr.invalidateArtisanStats();
+        }
         chr.reapplyLocalStats();
         chr.changeHpMp(charactersDO.getHp(), charactersDO.getMp(), true);
         return chr;

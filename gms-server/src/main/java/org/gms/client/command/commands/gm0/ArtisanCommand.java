@@ -1,0 +1,24 @@
+package org.gms.client.command.commands.gm0;
+
+import org.gms.client.Client;
+import org.gms.client.command.Command;
+import org.gms.scripting.npc.NPCScriptManager;
+import org.gms.server.artisan.ArtisanWorkshop;
+import org.gms.util.I18nUtil;
+
+/** 使用现有对话协议，远程入口不会改变地图、解除死亡或带人离开战斗。 */
+public final class ArtisanCommand extends Command {
+    public ArtisanCommand() {
+        setDescription(I18nUtil.getMessage("Artisan.command"));
+    }
+    @Override
+    public void execute(Client c, String[] params) {
+        var chr=c.getPlayer();
+        if (chr==null) return;
+        if (!ArtisanWorkshop.enabled() || !chr.isAlive() || chr.getEventInstance()!=null || c.getCM()!=null) {
+            chr.dropMessage(5,I18nUtil.getMessage("Artisan.busy"));
+            return;
+        }
+        NPCScriptManager.getInstance().start(c,9031000,"9031000",chr);
+    }
+}

@@ -21,6 +21,7 @@
  */
 package org.gms.server.life;
 
+import org.gms.server.wildboss.WildBossDefinitions;
 import org.gms.client.BuffStat;
 import org.gms.client.Character;
 import org.gms.client.Client;
@@ -480,6 +481,7 @@ public class Monster extends AbstractLoadedLife {
         EventInstanceManager eim = getMap().getEventInstance();
         if (eim != null && !fake) {
             eim.addDamage(from, trueDamage);
+            eim.getArtisanRun().hit(from, getMap().getId(), getId(), trueDamage);
         }
 
         if (!takenDamage.containsKey(from.getId())) {
@@ -817,6 +819,12 @@ public class Monster extends AbstractLoadedLife {
             statsKiller.battleStatsRecordKill(getId());
         }
 
+        if (killer != null && statsKiller != null && !isBoss() && !isFake() && !stats.isFriendly()
+                && statsKiller.getMap() == map && statsKiller.getEventInstance() == null
+                && getLevel() > 0 && !WildBossDefinitions.isManagedMob(getId())
+                && takenDamage.containsKey(statsKiller.getId())) {
+            statsKiller.getArtisan().kill(statsKiller.getLevel(), getLevel());
+        }
         distributeExperience(killer != null ? killer.getId() : 0);
 
         final Pair<Character, Boolean> lastController = aggroRemoveController();
