@@ -21,9 +21,6 @@ import org.junit.jupiter.api.Test;
 
 import java.awt.Point;
 import java.lang.reflect.Field;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CyclicBarrier;
@@ -73,13 +70,15 @@ class TradeSettlementTest {
             when(client.getPlayer()).thenReturn(chr);
             when(client.tryacquireClient()).thenReturn(true);
             when(chr.getId()).thenReturn(id);
+            when(chr.getAccountId()).thenReturn(id);
             when(chr.getPosition()).thenReturn(new Point());
             when(chr.getMeso()).thenAnswer(call -> wallet.get());
             when(chr.canHoldMeso(anyLong())).thenReturn(true);
             when(chr.settleTrade(anyLong(), anyLong(), any())).thenCallRealMethod();
-            when(chr.getInventory(InventoryType.USE)).thenReturn(bag);
-            when(chr.getInventory(InventoryType.EQUIPPED)).thenReturn(
-                    new Inventory(chr, InventoryType.EQUIPPED, (short) 24));
+            when(chr.ownsTradeSession(client)).thenReturn(true);
+            for (InventoryType type : InventoryType.values()) {
+                when(chr.getInventory(type)).thenReturn(type == InventoryType.USE ? bag : new Inventory(chr, type, (short) 24));
+            }
             for (short slot = 1; slot <= slots; slot++) {
                 bag.addItem(new Item(2000000 + id + 2 * (slot - 1), slot, (short) count));
             }
@@ -127,36 +126,46 @@ class TradeSettlementTest {
     private static final Consumer<ByteBuf> LEGACY = body -> {};
 
     private void runExchange(boolean changeBeforeConfirmation, int slots, int guestOffset) {
+        runExchange(changeBeforeConfirmation, slots, guestOffset, TradePersistence.Outcome.COMMITTED);
+    }
+
+    private void runExchange(boolean changeBeforeConfirmation, int slots, int guestOffset,
+                             TradePersistence.Outcome outcome) {
         try (var packets = mockStatic(PacketCreator.class);
              var settings = mockStatic(GameConfig.class);
              var itemData = mockStatic(ItemInformationProvider.class);
-             var db = mockStatic(DatabaseConnection.class)) {
+             var persistence = mockStatic(TradePersistence.class)) {
             ItemInformationProvider provider = mock(ItemInformationProvider.class);
             itemData.when(ItemInformationProvider::getInstance).thenReturn(provider);
             when(provider.getSlotMax(any(), anyInt())).thenReturn((short) 100);
             settings.when(() -> GameConfig.getServerInt("trade_limit_meso_under_level")).thenReturn(-1);
-            Connection connection = mock(Connection.class);
-            PreparedStatement statement = mock(PreparedStatement.class);
-            db.when(DatabaseConnection::getConnection).thenReturn(connection);
-            when(connection.prepareStatement(anyString())).thenReturn(statement);
-            // 验证两个方向的毛额和手续费，兼容逐条写入及双向一条语句。
             List<Long> amounts = new ArrayList<>();
-            doAnswer(call -> {
-                amounts.add(call.getArgument(1));
-                return null;
-            }).when(statement).setLong(anyInt(), anyLong());
             AtomicLong written = new AtomicLong();
-            when(statement.executeUpdate()).thenAnswer(call -> {
-                written.incrementAndGet();
-                return 1;
-            });
-            when(statement.execute()).thenAnswer(call -> {
-                written.addAndGet(2);
-                return false;
-            });
-            when(statement.getUpdateCount()).thenReturn(2);
             Side a = new Side(1, 7, Long.MAX_VALUE, slots);
             Side b = new Side(2, 9, 180, slots);
+            persistence.when(() -> TradePersistence.write(any(), any(), any())).thenAnswer(call -> {
+                var left = call.getArgument(0, TradePersistence.Snapshot.class);
+                var right = call.getArgument(1, TradePersistence.Snapshot.class);
+                assertTrue(call.getArgument(2, java.util.function.BooleanSupplier.class).getAsBoolean());
+                assertTrue(Thread.holdsLock(a.chr) && Thread.holdsLock(b.chr));
+                // 写入的是最终投影，在线角色此时尚未改变。
+                assertSame(a.original, a.bag.getItem((short) 1));
+                assertSame(b.original, b.bag.getItem((short) 1));
+                assertEquals(Long.MAX_VALUE, a.wallet.get());
+                assertEquals(180, b.wallet.get());
+                assertEquals(slots, left.items().size());
+                assertEquals(slots, right.items().size());
+                assertTrue(left.items().stream().allMatch(pair -> pair.getLeft().getQuantity() == 9));
+                assertTrue(right.items().stream().allMatch(pair -> pair.getLeft().getQuantity() == 7));
+                assertEquals(Long.MAX_VALUE - 99900, left.balance());
+                assertEquals(99280, right.balance());
+                for (var snapshot : List.of(left, right)) {
+                    amounts.add(snapshot.receipt().meso());
+                    amounts.add(snapshot.receipt().fee());
+                }
+                written.addAndGet(2);
+                return outcome;
+            });
             MapleMap shared = mock(MapleMap.class);
             when(a.chr.getMap()).thenReturn(shared);
             when(b.chr.getMap()).thenReturn(shared);
@@ -180,6 +189,21 @@ class TradeSettlementTest {
             Trade.cancelTrade(a.chr, Trade.TradeResult.PARTNER_CANCEL);
             assertNull(a.chr.getTrade());
             assertNull(b.chr.getTrade());
+            if (!changeBeforeConfirmation && outcome != TradePersistence.Outcome.COMMITTED) {
+                assertEquals(2, written.get());
+                checkBag(a, 2000001, 7);
+                checkBag(b, 2000002, 9);
+                assertEquals(Long.MAX_VALUE, a.wallet.get());
+                assertEquals(180, b.wallet.get());
+                packets.verify(() -> PacketCreator.modifyInventory(eq(true), anyList()), never());
+                boolean unknown = outcome == TradePersistence.Outcome.UNKNOWN;
+                for (Side side : List.of(a, b)) {
+                    verify(side.chr, times(unknown ? 1 : 0)).requireInventoryReload();
+                    verify(side.client, times(unknown ? 1 : 0)).closeSession();
+                }
+                packets.verify(() -> PacketCreator.getTradeResult(anyByte(), anyByte()), times(unknown ? 0 : 2));
+                return;
+            }
             if (changeBeforeConfirmation) {
                 checkBag(a, 2000001, 7);
                 checkBag(b, 2000002, 9);
@@ -190,7 +214,7 @@ class TradeSettlementTest {
                 assertEquals(Long.MAX_VALUE, a.wallet.get());
                 assertEquals(180, b.wallet.get());
             } else {
-                assertEquals(List.of(100L, 0L, 100000L, 800L), amounts);
+                assertEquals(List.of(100000L, 800L, 100L, 0L), amounts);
                 assertEquals(2, written.get());
                 checkBag(a, 2000002, 9);
                 checkBag(b, 2000001, 7);
@@ -200,9 +224,13 @@ class TradeSettlementTest {
                 verify(a.chr).updateSingleStat(org.gms.client.Stat.MESO, Long.MAX_VALUE - 99900);
                 verify(b.chr).updateSingleStat(org.gms.client.Stat.MESO, 99280);
             }
-        } catch (SQLException e) {
-            throw new AssertionError(e);
         }
+    }
+
+    @Test
+    void rollbackCancelsAndUnknownFreezesBothRolesWithoutReissuingItems() {
+        runExchange(false, 18, 0, TradePersistence.Outcome.FAILED);
+        runExchange(false, 18, 0, TradePersistence.Outcome.UNKNOWN);
     }
 
     @Test

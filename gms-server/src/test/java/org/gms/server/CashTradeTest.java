@@ -10,7 +10,6 @@ import org.gms.client.inventory.Item;
 import org.gms.config.GameConfig;
 import org.gms.dao.BorrowedMapper;
 import org.gms.dao.mapper.GameLoginMapper;
-import org.gms.dao.mapper.PlayerTradeMapper;
 import org.gms.net.packet.ByteBufInPacket;
 import org.gms.net.server.channel.handlers.PlayerInteractionHandler;
 import org.gms.net.server.coordinator.world.InviteCoordinator;
@@ -80,9 +79,10 @@ class CashTradeTest {
             when(chr.getMeso()).thenAnswer(call -> wallet.get());
             when(chr.canHoldMeso(anyLong())).thenReturn(true);
             when(chr.settleTrade(anyLong(), anyLong(), any())).thenCallRealMethod();
-            when(chr.getInventory(InventoryType.CASH)).thenReturn(bag);
-            when(chr.getInventory(InventoryType.EQUIPPED)).thenReturn(
-                    new Inventory(chr, InventoryType.EQUIPPED, (short) 24));
+            when(chr.ownsTradeSession(client)).thenReturn(true);
+            for (InventoryType type : InventoryType.values()) {
+                when(chr.getInventory(type)).thenReturn(type == InventoryType.CASH ? bag : new Inventory(chr, type, (short) 24));
+            }
         }
 
         void send(int action, Consumer<ByteBuf> data) {
@@ -135,6 +135,7 @@ class CashTradeTest {
         final MockedStatic<ItemInformationProvider> data = mockStatic(ItemInformationProvider.class);
         final MockedStatic<DatabaseConnection> db = mockStatic(DatabaseConnection.class);
         final MockedStatic<BorrowedMapper> mapper = mockStatic(BorrowedMapper.class);
+        final MockedStatic<TradePersistence> persistence = mockStatic(TradePersistence.class);
         final MapleMap map = mock(MapleMap.class);
         final Player a = new Player(map), b = new Player(map);
         final AtomicInteger invite = new AtomicInteger();
@@ -157,8 +158,11 @@ class CashTradeTest {
             session.setState(Client.LOGIN_LOGGEDIN);
             mapper.when(() -> BorrowedMapper.call(eq(connection), eq(GameLoginMapper.class), any()))
                     .thenReturn(session);
-            mapper.when(() -> BorrowedMapper.call(eq(connection), eq(PlayerTradeMapper.class), any()))
-                    .thenAnswer(call -> { receipts.incrementAndGet(); return 2; });
+            persistence.when(() -> TradePersistence.write(any(), any(), any())).thenAnswer(call -> {
+                assertTrue(call.getArgument(2, java.util.function.BooleanSupplier.class).getAsBoolean());
+                receipts.incrementAndGet();
+                return TradePersistence.Outcome.COMMITTED;
+            });
             packets.when(() -> PacketCreator.cashTradeInvite(eq(a.chr), anyInt())).thenAnswer(call -> {
                 invite.set(call.getArgument(1));
                 return null;
@@ -189,6 +193,7 @@ class CashTradeTest {
 
         @Override public void close() {
             InviteCoordinator.removeInvite(InviteCoordinator.InviteType.TRADE, b.id);
+            persistence.close();
             mapper.close();
             db.close();
             data.close();

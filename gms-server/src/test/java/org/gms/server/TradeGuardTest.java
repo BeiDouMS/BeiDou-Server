@@ -2,6 +2,8 @@ package org.gms.server;
 
 import org.gms.client.Character;
 import org.gms.client.Client;
+import org.gms.client.inventory.Inventory;
+import org.gms.client.inventory.InventoryType;
 import org.gms.config.GameConfig;
 import org.gms.server.maps.MapleMap;
 import org.gms.util.DatabaseConnection;
@@ -29,6 +31,10 @@ class TradeGuardTest {
         when(chr.isLoggedInWorld()).thenReturn(true);
         when(chr.getClient()).thenReturn(client);
         when(client.getPlayer()).thenReturn(chr);
+        when(chr.ownsTradeSession(client)).thenReturn(true);
+        for (InventoryType type : InventoryType.values()) {
+            when(chr.getInventory(type)).thenReturn(new Inventory(chr, type, (short) 24));
+        }
         when(chr.getMeso()).thenReturn(balance);
         when(chr.canHoldMeso(anyLong())).thenReturn(true);
         Trade trade = new Trade((byte) (id - 1), chr);

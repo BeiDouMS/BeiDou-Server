@@ -33,7 +33,7 @@ import org.gms.client.inventory.manipulator.DropCapacity;
 import org.gms.client.inventory.manipulator.KarmaManipulator;
 import org.gms.config.GameConfig;
 import org.gms.constants.game.GameConstants;
-import org.gms.dao.BorrowedMapper;
+import org.gms.server.TradePersistence.Outcome;
 import org.gms.dao.mapper.PlayerTradeMapper;
 import org.gms.net.packet.InPacket;
 import org.gms.net.server.coordinator.world.InviteCoordinator;
@@ -44,10 +44,8 @@ import org.gms.util.I18nUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.util.PacketCreator;
-import org.gms.util.DatabaseConnection;
+import org.gms.util.Pair;
 
-import java.sql.Connection;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
@@ -359,12 +357,8 @@ public class Trade {
         return first.apply(() -> second.apply(() -> true));
     }
 
-    private void collectBags(List<Inventory> bags) {
-        for (TradeOffer offer : items) {
-            bags.add(offer.inventory());
-            bags.add(partner.chr.getInventory(offer.inventory().getType()));
-        }
-    }
+    private static final List<InventoryType> SAVED_BAGS = List.of(InventoryType.EQUIPPED, InventoryType.EQUIP,
+            InventoryType.USE, InventoryType.SETUP, InventoryType.ETC, InventoryType.CASH);
 
     private boolean prepareDelivery() {
         Client client = chr.getClient();
@@ -393,32 +387,93 @@ public class Trade {
         return true;
     }
 
-    // 先按角色 ID 取得存档锁，再以 tryLock 保护涉及的背包和两侧钱包。
-    // 两边先模拟扣出再试放，只有所有原物和余额均通过复验才一次提交。
-    private static boolean settleBoth(Trade first, Trade second) {
+    private boolean current(Client session) {
+        return chr.ownsTradeSession(session) && joined() && inTradingRange()
+                && currentOffers() && delivery.valid();
+    }
+
+    private TradePersistence.Snapshot snapshot(long net, PlayerTradeMapper.Entry receipt) {
+        var version = chr.getInventory(InventoryType.EQUIP).storeVersion().snapshot();
+        List<Pair<Item, InventoryType>> saved = new ArrayList<>();
+        for (InventoryType type : SAVED_BAGS) {
+            for (Item item : chr.getInventory(type).list()) saved.add(new Pair<>(item, type));
+        }
+        if (!delivery.projectExchange(saved)) return null;
+        return new TradePersistence.Snapshot(chr.getId(), chr.getAccountId(), chr.getMeso() - meso + net,
+                saved, version, receipt, chr.pendingTradeStorage());
+    }
+
+    // 以角色 ID 固定顺序串行化保存，背包和钱包均 tryLock。全程不持房间锁，不向客户端发包。
+    private static Outcome settleBoth(Trade first, Trade second) {
         if (first.chr.getId() > second.chr.getId()) return settleBoth(second, first);
         long firstNet = first.exchangeMeso - getFee(first.exchangeMeso);
         long secondNet = second.exchangeMeso - getFee(second.exchangeMeso);
+        var firstEntry = tradeEntry(first, second);
+        var secondEntry = tradeEntry(second, first);
+        Client a = first.chr.getClient(), b = second.chr.getClient();
         synchronized (first.chr) {
             synchronized (second.chr) {
-                // 与双方存档串行。断开时先标记离开世界，再调用存档；不能在旧存档之后另行交割。
-                if (first.chr.getTrade() != first || second.chr.getTrade() != second || !first.inTradingRange()) {
-                    return false;
+                if (!first.joined() || !first.inTradingRange()
+                        || !first.chr.ownsTradeSession(a) || !second.chr.ownsTradeSession(b)) {
+                    return Outcome.FAILED;
                 }
                 List<Inventory> bags = new ArrayList<>();
-                first.collectBags(bags);
-                second.collectBags(bags);
-                if (!bags.isEmpty()) {
-                    bags.add(first.chr.getInventory(InventoryType.EQUIPPED));
-                    bags.add(second.chr.getInventory(InventoryType.EQUIPPED));
+                for (InventoryType type : SAVED_BAGS) {
+                    bags.add(first.chr.getInventory(type));
+                    bags.add(second.chr.getInventory(type));
                 }
-                return InventoryTransfer.withLocks(bags, () ->
-                        first.prepareDelivery() && second.prepareDelivery()
-                        && first.chr.settleTrade(first.meso, firstNet, () ->
-                           second.chr.settleTrade(second.meso, secondNet, () ->
-                               first.currentOffers() && second.currentOffers()
-                               && first.inTradingRange() && deliverBoth(first.delivery, second.delivery))));
+                // 只有数据库明确未提交时才能正常取消。即使已提交但在线投影中途异常，也须冻结后重载。
+                class Exchange {
+                    Outcome fallback = Outcome.FAILED;
+
+                    boolean commit() {
+                        if (!first.current(a) || !second.current(b)) return false;
+                        var left = first.snapshot(firstNet, firstEntry);
+                        var right = second.snapshot(secondNet, secondEntry);
+                        if (left == null || right == null) return false;
+                        fallback = Outcome.UNKNOWN;
+                        var result = TradePersistence.write(left, right, () -> first.current(a) && second.current(b));
+                        if (result == Outcome.FAILED) fallback = Outcome.FAILED;
+                        if (result != Outcome.COMMITTED || !deliverBoth(first.delivery, second.delivery)) return false;
+                        first.chr.tradeStorageCommitted(left.pendingStorage());
+                        second.chr.tradeStorageCommitted(right.pendingStorage());
+                        return true;
+                    }
+                }
+                Exchange exchange = new Exchange();
+                try {
+                    if (InventoryTransfer.withLocks(bags, () ->
+                            first.prepareDelivery() && second.prepareDelivery()
+                            && first.chr.settleTrade(first.meso, firstNet, () ->
+                               second.chr.settleTrade(second.meso, secondNet, exchange::commit)))) {
+                        return Outcome.COMMITTED;
+                    }
+                } catch (RuntimeException | Error failure) {
+                    log.error("Trade settlement {} / {}", first.chr.getId(), second.chr.getId(), failure);
+                }
+                if (exchange.fallback == Outcome.UNKNOWN) {
+                    first.chr.requireInventoryReload();
+                    second.chr.requireInventoryReload();
+                }
+                return exchange.fallback;
             }
+        }
+    }
+
+    private static void detach(Trade first, Trade second) {
+        synchronized (first.roomLock()) {
+            if (first.chr.getTrade() == first) first.chr.setTrade(null);
+            if (second.chr.getTrade() == second) second.chr.setTrade(null);
+        }
+    }
+
+    private static void close(Trade side) {
+        Client session = side.chr.getClient();
+        if (session == null || session.getPlayer() != side.chr) return;
+        try {
+            session.closeSession();
+        } catch (RuntimeException failure) {
+            log.error("Cannot close stale trade session {}", side.chr.getId(), failure);
         }
     }
 
@@ -533,7 +588,21 @@ public class Trade {
                 blocked.partner.chr.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Trade.message.Mesos.PerDayMax1", level, mesomax)));
                 return;
             }
-            if (!settleBoth(local, partner)) {
+            Outcome result;
+            try {
+                result = settleBoth(local, partner);
+            } catch (RuntimeException failure) {
+                log.error("Cannot prepare trade", failure);
+                unlockAndCancel(local, TradeResult.UNSUCCESSFUL);
+                return;
+            }
+            if (result == Outcome.UNKNOWN) {
+                detach(local, partner);
+                close(local);
+                close(partner);
+                return;
+            }
+            if (result == Outcome.FAILED) {
                 if (!local.inTradingRange()) {
                     unlockAndCancel(local, TradeResult.UNSUCCESSFUL_ANOTHER_MAP);
                     return;
@@ -551,19 +620,21 @@ public class Trade {
                 }
                 return;
             }
-            if (level != -1 && mesomax != -1) {
-                if (local.chr.getLevel() <= level) local.chr.addMesosTraded(local.exchangeMeso);
-                if (partner.chr.getLevel() <= level) partner.chr.addMesosTraded(partner.exchangeMeso);
+            try {
+                if (level != -1 && mesomax != -1) {
+                    if (local.chr.getLevel() <= level) local.chr.addMesosTraded(local.exchangeMeso);
+                    if (partner.chr.getLevel() <= level) partner.chr.addMesosTraded(partner.exchangeMeso);
+                }
+                logTrade(local, partner);
+                local.completeTrade();
+                partner.completeTrade();
+            } catch (RuntimeException failure) {
+                log.error("Trade committed but notification failed", failure);
+                close(local);
+                close(partner);
+            } finally {
+                detach(local, partner);
             }
-
-            logTrade(local, partner);
-            // 已完成内存结算。流水保存失败不应导致二次结算或重复发放。
-            writeTradeLog(local, partner);
-            local.completeTrade();
-            partner.completeTrade();
-
-            partner.getChr().setTrade(null);
-            chr.setTrade(null);
         }
     }
 
@@ -826,21 +897,6 @@ public class Trade {
         long amount = from.getMeso();
         return new PlayerTradeMapper.Entry(from.getChr().getId(), to.getChr().getId(), amount, getFee(amount),
                 getFormattedItemLogMessage(from.getItems()), from.getChr().getMapId());
-    }
-
-    // 先生成两份摘要，再借一次连接写入双向流水。InnoDB 单条语句失败时不会留下半笔记录。
-    private static void writeTradeLog(Trade local, Trade partner) {
-        try {
-            var first = tradeEntry(local, partner);
-            var second = tradeEntry(partner, local);
-            try (Connection con = DatabaseConnection.getConnection()) {
-                int rows = BorrowedMapper.call(con, PlayerTradeMapper.class, mapper -> mapper.insertPair(first, second));
-                if (rows != 2) log.error(I18nUtil.getLogMessage("GameStore.failure"), "tradeLog", rows);
-            }
-        } catch (SQLException | RuntimeException e) {
-            log.error(I18nUtil.getLogMessage("GameStore.failure"), "tradeLog",
-                    e instanceof SQLException sql ? sql.getSQLState() : e.getClass().getSimpleName());
-        }
     }
 
     private static String getFormattedItemLogMessage(List<Item> items) {
