@@ -2,13 +2,19 @@ package org.gms.net.server.channel.handlers;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import org.gms.client.Character;
+import org.gms.client.Client;
 import org.gms.constants.string.CharsetConstants;
 import org.gms.net.packet.ByteBufInPacket;
+import org.gms.server.Trade;
+import org.gms.server.maps.MapleMap;
+import org.gms.server.maps.MiniGame;
 import org.gms.util.ThreadLocalUtil;
 import org.junit.jupiter.api.Test;
 
 import static org.gms.net.server.channel.handlers.PlayerInteractionHandler.roomSpec;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class MiniRoomSpecTest {
     private static void text(ByteBuf out, String value) {
@@ -69,6 +75,33 @@ class MiniRoomSpecTest {
                 body.clear().writeBytes(data);
                 assertNull(roomSpec(new ByteBufInPacket(body), 1));
             }
+        } finally {
+            body.release();
+        }
+    }
+
+    @Test
+    void invitingSomeoneInAMiniGameOnlyClosesTheInvitersEmptyTrade() {
+        Client client = mock(Client.class);
+        Character player = mock(Character.class);
+        Character peer = mock(Character.class);
+        MapleMap map = mock(MapleMap.class);
+        MiniGame game = mock(MiniGame.class);
+        when(client.tryacquireClient()).thenReturn(true);
+        when(client.getPlayer()).thenReturn(player);
+        when(player.getId()).thenReturn(11);
+        when(peer.getId()).thenReturn(22);
+        when(player.getMap()).thenReturn(map);
+        when(player.getTrade()).thenReturn(new Trade((byte) 0, player));
+        when(map.getCharacterById(22)).thenReturn(peer);
+        when(peer.getMiniGame()).thenReturn(game);
+        ByteBuf body = Unpooled.buffer().writeByte(2).writeIntLE(22);
+        try {
+            new PlayerInteractionHandler().handlePacket(new ByteBufInPacket(body), client);
+            verify(player).setTrade(null);
+            verify(peer, never()).setTrade(any());
+            verify(peer, never()).setMiniGame(any());
+            verify(client).releaseClient();
         } finally {
             body.release();
         }
