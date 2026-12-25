@@ -25,40 +25,11 @@
 - git：https://git-scm.com/downloads
 - DBeaver：https://dbeaver.io/download/ 或者 Navicat Lite：https://www.navicat.com/en/download/navicat-premium-lite
 
-# gms-ui web端
+# Web 管理端与玩家中心
 
-## 开发环境部署
+[若依主工程 · 运行与授权](ruoyi/README.md) · [管理登录](http://127.0.0.1:8788/login) · [玩家入口](http://127.0.0.1:8788/portal)
 
-请根据自身实际情况选择性跳过已完成的步骤
-
-**1 安装 NodeJS v20.15.0 （LTS 版）**
-
-下载地址：https://nodejs.org/dist/v20.15.0/node-v20.15.0-x64.msi
-
-**2 安装 Yarn**
-
-```shell
-npm install -g yarn
-```
-
-> 如提示npm命令不存在，可能是安装NodeJS时，安装程序配置的环境变量还没有生效，小白请使用重启大法
-
-**3 初始化前端开发环境**
-
-在命令行进入 gms-ui 目录，然后执行命令
-
-```shell
-yarn install
-```
-
-**4 启动开发环境**
-
-```shell
-yarn dev
-```
-
-## 备注
-web中所有的图片均需要联网获取，感谢 https://maplestory.io 提供给的图片接口！  
+前端为 `ruoyi/ruoyi-ui`，后端为 `ruoyi` 的 Maven 六模块。主站直接编译 `gms-ui-next/src` 提供的游戏业务页面。[迁移清单](xy_docs/ruoyi-admin-refactor-20261225/development-status.md)列出了尚未接入的功能。
 
 # 客户端
 服务端和客户端已经打包好了在[Release](https://github.com/BeiDouMS/BeiDou-Server/releases)中，大家直接下载即可。  
