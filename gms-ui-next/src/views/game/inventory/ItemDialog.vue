@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { attributes, expirationText, type Character, type Item, type Operation,
-  type Change } from '@/api/inventory'
+import { attributes, expirationText, type Attribute, type Character, type Item, type Operation,
+  type Change, type Stats } from '@/api/inventory'
 import messages from './messages'
 
 const props = defineProps<{ player: Character; item: Item; action: Operation; saving: boolean }>()
@@ -14,13 +14,30 @@ const mode = ref<'keep' | 'permanent' | 'timed'>('keep')
 const until = ref<number | null>(null)
 const confirmation = ref('')
 const reviewing = ref(false)
-const editing = props.action === 'edit'
+const gear = ref(Object.fromEntries(attributes.map(key => [key, String(original.equipment?.[key] ?? '')])) as Record<Attribute, string>)
+const editing = props.action === 'edit' || props.action === 'equipment'
 const expiry = computed(() => mode.value === 'keep' ? original.expiration : mode.value === 'permanent' ? -1 : Number(until.value))
 const originalTime = computed(() => expirationText(original, locale.value, t('permanent')))
+function bounds(key: Attribute) {
+  if (key === 'level' || key === 'upgradeSlots' || key === 'itemLevel') return [0, 127]
+  if (key === 'itemExp') return [0, 2147483647]
+  return [key === 'vicious' ? 0 : -32768, 32767]
+}
+function valid(key: Attribute) {
+  const [low, high] = bounds(key)
+  const value = gear.value[key]
+  return /^-?\d+$/.test(value) && Number(value) >= low && Number(value) <= high
+}
 const diff = computed(() => {
   const list: { key: string; from: number | string; to: number | string }[] = []
   if (props.action === 'edit' && Number(quantity.value) !== original.quantity) {
     list.push({ key: 'quantity', from: original.quantity, to: Number(quantity.value) })
+  }
+  if (props.action === 'equipment' && original.equipment) {
+    for (const key of attributes) {
+      const from = original.equipment[key]
+      if (Number(gear.value[key]) !== from) list.push({ key, from, to: Number(gear.value[key]) })
+    }
   }
   if (expiry.value !== original.expiration) {
     const to = expiry.value === -1 ? t('permanent') : new Date(expiry.value).toLocaleString(locale.value, { hour12: false })
@@ -33,6 +50,7 @@ function expired() { return mode.value === 'timed' && (!Number.isSafeInteger(exp
 const invalid = computed(() => {
   if (!editing) return ''
   if (props.action === 'edit' && (!/^\d+$/.test(quantity.value) || Number(quantity.value) < 1 || Number(quantity.value) > 32767)) return 'invalidQty'
+  if (props.action === 'equipment' && !attributes.every(valid)) return 'invalidStat'
   if (expired() || stale.value) return 'badTime'
   return diff.value.length ? '' : 'unchanged'
 })
@@ -47,12 +65,16 @@ function save() {
   if (!reviewing.value) { reviewing.value = true; return }
   const expiration = expiry.value
   if (props.action === 'edit') emit('confirm', { action: 'edit', quantity: Number(quantity.value), expiration })
+  if (props.action === 'equipment' && original.equipment) {
+    const equipment = Object.fromEntries(attributes.map(key => [key, Number(gear.value[key])])) as Stats
+    emit('confirm', { action: 'equipment', equipment, expiration })
+  }
 }
 </script>
 
 <template>
   <el-dialog :model-value="true" append-to-body width="min(94vw, 640px)" top="5vh"
-    :title="t(reviewing ? 'review' : action)"
+    :title="t(reviewing ? 'review' : action === 'equipment' ? 'gear' : action)"
     :show-close="!saving" :close-on-click-modal="false" :close-on-press-escape="!saving" @close="emit('cancel')">
     <div class="scroll">
       <div class="identity">
@@ -103,7 +125,13 @@ function save() {
           <h4>{{ t('stats') }} · {{ t(item.equipment.locked ? 'yes' : 'no') }}
             <span v-if="item.equipment.ringId > 0">{{ t('ringId') }} {{ item.equipment.ringId }}</span></h4>
           <div class="grid">
-            <label v-for="key in attributes" :key="key">{{ t(key) }}<strong>{{ item.equipment[key] }}</strong></label>
+            <label v-for="key in attributes" :key="key" :class="{ error: editing && !valid(key) }">
+              {{ t(key) }}
+              <el-input v-if="editing" :id="'inv-stat-' + key" v-model.trim="gear[key]"
+                :aria-label="t(key)" :title="bounds(key).join(' … ')" />
+              <strong v-else>{{ item.equipment[key] }}</strong>
+              <small v-if="editing && !valid(key)">{{ bounds(key).join(' … ') }}</small>
+            </label>
           </div>
         </template>
       </template>

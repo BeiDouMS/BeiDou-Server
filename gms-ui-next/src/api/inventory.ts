@@ -20,8 +20,9 @@ export interface Item {
   editable: boolean; removable: boolean; equipment: Equipment | null
 }
 
-export type Operation = 'view' | 'edit' | 'remove'
+export type Operation = 'view' | 'edit' | 'equipment' | 'remove'
 export type Change = { action: 'remove' } | { action: 'edit'; quantity: number; expiration: number }
+  | { action: 'equipment'; equipment: Stats; expiration: number }
 const base = '/management/v1/inventory/'
 const positive = (n: number) => Number.isInteger(n) && n > 0 && n <= 2147483647
 
