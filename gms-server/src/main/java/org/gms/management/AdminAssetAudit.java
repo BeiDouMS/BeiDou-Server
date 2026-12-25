@@ -11,7 +11,7 @@ import java.util.Set;
 /** 先登记再放行。只接受服务端命名的数字标识，不记录原始参数、响应、卡密或异常文本。 */
 final class AdminAssetAudit {
     private static final String ATTRIBUTE = AdminAssetAudit.class.getName();
-    private static final Set<String> TARGETS = Set.of("character", "item", "bag", "batch", "count");
+    private static final Set<String> TARGETS = Set.of("id", "character", "item", "bag", "batch", "count");
     private final long id;
     private String operation;
 

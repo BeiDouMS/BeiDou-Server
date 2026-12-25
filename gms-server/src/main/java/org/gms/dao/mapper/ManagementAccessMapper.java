@@ -17,10 +17,9 @@ public interface ManagementAccessMapper {
     List<Map<String, Object>> permissions(@Param("id") int id);
 
     @Select("""
-        SELECT r.role_key AS roleKey,r.role_name AS roleName,r.revision,
-               COALESCE(GROUP_CONCAT(g.permission_key ORDER BY g.permission_key),'') AS grantsCsv
+        SELECT r.role_key AS roleKey,r.role_name AS roleName,r.revision,g.permission_key AS grantKey
         FROM bd_admin_role r LEFT JOIN bd_admin_grant g ON g.role_key=r.role_key
-        GROUP BY r.role_key,r.role_name,r.revision ORDER BY r.role_key
+        ORDER BY r.role_key,g.permission_key
         """)
     List<Map<String, Object>> roles();
 

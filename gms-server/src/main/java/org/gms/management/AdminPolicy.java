@@ -1,5 +1,7 @@
 package org.gms.management;
 
+import java.util.List;
+import java.util.Map;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -75,8 +77,16 @@ public class AdminPolicy implements WebMvcConfigurer, HandlerInterceptor, Respon
             case "POST /management/v1/cdk/codes" -> "game:cdk:codes";
             case "POST /management/v1/cdk/export" -> "game:cdk:export";
             case "GET /management/v1/access/audit" -> "system:audit:list";
-            default -> AdminPermissions.INTERNAL;
+            default -> OperationRegistry.required(op, null);
         };
+    }
+
+    static String registeredPattern(String pattern, Object variables) {
+        // Some controllers declare the API version as a path variable. Never substitute user IDs.
+        if (variables instanceof Map<?, ?> values && "v1".equals(values.get("v"))) {
+            return pattern.replace("/{v}/", "/v1/");
+        }
+        return pattern;
     }
 
     @Override
@@ -84,21 +94,34 @@ public class AdminPolicy implements WebMvcConfigurer, HandlerInterceptor, Respon
         if (!(handler instanceof HandlerMethod)) return true;
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         // Spring Security has already restricted player sessions to the portal controllers.
-        String pattern = String.valueOf(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
-        boolean asset = AdminAssetAudit.applies(pattern);
+        String pattern = registeredPattern(String.valueOf(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE)),
+                request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE));
+        String operation = request.getMethod() + " " + pattern;
+        boolean managed = OperationRegistry.contains(operation);
+        boolean asset = AdminAssetAudit.applies(pattern) || managed;
         if (authentication == null || !(authentication.getPrincipal() instanceof UserDetailsImpl admin)) {
             if (asset) response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             return !asset;
         }
-        String operation = request.getMethod() + " " + pattern;
         if (operation.equals("POST /auth/v1/login") || operation.equals("DELETE /auth/v1/logout")) return true;
-        String permission = required(operation);
-        if (!access.permissions(admin.getId()).can(permission)) {
+        var actor = access.permissions(admin.getId());
+        String permission = managed ? OperationRegistry.required(operation, actor) : required(operation);
+        // Never store query strings, user-entered paths, files or request/response bodies.
+        if (managed) {
+            String id = request.getHeader("X-Maple-Trace");
+            if (id != null && id.matches("[a-f0-9]{32}")) operation += " ref=" + id;
+        }
+        if (!actor.can(permission)) {
             audit.record(admin.getUsername(), permission, operation, 403);
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             return false;
         }
         if (asset) AdminAssetAudit.begin(audit, request, admin.getUsername(), permission, operation);
+        if (managed && request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE) instanceof Map<?, ?> vars) {
+            for (String field : List.of("id", "itemId", "configId", "schemeId", "rewardId")) {
+                if (vars.containsKey(field)) AdminAssetAudit.target("id", vars.get(field));
+            }
+        }
         if (asset || permission.equals(AdminPermissions.INTERNAL) || !request.getMethod().equals("GET")) {
             request.setAttribute(ACTION, new Action(admin.getUsername(), permission, operation));
         }
@@ -113,8 +136,12 @@ public class AdminPolicy implements WebMvcConfigurer, HandlerInterceptor, Respon
     public Object beforeBodyWrite(Object body, MethodParameter type, MediaType media,
                                   Class<? extends HttpMessageConverter<?>> converter,
                                   ServerHttpRequest request, ServerHttpResponse response) {
-        if (request instanceof ServletServerHttpRequest servlet && body instanceof ResultBody<?> result)
+        if (request instanceof ServletServerHttpRequest servlet && body instanceof ResultBody<?> result) {
             servlet.getServletRequest().setAttribute(RESULT, result.getCode());
+            if (servlet.getServletRequest().getAttribute(ACTION) != null
+                    && servlet.getServletRequest().getHeader("X-Maple-Trace") != null)
+                response.getHeaders().set("X-Maple-Result", String.valueOf(result.getCode()));
+        }
         return body;
     }
 

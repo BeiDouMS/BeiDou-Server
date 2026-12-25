@@ -25,8 +25,23 @@ public class AccessService {
         return AdminPermissions.from(mapper.permissions(id));
     }
 
+    // GROUP_CONCAT truncates a large role at the server byte limit. Never submit a truncated grant set.
+    static List<Map<String, Object>> roleDirectory(List<Map<String, Object>> rows) {
+        Map<String, Map<String, Object>> roles = new LinkedHashMap<>();
+        Map<String, StringJoiner> grants = new HashMap<>();
+        for (var row : rows) {
+            String key = (String) row.get("roleKey");
+            var role = roles.computeIfAbsent(key, ignored -> new LinkedHashMap<>(row));
+            role.remove("grantKey");
+            var keys = grants.computeIfAbsent(key, ignored -> new StringJoiner(","));
+            if (row.get("grantKey") instanceof String grant) keys.add(grant);
+        }
+        roles.forEach((key, role) -> role.put("grantsCsv", grants.get(key).toString()));
+        return List.copyOf(roles.values());
+    }
+
     public Map<String, Object> directory() {
-        return Map.of("roles", mapper.roles(), "staff", mapper.staff(),
+        return Map.of("roles", roleDirectory(mapper.roles()), "staff", mapper.staff(),
                 "permissions", AdminPermissions.ASSIGNABLE.stream().sorted().toList());
     }
 

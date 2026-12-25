@@ -6,7 +6,7 @@ import java.util.*;
 public record AdminPermissions(Set<String> roles, Set<String> permissions) {
     public static final String ROOT = "*:*:*";
     public static final String INTERNAL = "system:owner:only";
-    public static final Set<String> ASSIGNABLE = Set.of(
+    public static final Set<String> ASSIGNABLE = OperationRegistry.grants(Set.of(
         "game:inventory:list",
         "game:inventory:edit",
         "game:inventory:remove",
@@ -28,8 +28,8 @@ public record AdminPermissions(Set<String> roles, Set<String> permissions) {
         "game:product:list", "game:product:edit", "game:order:list",
         "game:order:receive", "game:order:review", "game:order:deliver",
         "game:order:reconcile", "system:audit:list"
-    );
-    private static final Map<String, String> MENUS = Map.ofEntries(
+    ));
+    private static final Map<String, String> MENUS = OperationRegistry.menus(Map.ofEntries(
         Map.entry("/dashboard/workplace", ""),
         Map.entry("/account/list", "game:account:list"),
         Map.entry("/account/player", "game:player:list"),
@@ -43,7 +43,7 @@ public record AdminPermissions(Set<String> roles, Set<String> permissions) {
         Map.entry("/game/inventory", "game:inventory:list"),
         Map.entry("/game/giftBag", "game:gift:list"),
         Map.entry("/game/cdk", "game:cdk:list")
-    );
+    ));
 
     public static AdminPermissions from(List<Map<String,Object>> rows) {
         Set<String> roles = new TreeSet<>();
