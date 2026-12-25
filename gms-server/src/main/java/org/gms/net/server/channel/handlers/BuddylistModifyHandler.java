@@ -21,7 +21,9 @@
 */
 package org.gms.net.server.channel.handlers;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.BuddylistModifyDataService;
+
 import org.gms.client.BuddyList;
 import org.gms.client.BuddyList.BuddyAddResult;
 import org.gms.client.BuddyList.BuddyOperation;
@@ -33,12 +35,8 @@ import org.gms.constants.game.GameConstants;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.net.server.world.World;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 
 public class BuddylistModifyHandler extends AbstractPacketHandler {
@@ -65,12 +63,10 @@ public class BuddylistModifyHandler extends AbstractPacketHandler {
     private CharacterIdNameBuddyCapacity getCharacterIdAndNameFromDatabase(String name) throws SQLException {
         CharacterIdNameBuddyCapacity ret = null;
 
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BuddylistModifyHandler.class, "getCharacterIdAndNameFromDatabaseSelectCharacters"))) {
-            ps.setString(1, name);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
+        try (var store = BuddylistModifyDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.getCharacterIdAndNameFromDatabaseSelectCharacters(name));
+                if (rs != null) {
                     ret = new CharacterIdNameBuddyCapacity(rs.getInt("id"), rs.getString("name"), rs.getInt("buddyCapacity"));
                 }
             }
@@ -113,12 +109,11 @@ public class BuddylistModifyHandler extends AbstractPacketHandler {
                         if (channel != -1) {
                             buddyAddResult = world.requestBuddyAdd(addName, c.getChannel(), player.getId(), player.getName());
                         } else {
-                            try (Connection con = DatabaseConnection.getConnection()) {
-                                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BuddylistModifyHandler.class, "handlePacketSelectBuddies"))) {
-                                    ps.setInt(1, charWithId.getId());
-
-                                    try (ResultSet rs = ps.executeQuery()) {
-                                        if (!rs.next()) {
+                            try (var store = BuddylistModifyDataService.open()) {
+                                {
+                                    {
+                                        StoreRow rs = StoreRow.first(store.handlePacketSelectBuddies(charWithId.getId()));
+                                        if (rs == null) {
                                             throw new RuntimeException("Result set expected");
                                         } else if (rs.getInt("buddyCount") >= charWithId.getBuddyCapacity()) {
                                             buddyAddResult = BuddyAddResult.BUDDYLIST_FULL;
@@ -126,12 +121,10 @@ public class BuddylistModifyHandler extends AbstractPacketHandler {
                                     }
                                 }
 
-                                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BuddylistModifyHandler.class, "handlePacketSelectBuddies2"))) {
-                                    ps.setInt(1, charWithId.getId());
-                                    ps.setInt(2, player.getId());
-
-                                    try (ResultSet rs = ps.executeQuery()) {
-                                        if (rs.next()) {
+                                {
+                                    {
+                                        StoreRow rs = StoreRow.first(store.handlePacketSelectBuddies2(charWithId.getId(), player.getId()));
+                                        if (rs != null) {
                                             buddyAddResult = BuddyAddResult.ALREADY_ON_LIST;
                                         }
                                     }
@@ -148,12 +141,8 @@ public class BuddylistModifyHandler extends AbstractPacketHandler {
                                 displayChannel = channel;
                                 notifyRemoteChannel(c, channel, otherCid, BuddyOperation.ADDED);
                             } else if (buddyAddResult != BuddyAddResult.ALREADY_ON_LIST && channel == -1) {
-                                try (Connection con = DatabaseConnection.getConnection();
-                                     PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BuddylistModifyHandler.class, "handlePacketInsertBuddies"))) {
-                                    ps.setInt(1, charWithId.getId());
-                                    ps.setInt(2, player.getId());
-                                    ps.setString(3, GameConstants.DEFAULT_BUDDY_GROUP);
-                                    ps.executeUpdate();
+                                try (var store = BuddylistModifyDataService.open()) {
+                                    store.handlePacketInsertBuddies(charWithId.getId(), player.getId(), GameConstants.DEFAULT_BUDDY_GROUP);
                                 }
                             }
                             buddylist.put(new BuddylistEntry(charWithId.getName(), group, otherCid, displayChannel, true));
@@ -177,12 +166,10 @@ public class BuddylistModifyHandler extends AbstractPacketHandler {
                     String otherName = null;
                     Character otherChar = c.getChannelServer().getPlayerStorage().getCharacterById(otherCid);
                     if (otherChar == null) {
-                        try (Connection con = DatabaseConnection.getConnection();
-                             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BuddylistModifyHandler.class, "handlePacketSelectCharacters"))) {
-                            ps.setInt(1, otherCid);
-
-                            try (ResultSet rs = ps.executeQuery()) {
-                                if (rs.next()) {
+                        try (var store = BuddylistModifyDataService.open()) {
+                            {
+                                StoreRow rs = StoreRow.first(store.handlePacketSelectCharacters(otherCid));
+                                if (rs != null) {
                                     otherName = rs.getString("name");
                                 }
                             }
@@ -195,26 +182,10 @@ public class BuddylistModifyHandler extends AbstractPacketHandler {
                         // ① 我（被加方）持有发起方：DELETE+INSERT pending=0（正式好友）。
                         // ② 发起方持有我：将其 pending=1 置为 pending=0（对方那边转正）。
                         // buddies 表无 (characterid,buddyid) 唯一约束，DELETE+INSERT 保证幂等。
-                        try (Connection con = DatabaseConnection.getConnection()) {
-                            try (PreparedStatement ps = con.prepareStatement(
-                                    JdbcStatements.sql(BuddylistModifyHandler.class, "handlePacketDeleteBuddies"))) {
-                                ps.setInt(1, player.getId());
-                                ps.setInt(2, otherCid);
-                                ps.executeUpdate();
-                            }
-                            try (PreparedStatement ps = con.prepareStatement(
-                                    JdbcStatements.sql(BuddylistModifyHandler.class, "handlePacketInsertBuddies2"))) {
-                                ps.setInt(1, player.getId());
-                                ps.setInt(2, otherCid);
-                                ps.setString(3, GameConstants.DEFAULT_BUDDY_GROUP);
-                                ps.executeUpdate();
-                            }
-                            try (PreparedStatement ps = con.prepareStatement(
-                                    JdbcStatements.sql(BuddylistModifyHandler.class, "handlePacketUpdateBuddies"))) {
-                                ps.setInt(1, otherCid);
-                                ps.setInt(2, player.getId());
-                                ps.executeUpdate();
-                            }
+                        try (var store = BuddylistModifyDataService.open()) {
+                            store.handlePacketDeleteBuddies(player.getId(), otherCid);
+                            store.handlePacketInsertBuddies2(player.getId(), otherCid, GameConstants.DEFAULT_BUDDY_GROUP);
+                            store.handlePacketUpdateBuddies(otherCid, player.getId());
                         }
                         buddylist.put(new BuddylistEntry(otherName, GameConstants.DEFAULT_BUDDY_GROUP, otherCid, channel, true));
                         c.sendPacket(PacketCreator.updateBuddylist(buddylist.getBuddies()));

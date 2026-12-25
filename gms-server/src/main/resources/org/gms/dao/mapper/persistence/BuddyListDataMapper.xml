@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.BuddyListDataMapper">
+    <select id="loadFromDbSelectBuddies" resultType="org.gms.dao.model.StoreRow">
+        SELECT b.buddyid, b.pending, b.group, c.name as buddyname FROM buddies as b, characters as c WHERE c.id = b.buddyid AND b.characterid = #{characterid}
+    </select>
+    <delete id="loadFromDbDeleteBuddies">
+        DELETE FROM buddies WHERE pending = 1 AND characterid = #{characterid}
+    </delete>
+    <delete id="addBuddyRequestDeleteBuddies">
+        DELETE FROM buddies WHERE characterid = #{characterid} AND buddyid = #{buddyid}
+    </delete>
+    <insert id="addBuddyRequestInsertBuddies">
+        INSERT INTO buddies (characterid, `buddyid`, `pending`, `group`) VALUES (#{characterid}, #{buddyid}, 1, #{group})
+    </insert>
+</mapper>

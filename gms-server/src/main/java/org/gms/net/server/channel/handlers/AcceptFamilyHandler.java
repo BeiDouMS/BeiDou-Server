@@ -21,7 +21,8 @@
  */
 package org.gms.net.server.channel.handlers;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.service.persistence.AcceptFamilyDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.Family;
@@ -35,11 +36,8 @@ import org.gms.net.server.coordinator.world.InviteCoordinator.InviteResultType;
 import org.gms.net.server.coordinator.world.InviteCoordinator.InviteType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.SQLException;
 
 /**
@@ -130,20 +128,15 @@ public final class AcceptFamilyHandler extends AbstractPacketHandler {
     }
 
     private static void insertNewFamilyRecord(int characterID, int familyID, int seniorID, boolean updateChar) {
-        try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(AcceptFamilyHandler.class, "insertNewFamilyRecordInsertFamilyCharacter"))) {
-                ps.setInt(1, characterID);
-                ps.setInt(2, familyID);
-                ps.setInt(3, seniorID);
-                ps.executeUpdate();
+        try (var store = AcceptFamilyDataService.open()) {
+            try {
+                store.insertNewFamilyRecordInsertFamilyCharacter(characterID, familyID, seniorID);
             } catch (SQLException e) {
                 log.error("Could not save new family record for chrId {}", characterID, e);
             }
             if (updateChar) {
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(AcceptFamilyHandler.class, "insertNewFamilyRecordUpdateCharacters"))) {
-                    ps.setInt(1, familyID);
-                    ps.setInt(2, characterID);
-                    ps.executeUpdate();
+                try {
+                    store.insertNewFamilyRecordUpdateCharacters(familyID, characterID);
                 } catch (SQLException e) {
                     log.error("Could not update 'characters' 'familyid' record for chrId {}", characterID, e);
                 }

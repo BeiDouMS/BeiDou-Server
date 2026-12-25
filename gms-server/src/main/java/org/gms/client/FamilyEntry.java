@@ -19,17 +19,16 @@
 */
 package org.gms.client;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.service.persistence.FamilyEntryDataService;
+
 import org.gms.net.packet.Packet;
 import org.gms.net.server.Server;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.Collections;
@@ -105,22 +104,22 @@ public class FamilyEntry {
         Server.getInstance().getWorld(oldFamily.getWorld()).removeFamily(oldFamily.getID());
 
         //db
-        try (Connection con = DatabaseConnection.getConnection()) {
-            con.setAutoCommit(false);
-            boolean success = updateDBChangeFamily(con, getChrId(), newFamily.getID(), senior.getChrId());
+        try (var store = FamilyEntryDataService.open()) {
+            store.connection().setAutoCommit(false);
+            boolean success = updateDBChangeFamily(store.connection(), getChrId(), newFamily.getID(), senior.getChrId());
             for (FamilyEntry junior : juniors) { // better to duplicate this than the SQL code
                 if (junior != null) {
-                    success = junior.updateNewFamilyDB(con); // recursively updates juniors in db
+                    success = junior.updateNewFamilyDB(store.connection()); // recursively updates juniors in db
                     if (!success) {
                         break;
                     }
                 }
             }
             if (!success) {
-                con.rollback();
+                store.connection().rollback();
                 log.error("Could not absorb {}'s family into {}'s family. (SQL ERROR)", oldFamily.getName(), newFamily.getName());
             }
-            con.setAutoCommit(true);
+            if (success) store.connection().commit();
         } catch (SQLException e) {
             log.error("Could not get connection to DB when joining families", e);
         }
@@ -147,24 +146,24 @@ public class FamilyEntry {
         family.setMessage("", true);
         doFullCount(); //to make sure all counts are correct
         // update db
-        try (Connection con = DatabaseConnection.getConnection()) {
-            con.setAutoCommit(false);
+        try (var store = FamilyEntryDataService.open()) {
+            store.connection().setAutoCommit(false);
 
-            boolean success = updateDBChangeFamily(con, getChrId(), getFamily().getID(), 0);
+            boolean success = updateDBChangeFamily(store.connection(), getChrId(), getFamily().getID(), 0);
 
             for (FamilyEntry junior : juniors) { // better to duplicate this than the SQL code
                 if (junior != null) {
-                    success = junior.updateNewFamilyDB(con); // recursively updates juniors in db
+                    success = junior.updateNewFamilyDB(store.connection()); // recursively updates juniors in db
                     if (!success) {
                         break;
                     }
                 }
             }
             if (!success) {
-                con.rollback();
+                store.connection().rollback();
                 log.error("Could not fork family with new leader {}. (Old senior: {}, leader: {})", getName(), oldSenior.getName(), oldFamily.getLeader().getName());
             }
-            con.setAutoCommit(true);
+            if (success) store.connection().commit();
 
         } catch (SQLException e) {
             log.error("Could not get connection to DB when forking families", e);
@@ -190,10 +189,8 @@ public class FamilyEntry {
     }
 
     private static boolean updateFamilyEntryDB(Connection con, int cid, int familyid) {
-        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FamilyEntry.class, "updateFamilyEntryDBUpdateFamilyCharacter"))) {
-            ps.setInt(1, familyid);
-            ps.setInt(2, cid);
-            ps.executeUpdate();
+        try {
+            FamilyEntryDataService.using(con).updateFamilyEntryDBUpdateFamilyCharacter(familyid, cid);
         } catch (SQLException e) {
             log.error("Could not update family id in 'family_character' for chrId {}. (fork)", cid, e);
             return false;
@@ -373,8 +370,8 @@ public class FamilyEntry {
     }
 
     private static boolean updateDBChangeFamily(int cid, int familyid, int seniorid) {
-        try (Connection con = DatabaseConnection.getConnection()) {
-            return updateDBChangeFamily(con, cid, familyid, seniorid);
+        try (var store = FamilyEntryDataService.open()) {
+            return updateDBChangeFamily(store.connection(), cid, familyid, seniorid);
         } catch (SQLException e) {
             log.error("Could not get connection to DB while changing family", e);
             return false;
@@ -382,11 +379,8 @@ public class FamilyEntry {
     }
 
     private static boolean updateDBChangeFamily(Connection con, int cid, int familyid, int seniorid) {
-        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FamilyEntry.class, "updateDBChangeFamilyUpdateFamilyCharacter"))) {
-            ps.setInt(1, familyid);
-            ps.setInt(2, seniorid);
-            ps.setInt(3, cid);
-            ps.executeUpdate();
+        try {
+            FamilyEntryDataService.using(con).updateDBChangeFamilyUpdateFamilyCharacter(familyid, seniorid, cid);
         } catch (SQLException e) {
             log.error("Could not update seniorId in 'family_character' for chrId {}", cid, e);
             return false;
@@ -395,10 +389,8 @@ public class FamilyEntry {
     }
 
     private static boolean updateCharacterFamilyDB(Connection con, int charid, int familyid, boolean fork) {
-        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FamilyEntry.class, "updateCharacterFamilyDBUpdateCharacters"))) {
-            ps.setInt(1, familyid);
-            ps.setInt(2, charid);
-            ps.executeUpdate();
+        try {
+            FamilyEntryDataService.using(con).updateCharacterFamilyDBUpdateCharacters(familyid, charid);
         } catch (SQLException e) {
             log.error("Could not update familyId in 'characters' for chrId {} when changing family. {}", charid, fork ? "(fork)" : "", e);
             return false;
@@ -549,11 +541,8 @@ public class FamilyEntry {
         if (entitlements[id] >= 1) {
             return false;
         }
-        try (Connection con = DatabaseConnection.getConnection(); PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FamilyEntry.class, "useEntitlementInsertFamilyEntitlement"))) {
-            ps.setInt(1, id);
-            ps.setInt(2, getChrId());
-            ps.setLong(3, System.currentTimeMillis());
-            ps.executeUpdate();
+        try (var store = FamilyEntryDataService.open()) {
+            store.useEntitlementInsertFamilyEntitlement(id, getChrId(), System.currentTimeMillis());
         } catch (SQLException e) {
             log.error("Could not insert new row in 'family_entitlement' for chr {}", getName(), e);
         }
@@ -563,10 +552,8 @@ public class FamilyEntry {
 
     public boolean refundEntitlement(FamilyEntitlement entitlement) {
         int id = entitlement.ordinal();
-        try (Connection con = DatabaseConnection.getConnection(); PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FamilyEntry.class, "refundEntitlementDeleteFamilyEntitlement"))) {
-            ps.setInt(1, id);
-            ps.setInt(2, getChrId());
-            ps.executeUpdate();
+        try (var store = FamilyEntryDataService.open()) {
+            store.refundEntitlementDeleteFamilyEntitlement(id, getChrId());
         } catch (SQLException e) {
             log.error("Could not refund family entitlement \"{}\" for chr {}", entitlement.getName(), getName(), e);
         }
@@ -596,8 +583,8 @@ public class FamilyEntry {
         if (!repChanged) {
             return true;
         }
-        try (Connection con = DatabaseConnection.getConnection()) {
-            return saveReputation(con);
+        try (var store = FamilyEntryDataService.open()) {
+            return saveReputation(store.connection());
         } catch (SQLException e) {
             log.error("Could not get connection to DB while saving reputation", e);
             return false;
@@ -608,13 +595,8 @@ public class FamilyEntry {
         if (!repChanged) {
             return true;
         }
-        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FamilyEntry.class, "saveReputationUpdateFamilyCharacter"))) {
-            ps.setInt(1, getReputation());
-            ps.setInt(2, getTodaysRep());
-            ps.setInt(3, getTotalReputation());
-            ps.setInt(4, getRepsToSenior());
-            ps.setInt(5, getChrId());
-            ps.executeUpdate();
+        try {
+            FamilyEntryDataService.using(con).saveReputationUpdateFamilyCharacter(getReputation(), getTodaysRep(), getTotalReputation(), getRepsToSenior(), getChrId());
         } catch (SQLException e) {
             log.error("Failed to autosave rep to 'family_character' for chrId {}", getChrId(), e);
             return false;

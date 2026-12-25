@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="UTF-8" ?>
-<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="org.gms.dao.jdbc.FamilyDailyResetTask">
-    <sql id="resetEntitlementUsageUpdateFamilyCharacter">UPDATE family_character SET todaysrep = 0, reptosenior = 0 WHERE lastresettime &lt;= ?</sql>
-    <sql id="resetEntitlementUsageDeleteFamilyEntitlement">DELETE FROM family_entitlement WHERE timestamp &lt;= ?</sql>
-</mapper>

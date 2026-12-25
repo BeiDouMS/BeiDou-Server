@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.BuddylistModifyDataMapper">
+    <select id="getCharacterIdAndNameFromDatabaseSelectCharacters" resultType="org.gms.dao.model.StoreRow">
+        SELECT id, name, buddyCapacity FROM characters WHERE name LIKE #{name}
+    </select>
+    <select id="handlePacketSelectBuddies" resultType="org.gms.dao.model.StoreRow">
+        SELECT COUNT(*) as buddyCount FROM buddies WHERE characterid = #{characterid} AND pending = 0
+    </select>
+    <select id="handlePacketSelectBuddies2" resultType="org.gms.dao.model.StoreRow">
+        SELECT pending FROM buddies WHERE characterid = #{characterid} AND buddyid = #{buddyid}
+    </select>
+    <insert id="handlePacketInsertBuddies">
+        INSERT INTO buddies (characterid, `buddyid`, `pending`, `group`) VALUES (#{characterid}, #{buddyid}, 1, #{group})
+    </insert>
+    <select id="handlePacketSelectCharacters" resultType="org.gms.dao.model.StoreRow">
+        SELECT name FROM characters WHERE id = #{id}
+    </select>
+    <delete id="handlePacketDeleteBuddies">
+        DELETE FROM buddies WHERE characterid = #{characterid} AND buddyid = #{buddyid}
+    </delete>
+    <insert id="handlePacketInsertBuddies2">
+        INSERT INTO buddies (characterid, `buddyid`, `pending`, `group`) VALUES (#{characterid}, #{buddyid}, 0, #{group})
+    </insert>
+    <update id="handlePacketUpdateBuddies">
+        UPDATE buddies SET pending = 0 WHERE characterid = #{characterid} AND buddyid = #{buddyid}
+    </update>
+</mapper>

@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="UTF-8" ?>
-<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="org.gms.dao.jdbc.AcceptFamilyHandler">
-    <sql id="insertNewFamilyRecordInsertFamilyCharacter">INSERT INTO family_character (cid, familyid, seniorid) VALUES (?, ?, ?)</sql>
-    <sql id="insertNewFamilyRecordUpdateCharacters">UPDATE characters SET familyid = ? WHERE id = ?</sql>
-</mapper>

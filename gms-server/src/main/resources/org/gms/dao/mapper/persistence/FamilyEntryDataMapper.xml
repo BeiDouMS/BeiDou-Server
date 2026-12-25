@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.FamilyEntryDataMapper">
+    <update id="updateFamilyEntryDBUpdateFamilyCharacter">
+        UPDATE family_character SET familyid = #{familyid} WHERE cid = #{cid}
+    </update>
+    <update id="updateDBChangeFamilyUpdateFamilyCharacter">
+        UPDATE family_character SET familyid = #{familyid}, seniorid = #{seniorid}, reptosenior = 0 WHERE cid = #{cid}
+    </update>
+    <update id="updateCharacterFamilyDBUpdateCharacters">
+        UPDATE characters SET familyid = #{familyid} WHERE id = #{id}
+    </update>
+    <insert id="useEntitlementInsertFamilyEntitlement">
+        INSERT INTO family_entitlement (entitlementid, charid, timestamp) VALUES (#{entitlementid}, #{charid}, #{timestamp})
+    </insert>
+    <delete id="refundEntitlementDeleteFamilyEntitlement">
+        DELETE FROM family_entitlement WHERE entitlementid = #{entitlementid} AND charid = #{charid}
+    </delete>
+    <update id="saveReputationUpdateFamilyCharacter">
+        UPDATE family_character SET reputation = #{reputation}, todaysrep = #{todaysrep}, totalreputation = #{totalreputation}, reptosenior = #{reptosenior} WHERE cid = #{cid}
+    </update>
+</mapper>

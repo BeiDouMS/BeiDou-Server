@@ -21,16 +21,14 @@
  */
 package org.gms.client;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.service.persistence.FamilyDataService;
+
 import org.gms.net.packet.Packet;
 import org.gms.net.server.Server;
 import org.gms.net.server.world.World;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -111,11 +109,8 @@ public class Family {
     public void setMessage(String message, boolean save) {
         this.preceptsMessage = message;
         if (save) {
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Family.class, "setMessageUpdateFamilyCharacter"))) {
-                ps.setString(1, message);
-                ps.setInt(2, getLeader().getChrId());
-                ps.executeUpdate();
+            try (var store = FamilyDataService.open()) {
+                store.setMessageUpdateFamilyCharacter(message, getLeader().getChrId());
             } catch (SQLException e) {
                 log.error("Could not save new precepts for family {}", getID(), e);
             }
@@ -197,20 +192,20 @@ public class Family {
     }
 
     public void saveAllMembersRep() { //was used for autosave task, but character autosave should be enough
-        try (Connection con = DatabaseConnection.getConnection()) {
-            con.setAutoCommit(false);
+        try (var store = FamilyDataService.open()) {
+            store.connection().setAutoCommit(false);
             boolean success = true;
             for (FamilyEntry entry : members.values()) {
-                success = entry.saveReputation(con);
+                success = entry.saveReputation(store.connection());
                 if (!success) {
                     break;
                 }
             }
             if (!success) {
-                con.rollback();
+                store.connection().rollback();
                 log.error("Family rep autosave failed for family {}", getID());
             }
-            con.setAutoCommit(true);
+            if (success) store.connection().commit();
             //reset repChanged after successful save
             for (FamilyEntry entry : members.values()) {
                 entry.savedSuccessfully();

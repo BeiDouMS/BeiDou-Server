@@ -21,16 +21,14 @@
 */
 package org.gms.client;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.BuddyListDataService;
+
 import org.gms.net.packet.Packet;
 import org.gms.net.server.PlayerStorage;
 import org.gms.constants.game.GameConstants;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Collection;
 import java.util.Collections;
@@ -146,11 +144,10 @@ public class BuddyList {
     }
 
     public void loadFromDb(int characterId) {
-        try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BuddyList.class, "loadFromDbSelectBuddies"))) {
-                ps.setInt(1, characterId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
+        try (var store = BuddyListDataService.open()) {
+            {
+                {
+                    for (StoreRow rs : store.loadFromDbSelectBuddies(characterId)) {
                         if (rs.getInt("pending") == 1) {
                             pendingRequests.push(new CharacterNameAndId(rs.getInt("buddyid"), rs.getString("buddyname")));
                         } else {
@@ -160,10 +157,7 @@ public class BuddyList {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BuddyList.class, "loadFromDbDeleteBuddies"))) {
-                ps.setInt(1, characterId);
-                ps.executeUpdate();
-            }
+            store.loadFromDbDeleteBuddies(characterId);
         } catch (SQLException ex) {
             ex.printStackTrace();
         }
@@ -176,20 +170,13 @@ public class BuddyList {
     public void addBuddyRequest(Client c, int cidFrom, String nameFrom, int channelFrom) {
         // 落库：给被加方写一条 pending=1，使请求不因下线/重启丢失（与离线加好友分支对齐）。
         // buddies 表无 (characterid,buddyid) 唯一约束，用 DELETE+INSERT 保证幂等。
-        try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement(
-                    JdbcStatements.sql(BuddyList.class, "addBuddyRequestDeleteBuddies"))) {
-                ps.setInt(1, c.getPlayer().getId()); // 被加方
-                ps.setInt(2, cidFrom);                // 发起方
-                ps.executeUpdate();
+        try (var store = BuddyListDataService.open()) {
+            {
+                 // 被加方
+                                // 发起方
+                store.addBuddyRequestDeleteBuddies(c.getPlayer().getId(), cidFrom);
             }
-            try (PreparedStatement ps = con.prepareStatement(
-                    JdbcStatements.sql(BuddyList.class, "addBuddyRequestInsertBuddies"))) {
-                ps.setInt(1, c.getPlayer().getId());
-                ps.setInt(2, cidFrom);
-                ps.setString(3, GameConstants.DEFAULT_BUDDY_GROUP);
-                ps.executeUpdate();
-            }
+            store.addBuddyRequestInsertBuddies(c.getPlayer().getId(), cidFrom, GameConstants.DEFAULT_BUDDY_GROUP);
         } catch (SQLException ex) {
             ex.printStackTrace();
         }
