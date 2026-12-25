@@ -34,7 +34,22 @@ import java.util.function.Consumer;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@org.junit.jupiter.api.extension.ExtendWith(org.gms.support.OfflineGameContext.class)
 class TradeSettlementTest {
+    @org.junit.jupiter.api.BeforeAll
+    static void initializeWithoutMapTemplates() throws ClassNotFoundException {
+        // 结算使用数字格式化，避免首次加载常量时扫描真实地图资源。
+        try (var templates = mockStatic(org.gms.provider.DataProviderFactory.class);
+             var items = mockStatic(ItemInformationProvider.class)) {
+            var empty = mock(org.gms.provider.DataProvider.class);
+            when(empty.getRoot()).thenReturn(mock(org.gms.provider.DataDirectoryEntry.class));
+            templates.when(() -> org.gms.provider.DataProviderFactory.getDataProvider(any())).thenReturn(empty);
+            items.when(ItemInformationProvider::getInstance).thenReturn(mock(ItemInformationProvider.class));
+            Class.forName(org.gms.constants.game.GameConstants.class.getName());
+            Class.forName(Equip.class.getName());
+        }
+    }
+
     private static void field(Character chr, String name, Object value) {
         try {
             Field field = Character.class.getDeclaredField(name);
@@ -320,9 +335,12 @@ class TradeSettlementTest {
         Side b = new Side(2, 9, 300, 18);
         doCallRealMethod().when(a.chr).closeTrade();
         doCallRealMethod().when(b.chr).closeTrade();
-        a.offer(b, 100);
-        b.offer(a, 150);
-        confirm(a, seen(0x3ffff, 0x3ffff, 100, 150));
+        try (var data = mockStatic(ItemInformationProvider.class)) {
+            data.when(ItemInformationProvider::getInstance).thenReturn(mock(ItemInformationProvider.class));
+            a.offer(b, 100);
+            b.offer(a, 150);
+            confirm(a, seen(0x3ffff, 0x3ffff, 100, 150));
+        }
         assertFalse(a.trade.canAddItem(a.bag, (short) 1, (byte) 1));
         assertSame(a.trade, a.chr.getTrade());
         CyclicBarrier barrier = new CyclicBarrier(2);

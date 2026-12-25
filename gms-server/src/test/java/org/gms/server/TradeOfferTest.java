@@ -14,6 +14,7 @@ import org.gms.util.PacketCreator;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@org.junit.jupiter.api.extension.ExtendWith(org.gms.support.OfflineGameContext.class)
 class TradeOfferTest {
     private final Character left = mock(Character.class);
     private final Character right = mock(Character.class);
@@ -53,15 +54,18 @@ class TradeOfferTest {
         assertNull(offer(left, 1, 0));
         assertNull(offer(left, 1, 19));
         assertFalse(sender.canAddItem(left.getInventory(InventoryType.USE), (short) 1, (byte) 19));
-        assertTrue(sender.addItem(item(1)));
-        assertFalse(sender.addItem(offer(left, 1, 2))); // duplicate source
-        assertFalse(sender.addItem(offer(left, 2, 1))); // duplicate target
-        for (int i = 2; i <= 10; i++) assertTrue(sender.addItem(item(i)));
-        assertFalse(sender.addItem(offer(left, 1, 11))); // 同一源格不能跨页重复报价
-        assertFalse(sender.addItem(offer(left, 11, 10))); // 第二页首格已占用
-        for (int i = 11; i <= 18; i++) assertTrue(sender.addItem(item(i)));
-        assertFalse(sender.addItem(item(19)));
-        assertEquals(18, sender.getItems().size());
+        try (var data = mockStatic(ItemInformationProvider.class)) {
+            data.when(ItemInformationProvider::getInstance).thenReturn(mock(ItemInformationProvider.class));
+            assertTrue(sender.addItem(item(1)));
+            assertFalse(sender.addItem(offer(left, 1, 2))); // duplicate source
+            assertFalse(sender.addItem(offer(left, 2, 1))); // duplicate target
+            for (int i = 2; i <= 10; i++) assertTrue(sender.addItem(item(i)));
+            assertFalse(sender.addItem(offer(left, 1, 11))); // 同一源格不能跨页重复报价
+            assertFalse(sender.addItem(offer(left, 11, 10))); // 第二页首格已占用
+            for (int i = 11; i <= 18; i++) assertTrue(sender.addItem(item(i)));
+            assertFalse(sender.addItem(item(19)));
+            assertEquals(18, sender.getItems().size());
+        }
         when(left.getTrade()).thenReturn(null);
         assertFalse(receiver.addItem(offer(right, 1, 1)));
     }

@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@org.junit.jupiter.api.extension.ExtendWith(org.gms.support.OfflineGameContext.class)
 class TradeBindingTest {
     private static void sendOffer(Item item, boolean restricted, boolean allowNoDrop, boolean cashBlocked, boolean accepted) {
         sendOffer(item, restricted, allowNoDrop, cashBlocked, accepted, 1);
@@ -88,7 +89,10 @@ class TradeBindingTest {
     @Test
     void explicitBindingSurvivesTemplateOverrideAndCannotBeQuoted() {
         Item item = new Item(2000000, (short) 1, (short) 1);
-        item.setFlag(ItemConstants.UNTRADEABLE);
+        try (var data = mockStatic(ItemInformationProvider.class)) {
+            data.when(ItemInformationProvider::getInstance).thenReturn(mock(ItemInformationProvider.class));
+            item.setFlag(ItemConstants.UNTRADEABLE);
+        }
         sendOffer(item, false, true, false, false);
         Inventory bag = new Inventory(mock(Character.class), InventoryType.USE, (short) 1);
         bag.addItem(item);
@@ -100,9 +104,15 @@ class TradeBindingTest {
         Item item = new Item(2000000, (short) 1, (short) 1);
         sendOffer(item, true, false, false, false);
         sendOffer(item, true, true, false, true);
-        KarmaManipulator.setKarmaFlag(item);
+        try (var data = mockStatic(ItemInformationProvider.class)) {
+            data.when(ItemInformationProvider::getInstance).thenReturn(mock(ItemInformationProvider.class));
+            KarmaManipulator.setKarmaFlag(item);
+        }
         sendOffer(item, true, false, false, true);
-        KarmaManipulator.toggleKarmaFlagToUntradeable(item);
+        try (var data = mockStatic(ItemInformationProvider.class)) {
+            data.when(ItemInformationProvider::getInstance).thenReturn(mock(ItemInformationProvider.class));
+            KarmaManipulator.toggleKarmaFlagToUntradeable(item);
+        }
         assertTrue(item.isUntradeable());
         sendOffer(item, true, true, false, false);
     }
