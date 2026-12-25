@@ -111,12 +111,16 @@ public class MapleMap {
     private static final Map<Integer, Pair<Integer, Integer>> dropBoundsCache = new HashMap<>(100);
 
     private final Map<Integer, MapObject> mapobjects = new LinkedHashMap<>();
+    // 与 mapobjects 共用 objectWLock。玩家移动时只需检查能进入视野的对象，跳过同图其他玩家。
+    private final Map<Integer, MapObject> rangedObjects = new LinkedHashMap<>();
     private final Set<Integer> selfDestructives = new LinkedHashSet<>();
     private final Collection<SpawnPoint> monsterSpawn = Collections.synchronizedList(new LinkedList<>());
     private final Collection<SpawnPoint> allMonsterSpawn = Collections.synchronizedList(new LinkedList<>());
     private final AtomicInteger spawnedMonstersOnMap = new AtomicInteger(0);
     private final AtomicInteger droppedItemCount = new AtomicInteger(0);
     private final Collection<Character> characters = new LinkedHashSet<>();
+    private volatile Character[] recipients;
+    private volatile boolean disconnectedSeen;
     private final Map<Integer, Set<Integer>> mapParty = new LinkedHashMap<>();
     private final Map<Integer, Portal> portals = new HashMap<>();
     private final Map<Integer, Integer> backgroundTypes = new HashMap<>();
@@ -255,9 +259,9 @@ public class MapleMap {
     private void broadcastPacket(Packet packet, Predicate<Character> chrFilter) {
         chrRLock.lock();
         try {
-            characters.stream()
-                    .filter(chrFilter)
-                    .forEach(chr -> chr.sendPacket(packet));
+            for (Character chr : recipientsLocked()) {
+                if (chrFilter.test(chr)) chr.sendPacket(packet);
+            }
         } finally {
             chrRLock.unlock();
         }
@@ -394,10 +398,21 @@ public class MapleMap {
         return -1;
     }
 
+    private void putObjectLocked(int id, MapObject object) {
+        mapobjects.put(id, object);
+        if (rangedMapobjectTypes.contains(object.getType())) rangedObjects.put(id, object);
+        else rangedObjects.remove(id);
+    }
+
+    private void removeObjectLocked(int id) {
+        mapobjects.remove(id);
+        rangedObjects.remove(id);
+    }
+
     public void addPlayerNPCMapObject(PlayerNPC pnpcobject) {
         objectWLock.lock();
         try {
-            this.mapobjects.put(pnpcobject.getObjectId(), pnpcobject);
+            putObjectLocked(pnpcobject.getObjectId(), pnpcobject);
         } finally {
             objectWLock.unlock();
         }
@@ -409,7 +424,7 @@ public class MapleMap {
         objectWLock.lock();
         try {
             mapobject.setObjectId(curOID);
-            this.mapobjects.put(curOID, mapobject);
+            putObjectLocked(curOID, mapobject);
         } finally {
             objectWLock.unlock();
         }
@@ -437,7 +452,7 @@ public class MapleMap {
         objectWLock.lock();
         try {
             mapobject.setObjectId(curOID);
-            this.mapobjects.put(curOID, mapobject);
+            putObjectLocked(curOID, mapobject);
             for (Character chr : characters) {
                 if (condition == null || condition.canSpawn(chr)) {
                     if (chr.getPosition().distanceSq(mapobject.getPosition()) <= getRangedDistance()) {
@@ -501,7 +516,7 @@ public class MapleMap {
     public void removeMapObject(int num) {
         objectWLock.lock();
         try {
-            this.mapobjects.remove(num);
+            removeObjectLocked(num);
         } finally {
             objectWLock.unlock();
         }
@@ -1744,15 +1759,6 @@ public class MapleMap {
         }
     }
 
-    private Map<Integer, MapObject> getCopyMapObjects() {
-        objectRLock.lock();
-        try {
-            return new HashMap<>(mapobjects);
-        } finally {
-            objectRLock.unlock();
-        }
-    }
-
     public List<MapObject> getMapObjects() {
         objectRLock.lock();
         try {
@@ -1802,7 +1808,7 @@ public class MapleMap {
                     broadcastMessage(PacketCreator.removeNPCController(obj.getObjectId()));
                     broadcastMessage(PacketCreator.removeNPC(obj.getObjectId()));
 
-                    this.mapobjects.remove(obj.getObjectId());
+                    removeObjectLocked(obj.getObjectId());
                 }
             }
         } finally {
@@ -2442,7 +2448,7 @@ public class MapleMap {
         Party party = chr.getParty();
         chrWLock.lock();
         try {
-            characters.add(chr);
+            if (characters.add(chr)) recipients = null;
             chrSize = characters.size();
 
             if (party != null && party.getMemberById(chr.getId()) != null) {
@@ -2605,7 +2611,7 @@ public class MapleMap {
         }
         objectWLock.lock();
         try {
-            this.mapobjects.put(chr.getObjectId(), chr);
+            putObjectLocked(chr.getObjectId(), chr);
         } finally {
             objectWLock.unlock();
         }
@@ -2782,7 +2788,7 @@ public class MapleMap {
                 removePartyMemberInternal(chr, party.getId());
             }
 
-            characters.remove(chr);
+            if (characters.remove(chr)) recipients = null;
         } finally {
             chrWLock.unlock();
         }
@@ -2892,7 +2898,7 @@ public class MapleMap {
      * @param {boolean} repeatToSource - 是否重复发送给源角色。Whether to repeat the message to the source character.
      */
     public void broadcastMessage(Character source, Packet packet, boolean repeatToSource) {
-        broadcastMessage(repeatToSource ? null : source, packet, Double.POSITIVE_INFINITY, source.getPosition());
+        broadcastMessage(repeatToSource ? null : source, packet, Double.POSITIVE_INFINITY, null);
     }
 
     /**
@@ -2948,34 +2954,44 @@ public class MapleMap {
     private void broadcastMessage(Character source, Packet packet, double rangeSq, Point rangedFrom) {
         chrRLock.lock();
         try {
-            Iterator<Character> iterator = characters.iterator();
-            while (iterator.hasNext()) {
-                Character chr = iterator.next();
-                if (chrDisconnected(iterator, chr)) {
-                    continue;
-                }
-                if (chr != source) {
-                    if (rangeSq < Double.POSITIVE_INFINITY) {
-                        if (rangedFrom.distanceSq(chr.getPosition()) <= rangeSq) {
-                            chr.sendPacket(packet);
-                        }
-                    } else {
-                        chr.sendPacket(packet);
-                    }
+            boolean ranged = rangeSq < Double.POSITIVE_INFINITY;
+            for (Character chr : recipientsLocked()) {
+                if (!chrDisconnected(chr) && chr != source && (!ranged || rangedFrom.distanceSq(chr.getPosition()) <= rangeSq)) {
+                    chr.sendPacket(packet);
                 }
             }
         } finally {
-            chrRLock.unlock();
+            finishBroadcast();
         }
     }
 
-    private boolean chrDisconnected(Iterator<Character> iterator, Character chr) {
-        // 如果玩家已经掉线，则移除地图该玩家，但不确保频道、大区该玩家是否仍会引发异常
+    /** 读锁下按进图顺序发布只读数组。增删在写锁内失效，广播仍保留换图时的读写屏障。 */
+    private Character[] recipientsLocked() {
+        Character[] current = recipients;
+        if (current == null) recipients = current = characters.toArray(Character[]::new);
+        return current;
+    }
+
+    private boolean chrDisconnected(Character chr) {
         if (chr == null || chr.getClient() == null) {
-            iterator.remove();
+            disconnectedSeen = true;
             return true;
         }
         return false;
+    }
+
+    private void finishBroadcast() {
+        chrRLock.unlock();
+        // 不能在共享读锁中 iterator.remove，也不能在外层仍持有读锁时阻塞升级。
+        // 有并行读者时交给最后一个广播或下一次广播，拿到写锁后再检查断线状态。
+        if (disconnectedSeen && chrWLock.tryLock()) {
+            try {
+                if (characters.removeIf(chr -> chr == null || chr.getClient() == null)) recipients = null;
+                disconnectedSeen = false;
+            } finally {
+                chrWLock.unlock();
+            }
+        }
     }
 
     private void updateBossSpawn(Monster monster) {
@@ -3004,19 +3020,18 @@ public class MapleMap {
     private void broadcastBossHpMessage(Monster mm, int bossHash, Character source, Packet packet, double rangeSq, Point rangedFrom) {
         chrRLock.lock();
         try {
-            for (Character chr : characters) {
-                if (chr != source) {
-                    if (rangeSq < Double.POSITIVE_INFINITY) {
-                        if (rangedFrom.distanceSq(chr.getPosition()) <= rangeSq) {
-                            chr.getClient().announceBossHpBar(mm, bossHash, packet);
-                        }
-                    } else {
-                        chr.getClient().announceBossHpBar(mm, bossHash, packet);
-                    }
+            for (Character chr : recipientsLocked()) {
+                Client client = chr == null ? null : chr.getClient();
+                if (client == null) {
+                    disconnectedSeen = true;
+                    continue;
+                }
+                if (chr != source && (rangeSq == Double.POSITIVE_INFINITY || rangedFrom.distanceSq(chr.getPosition()) <= rangeSq)) {
+                    client.announceBossHpBar(mm, bossHash, packet);
                 }
             }
         } finally {
-            chrRLock.unlock();
+            finishBroadcast();
         }
     }
 
@@ -3031,24 +3046,13 @@ public class MapleMap {
     private void broadcastItemDropMessage(MapItem mdrop, Point dropperPos, Point dropPos, byte mod, double rangeSq, Point rangedFrom) {
         chrRLock.lock();
         try {
-            Iterator<Character> iterator = characters.iterator();
-            while (iterator.hasNext()) {
-                Character chr = iterator.next();
-                if (chrDisconnected(iterator, chr)) {
-                    continue;
-                }
-                Packet packet = PacketCreator.dropItemFromMapObject(chr, mdrop, dropperPos, dropPos, mod);
-
-                if (rangeSq < Double.POSITIVE_INFINITY) {
-                    if (rangedFrom.distanceSq(chr.getPosition()) <= rangeSq) {
-                        chr.sendPacket(packet);
-                    }
-                } else {
-                    chr.sendPacket(packet);
+            for (Character chr : recipientsLocked()) {
+                if (!chrDisconnected(chr) && (rangeSq == Double.POSITIVE_INFINITY || rangedFrom.distanceSq(chr.getPosition()) <= rangeSq)) {
+                    chr.sendPacket(PacketCreator.dropItemFromMapObject(chr, mdrop, dropperPos, dropPos, mod));
                 }
             }
         } finally {
-            chrRLock.unlock();
+            finishBroadcast();
         }
     }
 
@@ -3063,51 +3067,26 @@ public class MapleMap {
     private void broadcastSpawnPlayerMapObjectMessage(Character source, Character player, boolean enteringField, boolean gmBroadcast) {
         chrRLock.lock();
         try {
-            if (gmBroadcast) {
-                Iterator<Character> iterator = characters.iterator();
-                while (iterator.hasNext()) {
-                    Character chr = iterator.next();
-                    if (chrDisconnected(iterator, chr)) {
-                        continue;
-                    }
-                    if (chr.isGM()) {
-                        if (chr != source) {
-                            chr.sendPacket(PacketCreator.spawnPlayerMapObject(chr.getClient(), player, enteringField));
-                        }
-                    }
-                }
-            } else {
-                Iterator<Character> iterator = characters.iterator();
-                while (iterator.hasNext()) {
-                    Character chr = iterator.next();
-                    if (chrDisconnected(iterator, chr)) {
-                        continue;
-                    }
-                    if (chr != source) {
-                        chr.sendPacket(PacketCreator.spawnPlayerMapObject(chr.getClient(), player, enteringField));
-                    }
+            for (Character chr : recipientsLocked()) {
+                if (!chrDisconnected(chr) && chr != source && (!gmBroadcast || chr.isGM())) {
+                    chr.sendPacket(PacketCreator.spawnPlayerMapObject(chr.getClient(), player, enteringField));
                 }
             }
         } finally {
-            chrRLock.unlock();
+            finishBroadcast();
         }
     }
 
     public void broadcastUpdateCharLookMessage(Character source, Character player) {
         chrRLock.lock();
         try {
-            Iterator<Character> iterator = characters.iterator();
-            while (iterator.hasNext()) {
-                Character chr = iterator.next();
-                if (chrDisconnected(iterator, chr)) {
-                    continue;
-                }
-                if (chr != source) {
+            for (Character chr : recipientsLocked()) {
+                if (!chrDisconnected(chr) && chr != source) {
                     chr.sendPacket(PacketCreator.updateCharLook(chr.getClient(), player));
                 }
             }
         } finally {
-            chrRLock.unlock();
+            finishBroadcast();
         }
     }
 
@@ -3154,7 +3133,7 @@ public class MapleMap {
                     if (chr.isSummonsEmpty() || !chr.containsSummon(summon)) {
                         objectWLock.lock();
                         try {
-                            mapobjects.remove(o.getObjectId());
+                            removeObjectLocked(o.getObjectId());
                         } finally {
                             objectWLock.unlock();
                         }
@@ -3188,11 +3167,10 @@ public class MapleMap {
         List<MapObject> ret = new LinkedList<>();
         objectRLock.lock();
         try {
-            for (MapObject l : mapobjects.values()) {
-                if (types.contains(l.getType())) {
-                    if (from.distanceSq(l.getPosition()) <= rangeSq) {
-                        ret.add(l);
-                    }
+            boolean visibility = types == rangedMapobjectTypes;
+            for (MapObject l : (visibility ? rangedObjects : mapobjects).values()) {
+                if ((visibility || types.contains(l.getType())) && from.distanceSq(l.getPosition()) <= rangeSq) {
+                    ret.add(l);
                 }
             }
             return ret;
@@ -3370,7 +3348,8 @@ public class MapleMap {
     public Collection<Character> getCharacters() {
         chrRLock.lock();
         try {
-            return Collections.unmodifiableCollection(this.characters);
+            // 返回稳定视图，调用方在解锁后迭代时不受并发进出地图影响。
+            return Collections.unmodifiableList(Arrays.asList(recipientsLocked()));
         } finally {
             chrRLock.unlock();
         }
@@ -3415,10 +3394,24 @@ public class MapleMap {
         try {
             MapObject[] visibleObjects = player.getVisibleMapObjects();
 
-            Map<Integer, MapObject> mapObjects = getCopyMapObjects();
-            for (MapObject mo : visibleObjects) {
+            // 在同一读锁内只核对已见对象，避免每次移动复制包括所有玩家在内的整张对象表。
+            // 脱锁后再发包，保留原来的处理顺序与同 OID 换对象时的身份判定。
+            boolean[] present = new boolean[visibleObjects.length];
+            if (visibleObjects.length > 0) {
+                objectRLock.lock();
+                try {
+                    for (int i = 0; i < visibleObjects.length; i++) {
+                        MapObject mo = visibleObjects[i];
+                        present[i] = mo != null && mapobjects.get(mo.getObjectId()) == mo;
+                    }
+                } finally {
+                    objectRLock.unlock();
+                }
+            }
+            for (int i = 0; i < visibleObjects.length; i++) {
+                MapObject mo = visibleObjects[i];
                 if (mo != null) {
-                    if (mapObjects.get(mo.getObjectId()) == mo) {
+                    if (present[i]) {
                         updateMapObjectVisibility(player, mo);
                     } else {
                         player.removeVisibleMapObject(mo);
@@ -3676,16 +3669,11 @@ public class MapleMap {
     public void broadcastNightEffect() {
         chrRLock.lock();
         try {
-            Iterator<Character> iterator = characters.iterator();
-            while (iterator.hasNext()) {
-                Character chr = iterator.next();
-                if (chrDisconnected(iterator, chr)) {
-                    continue;
-                }
-                sendNightEffect(chr);
+            for (Character chr : recipientsLocked()) {
+                if (!chrDisconnected(chr)) sendNightEffect(chr);
             }
         } finally {
-            chrRLock.unlock();
+            finishBroadcast();
         }
     }
 
@@ -4098,48 +4086,33 @@ public class MapleMap {
     }
 
     public void broadcastGMMessage(Character source, Packet packet, boolean repeatToSource) {
-        broadcastGMMessage(repeatToSource ? null : source, packet, Double.POSITIVE_INFINITY, source.getPosition());
+        broadcastGMMessage(repeatToSource ? null : source, packet, Double.POSITIVE_INFINITY, null);
     }
 
     private void broadcastGMMessage(Character source, Packet packet, double rangeSq, Point rangedFrom) {
         chrRLock.lock();
         try {
-            Iterator<Character> iterator = characters.iterator();
-            while (iterator.hasNext()) {
-                Character chr = iterator.next();
-                if (chrDisconnected(iterator, chr)) {
-                    continue;
-                }
-                if (chr != source && chr.isGM()) {
-                    if (rangeSq < Double.POSITIVE_INFINITY) {
-                        if (rangedFrom.distanceSq(chr.getPosition()) <= rangeSq) {
-                            chr.sendPacket(packet);
-                        }
-                    } else {
-                        chr.sendPacket(packet);
-                    }
+            for (Character chr : recipientsLocked()) {
+                if (!chrDisconnected(chr) && chr != source && chr.isGM()
+                        && (rangeSq == Double.POSITIVE_INFINITY || rangedFrom.distanceSq(chr.getPosition()) <= rangeSq)) {
+                    chr.sendPacket(packet);
                 }
             }
         } finally {
-            chrRLock.unlock();
+            finishBroadcast();
         }
     }
 
     public void broadcastNONGMMessage(Character source, Packet packet, boolean repeatToSource) {
         chrRLock.lock();
         try {
-            Iterator<Character> iterator = characters.iterator();
-            while (iterator.hasNext()) {
-                Character chr = iterator.next();
-                if (chrDisconnected(iterator, chr)) {
-                    continue;
-                }
-                if (chr != source && !chr.isGM()) {
+            for (Character chr : recipientsLocked()) {
+                if (!chrDisconnected(chr) && chr != source && !chr.isGM()) {
                     chr.sendPacket(packet);
                 }
             }
         } finally {
-            chrRLock.unlock();
+            finishBroadcast();
         }
     }
 
