@@ -1,5 +1,6 @@
 package org.gms.service;
 
+import org.gms.dao.RequiredFilter;
 import com.mybatisflex.core.query.QueryWrapper;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -39,13 +40,13 @@ public class SponsorLedgerService {
     /** 按账号查流水 */
     public List<SponsorLedgerDO> byAccount(int accountId) {
         return ledgerMapper.selectListByQuery(QueryWrapper.create()
-                .where("account_id = ?", accountId).orderBy("create_time", false));
+                .where(RequiredFilter.eq("account_id", accountId)).orderBy("create_time", false));
     }
 
     /** 按角色查流水 */
     public List<SponsorLedgerDO> byCharacter(int characterId) {
         return ledgerMapper.selectListByQuery(QueryWrapper.create()
-                .where("character_id = ?", characterId).orderBy("create_time", false));
+                .where(RequiredFilter.eq("character_id", characterId)).orderBy("create_time", false));
     }
 
     /**

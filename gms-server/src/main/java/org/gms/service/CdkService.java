@@ -1,5 +1,6 @@
 package org.gms.service;
 
+import org.gms.dao.RequiredFilter;
 import com.mybatisflex.core.query.QueryWrapper;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -227,7 +228,7 @@ public class CdkService {
         if (batch == null) throw new IllegalArgumentException("批次不存在");
         int used = batch.getUsedCount() == null ? 0 : batch.getUsedCount();
         if (used > 0) throw new IllegalStateException("该批次已有 " + used + " 张卡被兑换，禁止删除（审计留痕）");
-        codeMapper.deleteByQuery(QueryWrapper.create().where("batch_id = ?", batchId));
+        codeMapper.deleteByQuery(QueryWrapper.create().where(RequiredFilter.eq("batch_id", batchId)));
         batchMapper.deleteById(batchId);
     }
 
@@ -237,6 +238,6 @@ public class CdkService {
 
     /** 查询批次下卡密（管理用） */
     public List<CdkCodeDO> listCodes(Long batchId) {
-        return codeMapper.selectListByQuery(QueryWrapper.create().where("batch_id = ?", batchId));
+        return codeMapper.selectListByQuery(QueryWrapper.create().where(RequiredFilter.eq("batch_id", batchId)));
     }
 }

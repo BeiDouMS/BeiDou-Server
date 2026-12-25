@@ -1,5 +1,6 @@
 package org.gms.service;
 
+import org.gms.dao.RequiredFilter;
 import com.mybatisflex.core.query.QueryWrapper;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -80,7 +81,7 @@ public class SponsorService {
     @Transactional
     public CharacterSponsorDO getOrCreate(int characterId) {
         CharacterSponsorDO row = sponsorMapper.selectOneByQuery(
-                QueryWrapper.create().where("character_id = ?", characterId));
+                QueryWrapper.create().where(RequiredFilter.eq("character_id", characterId)));
         if (row != null) {
             return row;
         }
@@ -194,7 +195,7 @@ public class SponsorService {
     public List<SponsorConfigView> listConfigs() {
         List<SponsorConfigDO> configs = configMapper.selectListByQuery(
                 QueryWrapper.create()
-                        .where("enabled = ?", 1)
+                        .where(RequiredFilter.eq("enabled", 1))
                         .orderBy("sort_order", true)
                         .orderBy("amount", true));
         List<SponsorConfigView> views = new ArrayList<>();
@@ -207,8 +208,8 @@ public class SponsorService {
     public boolean isClaimed(int characterId, int configId) {
         SponsorClaimDO claim = claimMapper.selectOneByQuery(
                 QueryWrapper.create()
-                        .where("character_id = ?", characterId)
-                        .and("config_id = ?", configId));
+                        .where(RequiredFilter.eq("character_id", characterId))
+                        .and(RequiredFilter.eq("config_id", configId)));
         return claim != null;
     }
 
@@ -246,7 +247,7 @@ public class SponsorService {
         }
 
         List<SponsorRewardDO> rewards = rewardMapper.selectListByQuery(
-                QueryWrapper.create().where("config_id = ?", configId).orderBy("id", true));
+                QueryWrapper.create().where(RequiredFilter.eq("config_id", configId)).orderBy("id", true));
 
         // 预解析技能组选择（校验失败则整单不发）
         Map<Integer, List<SponsorSkillOptionDO>> resolvedSkills = resolveSkillGrants(rewards, skillSelections);
@@ -335,7 +336,7 @@ public class SponsorService {
         }
 
         List<SponsorRewardDO> rewards = rewardMapper.selectListByQuery(
-                QueryWrapper.create().where("config_id = ?", configId).orderBy("id", true));
+                QueryWrapper.create().where(RequiredFilter.eq("config_id", configId)).orderBy("id", true));
         // 预检背包
         for (SponsorRewardDO r : rewards) {
             if ("item".equalsIgnoreCase(r.getType()) && safeInt(r.getItemId()) > 0) {
@@ -640,13 +641,13 @@ public class SponsorService {
             throw new BizException("档位不存在：" + configId);
         }
         List<SponsorRewardDO> rewards = rewardMapper.selectListByQuery(
-                QueryWrapper.create().where("config_id = ?", configId));
+                QueryWrapper.create().where(RequiredFilter.eq("config_id", configId)));
         for (SponsorRewardDO r : rewards) {
             deleteSkillOptionsOfReward(safeInt(r.getId()));
         }
-        skillGrantMapper.deleteByQuery(QueryWrapper.create().where("config_id = ?", configId));
-        rewardMapper.deleteByQuery(QueryWrapper.create().where("config_id = ?", configId));
-        claimMapper.deleteByQuery(QueryWrapper.create().where("config_id = ?", configId));
+        skillGrantMapper.deleteByQuery(QueryWrapper.create().where(RequiredFilter.eq("config_id", configId)));
+        rewardMapper.deleteByQuery(QueryWrapper.create().where(RequiredFilter.eq("config_id", configId)));
+        claimMapper.deleteByQuery(QueryWrapper.create().where(RequiredFilter.eq("config_id", configId)));
         configMapper.deleteById(configId);
         log.info("已删除赞助档位 {} 及其奖励/领取记录", configId);
     }
@@ -654,7 +655,7 @@ public class SponsorService {
     public List<SponsorRewardDO> listRewardsAdmin(int configId) {
         return rewardMapper.selectListByQuery(
                 QueryWrapper.create()
-                        .where("config_id = ?", configId)
+                        .where(RequiredFilter.eq("config_id", configId))
                         .orderBy("id", true));
     }
 
@@ -771,7 +772,7 @@ public class SponsorService {
     private List<SponsorSkillOptionDO> listSkillOptions(int rewardId) {
         return skillOptionMapper.selectListByQuery(
                 QueryWrapper.create()
-                        .where("reward_id = ?", rewardId)
+                        .where(RequiredFilter.eq("reward_id", rewardId))
                         .orderBy("sort_order", true)
                         .orderBy("id", true));
     }
@@ -843,7 +844,7 @@ public class SponsorService {
     }
 
     private void deleteSkillOptionsOfReward(int rewardId) {
-        skillOptionMapper.deleteByQuery(QueryWrapper.create().where("reward_id = ?", rewardId));
+        skillOptionMapper.deleteByQuery(QueryWrapper.create().where(RequiredFilter.eq("reward_id", rewardId)));
     }
 
     public SkillInfoDTO getSkillInfo(int skillId) {
@@ -886,7 +887,7 @@ public class SponsorService {
 
     private SponsorConfigView toView(SponsorConfigDO c) {
         List<SponsorRewardDO> rewards = rewardMapper.selectListByQuery(
-                QueryWrapper.create().where("config_id = ?", c.getId()).orderBy("id", true));
+                QueryWrapper.create().where(RequiredFilter.eq("config_id", c.getId())).orderBy("id", true));
         List<SponsorRewardView> rewardViews = new ArrayList<>();
         for (SponsorRewardDO r : rewards) {
             rewardViews.add(toRewardView(r));

@@ -1,5 +1,6 @@
 package org.gms.service;
 
+import org.gms.dao.RequiredFilter;
 import lombok.AllArgsConstructor;
 import org.gms.client.Character;
 import org.gms.dao.entity.SponsorAuditDO;
@@ -36,9 +37,9 @@ public class SponsorAuditService {
 
     public java.util.List<SponsorAuditDO> list(Integer accountId, Integer characterId, String action) {
         com.mybatisflex.core.query.QueryWrapper q = com.mybatisflex.core.query.QueryWrapper.create();
-        if (accountId != null && accountId > 0) q.where("account_id = ?", accountId);
-        if (characterId != null && characterId > 0) q.and("character_id = ?", characterId);
-        if (action != null && !action.isEmpty()) q.and("action = ?", action);
+        if (accountId != null && accountId > 0) q.where(RequiredFilter.eq("account_id", accountId));
+        if (characterId != null && characterId > 0) q.and(RequiredFilter.eq("character_id", characterId));
+        if (action != null && !action.isEmpty()) q.and(RequiredFilter.eq("action", action));
         return auditMapper.selectListByQuery(q.orderBy("create_time", false));
     }
 }

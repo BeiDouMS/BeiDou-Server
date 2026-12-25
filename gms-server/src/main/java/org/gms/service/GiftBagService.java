@@ -1,5 +1,6 @@
 package org.gms.service;
 
+import org.gms.dao.RequiredFilter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mybatisflex.core.query.QueryWrapper;
@@ -46,7 +47,7 @@ public class GiftBagService {
     /** 被 CDK 批次引用时禁止删除，返回引用批次名供前端提示 */
     public java.util.List<String> referencedBatches(Long bagId) {
         java.util.List<org.gms.dao.entity.CdkBatchDO> batches = cdkBatchMapper.selectListByQuery(
-                QueryWrapper.create().where("gift_bag_id = ?", bagId));
+                QueryWrapper.create().where(RequiredFilter.eq("gift_bag_id", bagId)));
         java.util.List<String> names = new java.util.ArrayList<>();
         for (org.gms.dao.entity.CdkBatchDO b : batches) {
             names.add(b.getBatchName() == null ? ("批次#" + b.getId()) : b.getBatchName());
