@@ -46,6 +46,8 @@ public abstract class MapperService<M> implements AutoCloseable {
         }
     }
 
+    protected final boolean ownsConnection() { return owned; }
+
     /** 仅供需要共享同一连接的存档及结算接口。 */
     public final Connection connection() {
         if (connection == null) throw new IllegalStateException(type.getName());

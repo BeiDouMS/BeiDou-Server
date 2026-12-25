@@ -11,6 +11,10 @@ jwt:
   duration: 1800000
 
 mybatis-flex:
+  configuration:
+    # 原生 Mapper 的有序查询结果必须保留 NULL 列与空聚合值。
+    call-setters-on-nulls: true
+    return-instance-for-empty-row: true
   datasource:
     mysql:
       type: com.alibaba.druid.pool.DruidDataSource
