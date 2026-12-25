@@ -21,6 +21,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.channels.ServerSocketChannel;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -62,12 +63,15 @@ class Encrypted083PeerTest {
         final ArrayBlockingQueue<byte[]> received = new ArrayBlockingQueue<>(32);
         final AtomicReference<Throwable> failure = new AtomicReference<>();
         final Encrypted083Peer wire;
+        final CountDownLatch offline;
+        boolean registered;
 
         Link(NioEventLoopGroup loop, ServerSocketChannel listener, Socket socket) throws Exception {
             this(loop, listener, socket, null);
         }
 
         Link(NioEventLoopGroup loop, ServerSocketChannel listener, Socket socket, Work work) throws Exception {
+            offline = new CountDownLatch(work == null ? 0 : 1);
             channel = new NioSocketChannel(listener.accept());
             try {
                 assertEquals(socket.getLocalSocketAddress(), channel.remoteAddress());
@@ -84,13 +88,19 @@ class Encrypted083PeerTest {
                         received.add(data);
                     }
 
+                    @Override public void channelInactive(ChannelHandlerContext ctx) throws Exception {
+                        if (work == null) super.channelInactive(ctx);
+                        else offline.countDown();
+                    }
+
                     @Override public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
                         failure.compareAndSet(null, cause);
-                        ctx.close();
+                        if (ctx.channel().isOpen()) ctx.close();
                     }
                 };
                 channel.pipeline().addLast(handshake.codec(), outbox, work == null ? target : new ChannelIngress(target));
                 loop.register(channel).sync();
+                registered = true;
                 Client server = Client.createMock();
                 handshake.hello(channel, server);
                 wire = new Encrypted083Peer(socket);
@@ -102,8 +112,16 @@ class Encrypted083PeerTest {
         }
 
         @Override public void close() {
-            if (channel.isRegistered()) channel.close().syncUninterruptibly();
-            else channel.unsafe().closeForcibly();
+            if (registered) {
+                if (channel.isOpen()) channel.close().syncUninterruptibly();
+                // 关闭网络连接只触发离线处理。等消费端结束，避免回调投到已退出的事件循环。
+                try {
+                    assertTrue(offline.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(interrupted);
+                }
+            } else channel.unsafe().closeForcibly();
         }
 
         void request(int index, int stream) throws IOException {
