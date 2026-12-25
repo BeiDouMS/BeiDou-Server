@@ -3,13 +3,15 @@
  * 扣可消费赞助办理，写角色扩展值记录到期，每日 BossLog 限领一次工资
  */
 var CARD_KEY = "super_monthcard_expire";
+var viewedExpire = "";
 function start() { status = -1; action(1, 0, 0); }
 function action(mode, type, selection) {
     if (mode == -1) { cm.dispose(); return; }
     if (mode == 0 && status == 0) { cm.dispose(); return; }
     if (mode == 1) status++; else status--;
     if (status == 0) {
-        var expire = cm.getPlayer().getCharacterExtendValue(CARD_KEY);
+        var expire = cm.getCharacterExtendValue(CARD_KEY);
+        viewedExpire = expire == null ? "" : String(expire);
         var now = java.lang.System.currentTimeMillis();
         var active = expire && Number(expire) > now;
         var text = "\t\t#e#d< 超级月卡 >#k#n\r\n\r\n";
@@ -21,17 +23,15 @@ function action(mode, type, selection) {
     } else if (status == 1) {
         if (selection == 0) {
             var ServerManager = Java.type('org.gms.manager.ServerManager');
-            var ss = ServerManager.getApplicationContext().getBean("sponsorService");
-            var bal = ss.getSpendableSponsor(cm.getPlayer().getId());
-            if (bal < 188) { cm.sendOk("可消费赞助不足188。"); cm.dispose(); return; }
-            ss.spend(cm.getPlayer().getId(), 188);
-            var days = 30 * 24 * 3600 * 1000;
-            var old = cm.getPlayer().getCharacterExtendValue(CARD_KEY);
-            var base = (old && Number(old) > java.lang.System.currentTimeMillis()) ? Number(old) : java.lang.System.currentTimeMillis();
-            cm.getPlayer().saveOrUpdateCharacterExtendValue(CARD_KEY, String(base + days));
+            var membership = ServerManager.getApplicationContext().getBean("commerceMembership");
+            var player = cm.getPlayer();
+            if (!membership.purchase(player.getAccountId(), player.getId(), viewedExpire)) {
+                cm.sendOk("可消费赞助不足188或月卡有效期已变更，请重新打开菜单核对。");
+                cm.dispose(); return;
+            }
             cm.sendOk("办理成功！超级月卡有效期30天，每日可领工资。");
         } else if (selection == 1) {
-            var expire = cm.getPlayer().getCharacterExtendValue(CARD_KEY);
+            var expire = cm.getCharacterExtendValue(CARD_KEY);
             if (!expire || Number(expire) <= java.lang.System.currentTimeMillis()) {
                 cm.sendOk("尚未开通超级月卡或已过期。"); cm.dispose(); return;
             }

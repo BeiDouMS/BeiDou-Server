@@ -117,6 +117,31 @@ class CommerceDeliveryTest {
     }
 
     @Test
+    void oldMembershipMenuCannotChargeAgainAfterTheDisplayedExpiryChanged() {
+        CommerceMembership membership = new CommerceMembership(game, sponsor);
+        when(game.lockCharacter(10, 20)).thenReturn("player");
+        when(game.lockSponsor(20)).thenReturn(wallet(500, 200));
+        when(game.lockExtension(20, 21, CommerceDelivery.MONTH_CARD)).thenReturn("123");
+        assertFalse(membership.purchase(10, 20, ""));
+        verifyNoInteractions(sponsor);
+        verify(game, never()).extension(anyInt(), anyInt(), anyString(), anyString());
+    }
+
+    @Test
+    void npcAndWebsiteUseTheSameMonthCardExtension() {
+        CommerceMembership membership = new CommerceMembership(game, sponsor);
+        when(game.lockCharacter(10, 20)).thenReturn("player");
+        when(game.lockSponsor(20)).thenReturn(wallet(500, 200), wallet(500, 12));
+        String previous = "4102444800000";
+        String next = Long.toString(Long.parseLong(previous) + 30L * 86400000);
+        when(game.lockExtension(20, 21, "super_monthcard_expire")).thenReturn(previous);
+        when(game.sponsorAudit(10, 20, "CARD_BUY", -188, "NPC:" + next, "PLAYER:10")).thenReturn(1);
+        assertTrue(membership.purchase(10, 20, previous));
+        verify(sponsor).spend(20, 188);
+        verify(game).extension(20, 21, "super_monthcard_expire", next);
+    }
+
+    @Test
     void deliveryMustShareCallingTransaction() throws ReflectiveOperationException {
         Transactional tx = CommerceDelivery.class.getMethod("apply", Trade.class, String.class, String.class)
                 .getAnnotation(Transactional.class);
