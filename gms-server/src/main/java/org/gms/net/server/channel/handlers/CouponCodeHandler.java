@@ -25,6 +25,8 @@ package org.gms.net.server.channel.handlers;
 
 import org.gms.client.Character;
 import org.gms.client.Client;
+import org.gms.constants.inventory.ItemConstants;
+import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.net.AbstractPacketHandler;
@@ -94,13 +96,12 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
                 int item = e.getKey(), qty = e.getValue();
 
                 if (ItemInformationProvider.getInstance().getName(item) == null) {
-                    item = 4000000;
-                    qty = 1;
-
-                    log.warn("Error trying to redeem itemid {} from coupon codeid {}", item, codeid);
+                    log.warn("Unknown reward {} on coupon {}", item, codeid);
+                    return null;
                 }
 
-                if (qty <= 0 || qty > Short.MAX_VALUE) {
+                if (qty <= 0 || qty > Short.MAX_VALUE
+                        || (qty != 1 && (ItemConstants.isPet(item) || ItemConstants.getInventoryType(item) == InventoryType.EQUIP))) {
                     return null;
                 }
                 if (!ItemInformationProvider.getInstance().isCash(item)) {
@@ -159,6 +160,9 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
                     }
                 }
 
+                if (ret.isEmpty()) {
+                    return new Pair<>(-1, null);
+                }
                 int incomingCashItems = 0;
                 for (Pair<Integer, Pair<Integer, Integer>> pair : ret) {
                     if (pair.getLeft() >= 5 && ItemInformationProvider.getInstance().isCash(pair.getRight().getLeft())) {
@@ -295,7 +299,8 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
                                 break;
                         }
                     }
-                    if (nxCredit != 0 || nxPrepaid != 0) { //coupon packet can only show maple points (afaik)
+                    if ((nxCredit != 0 || nxPrepaid != 0) && cashItems.isEmpty() && items.isEmpty()
+                            && maplePoints == 0 && mesos == 0) {
                         c.sendPacket(PacketCreator.showBoughtQuestItem(0));
                     } else {
                         c.sendPacket(PacketCreator.showCouponRedeemedItems(c.getAccID(), maplePoints, mesos, cashItems, items));
