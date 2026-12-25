@@ -38,6 +38,7 @@ import org.gms.constants.inventory.ItemConstants;
 import org.gms.util.I18nUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.gms.server.CashTradeRules;
 import org.gms.server.ItemInformationProvider;
 import org.gms.server.StorageBag;
 import org.gms.server.maps.MapleMap;
@@ -921,6 +922,8 @@ public class InventoryManipulator {
         if (ii.isDropRestricted(it.getItemId())) {
             return true;
         } else if (ii.isCash(it.getItemId())) {
+            // 现金房成交后的永久绑定不随普通现金物品的丢弃开关改变。拆分副本也保留这两个标记。
+            if (CashTradeRules.bound(it)) return true;
             if (GameConfig.getServerBoolean("use_enforce_unmerchable_cash")) {     // thanks Ari for noticing cash drops not available server-side
                 return true;
             } else {
