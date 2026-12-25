@@ -45,43 +45,43 @@ public final class ReportHandler extends AbstractPacketHandler {
         String victim = p.readString();
         int reason = p.readByte();
         String description = sanitize(p.readString());
-        if (type == 0) {
-            if (c.getPlayer().getPossibleReports() > 0) {
-                if (c.getPlayer().getMeso() > 299) {
-                    c.getPlayer().decreaseReports();
-                    c.getPlayer().gainMeso(-300, true);
-                } else {
+        if (type == 0 || type == 1) {
+            String chatlog = type == 1 ? p.readString() : "";
+            Character reporter = c.getPlayer();
+            if (reporter == null) {
+                return;
+            }
+            int victimId = Character.getIdByName(victim);
+            if (victimId <= 0 || victimId == reporter.getId() || description.isEmpty()) {
+                c.sendPacket(PacketCreator.reportResponse((byte) 1));
+                return;
+            }
+            if (!c.tryacquireClient()) {
+                c.sendPacket(PacketCreator.reportResponse((byte) 1));
+                return;
+            }
+            try {
+                if (reporter.getPossibleReports() <= 0) {
+                    c.sendPacket(PacketCreator.reportResponse((byte) 2));
+                    return;
+                }
+                if (reporter.getMeso() < 300) {
                     c.sendPacket(PacketCreator.reportResponse((byte) 4));
                     return;
                 }
-            } else {
-                c.sendPacket(PacketCreator.reportResponse((byte) 2));
-                return;
-            }
-            Server.getInstance().broadcastGMMessage(c.getWorld(), PacketCreator.serverNotice(6, victim + " was reported for: " + description));
-            addReport(c.getPlayer().getId(), Character.getIdByName(victim), 0, description, "");
-            c.sendPacket(PacketCreator.reportResponse((byte) 0)); // 成功也回执（0=成功）
-        } else if (type == 1) {
-            String chatlog = p.readString();
-            if (chatlog == null) {
-                chatlog = ""; // InPacket.readString 返回空串而非 null；保留兜底
-            }
-            if (c.getPlayer().getPossibleReports() > 0) {
-                if (c.getPlayer().getMeso() > 299) {
-                    c.getPlayer().decreaseReports();
-                    c.getPlayer().gainMeso(-300, true);
-                } else {
-                    c.sendPacket(PacketCreator.reportResponse((byte) 4));
+                if (!addReport(reporter.getId(), victimId, type == 0 ? 0 : reason, description,
+                        chatlog == null ? "" : chatlog)) {
+                    c.sendPacket(PacketCreator.reportResponse((byte) 1));
                     return;
                 }
-            } else {
-                // 对齐 type==0：次数用尽应拒绝并回执，避免穿透写库
-                c.sendPacket(PacketCreator.reportResponse((byte) 2));
-                return;
+                reporter.decreaseReports();
+                reporter.gainMeso(-300, true);
+                c.sendPacket(PacketCreator.reportResponse((byte) 0));
+                Server.getInstance().broadcastGMMessage(c.getWorld(),
+                        PacketCreator.serverNotice(6, victim + " was reported for: " + description));
+            } finally {
+                c.releaseClient();
             }
-            Server.getInstance().broadcastGMMessage(c.getWorld(), PacketCreator.serverNotice(6, victim + " was reported for: " + description));
-            addReport(c.getPlayer().getId(), Character.getIdByName(victim), reason, description, chatlog);
-            c.sendPacket(PacketCreator.reportResponse((byte) 0)); // 成功回执
         } else {
             Server.getInstance().broadcastGMMessage(c.getWorld(), PacketCreator.serverNotice(6, c.getPlayer().getName() + " is probably packet editing. Got unknown report type, which is impossible."));
         }
@@ -94,7 +94,7 @@ public final class ReportHandler extends AbstractPacketHandler {
         return cleaned.length() > 200 ? cleaned.substring(0, 200) : cleaned;
     }
 
-    private void addReport(int reporterid, int victimid, int reason, String description, String chatlog) {
+    private boolean addReport(int reporterid, int victimid, int reason, String description, String chatlog) {
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement("INSERT INTO reports (`reporttime`, `reporterid`, `victimid`, `reason`, `chatlog`, `description`) VALUES (?, ?, ?, ?, ?, ?)")) {
             ps.setTimestamp(1, Timestamp.from(Instant.now()));
@@ -103,9 +103,10 @@ public final class ReportHandler extends AbstractPacketHandler {
             ps.setInt(4, reason);
             ps.setString(5, chatlog);
             ps.setString(6, description);
-            ps.executeUpdate();
+            return ps.executeUpdate() == 1;
         } catch (SQLException ex) {
             ex.printStackTrace();
+            return false;
         }
     }
 }
