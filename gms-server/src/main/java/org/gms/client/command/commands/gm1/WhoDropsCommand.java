@@ -23,20 +23,18 @@
 */
 package org.gms.client.command.commands.gm1;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.WhoDropsDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.command.Command;
 import org.gms.constants.id.NpcId;
 import org.gms.server.ItemInformationProvider;
 import org.gms.server.life.MonsterInformationProvider;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.I18nUtil;
 import org.gms.util.Pair;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.util.Iterator;
 
 public class WhoDropsCommand extends Command {
@@ -62,12 +60,9 @@ public class WhoDropsCommand extends Command {
                     while (listIterator.hasNext() && count <= 3) {
                         Pair<Integer, String> data = listIterator.next();
                         output.append("#b").append(data.getRight()).append("#k ").append(I18nUtil.getMessage("WhoDropsCommand.message3")).append("\r\n");
-                        try (Connection con = DatabaseConnection.getConnection();
-                             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(WhoDropsCommand.class, "executeSelectDropData"))) {
-                            ps.setInt(1, data.getLeft());
-
-                            try (ResultSet rs = ps.executeQuery()) {
-                                while (rs.next()) {
+                        try (var store = WhoDropsDataService.open()) {
+                            {
+                                for (StoreRow rs : store.executeSelectDropData(data.getLeft())) {
                                     String resultName = MonsterInformationProvider.getInstance().getMobNameFromId(rs.getInt("dropperid"));
                                     if (resultName != null) {
                                         output.append(resultName).append(", ");

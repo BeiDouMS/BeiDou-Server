@@ -23,18 +23,16 @@
 */
 package org.gms.client.command.commands.gm3;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.service.persistence.BanDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.command.Command;
 import org.gms.net.server.Server;
 import org.gms.server.TimerManager;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.I18nUtil;
 import org.gms.util.PacketCreator;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.SQLException;
 
 public class BanCommand extends Command {
@@ -56,14 +54,9 @@ public class BanCommand extends Command {
             String readableTargetName = Character.makeMapleReadable(target.getName());
             String ip = target.getClient().getRemoteAddress();
             //Ban ip
-            try (Connection con = DatabaseConnection.getConnection()) {
+            try (var store = BanDataService.open()) {
                 if (ip.matches("[0-9]{1,3}\\..*")) {
-                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BanCommand.class, "executeInsertIpbans"))) {
-                        ps.setString(1, ip);
-                        ps.setString(2, String.valueOf(target.getClient().getAccID()));
-
-                        ps.executeUpdate();
-                    }
+                    store.executeInsertIpbans(ip, String.valueOf(target.getClient().getAccID()));
                 }
             } catch (SQLException ex) {
                 ex.printStackTrace();

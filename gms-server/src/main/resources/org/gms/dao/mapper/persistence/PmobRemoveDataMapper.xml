@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.PmobRemoveDataMapper">
+    <select id="lockSpawns" resultType="org.gms.dao.model.StoreRow">
+        SELECT life, x, y FROM plife WHERE world = #{world} AND map = #{map} AND type LIKE #{type} <choose><when test="life >= 0"> AND life = #{life}</when><otherwise> AND x &gt;= #{x1} AND x &lt;= #{x2} AND y &gt;= #{y1} AND y &lt;= #{y2}</otherwise></choose> FOR UPDATE
+    </select>
+    <delete id="deleteSpawns">
+        DELETE FROM plife WHERE world = #{world} AND map = #{map} AND type LIKE #{type} <choose><when test="life >= 0"> AND life = #{life}</when><otherwise> AND x &gt;= #{x1} AND x &lt;= #{x2} AND y &gt;= #{y1} AND y &lt;= #{y2}</otherwise></choose>
+    </delete>
+</mapper>

@@ -23,20 +23,18 @@
 */
 package org.gms.client.command.commands.gm4;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.PnpcRemoveDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.command.Command;
 import org.gms.net.server.channel.Channel;
 import org.gms.server.maps.MapleMap;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.I18nUtil;
 import org.gms.util.Pair;
 
 import java.awt.*;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.LinkedList;
 import java.util.List;
@@ -58,42 +56,13 @@ public class PnpcRemoveCommand extends Command {
         int ypos = pos.y;
 
         List<Pair<Integer, Pair<Integer, Integer>>> toRemove = new LinkedList<>();
-        try (Connection con = DatabaseConnection.getConnection()) {
-            final PreparedStatement ps;
-            if (npcId > -1) {
-                String select = JdbcStatements.sql(PnpcRemoveCommand.class, "executeSelectPlife");
-                ps = con.prepareStatement(select, ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_UPDATABLE);
-                ps.setInt(1, player.getWorld());
-                ps.setInt(2, mapId);
-                ps.setString(3, "n");
-                ps.setInt(4, npcId);
-            } else {
-                String select = JdbcStatements.sql(PnpcRemoveCommand.class, "executeSelectPlife2");
-                ps = con.prepareStatement(select, ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_UPDATABLE);
-                ps.setInt(1, player.getWorld());
-                ps.setInt(2, mapId);
-                ps.setString(3, "n");
-                ps.setInt(4, xpos - 50);
-                ps.setInt(5, xpos + 50);
-                ps.setInt(6, ypos - 50);
-                ps.setInt(7, ypos + 50);
+        try (var store = PnpcRemoveDataService.open()) {
+            for (StoreRow rs : store.removeSpawns(player.getWorld(), mapId, "n", npcId, xpos, ypos)) {
+                toRemove.add(new Pair<>(rs.getInt("life"), new Pair<>(rs.getInt("x"), rs.getInt("y"))));
             }
-
-            try (ResultSet rs = ps.executeQuery()) {
-                while (true) {
-                    rs.beforeFirst();
-                    if (!rs.next()) {
-                        break;
-                    }
-
-                    toRemove.add(new Pair<>(rs.getInt("life"), new Pair<>(rs.getInt("x"), rs.getInt("y"))));
-                    rs.deleteRow();
-                }
-            }
-
-            ps.close();
         } catch (SQLException e) {
             e.printStackTrace();
+            return;
             player.dropMessage(5, I18nUtil.getMessage("PnpcRemoveCommand.message2"));
         }
 

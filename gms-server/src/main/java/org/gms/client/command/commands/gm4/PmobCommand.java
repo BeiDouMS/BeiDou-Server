@@ -23,7 +23,8 @@
 */
 package org.gms.client.command.commands.gm4;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.service.persistence.PmobDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.command.Command;
@@ -31,12 +32,9 @@ import org.gms.net.server.channel.Channel;
 import org.gms.server.life.LifeFactory;
 import org.gms.server.life.Monster;
 import org.gms.server.maps.MapleMap;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.I18nUtil;
 
 import java.awt.*;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.SQLException;
 
 public class PmobCommand extends Command {
@@ -69,22 +67,8 @@ public class PmobCommand extends Command {
             mob.setRx0(xpos + 50);
             mob.setRx1(xpos - 50);
             mob.setFh(fh);
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(PmobCommand.class, "executeInsertPlife"))) {
-                ps.setInt(1, mobId);
-                ps.setInt(2, 0);
-                ps.setInt(3, fh);
-                ps.setInt(4, ypos);
-                ps.setInt(5, xpos + 50);
-                ps.setInt(6, xpos - 50);
-                ps.setString(7, "m");
-                ps.setInt(8, xpos);
-                ps.setInt(9, ypos);
-                ps.setInt(10, player.getWorld());
-                ps.setInt(11, mapId);
-                ps.setInt(12, mobTime);
-                ps.setInt(13, 0);
-                ps.executeUpdate();
+            try (var store = PmobDataService.open()) {
+                store.executeInsertPlife(mobId, 0, fh, ypos, xpos + 50, xpos - 50, "m", xpos, ypos, player.getWorld(), mapId, mobTime, 0);
 
                 for (Channel ch : player.getWorldServer().getChannels()) {
                     MapleMap map = ch.getMapFactory().getMap(mapId);
