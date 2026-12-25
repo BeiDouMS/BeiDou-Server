@@ -1,7 +1,8 @@
 package org.gms.server;
 
 import org.gms.client.Character;
-import org.gms.client.inventory.Item;
+import org.gms.client.inventory.Inventory;
+import org.gms.client.inventory.InventoryType;
 import org.gms.net.packet.Packet;
 import org.gms.net.server.coordinator.world.InviteCoordinator;
 import org.gms.util.PacketCreator;
@@ -58,8 +59,11 @@ class TradeJoinTest {
             verify(host).sendPacket(joined);
             Trade.completeTrade(guest);
             packets.verify(PacketCreator::getTradeConfirmation, times(1));
-            assertFalse(b.addItem(new Item(2000000, (short) 1, (short) 1)));
-            assertTrue(a.addItem(new Item(2000000, (short) 1, (short) 1)));
+            Inventory bag = new Inventory(host, InventoryType.USE, (short) 1);
+            when(host.getInventory(InventoryType.USE)).thenReturn(bag);
+            when(guest.getInventory(InventoryType.USE)).thenReturn(bag);
+            assertFalse(b.canAddItem(bag, (short) 1, (byte) 1));
+            assertTrue(a.canAddItem(bag, (short) 1, (byte) 1));
             verify(host, never()).setTrade(null);
         } finally {
             InviteCoordinator.removeInvite(TRADE, guest.getId());

@@ -1,6 +1,9 @@
 package org.gms.server;
 
 import org.gms.client.Character;
+import org.gms.client.inventory.Inventory;
+import org.gms.client.inventory.InventoryType;
+import org.gms.client.inventory.TradeOffer;
 import org.gms.client.inventory.Item;
 import org.junit.jupiter.api.Test;
 
@@ -20,12 +23,22 @@ class TradeOfferTest {
         when(right.getTrade()).thenReturn(receiver);
         when(left.getId()).thenReturn(1);
         when(right.getId()).thenReturn(2);
+        for (Character chr : new Character[]{left, right}) {
+            Inventory bag = new Inventory(chr, InventoryType.USE, (short) 9);
+            for (short i = 1; i <= 9; i++) bag.addItem(new Item(2000000, i, (short) 5));
+            when(chr.getInventory(InventoryType.USE)).thenReturn(bag);
+        }
         sender.setPartner(receiver);
         receiver.setPartner(sender);
     }
 
-    private Item item(int slot) {
-        return new Item(2000000, (short) slot, (short) 1);
+    private TradeOffer item(int slot) {
+        return offer(left, slot, slot);
+    }
+
+    private TradeOffer offer(Character chr, int source, int target) {
+        Inventory inv = chr.getInventory(InventoryType.USE);
+        return TradeOffer.create(inv, inv.getItem((short) source), (short) 1, (byte) target);
     }
 
     @Test
@@ -37,11 +50,12 @@ class TradeOfferTest {
         assertFalse(sender.addItem(item(0)));
         assertFalse(sender.addItem(item(10)));
         assertTrue(sender.addItem(item(1)));
-        assertFalse(sender.addItem(item(1)));
+        assertFalse(sender.addItem(offer(left, 1, 2))); // duplicate source
+        assertFalse(sender.addItem(offer(left, 2, 1))); // duplicate target
         for (int i = 2; i <= 9; i++) assertTrue(sender.addItem(item(i)));
         assertEquals(9, sender.getItems().size());
         when(left.getTrade()).thenReturn(null);
-        assertFalse(receiver.addItem(item(1)));
+        assertFalse(receiver.addItem(offer(right, 1, 1)));
     }
 
     @Test
@@ -52,7 +66,7 @@ class TradeOfferTest {
         sender.setMeso(1);
         verify(left, never()).settleShop(anyLong(), any());
         assertFalse(sender.addItem(item(1)));
-        assertTrue(receiver.addItem(item(1)));
+        assertTrue(receiver.addItem(offer(right, 1, 1)));
         Trade.completeTrade(left);
         assertEquals(1, receiver.getItems().size());
     }

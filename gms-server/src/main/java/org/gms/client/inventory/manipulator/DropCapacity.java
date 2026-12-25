@@ -5,6 +5,7 @@ import org.gms.client.Client;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
+import org.gms.client.inventory.TradeOffer;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.server.ItemInformationProvider;
 
@@ -33,15 +34,35 @@ public final class DropCapacity {
     }
 
     private static List<Placement> plan(Client c, Collection<Item> items, boolean useAddFromDrop) {
+        return plan(c, items, useAddFromDrop, List.of());
+    }
+
+    /** 先在快照中移出本方报价，再试放对方的物品。支持两个满包互换。 */
+    public static List<Placement> exchange(Client c, Collection<Item> incoming, List<TradeOffer> outgoing) {
+        return plan(c, incoming, false, outgoing);
+    }
+
+    private static List<Placement> plan(Client c, Collection<Item> items, boolean useAddFromDrop, List<TradeOffer> outgoing) {
         Character chr = c.getPlayer();
         ItemInformationProvider ii = ItemInformationProvider.getInstance();
         Map<InventoryType, Bag> bags = new EnumMap<>(InventoryType.class);
+        for (TradeOffer offer : outgoing) {
+            Inventory inv = offer.inventory();
+            if (inv != chr.getInventory(inv.getType()) || !offer.current()) return null;
+            Bag bag = bags.computeIfAbsent(inv.getType(), key -> new Bag(inv));
+            if (!bag.withdraw(offer.slot(), offer.item().getQuantity())) return null;
+        }
         Set<Integer> restricted = new HashSet<>();
         for (Item item : items) {
             int id = item.getItemId();
             InventoryType type = item.getInventoryType();
             if (type.getType() < 1 || type.getType() > 5) return null;
-            if (ii.isPickupRestricted(id) && (chr.haveItemWithId(id, true) || !restricted.add(id))) return null;
+            if (ii.isPickupRestricted(id)) {
+                Bag changed = bags.get(type);
+                boolean owned = changed == null || outgoing.isEmpty() ? chr.haveItemWithId(id, true)
+                        : changed.contains(id) || chr.getInventory(InventoryType.EQUIPPED).findById(id) != null;
+                if (owned || !restricted.add(id)) return null;
+            }
             boolean equip = type == InventoryType.EQUIP;
             boolean whole = equip || ItemConstants.isRechargeable(id) || item.getPetId() != -1;
             if ((equip || item.getPetId() != -1) && item.getQuantity() != 1) return null;
@@ -54,7 +75,7 @@ public final class DropCapacity {
         return result;
     }
 
-    /** previous 非空只改变数量。新格的 source 可能来自一组拆分，不能直接写回源对象。 */
+    /** source 为空表示删除。previous 非空时，source 与其相同表示改数量，不同表示整格替换。 */
     public record Placement(Inventory inventory, short slot, Item previous, Item source, short quantity, short initial) {
         public Placement(Inventory inventory, short slot, Item previous, Item source, short quantity) {
             this(inventory, slot, previous, source, quantity, previous == null ? 0 : previous.getQuantity());
@@ -85,6 +106,21 @@ public final class DropCapacity {
             }
             slots = original.clone();
             initial = counts.clone();
+        }
+
+        boolean contains(int id) {
+            for (Item item : slots) if (item != null && item.getItemId() == id) return true;
+            return false;
+        }
+
+        boolean withdraw(short pos, short amount) {
+            if (amount <= 0 || counts[pos] < amount || counts[pos] != initial[pos]) return false;
+            counts[pos] -= amount;
+            if (counts[pos] == 0) {
+                slots[pos] = null;
+                free++;
+            }
+            return true;
         }
 
         boolean reserve(Item incoming, int limit, boolean whole, boolean useAddFromDrop) {
@@ -119,7 +155,7 @@ public final class DropCapacity {
 
         void collect(List<Placement> changes) {
             for (int pos = 1; pos < slots.length; pos++) {
-                if (slots[pos] != null && (original[pos] == null || initial[pos] != counts[pos])) {
+                if (original[pos] != slots[pos] || initial[pos] != counts[pos]) {
                     changes.add(new Placement(inventory, (short) pos, original[pos], slots[pos], counts[pos], initial[pos]));
                 }
             }

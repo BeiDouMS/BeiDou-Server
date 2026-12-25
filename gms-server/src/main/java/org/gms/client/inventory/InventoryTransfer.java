@@ -14,7 +14,7 @@ import java.util.function.BooleanSupplier;
 
 /** 暂存最终格快照。预检不修改背包，落位时重新确认来源，失败不发变更包。 */
 public final class InventoryTransfer {
-    private record Edit(Inventory inv, short slot, Item old, short count, Item next) {
+    private record Edit(Inventory inv, short slot, Item old, short count, Item next, boolean replace) {
         boolean valid() {
             return slot > 0 && slot <= inv.getSlotLimit() && inv.getItem(slot) == old
                     && (old == null || old.getQuantity() == count);
@@ -34,13 +34,16 @@ public final class InventoryTransfer {
     public static InventoryTransfer receive(List<DropCapacity.Placement> placements) {
         InventoryTransfer transfer = new InventoryTransfer();
         for (DropCapacity.Placement part : placements) {
-            Item next = copy(part.source());
-            if (next == null) return null;
-            next.setQuantity(part.quantity());
-            next.setPosition(part.slot());
             Item old = part.previous();
-            short count = part.initial();
-            transfer.edits.add(new Edit(part.inventory(), part.slot(), old, count, next));
+            Item next = null;
+            if (part.source() != null) {
+                next = copy(part.source());
+                if (next == null) return null;
+                next.setQuantity(part.quantity());
+                next.setPosition(part.slot());
+            }
+            boolean replace = old != null && next != null && part.source() != old;
+            transfer.edits.add(new Edit(part.inventory(), part.slot(), old, part.initial(), next, replace));
         }
         return transfer;
     }
@@ -55,13 +58,30 @@ public final class InventoryTransfer {
             remaining.setQuantity((short) (count - quantity));
         }
         InventoryTransfer transfer = new InventoryTransfer();
-        transfer.edits.add(new Edit(inv, source.getPosition(), source, count, remaining));
+        transfer.edits.add(new Edit(inv, source.getPosition(), source, count, remaining, false));
         return transfer;
     }
 
     /** 只在同一同步区内做内存操作。背包若正忙则放弃本次操作，不等待反序锁。 */
     public boolean apply(BooleanSupplier accept) {
-        List<Inventory> ordered = edits.stream().map(Edit::inv).distinct()
+        return withLocks(edits.stream().map(Edit::inv).toList(), () -> {
+            if (!edits.stream().allMatch(Edit::valid) || !accept.getAsBoolean()) return false;
+            for (Edit edit : edits) {
+                if (edit.next == null) {
+                    edit.inv.inventory.remove(edit.slot);
+                } else if (edit.old == null || edit.replace) {
+                    edit.inv.inventory.put(edit.slot, edit.next);
+                } else {
+                    edit.old.setQuantity(edit.next.getQuantity());
+                }
+            }
+            return true;
+        });
+    }
+
+    /** 面交预排与结算需要同时保护两人的源格和目标格，包括唯一装备检查。 */
+    public static boolean withLocks(List<Inventory> bags, BooleanSupplier action) {
+        List<Inventory> ordered = bags.stream().distinct()
                 .sorted(Comparator.comparingInt(inv -> inv.getType().ordinal())).toList();
         int held = 0;
         try {
@@ -69,17 +89,7 @@ public final class InventoryTransfer {
                 if (!inv.lock.tryLock()) return false;
                 held++;
             }
-            if (!edits.stream().allMatch(Edit::valid) || !accept.getAsBoolean()) return false;
-            for (Edit edit : edits) {
-                if (edit.next == null) {
-                    edit.inv.inventory.remove(edit.slot);
-                } else if (edit.old == null) {
-                    edit.inv.inventory.put(edit.slot, edit.next);
-                } else {
-                    edit.old.setQuantity(edit.next.getQuantity());
-                }
-            }
-            return true;
+            return action.getAsBoolean();
         } finally {
             while (held > 0) ordered.get(--held).lock.unlock();
         }
@@ -103,7 +113,11 @@ public final class InventoryTransfer {
         boolean coupons = false;
         for (Edit edit : edits) {
             Item item = edit.next == null ? edit.old : edit.next;
-            int mode = edit.next == null ? 3 : edit.old == null ? 0 : 1;
+            if (edit.replace) {
+                coupons |= ItemConstants.isRateCoupon(edit.old.getItemId());
+                chr.sendPacket(PacketCreator.modifyInventory(true, List.of(new ModifyInventory(3, edit.old))));
+            }
+            int mode = edit.next == null ? 3 : edit.old == null || edit.replace ? 0 : 1;
             if (mode == 0 && InventoryManipulator.isSandboxItem(item)) chr.setHasSandboxItem();
             coupons |= ItemConstants.isRateCoupon(item.getItemId());
             chr.sendPacket(PacketCreator.modifyInventory(true, List.of(new ModifyInventory(mode, item))));

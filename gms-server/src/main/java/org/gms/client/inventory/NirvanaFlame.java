@@ -48,6 +48,15 @@ public class NirvanaFlame {
     private short nallStat;
 
     /** 默认构造：全零（无火花属性），与 197 原生 new NirvanaFlame() 等价。 */
+    boolean sameStats(NirvanaFlame f) {
+        return f != null && nstr == f.nstr && ndex == f.ndex && nint == f.nint && nluk == f.nluk
+                && nhp == f.nhp && nmp == f.nmp && nwatk == f.nwatk && nmatk == f.nmatk
+                && nwdef == f.nwdef && nmdef == f.nmdef && nacc == f.nacc && navoid == f.navoid
+                && nhands == f.nhands && nspeed == f.nspeed && njump == f.njump
+                && nbossDamage == f.nbossDamage && nignorePDR == f.nignorePDR
+                && ntotalDamage == f.ntotalDamage && nallStat == f.nallStat;
+    }
+
     public NirvanaFlame() {
     }
 

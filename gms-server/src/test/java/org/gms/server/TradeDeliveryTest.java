@@ -6,6 +6,7 @@ import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
+import org.gms.client.inventory.TradeOffer;
 import org.gms.client.inventory.manipulator.KarmaManipulator;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
@@ -57,26 +58,86 @@ class TradeDeliveryTest {
     }
 
     @Test
-    void cancellingReturnsOriginalKarmaGiftAndExpirationWithoutPartialMerge() {
-        try (var ignored = mockItems()) {
-            Bag bag = bag(2);
-            Item old = stack(10);
+    void cancellationNeverMovesTheOriginalEvenInAFullBag() {
+        try (var ignored = mockItems(); var packets = mockStatic(org.gms.util.PacketCreator.class)) {
+            Bag a = bag(1);
+            Bag b = bag(1);
+            Character left = a.client.getPlayer(), right = b.client.getPlayer();
+            Trade sender = new Trade((byte) 0, left);
+            Trade receiver = new Trade((byte) 1, right);
+            when(left.getTrade()).thenReturn(sender);
+            when(right.getTrade()).thenReturn(receiver);
+            when(left.getId()).thenReturn(1);
+            when(right.getId()).thenReturn(2);
+            sender.setPartner(receiver);
+            receiver.setPartner(sender);
+            sender.setFullTrade(true);
+            receiver.setFullTrade(true);
             Item original = stack(7);
-            KarmaManipulator.setKarmaFlag(old);
             KarmaManipulator.setKarmaFlag(original);
-            bag.items.addItem(old);
+            a.items.addItem(original);
             original.setSN(890);
             original.setGiftFrom("Original");
             original.setExpiration(2300000000000L);
-            InventoryTransfer refund = Trade.planDelivery(bag.client, List.of(original), false);
-            assertTrue(refund.apply(() -> true));
-            assertEquals(10, old.getQuantity());
-            Item returned = bag.items.getItem((short) 2);
-            assertTrue(KarmaManipulator.hasKarmaFlag(returned));
-            assertEquals(7, returned.getQuantity());
-            assertEquals(890, returned.getSN());
-            assertEquals("Original", returned.getGiftFrom());
-            assertEquals(original.getExpiration(), returned.getExpiration());
+            assertTrue(sender.addItem(TradeOffer.create(a.items, original, (short) 7, (byte) 2)));
+            assertEquals(7, original.getQuantity());
+            Trade.cancelTrade(left, Trade.TradeResult.PARTNER_CANCEL);
+            assertSame(original, a.items.getItem((short) 1));
+            assertTrue(KarmaManipulator.hasKarmaFlag(original));
+            assertEquals(7, original.getQuantity());
+            assertEquals(890, original.getSN());
+            assertEquals("Original", original.getGiftFrom());
+            assertEquals(2300000000000L, original.getExpiration());
+            assertTrue(sender.getItems().isEmpty());
+        }
+    }
+
+    @Test
+    void fullBagsCanSwapDifferentItemsAndPartialStacksAreDebitedOnce() {
+        try (var ignored = mockItems()) {
+            Bag a = bag(1);
+            Bag b = bag(1);
+            Item left = stack(4);
+            Item right = new Item(ID + 1, (short) 1, (short) 7);
+            when(info.getSlotMax(a.client, ID + 1)).thenReturn((short) 100);
+            a.items.addItem(left);
+            b.items.addItem(right);
+            TradeOffer l = TradeOffer.create(a.items, left, (short) 4, (byte) 2);
+            TradeOffer r = TradeOffer.create(b.items, right, (short) 7, (byte) 3);
+            var first = Trade.planDelivery(a.client, List.of(r.item()), List.of(l));
+            var second = Trade.planDelivery(b.client, List.of(l.item()), List.of(r));
+            assertTrue(Trade.deliverBoth(first, second));
+            assertFalse(Trade.deliverBoth(first, second));
+            assertEquals(ID + 1, a.items.getItem((short) 1).getItemId());
+            assertEquals(7, a.items.getItem((short) 1).getQuantity());
+            assertEquals(ID, b.items.getItem((short) 1).getItemId());
+            assertEquals(4, b.items.getItem((short) 1).getQuantity());
+            var half = TradeOffer.create(b.items, b.items.getItem((short) 1), (short) 2, (byte) 1);
+            var debit = Trade.planDelivery(b.client, List.of(), List.of(half));
+            assertTrue(debit.apply(() -> true));
+            assertFalse(debit.apply(() -> true));
+            assertEquals(2, b.items.getItem((short) 1).getQuantity());
+        }
+    }
+
+    @Test
+    void movedChangedOrOversoldQuotesCannotSettle() {
+        try (var ignored = mockItems()) {
+            Bag a = bag(2);
+            Item item = stack(10);
+            a.items.addItem(item);
+            assertNull(TradeOffer.create(a.items, item, (short) 11, (byte) 1));
+            var quote = TradeOffer.create(a.items, item, (short) 1, (byte) 2);
+            item.setQuantity((short) 8);
+            assertFalse(quote.current());
+            item.setQuantity((short) 10);
+            item.setGiftFrom("changed");
+            assertNull(Trade.planDelivery(a.client, List.of(), List.of(quote)));
+            item.setGiftFrom("");
+            assertTrue(quote.current());
+            a.items.removeSlot((short) 1);
+            a.items.addItem(stack(10));
+            assertFalse(quote.current());
         }
     }
 

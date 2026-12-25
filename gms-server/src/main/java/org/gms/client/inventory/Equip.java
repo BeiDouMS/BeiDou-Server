@@ -182,12 +182,33 @@ public class Equip extends Item {
         ret.arcExp = arcExp;
         ret.autLevel = autLevel;
         ret.autExp = autExp;
+        ret.arc = arc;
+        ret.aut = aut;
         ret.itemLog = new LinkedList<>(itemLog);
         ret.setOwner(getOwner());
         ret.setQuantity(getQuantity());
         ret.setExpiration(getExpiration());
         ret.setGiftFrom(getGiftFrom());
         return ret;
+    }
+
+    // 面交展示的是报价时的装备。仍在同一格，也可能已洗潜能、升级或改造。
+    boolean sameTradeStats(Equip e) {
+        return upgradeSlots == e.upgradeSlots && level == e.level && itemLevel == e.itemLevel
+                && str == e.str && dex == e.dex && _int == e._int && luk == e.luk && hp == e.hp && mp == e.mp
+                && watk == e.watk && matk == e.matk && wdef == e.wdef && mdef == e.mdef && acc == e.acc
+                && avoid == e.avoid && hands == e.hands && speed == e.speed && jump == e.jump && vicious == e.vicious
+                && potential1 == e.potential1 && potential2 == e.potential2 && potential3 == e.potential3
+                && bonusPotential1 == e.bonusPotential1 && bonusPotential2 == e.bonusPotential2
+                && bonusPotential3 == e.bonusPotential3 && potState == e.potState && addState == e.addState
+                && spark == e.spark && soul == e.soul && soulEnchanter == e.soulEnchanter
+                && soulOption == e.soulOption && soulSkill == e.soulSkill && starForce == e.starForce
+                && sfBonusStreak == e.sfBonusStreak && sfTrace == e.sfTrace
+                && potOptionLevel == e.potOptionLevel && addOptionLevel == e.addOptionLevel
+                && limitBreak == e.limitBreak && addLimitPoint == e.addLimitPoint && addLimitNum == e.addLimitNum
+                && arcLevel == e.arcLevel && arcExp == e.arcExp && autLevel == e.autLevel && autExp == e.autExp
+                && arc == e.arc && aut == e.aut && anvilItemId == e.anvilItemId
+                && itemExp == e.itemExp && ringid == e.ringid && nirvanaFlame.sameStats(e.nirvanaFlame);
     }
 
     @Override

@@ -24,10 +24,12 @@ package org.gms.server;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.Stat;
+import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryTransfer;
+import org.gms.client.inventory.InventoryType;
+import org.gms.client.inventory.TradeOffer;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.manipulator.DropCapacity;
-import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.client.inventory.manipulator.KarmaManipulator;
 import org.gms.config.GameConfig;
 import org.gms.constants.game.GameConstants;
@@ -79,7 +81,9 @@ public class Trade {
     }
 
     private Trade partner = null;
-    private final List<Item> items = new ArrayList<>();
+    private final List<TradeOffer> items = new ArrayList<>();
+    private InventoryTransfer delivery;
+    private boolean inventoryRejected;
     private List<Item> exchangeItems;
     private volatile long meso = 0;
     private long exchangeMeso;
@@ -123,12 +127,13 @@ public class Trade {
         exchangeMeso = partner.getMeso();
     }
 
-    private void completeTrade(InventoryTransfer delivery) {
+    private void completeTrade() {
         items.clear();
         boolean walletChanged = meso != 0 || exchangeMeso != 0;
         meso = 0;
 
         delivery.notifyPlayer(chr);
+        delivery = null;
         if (walletChanged) chr.updateSingleStat(Stat.MESO, chr.getMeso());
 
         if (exchangeMeso > 0) {//此处对金币交易进行扣税处理
@@ -150,49 +155,15 @@ public class Trade {
     }
 
     private void cancel(byte result) {
-        // 禁止继续报价后再做返还；不能持有报价锁去等待背包锁。
+        // 报价从不搬走原物或金币，仅丢弃报价。即使背包、钱包已满也无需补发。
         synchronized (items) {
             fullTrade = false;
-        }
-        boolean show = GameConfig.getServerBoolean("use_debug");
-
-        // 只有双方都 locked 时才说明 completeTrade 已完成握手、物品即将/已被转移，此时不能退还
-        // 但如果 completeTrade 检查失败，会先 unlock 再 cancelTrade，正常客户端不会走 else 分支
-        boolean bothLocked = isLocked() && partner != null && partner.isLocked();
-        if (!bothLocked) {
-            if (!items.isEmpty()) {
-                // 原路返还不能消耗 Karma，且要保留赠言、SN 和有效期。
-                InventoryTransfer refund = planDelivery(chr.getClient(), items, false);
-                if (refund != null && refund.apply(() -> true)) {
-                    refund.notifyPlayer(chr);
-                } else {
-                    // 原路径可能已部分合堆，失败后绝不能再次按初始数量重试。
-                    for (Item item : items) {
-                        if (!InventoryManipulator.addFromDrop(chr.getClient(), item, show)) {
-                            log.error("Trade refund incomplete: character={}, item={}, remaining={}",
-                                    chr.getId(), item.getItemId(), item.getQuantity());
-                        }
-                    }
-                }
-            }
-        } else {
-            Trade p = partner;
-            log.error(I18nUtil.getLogMessage("Trade.warn.cancel.bothLocked"),
-                chr.getId(), chr.getName(), items.size(), meso,
-                p != null ? p.getChr().getId() : 0,
-                p != null ? p.getChr().getName() : "null",
-                p != null ? p.items.size() : 0,
-                p != null ? p.meso : 0);
-        }
-        meso = 0;
-        if (items != null) {
             items.clear();
+            meso = 0;
         }
         exchangeMeso = 0;
-        if (exchangeItems != null) {
-            exchangeItems.clear();
-        }
-
+        exchangeItems = null;
+        delivery = null;
         chr.sendPacket(PacketCreator.getTradeResult(number, result));
     }
 
@@ -222,22 +193,25 @@ public class Trade {
         }
     }
 
-    public boolean addItem(Item item) {
+    public boolean canAddItem(Inventory inventory, short source, byte target) {
         synchronized (items) {
-            if (!canOffer() || item == null || item.getQuantity() <= 0 || item.getPosition() < 1
-                    || item.getPosition() > 9 || items.size() >= 9) {
-                return false;
+            if (!canOffer() || target < 1 || target > 9 || items.size() >= 9
+                    || inventory == null || chr.getInventory(inventory.getType()) != inventory) return false;
+            for (TradeOffer offer : items) {
+                if (offer.item().getPosition() == target
+                        || (offer.inventory() == inventory && offer.slot() == source)) return false;
             }
-            for (Item it : items) {
-                if (it.getPosition() == item.getPosition()) {
-                    return false;
-                }
-            }
-
-            items.add(item);
+            return true;
         }
+    }
 
-        return true;
+    public boolean addItem(TradeOffer offer) {
+        if (offer == null) return false;
+        synchronized (items) {
+            if (!canAddItem(offer.inventory(), offer.slot(), (byte) offer.item().getPosition())) return false;
+            items.add(offer);
+            return true;
+        }
     }
 
     public void chat(String message) {
@@ -264,7 +238,9 @@ public class Trade {
 
     public List<Item> getItems() {
         synchronized (items) {
-            return new LinkedList<>(items);
+            List<Item> quoted = new ArrayList<>(items.size());
+            for (TradeOffer offer : items) quoted.add(offer.item());
+            return quoted;
         }
     }
 
@@ -291,18 +267,18 @@ public class Trade {
     // 同 ID、同 owner 不代表可以叠放。按实际交付的 flag、有效期和赠言试放；
     // 返还仍需原始 Karma 标记，因此只转换副本。
     static InventoryTransfer planDelivery(Client client, List<Item> offered) {
-        return planDelivery(client, offered, true);
+        return planDelivery(client, offered, List.of());
     }
 
-    static InventoryTransfer planDelivery(Client client, List<Item> offered, boolean exchange) {
+    static InventoryTransfer planDelivery(Client client, List<Item> offered, List<TradeOffer> outgoing) {
         List<Item> incoming = new ArrayList<>(offered.size());
         for (Item original : offered) {
             Item copy = InventoryTransfer.copy(original);
             if (copy == null) return null;
-            if (exchange) KarmaManipulator.toggleKarmaFlagToUntradeable(copy);
+            KarmaManipulator.toggleKarmaFlagToUntradeable(copy);
             incoming.add(copy);
         }
-        var plan = DropCapacity.plan(client, incoming);
+        var plan = DropCapacity.exchange(client, incoming, outgoing);
         return plan == null ? null : InventoryTransfer.receive(plan);
     }
 
@@ -311,20 +287,51 @@ public class Trade {
         return first.apply(() -> second.apply(() -> true));
     }
 
-    // 预检后可能又收到金币。按角色 ID 固定顺序拿存档锁，钱包和目标背包
-    // 均用 tryLock 在最终校验内结算；任一余额溢出或落格失败时两侧都不交付。
-    private static boolean settleBoth(Trade first, InventoryTransfer firstItems,
-                                      Trade second, InventoryTransfer secondItems) {
-        if (first.chr.getId() > second.chr.getId()) {
-            return settleBoth(second, secondItems, first, firstItems);
+    private void collectBags(List<Inventory> bags) {
+        for (TradeOffer offer : items) {
+            bags.add(offer.inventory());
+            bags.add(partner.chr.getInventory(offer.inventory().getType()));
         }
+    }
+
+    private boolean prepareDelivery() {
+        Client client = chr.getClient();
+        if (client == null || client.getPlayer() != chr) return false;
+        delivery = planDelivery(client, exchangeItems, items);
+        inventoryRejected = delivery == null;
+        return !inventoryRejected;
+    }
+
+    private boolean currentOffers() {
+        for (TradeOffer offer : items) {
+            int petId = offer.item().getPetId();
+            if (!offer.current() || (petId >= 0 && chr.getPetIndex(petId) >= 0)) return false;
+        }
+        return true;
+    }
+
+    // 先按角色 ID 取得存档锁，再以 tryLock 保护涉及的背包和两侧钱包。
+    // 两边先模拟扣出再试放，只有所有原物和余额均通过复验才一次提交。
+    private static boolean settleBoth(Trade first, Trade second) {
+        if (first.chr.getId() > second.chr.getId()) return settleBoth(second, first);
         long firstNet = first.exchangeMeso - getFee(first.exchangeMeso);
         long secondNet = second.exchangeMeso - getFee(second.exchangeMeso);
         synchronized (first.chr) {
             synchronized (second.chr) {
                 if (first.chr.getTrade() != first || second.chr.getTrade() != second) return false;
-                return first.chr.settleTrade(first.meso, firstNet, () ->
-                        second.chr.settleTrade(second.meso, secondNet, () -> deliverBoth(firstItems, secondItems)));
+                List<Inventory> bags = new ArrayList<>();
+                first.collectBags(bags);
+                second.collectBags(bags);
+                if (!bags.isEmpty()) {
+                    bags.add(first.chr.getInventory(InventoryType.EQUIPPED));
+                    bags.add(second.chr.getInventory(InventoryType.EQUIPPED));
+                }
+                return InventoryTransfer.withLocks(bags, () ->
+                        first.prepareDelivery() && second.prepareDelivery()
+                        && first.chr.settleTrade(first.meso, firstNet, () ->
+                           second.chr.settleTrade(second.meso, secondNet, () ->
+                               first.currentOffers() && second.currentOffers()
+                               && deliverBoth(first.delivery, second.delivery))));
             }
         }
     }
@@ -407,34 +414,6 @@ public class Trade {
                 return;
             }
 
-            InventoryTransfer localDelivery = planDelivery(local.chr.getClient(), local.exchangeItems);
-            if (localDelivery == null) {
-                if (local.fitsUniquesInInventory()) {   //判断当前角色交易物品是否为唯一物品
-                    //非唯一物品
-                    unlockAndCancel(local, TradeResult.UNSUCCESSFUL);
-                    chr.message(I18nUtil.getMessage("Trade.message.fitsInInventory.Player"));
-                    partner.getChr().message(I18nUtil.getMessage("Trade.message.fitsInInventory.Partner"));
-                } else {
-                    //唯一物品
-                    unlockAndCancel(local, TradeResult.UNSUCCESSFUL_UNIQUE_ITEM_LIMIT);
-                    partner.getChr().message(I18nUtil.getMessage("Trade.message.fitsUniquesInInventory"));
-                }
-                return;
-            }
-            InventoryTransfer partnerDelivery = planDelivery(partner.chr.getClient(), partner.exchangeItems);
-            if (partnerDelivery == null) {
-                if (partner.fitsUniquesInInventory()) { //判断交易角色交易物品是否为唯一物品
-                    //非唯一物品
-                    unlockAndCancel(partner, TradeResult.UNSUCCESSFUL);
-                    chr.message(I18nUtil.getMessage("Trade.message.fitsInInventory.Player"));
-                    partner.getChr().message(I18nUtil.getMessage("Trade.message.fitsInInventory.Partner"));
-                } else {
-                    //唯一物品
-                    unlockAndCancel(partner, TradeResult.UNSUCCESSFUL_UNIQUE_ITEM_LIMIT);
-                    chr.message(I18nUtil.getMessage("Trade.message.fitsUniquesInInventory"));
-                }
-                return;
-            }
             //默认限制15级以内的角色每天不可以交易超过100万金币
             int level = GameConfig.getServerInt("trade_limit_meso_under_level") ;
             int mesomax = GameConfig.getServerInt("trade_limit_meso_max");
@@ -448,8 +427,18 @@ public class Trade {
                 blocked.partner.chr.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Trade.message.Mesos.PerDayMax1", level, mesomax)));
                 return;
             }
-            if (!settleBoth(local, localDelivery, partner, partnerDelivery)) {
-                unlockAndCancel(local, TradeResult.UNSUCCESSFUL);
+            if (!settleBoth(local, partner)) {
+                Trade failed = local.inventoryRejected ? local : partner.inventoryRejected ? partner : null;
+                if (failed == null) {
+                    unlockAndCancel(local, TradeResult.UNSUCCESSFUL);
+                } else if (failed.fitsUniquesInInventory()) {
+                    unlockAndCancel(failed, TradeResult.UNSUCCESSFUL);
+                    failed.chr.message(I18nUtil.getMessage("Trade.message.fitsInInventory.Player"));
+                    failed.partner.chr.message(I18nUtil.getMessage("Trade.message.fitsInInventory.Partner"));
+                } else {
+                    unlockAndCancel(failed, TradeResult.UNSUCCESSFUL_UNIQUE_ITEM_LIMIT);
+                    failed.partner.chr.message(I18nUtil.getMessage("Trade.message.fitsUniquesInInventory"));
+                }
                 return;
             }
             if (level != -1 && mesomax != -1) {
@@ -462,8 +451,8 @@ public class Trade {
             // 写库失败只记日志，不影响已完成的交易结算。
             writeTradeLog(local, partner);
             writeTradeLog(partner, local);
-            local.completeTrade(localDelivery);
-            partner.completeTrade(partnerDelivery);
+            local.completeTrade();
+            partner.completeTrade();
 
             partner.getChr().setTrade(null);
             chr.setTrade(null);

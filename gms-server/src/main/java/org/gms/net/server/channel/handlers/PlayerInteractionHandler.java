@@ -25,7 +25,7 @@ import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.autoban.AutobanFactory;
 import org.gms.client.inventory.Inventory;
-import org.gms.client.inventory.InventoryTransfer;
+import org.gms.client.inventory.TradeOffer;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
@@ -525,27 +525,24 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                                 return;
                             }
 
-                            // 普通 Item.copy 不保留赠送者和 SN，且宠物副本可能无效。
-                            Item tradeItem = InventoryTransfer.copy(item);
-                            if (tradeItem == null) {
+                            if (!trade.canAddItem(inv, pos, targetSlot)) {
                                 c.sendPacket(PacketCreator.enableActions());
                                 return;
                             }
-                            if (ItemConstants.isRechargeable(item.getItemId())) {
-                                quantity = item.getQuantity();
+                            if (ItemConstants.isRechargeable(item.getItemId())) quantity = item.getQuantity();
+                            // 沿用原先交易时收回已召唤宠物的行为。原道具继续保留在背包，
+                            // 只有双方确认且报价仍有效时才在同一事务内扣出和转入。
+                            if (item.getPetId() >= 0) {
+                                int petIdx = chr.getPetIndex(item.getPetId());
+                                if (petIdx >= 0) chr.unEquipPet(chr.getPet(petIdx), true);
                             }
-
-                            tradeItem.setQuantity(quantity);
-                            tradeItem.setPosition(targetSlot);
-
-                            if (trade.addItem(tradeItem)) {
-                                InventoryManipulator.removeFromSlot(c, ivType, pos, quantity, true);
-
-                                trade.getChr().sendPacket(PacketCreator.getTradeItemAdd((byte) 0, tradeItem));
-                                if (trade.getPartner() != null) {
-                                    trade.getPartner().getChr().sendPacket(PacketCreator.getTradeItemAdd((byte) 1, tradeItem));
-                                }
+                            TradeOffer offer = TradeOffer.create(inv, item, quantity, targetSlot);
+                            if (!trade.addItem(offer)) {
+                                c.sendPacket(PacketCreator.enableActions());
+                                return;
                             }
+                            chr.sendPacket(PacketCreator.getTradeItemAdd((byte) 0, offer.item()));
+                            trade.getPartner().getChr().sendPacket(PacketCreator.getTradeItemAdd((byte) 1, offer.item()));
                         } catch (Exception e) {
                             log.warn(I18nUtil.getLogMessage("PlayerInteractionHandler.warn4"), chr, ii.getName(item.getItemId()), item.getQuantity(), targetSlot, e);
                         } finally {
