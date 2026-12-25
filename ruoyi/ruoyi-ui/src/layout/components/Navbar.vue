@@ -9,6 +9,14 @@
     </template>
 
     <div class="right-menu">
+      <el-popover trigger="click" placement="bottom-end" :width="326" popper-class="town-popover">
+        <template #reference>
+          <button type="button" class="town-trigger" aria-label="城镇与音乐" :title="townPlayer.town.name + ' · 城镇与音乐'">
+            <el-icon><Headset /></el-icon><span>{{ townPlayer.town.name }}</span>
+          </button>
+        </template>
+        <TownDeck compact />
+      </el-popover>
       <router-link to="/portal" class="right-menu-item hover-effect portal-entry" aria-label="玩家中心" title="玩家中心">
         <svg-icon icon-class="people" /><span>玩家中心</span>
       </router-link>
@@ -61,6 +69,9 @@
 
 <script setup lang="ts">
 import { ElMessageBox } from 'element-plus'
+import { Headset } from '@element-plus/icons-vue'
+import TownDeck from '@/towns/TownDeck.vue'
+import { useTownPlayer } from '@/towns/player'
 import Breadcrumb from '@/components/Breadcrumb/index.vue'
 import TopNav from './TopNav/index.vue'
 import TopBar from './TopBar/index.vue'
@@ -77,6 +88,7 @@ import HeaderNotice from './HeaderNotice/index.vue'
 
 const route = useRoute()
 const router = useRouter()
+const townPlayer = useTownPlayer()
 const appStore = useAppStore()
 const userStore = useUserStore()
 const lockStore = useLockStore()

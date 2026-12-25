@@ -1,0 +1,102 @@
+/* 登录画面与城镇面板共用 083 的描边、标题栏和玫红选中态。 */
+#app .maple-auth.login {
+  grid-template-columns: minmax(310px, 1fr) minmax(320px, 388px);
+  column-gap: 32px;
+  padding: clamp(24px, 6vh, 80px) clamp(36px, 10vw, 200px) clamp(24px, 6vh, 80px) 5vw;
+  background: var(--town-image) center / cover no-repeat var(--m83-frame);
+}
+.login .auth-panel {
+  grid-area: 1 / 2;
+  box-shadow: 0 0 0 3px var(--m83-frame), 0 0 0 4px var(--m83-rim), 0 16px 44px #12304f45;
+}
+.login .town-deck { grid-area: 1 / 1; place-self: end start; }
+.town-deck {
+  width: min(100%, 338px);
+  border-radius: 6px;
+  background: var(--m83-paper);
+  border: 1px solid var(--m83-rim);
+  box-shadow: 0 0 0 2px var(--m83-frame), 0 6px 18px #16345645;
+  color: var(--m83-ink);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.town-deck button, .town-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--m83-accent);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 0;
+  height: 32px;
+  min-width: 30px;
+  font: inherit;
+  cursor: pointer;
+}
+.town-deck button:hover, .town-trigger:hover, .town-trigger[aria-expanded=true] {
+  background-color: var(--m83-hover);
+}
+.town-map, .town-tabs, .town-song, .town-options label { display: flex; align-items: center; }
+.town-map {
+  background: var(--m83-title);
+  border-radius: 6px 6px 0 0;
+  border-bottom: 1px solid var(--m83-line);
+  gap: 10px;
+  padding: 6px 10px 6px 14px;
+  color: var(--m83-accent);
+}
+.town-map > .el-icon, .town-song button, .town-trigger .el-icon { font-size: 18px; }
+.town-tabs { gap: 4px; flex: 1; flex-wrap: wrap; }
+.town-tabs button { flex: 1 0 62px; white-space: nowrap; }
+.town-tabs button[aria-pressed=true] {
+  color: var(--m83-active-ink);
+  border-color: var(--m83-rose);
+  background: var(--m83-active-bg);
+  box-shadow: inset 0 -2px var(--m83-rose);
+  font-weight: 600;
+}
+.town-song { gap: 4px; padding: 7px 10px; }
+.town-song .town-play { font-size: 25px; }
+.town-title { margin-right: auto; font-size: 13px; white-space: nowrap; }
+.town-deck input { accent-color: var(--m83-accent); cursor: pointer; margin: 0; }
+.town-deck input[type=range] { width: 30%; height: 28px; min-width: 42px; }
+.town-options { padding: 6px 14px 10px; border-top: 1px solid var(--m83-line); }
+.town-options label { font-size: 13px; min-height: 30px; gap: 8px; font-weight: 400; }
+.town-options input[type=range] { flex: 1; }
+.town-options output { text-align: right; min-width: 36px; }
+.town-deck p { font-size: 13px; margin: 0 12px 12px; color: var(--m83-active-ink); }
+.town-trigger { font-size: 13px; gap: 5px; padding: 0 7px; margin: 0 4px; }
+.el-popper.town-popover { max-width: calc(100vw - 20px); padding: 0; }
+.town-popover .town-deck { box-shadow: none; }
+
+#app .app-main {
+  background: linear-gradient(color-mix(in srgb, var(--m83-canvas) var(--town-cover), transparent) 0 100%),
+              var(--town-work) center / cover no-repeat var(--m83-canvas);
+}
+#app .app-main .app-container { background-color: color-mix(in srgb, var(--m83-panel) 92%, transparent); }
+#app .maple-workbench .directory > header, #app .maple-page .game-account {
+  padding: 8px 12px;
+  background: var(--m83-paper);
+  border-radius: 4px;
+}
+@media (max-width: 1180px) {
+  .town-trigger span { display: none; }
+  .town-trigger { margin: 0; padding: 0 4px; }
+}
+@media (max-width: 850px) {
+  #app .maple-auth.login {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 24px 16px;
+    gap: 20px;
+    align-content: center;
+    background-position: 27% center;
+  }
+  .login .auth-panel, .login .town-deck { grid-area: auto; place-self: center; width: min(100%, 388px); }
+}
+@media (max-width: 380px) {
+  .town-map, .town-song { gap: 2px; padding-inline: 6px; }
+  .town-tabs { gap: 2px; }
+  .town-song input[type=range] { width: 23%; }
+  .navbar .portal-entry span { display: none; }
+}

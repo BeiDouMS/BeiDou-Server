@@ -48,6 +48,7 @@
         <router-link v-if="registrationEnabled" to="/register">注册账号</router-link>
       </footer>
     </section>
+    <TownDeck />
     <el-dialog v-model="help" title="管理员登录帮助" width="min(420px, 92vw)" append-to-body>
       <div class="login-guide">
         <p>这里使用若依管理员账号。进入游戏管理后再验证游戏管理身份。玩家请从「玩家中心」登录。</p>
@@ -72,6 +73,7 @@ import useUserStore from '@/store/modules/user'
 import settings from '@/settings'
 import logo from '@/assets/xiao.svg'
 import '@/assets/maple-auth.css'
+import TownDeck from '@/towns/TownDeck.vue'
 
 const userStore = useUserStore()
 const route = useRoute()
