@@ -1,6 +1,8 @@
 # BeiDou 管理端与游戏端 SQL 盘点
 
-最新一轮的[千人同图联测与物品一致性记录](continuous-combat.md)包含队列、锁等待、索引及数据库回读结果。
+[083 加密联测与事务验收](encrypted-combat.md)记录入站隔离、普通 MTS 上架取件、独立迁移与千人施法存档结果，可下载[三次压测数据](encrypted-combat.csv)。
+
+上一轮的[千人同图联测与物品一致性记录](continuous-combat.md)包含队列、锁等待、索引及数据库回读结果。
 
 ## 验收目标和边界
 
