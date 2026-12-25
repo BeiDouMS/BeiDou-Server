@@ -322,13 +322,25 @@ public class PartySearchCoordinator {
             return false;
         }
 
-        if (InviteCoordinator.createInvite(InviteType.PARTY, leader, settings.partyId, chr.getId(), settings)) {
-            chr.getDisabledPartySearchInvites().add(leader.getId());
+        int leaderId = leader.getId();
+        if (InviteCoordinator.createPartySearchInvite(leader, settings.partyId, chr.getId(), settings,
+                () -> restoreTimedOutCandidate(chr, leaderId))) {
+            chr.getDisabledPartySearchInvites().add(leaderId);
             chr.sendPacket(PacketCreator.partySearchInvite(leader));
             return true;
         } else {
             return false;
         }
+    }
+
+    private static void restoreTimedOutCandidate(Character candidate, int leaderId) {
+        if (!candidate.isLoggedInWorld() || candidate.getParty() != null
+                || InviteCoordinator.hasInvite(InviteType.PARTY, candidate.getId())) {
+            return;
+        }
+        candidate.getDisabledPartySearchInvites().remove(leaderId);
+        // Character also checks the player's current recruitment preference.
+        candidate.updatePartySearchAvailability(true);
     }
 
     private Pair<List<Character>, List<Character>> fetchQueuedLeaders() {

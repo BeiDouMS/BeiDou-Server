@@ -20,13 +20,10 @@
 package org.gms.net.server.coordinator.world;
 
 import org.gms.client.Character;
-import org.gms.util.Pair;
 
-import java.util.HashSet;
-import java.util.Map;
 import java.util.Map.Entry;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * @author Ronan
@@ -49,105 +46,71 @@ public class InviteCoordinator {
         GUILD,
         ALLIANCE;
 
-        final ConcurrentHashMap<Integer, Object> invites;
-        final ConcurrentHashMap<Integer, Character> inviteFrom;
-        final ConcurrentHashMap<Integer, Integer> inviteTimeouts;
-        final ConcurrentHashMap<Integer, Object[]> inviteParams;
+        private final ConcurrentHashMap<Integer, PendingInvite> invites = new ConcurrentHashMap<>();
+    }
 
-        InviteType() {
-            invites = new ConcurrentHashMap<>();
-            inviteTimeouts = new ConcurrentHashMap<>();
-            inviteFrom = new ConcurrentHashMap<>();
-            inviteParams = new ConcurrentHashMap<>();
-        }
+    // Publish all fields together. A reply and a timeout must claim the same
+    // instance, even when another invitation reuses the sender and party id.
+    private static final class PendingInvite {
+        final Character from;
+        final Object reference;
+        final Object[] params;
+        final Runnable onTimeout;
+        final AtomicInteger ticks = new AtomicInteger();
 
-        private Map<Integer, Object> getRequestsTable() {
-            return invites;
-        }
-
-        private Map<Integer, Integer> getRequestsTimeoutTable() {
-            return inviteTimeouts;
-        }
-
-        private Pair<Character, Object[]> removeRequest(Integer target) {
-            invites.remove(target);
-            Character from = inviteFrom.remove(target);
-            inviteTimeouts.remove(target);
-
-            return new Pair<>(from, inviteParams.remove(target));
-        }
-
-        private boolean addRequest(Character from, Object referenceFrom, int targetCid, Object[] params) {
-            Object v = invites.putIfAbsent(targetCid, referenceFrom);
-            if (v != null) {    // there was already an entry
-                return false;
-            }
-
-            inviteFrom.put(targetCid, from);
-            inviteTimeouts.put(targetCid, 0);
-            inviteParams.put(targetCid, params);
-            return true;
-        }
-
-        private boolean hasRequest(int targetCid) {
-            return invites.containsKey(targetCid);
+        PendingInvite(Character from, Object reference, Object[] params, Runnable onTimeout) {
+            this.from = from;
+            this.reference = reference;
+            this.params = params;
+            this.onTimeout = onTimeout;
         }
     }
 
     // note: referenceFrom is a specific value that represents the "common association" created between the sender/recver parties
     public static boolean createInvite(InviteType type, Character from, Object referenceFrom, int targetCid, Object... params) {
-        return type.addRequest(from, referenceFrom, targetCid, params);
+        return type.invites.putIfAbsent(targetCid, new PendingInvite(from, referenceFrom, params, null)) == null;
+    }
+
+    public static boolean createPartySearchInvite(Character leader, int partyId, int targetCid, Object settings, Runnable onTimeout) {
+        PendingInvite invite = new PendingInvite(leader, partyId, new Object[]{settings}, onTimeout);
+        return InviteType.PARTY.invites.putIfAbsent(targetCid, invite) == null;
     }
 
     public static boolean hasInvite(InviteType type, int targetCid) {
-        return type.hasRequest(targetCid);
+        return type.invites.containsKey(targetCid);
     }
 
     public static InviteResult answerInvite(InviteType type, int targetCid, Object referenceFrom, boolean answer) {
-        Map<Integer, Object> table = type.getRequestsTable();
-
-        Character from = null;
-        InviteResultType result = InviteResultType.NOT_FOUND;
-        Pair<Character, Object[]> inviteInfo = null;
-
-        Object reference = table.get(targetCid);
-        if (referenceFrom.equals(reference)) {
-            inviteInfo = type.removeRequest(targetCid);
-            from = inviteInfo.getLeft();
-            if (from != null && !from.isLoggedInWorld()) {
-                from = null;
-            }
-
-            result = answer ? InviteResultType.ACCEPTED : InviteResultType.DENIED;
+        PendingInvite invite = type.invites.get(targetCid);
+        if (invite == null || !referenceFrom.equals(invite.reference) || !type.invites.remove(targetCid, invite)) {
+            return new InviteResult(InviteResultType.NOT_FOUND, null, new Object[0]);
         }
 
-        return new InviteResult(result, from, inviteInfo != null ? inviteInfo.getRight() : new Object[0]);
+        Character from = invite.from;
+        if (from != null && !from.isLoggedInWorld()) {
+            from = null;
+        }
+        return new InviteResult(answer ? InviteResultType.ACCEPTED : InviteResultType.DENIED, from, invite.params);
     }
 
     public static void removeInvite(InviteType type, int targetCid) {
-        type.removeRequest(targetCid);
+        type.invites.remove(targetCid);
     }
 
     public static void removePlayerIncomingInvites(int cid) {
         for (InviteType it : InviteType.values()) {
-            it.removeRequest(cid);
+            it.invites.remove(cid);
         }
     }
 
     public static void runTimeoutSchedule() {
         for (InviteType it : InviteType.values()) {
-            Map<Integer, Integer> timeoutTable = it.getRequestsTimeoutTable();
-
-            if (!timeoutTable.isEmpty()) {
-                Set<Entry<Integer, Integer>> entrySet = new HashSet<>(timeoutTable.entrySet());
-                for (Entry<Integer, Integer> e : entrySet) {
-                    int eVal = e.getValue();
-
-                    if (eVal > 5) { // 3min to expire
-                        it.removeRequest(e.getKey());
-                    } else {
-                        timeoutTable.put(e.getKey(), eVal + 1);
-                    }
+            for (Entry<Integer, PendingInvite> entry : it.invites.entrySet()) {
+                PendingInvite invite = entry.getValue();
+                // Keep the existing 30-second scheduler and expiry threshold.
+                if (invite.ticks.getAndIncrement() > 5 && it.invites.remove(entry.getKey(), invite)
+                        && invite.onTimeout != null) {
+                    invite.onTimeout.run();
                 }
             }
         }

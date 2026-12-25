@@ -23,9 +23,9 @@ import org.gms.client.Character;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -37,7 +37,8 @@ public class PartySearchEchelon {
     private final Lock psRLock;
     private final Lock psWLock;
 
-    private final Map<Integer, WeakReference<Character>> echelon = new HashMap<>(20);
+    // Timeout recovery and channel handlers can attach/detach under shared read locks.
+    private final Map<Integer, WeakReference<Character>> echelon = new ConcurrentHashMap<>(20);
 
     public PartySearchEchelon() {
         ReadWriteLock partySearchLock = new ReentrantReadWriteLock(true);

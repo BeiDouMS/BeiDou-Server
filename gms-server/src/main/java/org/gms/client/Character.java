@@ -478,7 +478,7 @@ public class Character extends AbstractCharacterObject {
     private final Map<Integer, Set<Integer>> excluded = new LinkedHashMap<>();
     private final Set<Integer> excludedItems = new LinkedHashSet<>();
     @Getter
-    private final Set<Integer> disabledPartySearchInvites = new LinkedHashSet<>();
+    private final Set<Integer> disabledPartySearchInvites = ConcurrentHashMap.newKeySet();
     private long portaldelay = 0;
     // 记录最近一次“瞬移类位移”发生时间（单调时钟纳秒，用于短时间内的距离检测防误判）
     private volatile long lastTeleportLikeMoveTime = 0;
