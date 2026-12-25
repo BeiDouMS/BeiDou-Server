@@ -21,6 +21,7 @@
 */
 package org.gms.net.server.channel.handlers;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.BuddyList;
 import org.gms.client.BuddyList.BuddyAddResult;
 import org.gms.client.BuddyList.BuddyOperation;
@@ -65,7 +66,7 @@ public class BuddylistModifyHandler extends AbstractPacketHandler {
         CharacterIdNameBuddyCapacity ret = null;
 
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT id, name, buddyCapacity FROM characters WHERE name LIKE ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BuddylistModifyHandler.class, "getCharacterIdAndNameFromDatabaseSelectCharacters"))) {
             ps.setString(1, name);
 
             try (ResultSet rs = ps.executeQuery()) {
@@ -113,7 +114,7 @@ public class BuddylistModifyHandler extends AbstractPacketHandler {
                             buddyAddResult = world.requestBuddyAdd(addName, c.getChannel(), player.getId(), player.getName());
                         } else {
                             try (Connection con = DatabaseConnection.getConnection()) {
-                                try (PreparedStatement ps = con.prepareStatement("SELECT COUNT(*) as buddyCount FROM buddies WHERE characterid = ? AND pending = 0")) {
+                                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BuddylistModifyHandler.class, "handlePacketSelectBuddies"))) {
                                     ps.setInt(1, charWithId.getId());
 
                                     try (ResultSet rs = ps.executeQuery()) {
@@ -125,7 +126,7 @@ public class BuddylistModifyHandler extends AbstractPacketHandler {
                                     }
                                 }
 
-                                try (PreparedStatement ps = con.prepareStatement("SELECT pending FROM buddies WHERE characterid = ? AND buddyid = ?")) {
+                                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BuddylistModifyHandler.class, "handlePacketSelectBuddies2"))) {
                                     ps.setInt(1, charWithId.getId());
                                     ps.setInt(2, player.getId());
 
@@ -148,7 +149,7 @@ public class BuddylistModifyHandler extends AbstractPacketHandler {
                                 notifyRemoteChannel(c, channel, otherCid, BuddyOperation.ADDED);
                             } else if (buddyAddResult != BuddyAddResult.ALREADY_ON_LIST && channel == -1) {
                                 try (Connection con = DatabaseConnection.getConnection();
-                                     PreparedStatement ps = con.prepareStatement("INSERT INTO buddies (characterid, `buddyid`, `pending`, `group`) VALUES (?, ?, 1, ?)")) {
+                                     PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BuddylistModifyHandler.class, "handlePacketInsertBuddies"))) {
                                     ps.setInt(1, charWithId.getId());
                                     ps.setInt(2, player.getId());
                                     ps.setString(3, GameConstants.DEFAULT_BUDDY_GROUP);
@@ -177,7 +178,7 @@ public class BuddylistModifyHandler extends AbstractPacketHandler {
                     Character otherChar = c.getChannelServer().getPlayerStorage().getCharacterById(otherCid);
                     if (otherChar == null) {
                         try (Connection con = DatabaseConnection.getConnection();
-                             PreparedStatement ps = con.prepareStatement("SELECT name FROM characters WHERE id = ?")) {
+                             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BuddylistModifyHandler.class, "handlePacketSelectCharacters"))) {
                             ps.setInt(1, otherCid);
 
                             try (ResultSet rs = ps.executeQuery()) {
@@ -196,20 +197,20 @@ public class BuddylistModifyHandler extends AbstractPacketHandler {
                         // buddies 表无 (characterid,buddyid) 唯一约束，DELETE+INSERT 保证幂等。
                         try (Connection con = DatabaseConnection.getConnection()) {
                             try (PreparedStatement ps = con.prepareStatement(
-                                    "DELETE FROM buddies WHERE characterid = ? AND buddyid = ?")) {
+                                    JdbcStatements.sql(BuddylistModifyHandler.class, "handlePacketDeleteBuddies"))) {
                                 ps.setInt(1, player.getId());
                                 ps.setInt(2, otherCid);
                                 ps.executeUpdate();
                             }
                             try (PreparedStatement ps = con.prepareStatement(
-                                    "INSERT INTO buddies (characterid, `buddyid`, `pending`, `group`) VALUES (?, ?, 0, ?)")) {
+                                    JdbcStatements.sql(BuddylistModifyHandler.class, "handlePacketInsertBuddies2"))) {
                                 ps.setInt(1, player.getId());
                                 ps.setInt(2, otherCid);
                                 ps.setString(3, GameConstants.DEFAULT_BUDDY_GROUP);
                                 ps.executeUpdate();
                             }
                             try (PreparedStatement ps = con.prepareStatement(
-                                    "UPDATE buddies SET pending = 0 WHERE characterid = ? AND buddyid = ?")) {
+                                    JdbcStatements.sql(BuddylistModifyHandler.class, "handlePacketUpdateBuddies"))) {
                                 ps.setInt(1, otherCid);
                                 ps.setInt(2, player.getId());
                                 ps.executeUpdate();

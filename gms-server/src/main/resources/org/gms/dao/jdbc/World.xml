@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.World">
+    <sql id="setOfflineGuildStatusUpdateCharacters">UPDATE characters SET guildid = ?, guildrank = ? WHERE id = ?</sql>
+    <sql id="getRelationshipCoupleFromDbSelectMarriages">SELECT * FROM marriages WHERE marriageid = ?</sql>
+    <sql id="getRelationshipCoupleFromDbSelectMarriages2">SELECT * FROM marriages WHERE husbandid = ? OR wifeid = ?</sql>
+    <sql id="addRelationshipToDbInsertMarriages">INSERT INTO marriages (husbandid, wifeid) VALUES (?, ?)</sql>
+    <sql id="deleteRelationshipFromDbDeleteMarriages">DELETE FROM marriages WHERE marriageid = ?</sql>
+</mapper>

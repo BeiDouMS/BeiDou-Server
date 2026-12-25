@@ -21,6 +21,7 @@
 */
 package org.gms.net.server.channel.handlers;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.Ring;
@@ -157,7 +158,7 @@ public final class RingActionHandler extends AbstractPacketHandler {
     }
 
     private static void eraseEngagementOffline(int characterId, Connection con) throws SQLException {
-        try (PreparedStatement ps = con.prepareStatement("UPDATE characters SET marriageItemId=-1, partnerId=-1 WHERE id=?")) {
+        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(RingActionHandler.class, "eraseEngagementOfflineUpdateCharacters"))) {
             ps.setInt(1, characterId);
             ps.executeUpdate();
         }
@@ -165,7 +166,7 @@ public final class RingActionHandler extends AbstractPacketHandler {
 
     private static void breakEngagementOffline(int characterId) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT marriageItemId FROM characters WHERE id=?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(RingActionHandler.class, "breakEngagementOfflineSelectCharacters"))) {
             ps.setInt(1, characterId);
 
             try (ResultSet rs = ps.executeQuery()) {
@@ -173,7 +174,7 @@ public final class RingActionHandler extends AbstractPacketHandler {
                     int marriageItemId = rs.getInt("marriageItemId");
 
                     if (marriageItemId > 0) {
-                        try (PreparedStatement ps2 = con.prepareStatement("UPDATE inventoryitems SET expiration=0 WHERE itemid=? AND characterid=?")) {
+                        try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(RingActionHandler.class, "breakEngagementOfflineUpdateInventoryitems"))) {
                             ps2.setInt(1, marriageItemId);
                             ps2.setInt(2, characterId);
 

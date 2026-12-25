@@ -1,5 +1,6 @@
 package org.gms.net.server.channel.handlers;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.dao.entity.CharactersDO;
@@ -216,8 +217,8 @@ public final class GameHelperHandler extends AbstractPacketHandler {
             if (bundles.isEmpty()) {
                 try (java.sql.Connection con = org.gms.util.DatabaseConnection.getConnection();
                      java.sql.PreparedStatement ps = con.prepareStatement(
-                         "SELECT itemid, price, shopid FROM shopitems " +
-                         (itemId > 0 ? "WHERE itemid = ? " : "") + "ORDER BY shopitemid LIMIT 30")) {
+                         JdbcStatements.sql(GameHelperHandler.class, "searchMarketSelectShopitems") +
+                         (itemId > 0 ? JdbcStatements.sql(GameHelperHandler.class, "searchMarketWhereItemid") : "") + JdbcStatements.sql(GameHelperHandler.class, "searchMarketOrderByShopitemidLimit30"))) {
                     if (itemId > 0) ps.setInt(1, itemId);
                     try (java.sql.ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {

@@ -21,6 +21,7 @@
  */
 package org.gms.net.server.channel.handlers;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.Family;
@@ -130,7 +131,7 @@ public final class AcceptFamilyHandler extends AbstractPacketHandler {
 
     private static void insertNewFamilyRecord(int characterID, int familyID, int seniorID, boolean updateChar) {
         try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement("INSERT INTO family_character (cid, familyid, seniorid) VALUES (?, ?, ?)")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(AcceptFamilyHandler.class, "insertNewFamilyRecordInsertFamilyCharacter"))) {
                 ps.setInt(1, characterID);
                 ps.setInt(2, familyID);
                 ps.setInt(3, seniorID);
@@ -139,7 +140,7 @@ public final class AcceptFamilyHandler extends AbstractPacketHandler {
                 log.error("Could not save new family record for chrId {}", characterID, e);
             }
             if (updateChar) {
-                try (PreparedStatement ps = con.prepareStatement("UPDATE characters SET familyid = ? WHERE id = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(AcceptFamilyHandler.class, "insertNewFamilyRecordUpdateCharacters"))) {
                     ps.setInt(1, familyID);
                     ps.setInt(2, characterID);
                     ps.executeUpdate();

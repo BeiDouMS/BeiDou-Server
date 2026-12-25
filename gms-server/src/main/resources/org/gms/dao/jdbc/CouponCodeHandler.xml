@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.CouponCodeHandler">
+    <sql id="getNXCodeItemsSelectNxcodeItems">SELECT * FROM nxcode_items WHERE codeid = ?</sql>
+    <sql id="getNXCodeResultSelectNxcode">SELECT * FROM nxcode WHERE code = ?</sql>
+    <sql id="getNXCodeResultUpdateNxcode">UPDATE nxcode SET retriever = ? WHERE id = ? AND retriever IS NULL</sql>
+</mapper>

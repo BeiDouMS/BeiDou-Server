@@ -21,6 +21,7 @@
 */
 package org.gms.net.server.channel.handlers;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.inventory.Equip;
@@ -119,7 +120,7 @@ public final class EnterMTSHandler extends AbstractPacketHandler {
         List<MTSItemInfo> items = new ArrayList<>();
         int pages = 0;
         try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement("SELECT * FROM mts_items WHERE tab = 1 AND transfer = 0 ORDER BY id DESC LIMIT 16, 16");
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(EnterMTSHandler.class, "handlePacketSelectMtsItems"));
                  ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     if (rs.getInt("type") != 1) {
@@ -160,7 +161,7 @@ public final class EnterMTSHandler extends AbstractPacketHandler {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement("SELECT COUNT(*) FROM mts_items");
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(EnterMTSHandler.class, "handlePacketSelectMtsItems2"));
                  ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     pages = (int) Math.ceil(rs.getInt(1) / 16);
@@ -177,7 +178,7 @@ public final class EnterMTSHandler extends AbstractPacketHandler {
     private List<MTSItemInfo> getNotYetSold(int cid) {
         List<MTSItemInfo> items = new ArrayList<>();
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT * FROM mts_items WHERE seller = ? AND transfer = 0 ORDER BY id DESC")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(EnterMTSHandler.class, "getNotYetSoldSelectMtsItems"))) {
             ps.setInt(1, cid);
 
             try (ResultSet rs = ps.executeQuery()) {
@@ -227,7 +228,7 @@ public final class EnterMTSHandler extends AbstractPacketHandler {
     private List<MTSItemInfo> getTransfer(int cid) {
         List<MTSItemInfo> items = new ArrayList<>();
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT * FROM mts_items WHERE transfer = 1 AND seller = ? ORDER BY id DESC")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(EnterMTSHandler.class, "getTransferSelectMtsItems"))) {
             ps.setInt(1, cid);
 
             try (ResultSet rs = ps.executeQuery()) {

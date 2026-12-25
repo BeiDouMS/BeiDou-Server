@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.EnterMTSHandler">
+    <sql id="handlePacketSelectMtsItems">SELECT * FROM mts_items WHERE tab = 1 AND transfer = 0 ORDER BY id DESC LIMIT 16, 16</sql>
+    <sql id="handlePacketSelectMtsItems2">SELECT COUNT(*) FROM mts_items</sql>
+    <sql id="getNotYetSoldSelectMtsItems">SELECT * FROM mts_items WHERE seller = ? AND transfer = 0 ORDER BY id DESC</sql>
+    <sql id="getTransferSelectMtsItems">SELECT * FROM mts_items WHERE transfer = 1 AND seller = ? ORDER BY id DESC</sql>
+</mapper>

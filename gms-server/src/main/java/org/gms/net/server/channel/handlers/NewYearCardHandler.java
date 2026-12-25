@@ -19,6 +19,7 @@
 */
 package org.gms.net.server.channel.handlers;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.inventory.Item;
@@ -130,7 +131,7 @@ public final class NewYearCardHandler extends AbstractPacketHandler {
 
     private static int getReceiverId(String receiver, int world) {
         try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement("SELECT id, world FROM characters WHERE name LIKE ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(NewYearCardHandler.class, "getReceiverIdSelectCharacters"))) {
                 ps.setString(1, receiver);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {

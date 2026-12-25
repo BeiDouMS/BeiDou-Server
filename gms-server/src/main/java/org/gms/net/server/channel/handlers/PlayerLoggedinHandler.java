@@ -21,6 +21,7 @@
  */
 package org.gms.net.server.channel.handlers;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.BuddyList;
 import org.gms.client.BuddylistEntry;
 import org.gms.client.Character;
@@ -667,12 +668,12 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
 
     private static void showDueyNotification(Client c, Character player) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT Type FROM dueypackages WHERE ReceiverId = ? AND Checked = 1 ORDER BY Type DESC")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(PlayerLoggedinHandler.class, "showDueyNotificationSelectDueypackages"))) {
             ps.setInt(1, player.getId());
 
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    try (PreparedStatement ps2 = con.prepareStatement("UPDATE dueypackages SET Checked = 0 WHERE ReceiverId = ?")) {
+                    try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(PlayerLoggedinHandler.class, "showDueyNotificationUpdateDueypackages"))) {
                         ps2.setInt(1, player.getId());
                         ps2.executeUpdate();
 

@@ -1,5 +1,6 @@
 package org.gms.net.server.channel.handlers;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.inventory.Inventory;
@@ -76,7 +77,7 @@ final class FusionUse {
         if (id == 2048401) {
             // Shop.createFromDB 与实际 NPC 商店共用 shopitems。检查必须在背包上锁前完成。
             try (var connection = DatabaseConnection.getConnection();
-                 var stmt = connection.prepareStatement("SELECT 1 FROM shopitems WHERE itemid IN (?, ?) LIMIT 1")) {
+                 var stmt = connection.prepareStatement(JdbcStatements.sql(FusionUse.class, "settleSelectShopitems"))) {
                 stmt.setInt(1, firstId);
                 stmt.setInt(2, secondId);
                 try (var rows = stmt.executeQuery()) {

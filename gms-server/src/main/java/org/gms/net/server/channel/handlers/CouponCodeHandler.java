@@ -23,6 +23,7 @@
 */
 package org.gms.net.server.channel.handlers;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.constants.inventory.ItemConstants;
@@ -61,7 +62,7 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
         Map<Integer, Integer> couponItems = new HashMap<>();
         Map<Integer, Integer> couponPoints = new HashMap<>(5);
 
-        try (PreparedStatement ps = con.prepareStatement("SELECT * FROM nxcode_items WHERE codeid = ?")) {
+        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CouponCodeHandler.class, "getNXCodeItemsSelectNxcodeItems"))) {
             ps.setInt(1, codeid);
 
             try (ResultSet rs = ps.executeQuery()) {
@@ -135,7 +136,7 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
 
             try (Connection con = DatabaseConnection.getConnection()) {
                 final int codeid;
-                try (PreparedStatement ps = con.prepareStatement("SELECT * FROM nxcode WHERE code = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CouponCodeHandler.class, "getNXCodeResultSelectNxcode"))) {
                     ps.setString(1, code);
 
                     try (ResultSet rs = ps.executeQuery()) {
@@ -179,7 +180,7 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
 
                 // Only the client that claims the checked row may issue its rewards.
                 try (PreparedStatement ps = con.prepareStatement(
-                        "UPDATE nxcode SET retriever = ? WHERE id = ? AND retriever IS NULL")) {
+                        JdbcStatements.sql(CouponCodeHandler.class, "getNXCodeResultUpdateNxcode"))) {
                     ps.setString(1, chr.getName());
                     ps.setInt(2, codeid);
                     if (ps.executeUpdate() != 1) {

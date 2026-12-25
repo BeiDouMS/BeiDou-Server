@@ -20,6 +20,7 @@
 
 package org.gms.net.server.channel.handlers;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.config.GameConfig;
@@ -61,7 +62,7 @@ public final class TransferWorldHandler extends AbstractPacketHandler {
             return;
         }
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT completionTime FROM worldtransfers WHERE characterid=?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(TransferWorldHandler.class, "handlePacketSelectWorldtransfers"))) {
             ps.setInt(1, chr.getId());
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {

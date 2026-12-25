@@ -1,5 +1,6 @@
 package org.gms.net.server.coordinator.session;
 
+import org.gms.dao.JdbcStatements;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.util.DatabaseConnection;
@@ -17,7 +18,7 @@ public class SessionDAO {
     private static final Logger log = LoggerFactory.getLogger(SessionDAO.class);
 
     public static void deleteExpiredHwidAccounts() {
-        final String query = "DELETE FROM hwidaccounts WHERE expiresat < CURRENT_TIMESTAMP";
+        final String query = JdbcStatements.sql(SessionDAO.class, "deleteExpiredHwidAccountsDeleteHwidaccounts");
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(query)) {
             ps.executeUpdate();
@@ -29,7 +30,7 @@ public class SessionDAO {
     public static List<Hwid> getHwidsForAccount(Connection con, int accountId) throws SQLException {
         final List<Hwid> hwids = new ArrayList<>();
 
-        final String query = "SELECT hwid FROM hwidaccounts WHERE accountid = ?";
+        final String query = JdbcStatements.sql(SessionDAO.class, "getHwidsForAccountSelectHwidaccounts");
         try (PreparedStatement ps = con.prepareStatement(query)) {
             ps.setInt(1, accountId);
 
@@ -49,7 +50,7 @@ public class SessionDAO {
             throw new IllegalArgumentException("Hwid must not be null");
         }
 
-        final String query = "INSERT INTO hwidaccounts (accountid, hwid, expiresat) VALUES (?, ?, ?)";
+        final String query = JdbcStatements.sql(SessionDAO.class, "registerAccountAccessInsertHwidaccounts");
         try (PreparedStatement ps = con.prepareStatement(query)) {
             ps.setInt(1, accountId);
             ps.setString(2, hwid.hwid());
@@ -62,7 +63,7 @@ public class SessionDAO {
     public static List<HwidRelevance> getHwidRelevance(Connection con, int accountId) throws SQLException {
         final List<HwidRelevance> hwidRelevances = new ArrayList<>();
 
-        final String query = "SELECT * FROM hwidaccounts WHERE accountid = ?";
+        final String query = JdbcStatements.sql(SessionDAO.class, "getHwidRelevanceSelectHwidaccounts");
         try (PreparedStatement ps = con.prepareStatement(query)) {
             ps.setInt(1, accountId);
 
@@ -80,7 +81,7 @@ public class SessionDAO {
 
     public static void updateAccountAccess(Connection con, Hwid hwid, int accountId, Instant expiry, int loginRelevance)
             throws SQLException {
-        final String query = "UPDATE hwidaccounts SET relevance = ?, expiresat = ? WHERE accountid = ? AND hwid LIKE ?";
+        final String query = JdbcStatements.sql(SessionDAO.class, "updateAccountAccessUpdateHwidaccounts");
         try (PreparedStatement ps = con.prepareStatement(query)) {
             ps.setInt(1, loginRelevance);
             ps.setTimestamp(2, Timestamp.from(expiry));

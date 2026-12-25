@@ -21,6 +21,7 @@
  */
 package org.gms.net.server;
 
+import org.gms.dao.JdbcStatements;
 import lombok.Getter;
 import lombok.Setter;
 import org.gms.client.Character;
@@ -1382,7 +1383,7 @@ public class Server {
 
 
             try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement("SELECT * FROM characters WHERE accountid = ? ORDER BY world, id")) {
+                 PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Server.class, "loadAccountCharactersViewFromDbSelectCharacters"))) {
                 ps.setInt(1, accId);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -1416,7 +1417,7 @@ public class Server {
 
     public void loadAllAccountsCharactersView() {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT id FROM accounts");
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Server.class, "loadAllAccountsCharactersViewSelectAccounts"));
              ResultSet rs = ps.executeQuery()) {
 
             while (rs.next()) {

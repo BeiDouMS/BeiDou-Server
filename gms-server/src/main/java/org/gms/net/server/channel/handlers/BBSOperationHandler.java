@@ -21,6 +21,7 @@
  */
 package org.gms.net.server.channel.handlers;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.net.AbstractPacketHandler;
@@ -101,7 +102,7 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
 
     private static void listBBSThreads(Client c, int start) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT * FROM bbs_threads WHERE guildid = ? ORDER BY localthreadid DESC",
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "listBBSThreadsSelectBbsThreads"),
                      ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY)) {
 
             ps.setInt(1, c.getPlayer().getGuildId());
@@ -119,7 +120,7 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
         }
         try (Connection con = DatabaseConnection.getConnection()) {
             final int threadid;
-            try (PreparedStatement ps = con.prepareStatement("SELECT threadid FROM bbs_threads WHERE guildid = ? AND localthreadid = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "newBBSReplySelectBbsThreads"))) {
                 ps.setInt(1, c.getPlayer().getGuildId());
                 ps.setInt(2, localthreadid);
 
@@ -132,7 +133,7 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement("INSERT INTO bbs_replies " + "(`threadid`, `postercid`, `timestamp`, `content`) VALUES " + "(?, ?, ?, ?)")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "newBBSReplyInsertBbsReplies"))) {
                 ps.setInt(1, threadid);
                 ps.setInt(2, c.getPlayer().getId());
                 ps.setLong(3, currentServerTime());
@@ -140,7 +141,7 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
                 ps.executeUpdate();
             }
 
-            try (PreparedStatement ps = con.prepareStatement("UPDATE bbs_threads SET replycount = replycount + 1 WHERE threadid = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "newBBSReplyUpdateBbsThreads"))) {
                 ps.setInt(1, threadid);
                 ps.executeUpdate();
             }
@@ -157,7 +158,7 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
             return;
         }
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("UPDATE bbs_threads SET `name` = ?, `timestamp` = ?, " + "`icon` = ?, " + "`startpost` = ? WHERE guildid = ? AND localthreadid = ? AND (postercid = ? OR ?)")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "editBBSThreadUpdateBbsThreads"))) {
 
             ps.setString(1, title);
             ps.setLong(2, currentServerTime());
@@ -183,7 +184,7 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
         int nextId = 0;
         try (Connection con = DatabaseConnection.getConnection()) {
             if (!bNotice) {
-                try (PreparedStatement ps = con.prepareStatement("SELECT MAX(localthreadid) AS lastLocalId FROM bbs_threads WHERE guildid = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "newBBSThreadSelectBbsThreads"))) {
                     ps.setInt(1, chr.getGuildId());
                     try (ResultSet rs = ps.executeQuery()) {
                         rs.next();
@@ -192,7 +193,7 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement("INSERT INTO bbs_threads (`postercid`, `name`, `timestamp`, `icon`, `startpost`, `guildid`, `localthreadid`) VALUES(?, ?, ?, ?, ?, ?, ?)")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "newBBSThreadInsertBbsThreads"))) {
                 ps.setInt(1, chr.getId());
                 ps.setString(2, title);
                 ps.setLong(3, currentServerTime());
@@ -219,7 +220,7 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
         try (Connection con = DatabaseConnection.getConnection()) {
 
             final int threadid;
-            try (PreparedStatement ps = con.prepareStatement("SELECT threadid, postercid FROM bbs_threads WHERE guildid = ? AND localthreadid = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "deleteBBSThreadSelectBbsThreads"))) {
                 ps.setInt(1, mc.getGuildId());
                 ps.setInt(2, localthreadid);
 
@@ -236,12 +237,12 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement("DELETE FROM bbs_replies WHERE threadid = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "deleteBBSThreadDeleteBbsReplies"))) {
                 ps.setInt(1, threadid);
                 ps.executeUpdate();
             }
 
-            try (PreparedStatement ps = con.prepareStatement("DELETE FROM bbs_threads WHERE threadid = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "deleteBBSThreadDeleteBbsThreads"))) {
                 ps.setInt(1, threadid);
                 ps.executeUpdate();
             }
@@ -259,7 +260,7 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
         final int threadid;
         try (Connection con = DatabaseConnection.getConnection()) {
 
-            try (PreparedStatement ps = con.prepareStatement("SELECT postercid, threadid FROM bbs_replies WHERE replyid = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "deleteBBSReplySelectBbsReplies"))) {
                 ps.setInt(1, replyid);
 
                 try (ResultSet rs = ps.executeQuery()) {
@@ -275,12 +276,12 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement("DELETE FROM bbs_replies WHERE replyid = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "deleteBBSReplyDeleteBbsReplies"))) {
                 ps.setInt(1, replyid);
                 ps.executeUpdate();
             }
 
-            try (PreparedStatement ps = con.prepareStatement("UPDATE bbs_threads SET replycount = replycount - 1 WHERE threadid = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "deleteBBSReplyUpdateBbsThreads"))) {
                 ps.setInt(1, threadid);
                 ps.executeUpdate();
             }
@@ -303,7 +304,9 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
 
         try (Connection con = DatabaseConnection.getConnection()) {
             // TODO clean up this block and use try-with-resources
-            try (PreparedStatement ps = con.prepareStatement("SELECT * FROM bbs_threads WHERE guildid = ? AND " + (bIsThreadIdLocal ? "local" : "") + "threadid = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(bIsThreadIdLocal
+                    ? JdbcStatements.sql(BBSOperationHandler.class, "displayThreadSelectBbsThreads")
+                    : JdbcStatements.sql(BBSOperationHandler.class, "displayThreadSelectBbsThreads2"))) {
                 ps.setInt(1, mc.getGuildId());
                 ps.setInt(2, threadid);
                 ResultSet threadRS = ps.executeQuery();
@@ -311,7 +314,7 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
                     return;
                 }
                 ResultSet repliesRS = null;
-                try (PreparedStatement ps2 = con.prepareStatement("SELECT * FROM bbs_replies WHERE threadid = ?")) {
+                try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "displayThreadSelectBbsReplies"))) {
                     if (threadRS.getInt("replycount") >= 0) {
                         ps2.setInt(1, !bIsThreadIdLocal ? threadid : threadRS.getInt("threadid"));
                         repliesRS = ps2.executeQuery();

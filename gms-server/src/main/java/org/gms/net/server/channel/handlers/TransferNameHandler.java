@@ -20,6 +20,7 @@
 
 package org.gms.net.server.channel.handlers;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.config.GameConfig;
@@ -66,7 +67,7 @@ public final class TransferNameHandler extends AbstractPacketHandler {
         }
         //sql queries
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT completionTime FROM namechanges WHERE characterid=?")) { //double check, just in case
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(TransferNameHandler.class, "handlePacketSelectNamechanges"))) { //double check, just in case
             ps.setInt(1, chr.getId());
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {

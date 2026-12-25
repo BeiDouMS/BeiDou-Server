@@ -21,6 +21,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 package org.gms.net.server.world;
 
+import org.gms.dao.JdbcStatements;
 import com.mybatisflex.core.query.QueryWrapper;
 import lombok.Getter;
 import lombok.Setter;
@@ -710,7 +711,7 @@ public class World {
 
     public void setOfflineGuildStatus(int guildid, int guildrank, int cid) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("UPDATE characters SET guildid = ?, guildrank = ? WHERE id = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(World.class, "setOfflineGuildStatusUpdateCharacters"))) {
             ps.setInt(1, guildid);
             ps.setInt(2, guildrank);
             ps.setInt(3, cid);
@@ -2000,10 +2001,10 @@ public class World {
 
             PreparedStatement ps;
             if (usingMarriageId) {
-                ps = con.prepareStatement("SELECT * FROM marriages WHERE marriageid = ?");
+                ps = con.prepareStatement(JdbcStatements.sql(World.class, "getRelationshipCoupleFromDbSelectMarriages"));
                 ps.setInt(1, id);
             } else {
-                ps = con.prepareStatement("SELECT * FROM marriages WHERE husbandid = ? OR wifeid = ?");
+                ps = con.prepareStatement(JdbcStatements.sql(World.class, "getRelationshipCoupleFromDbSelectMarriages2"));
                 ps.setInt(1, id);
                 ps.setInt(2, id);
             }
@@ -2034,7 +2035,7 @@ public class World {
 
     private static int addRelationshipToDb(int groomId, int brideId) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("INSERT INTO marriages (husbandid, wifeid) VALUES (?, ?)", Statement.RETURN_GENERATED_KEYS)) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(World.class, "addRelationshipToDbInsertMarriages"), Statement.RETURN_GENERATED_KEYS)) {
             ps.setInt(1, groomId);
             ps.setInt(2, brideId);
             ps.executeUpdate();
@@ -2060,7 +2061,7 @@ public class World {
 
     private static void deleteRelationshipFromDb(int playerId) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("DELETE FROM marriages WHERE marriageid = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(World.class, "deleteRelationshipFromDbDeleteMarriages"))) {
             ps.setInt(1, playerId);
             ps.executeUpdate();
         } catch (SQLException se) {

@@ -1,5 +1,6 @@
 package org.gms.net.server.task;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Family;
 import org.gms.constants.game.GameConstants;
 import org.gms.net.server.Server;
@@ -44,13 +45,13 @@ public class FamilyDailyResetTask implements Runnable {
         resetTime.set(Calendar.SECOND, 0);
         resetTime.set(Calendar.MILLISECOND, 0);
         try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement("UPDATE family_character SET todaysrep = 0, reptosenior = 0 WHERE lastresettime <= ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FamilyDailyResetTask.class, "resetEntitlementUsageUpdateFamilyCharacter"))) {
                 ps.setLong(1, resetTime.getTimeInMillis());
                 ps.executeUpdate();
             } catch (SQLException e) {
                 log.error("Could not reset daily rep for families", e);
             }
-            try (PreparedStatement ps = con.prepareStatement("DELETE FROM family_entitlement WHERE timestamp <= ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FamilyDailyResetTask.class, "resetEntitlementUsageDeleteFamilyEntitlement"))) {
                 ps.setLong(1, resetTime.getTimeInMillis());
                 ps.executeUpdate();
             } catch (SQLException e) {
