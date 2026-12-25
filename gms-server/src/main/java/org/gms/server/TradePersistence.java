@@ -1,5 +1,6 @@
 package org.gms.server;
 
+import org.gms.client.Character.TradeStorage;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ItemFactory;
@@ -24,7 +25,12 @@ final class TradePersistence {
     enum Outcome { COMMITTED, FAILED, UNKNOWN }
 
     record Snapshot(int id, int accountId, long balance, List<Pair<Item, InventoryType>> items,
-                    ItemContainerVersion version, PlayerTradeMapper.Entry receipt) {
+                    ItemContainerVersion version, PlayerTradeMapper.Entry receipt, TradeStorage pendingStorage) {
+        Snapshot(int id, int accountId, long balance, List<Pair<Item, InventoryType>> items,
+                 ItemContainerVersion version, PlayerTradeMapper.Entry receipt) {
+            this(id, accountId, balance, items, version, receipt, null);
+        }
+
         Snapshot {
             items = List.copyOf(items);
             version = version.snapshot();
@@ -45,6 +51,7 @@ final class TradePersistence {
 
         private void inventory(Connection con, ItemContainerVersion.Batch versions) throws SQLException {
             ItemFactory.INVENTORY.saveItems(items, id, con, version, versions);
+            if (pendingStorage != null) pendingStorage.storage().saveToDB(con, versions);
         }
     }
 
@@ -62,7 +69,8 @@ final class TradePersistence {
     /** 调用方持双方角色、全部实物背包和钱包锁，连接必须独占并由调用方关闭。 */
     static Outcome save(Connection con, Snapshot first, Snapshot second, BooleanSupplier current) {
         if (first.id > second.id) return save(con, second, first, current);
-        if (first.id == second.id || !first.validFor(second) || !second.validFor(first)) return Outcome.FAILED;
+        if (first.id == second.id || first.accountId == second.accountId
+                || !first.validFor(second) || !second.validFor(first)) return Outcome.FAILED;
         boolean started = false;
         boolean committing = false;
         try {

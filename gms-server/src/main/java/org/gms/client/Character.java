@@ -59,6 +59,7 @@ import org.gms.net.packet.Packet;
 import org.gms.net.server.PlayerBuffValueHolder;
 import org.gms.net.server.PlayerCoolDownValueHolder;
 import org.gms.net.server.Server;
+import org.gms.net.server.coordinator.session.SessionCoordinator;
 import org.gms.net.server.coordinator.world.InviteCoordinator;
 import org.gms.net.server.guild.Alliance;
 import org.gms.net.server.guild.Guild;
@@ -8419,6 +8420,28 @@ public class Character extends AbstractCharacterObject {
     /** 商店先核对完整差额，只有实际交付成功才结算。调用方持有角色同步锁。 */
     public boolean settleShop(long delta, BooleanSupplier delivery) {
         return settleMeso(delta, delivery, true);
+    }
+
+    /** 交易拿到两名角色的存档锁后，排除已被替换的连接和等待重载的角色。 */
+    public boolean ownsTradeSession(Client session) {
+        return Thread.holdsLock(this) && !merchantReloadRequired && pendingWalletCheck == null
+                && session != null && session == getClient() && session.getPlayer() == this
+                && session.getAccID() == accountId && session.isSessionActive()
+                && SessionCoordinator.getInstance().ownsOnlineClient(session);
+    }
+
+    /** 仓库刚取出的物品或金币也可能在本次面交中转手。只连带保存未落库的仓库。 */
+    public record TradeStorage(Storage storage, long version) {}
+
+    public TradeStorage pendingTradeStorage() {
+        if (!Thread.holdsLock(this)) throw new IllegalStateException();
+        long version = storageVersion.get();
+        return storage != null && savedStorageVersion != version ? new TradeStorage(storage, version) : null;
+    }
+
+    public void tradeStorageCommitted(TradeStorage saved) {
+        if (!Thread.holdsLock(this)) throw new IllegalStateException();
+        if (saved != null && saved.storage() == storage) savedStorageVersion = saved.version();
     }
 
     /** 面交两侧均落账后由 Trade 发余额通知；嵌套校验期间不发包。 */
