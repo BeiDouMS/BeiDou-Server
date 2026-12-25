@@ -1,20 +1,32 @@
 package org.gms.service;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.gms.dao.entity.SideMenuDO;
 import org.gms.dao.mapper.SideMenuMapper;
+import org.gms.exception.BizException;
 import org.gms.util.RuntimePaths;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Date;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 侧栏功能菜单服务 — DB 权威 JSON 快照 + revision 版本下发。
@@ -24,30 +36,47 @@ import java.util.Map;
 @AllArgsConstructor
 @Slf4j
 public class SideMenuService {
+    // 客户端将 JSON 内的 revision 与本地缓存比较。旧内置种子的 JSON 版本为 3。
+    private static final int LEGACY_SEED_REVISION = 3;
+    private static final int MAX_JSON_BYTES = 65535 - 8; // opcode + revision + string length
+    private static final JsonMapper JSON = JsonMapper.builder()
+            .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
     private final SideMenuMapper mapper;
 
     /** 当前快照（表空返回 null，调用方回退 builtin_seed）。 */
     public SideMenuDO current() {
-        List<SideMenuDO> rows = mapper.selectAll();
-        return rows == null || rows.isEmpty() ? null : rows.get(0);
+        return mapper.currentMenu();
     }
 
     /** 当前 revision（空表=0）。 */
     public long revision() {
-        SideMenuDO cur = current();
+        return revision(current());
+    }
+
+    private static long revision(SideMenuDO cur) {
         return cur == null || cur.getRevision() == null ? 0L : cur.getRevision();
+    }
+
+    private String effectiveJson(SideMenuDO cur) {
+        if (cur == null || cur.getJsonText() == null || cur.getJsonText().isBlank()) return defaultSeedJson();
+        if (revision(cur) == 1 && "init-seed-replaced-by-web".equals(cur.getRemark())) {
+            try {
+                JsonNode items = JSON.readTree(cur.getJsonText()).path("items");
+                if (items.isArray() && items.isEmpty()) return defaultSeedJson();
+            } catch (JsonProcessingException e) {
+                throw new BizException("侧栏菜单初始数据无效");
+            }
+        }
+        return cur.getJsonText();
     }
 
     /** 下发用：{schemaVersion, revision, jsonText}。表空时回退内置分类种子。 */
     public Map<String, Object> snapshot() {
         Map<String, Object> out = new LinkedHashMap<>();
         SideMenuDO cur = current();
-        String json = cur == null ? null : cur.getJsonText();
-        // 迁移初始快照是空 items 占位；Web 未保存前回退到内置分类树。
-        if (json == null || json.length() < 200 || !json.contains("folder_daily"))
-            json = defaultSeedJson();
-        out.put("revision", cur == null ? 1L : cur.getRevision());
-        out.put("jsonText", json);
+        out.put("revision", revision(cur));
+        out.put("jsonText", effectiveJson(cur));
         return out;
     }
 
@@ -91,28 +120,100 @@ public class SideMenuService {
                 id, parent == null ? "null" : "\"" + parent + "\"", kind, title, icon, order, action, arg);
     }
 
-    /** Web 保存整棵菜单树：写 json_text，revision++，返回新 revision。 */
+    /** 保留旧版页面的请求格式。旧页面把读取版本加一写入 JSON。 */
     @Transactional(rollbackFor = Exception.class)
     public long save(String jsonText, String remark) {
-        if (jsonText == null || jsonText.isEmpty())
-            throw new IllegalArgumentException("jsonText required");
-        SideMenuDO cur = current();
-        long next = (cur == null || cur.getRevision() == null ? 0L : cur.getRevision()) + 1;
-        if (cur == null) {
-            SideMenuDO row = SideMenuDO.builder()
-                    .revision(next).jsonText(jsonText).remark(remark == null ? "" : remark)
-                    .createTime(new Date()).updateTime(new Date()).build();
-            mapper.insert(row);
-        } else {
-            cur.setRevision(next);
-            cur.setJsonText(jsonText);
-            cur.setRemark(remark == null ? (cur.getRemark() == null ? "" : cur.getRemark()) : remark);
-            cur.setUpdateTime(new Date());
-            mapper.update(cur);
+        return save(jsonText, remark, null);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public long save(String jsonText, String remark, Long expectedRevision) {
+        if (jsonText == null || jsonText.isBlank() || jsonText.length() > MAX_JSON_BYTES
+                || (remark != null && remark.length() > 255)) throw new BizException("菜单参数无效或过长");
+        ObjectNode tree;
+        try {
+            tree = JSON.readValue(jsonText, ObjectNode.class);
+        } catch (JsonProcessingException e) {
+            throw new BizException("菜单 JSON 格式无效");
         }
-        log.info("[side-menu] saved revision={} bytes={}", next, jsonText.length());
-        broadcast((int) next, jsonText);
+        if (tree == null || !tree.path("revision").isIntegralNumber() || !tree.path("revision").canConvertToInt()
+                || tree.path("revision").intValue() <= 0) throw new BizException("菜单版本无效");
+        long expected = tree.path("revision").longValue() - 1;
+        if (expectedRevision != null && expectedRevision != expected) throw conflict();
+        validateMenu(tree);
+        SideMenuDO cur = current();
+        if (revision(cur) != expected) throw conflict();
+        int next = Math.max(LEGACY_SEED_REVISION + 1, Math.toIntExact(expected + 1));
+        final String json = tree.put("revision", next).toString();
+        if (json.getBytes(StandardCharsets.UTF_8).length > MAX_JSON_BYTES) throw new BizException("菜单超过客户端数据包上限");
+        String note = remark == null ? "" : remark;
+        try {
+            int updated = cur == null ? mapper.initialize(next, json, note)
+                    : mapper.replaceMenu(cur.getId(), expected, next, json, note);
+            if (updated != 1) throw conflict();
+        } catch (DuplicateKeyException e) {
+            throw conflict();
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() {
+                try {
+                    broadcast(next, json);
+                } catch (RuntimeException e) {
+                    // 保存已生效，禁止将其报告为可重试失败。登录时仍由同一快照补发。
+                    log.warn("[side-menu] broadcast failed revision={} type={}", next, e.getClass().getSimpleName());
+                }
+            }
+        });
         return next;
+    }
+
+    private static BizException conflict() {
+        return new BizException("侧栏菜单版本已变化，请重新加载后再保存");
+    }
+
+    private static void validateMenu(ObjectNode tree) {
+        JsonNode items = tree.path("items");
+        if (!items.isArray() || items.isEmpty()) throw new BizException("请至少保留一个菜单项");
+        if ((tree.has("features") && !tree.get("features").isArray())
+                || (tree.has("icons") && !tree.get("icons").isArray())) throw new BizException("菜单元数据无效");
+        Set<String> ids = new HashSet<>();
+        Set<String> folders = new HashSet<>();
+        Set<String> bindings = new HashSet<>();
+        for (JsonNode item : items) {
+            String id = item.path("id").asText("");
+            String kind = item.path("kind").asText("");
+            if (!item.path("id").isTextual() || id.isBlank() || !ids.add(id)
+                    || !item.path("title").isTextual() || item.path("title").asText().isBlank()) {
+                throw new BizException("菜单编号重复或标题无效");
+            }
+            // 客户端对类型不符的可选字段会回退默认值，可能意外启用已关闭的菜单。
+            if ((item.hasNonNull("parentId") && !item.get("parentId").isTextual())
+                    || (item.has("iconKey") && !item.get("iconKey").isTextual())
+                    || (item.has("order") && (!item.get("order").isIntegralNumber() || !item.get("order").canConvertToInt()))
+                    || (item.has("enabled") && !item.get("enabled").isBoolean())
+                    || (item.has("hasUpdate") && !item.get("hasUpdate").isBoolean())
+                    || (item.has("showArrow") && !item.get("showArrow").isBoolean())) {
+                throw new BizException("菜单节点字段类型无效");
+            }
+            String parent = item.path("parentId").asText("");
+            if ("folder".equals(kind)) {
+                if (!parent.isEmpty()) throw new BizException("菜单目录只能位于根节点");
+                folders.add(id);
+            } else if ("leaf".equals(kind)) {
+                String action = item.path("action").asText("");
+                String arg = item.path("arg").asText("").trim();
+                if (!Set.of("Builtin", "NpcScript", "ChatCmd").contains(action)
+                        || !item.path("arg").isTextual() || arg.isEmpty() || !bindings.add(arg)) {
+                    throw new BizException("菜单功能绑定无效或重复");
+                }
+            } else {
+                throw new BizException("菜单节点类型无效");
+            }
+        }
+        for (JsonNode item : items) {
+            String parent = item.path("parentId").asText("");
+            if (!parent.isEmpty() && !folders.contains(parent)) throw new BizException("菜单所属目录不存在");
+        }
     }
 
     /**
@@ -132,11 +233,7 @@ public class SideMenuService {
     public void sendTo(org.gms.client.Client client) {
         if (client == null || client.getPlayer() == null) return;
         SideMenuDO cur = current();
-        int rev = cur == null || cur.getRevision() == null ? 1 : cur.getRevision().intValue();
-        String json = cur == null ? null : cur.getJsonText();
-        if (json == null || json.length() < 200 || !json.contains("folder_daily"))
-            json = defaultSeedJson();
-        client.sendPacket(org.gms.util.PacketCreator.sideMenuSync(rev, json));
+        client.sendPacket(org.gms.util.PacketCreator.sideMenuSync((int) revision(cur), effectiveJson(cur)));
     }
 
     /**

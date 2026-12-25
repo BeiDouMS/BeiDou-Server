@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.AllArgsConstructor;
 import org.gms.constants.api.ApiConstant;
+import org.gms.exception.BizException;
 import org.gms.model.dto.ResultBody;
 import org.gms.model.dto.SubmitBody;
 import org.gms.service.SideMenuService;
@@ -38,18 +39,22 @@ public class SideMenuController {
     }
 
     @Tag(name = "/sideMenu/" + ApiConstant.LATEST)
-    @Operation(summary = "保存整棵菜单树（写库 + revision++）")
+    @Operation(summary = "按读取版本发布整棵菜单树，事务提交后广播")
     @PostMapping("/{v}/save")
     public ResultBody<Object> save(@PathVariable("v") String v,
                                    @RequestBody SubmitBody<Map<String, Object>> request) {
         Map<String, Object> data = request == null ? null : request.getData();
-        if (data == null) throw new IllegalArgumentException("data required");
-        Object jt = data.get("jsonText");
-        Object rm = data.get("remark");
-        long next = sideMenuService.save(String.valueOf(jt), rm == null ? "" : String.valueOf(rm));
-        Map<String, Object> out = new java.util.LinkedHashMap<>();
-        out.put("revision", next);
-        return ResultBody.success(out);
+        if (data == null || !(data.get("jsonText") instanceof String json)
+                || (data.get("remark") != null && !(data.get("remark") instanceof String))) {
+            throw new BizException("菜单参数无效");
+        }
+        Object revision = data.get("expectedRevision");
+        if (data.containsKey("expectedRevision") && !(revision instanceof Integer || revision instanceof Long)) {
+            throw new BizException("菜单版本无效");
+        }
+        long next = sideMenuService.save(json, (String) data.get("remark"),
+                revision == null ? null : ((Number) revision).longValue());
+        return ResultBody.success(request, Map.of("revision", next));
     }
 
     @Tag(name = "/sideMenu/" + ApiConstant.LATEST)
