@@ -336,14 +336,17 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                     chr.sendPacket(PacketCreator.getMiniRoomError(2));
                     return;
                 }
-                if (chr.getTrade() != null && chr.getTrade().getPartner() != null) {
+                Trade invitation = chr.getTrade();
+                Trade partner = invitation == null ? null : invitation.getPartner();
+                if (partner != null) {
                     // 交易同意只有 04。携带房间 ID 的 VISIT 不能因刚收到交易邀请而变成同意交易。
                     if (p.available() != 0) {
                         chr.sendPacket(PacketCreator.getMiniRoomError(2));
                         return;
                     }
-                    if (!chr.getTrade().isFullTrade() && !chr.getTrade().getPartner().isFullTrade()) {
-                        Trade.visitTrade(chr, chr.getTrade().getPartner().getChr());
+                    if (chr.getTrade() == invitation && partner.getChr().getTrade() == partner
+                            && !invitation.isFullTrade() && !partner.isFullTrade()) {
+                        Trade.visitTrade(chr, partner.getChr());
                     } else {
                         chr.sendPacket(PacketCreator.getMiniRoomError(2));
                         return;
