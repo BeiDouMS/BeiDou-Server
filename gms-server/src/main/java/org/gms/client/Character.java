@@ -7093,7 +7093,7 @@ public class Character extends AbstractCharacterObject {
         }
     }
 
-    public static Character loadCharacterEntryFromDB(ResultSet rs, List<Item> equipped) {
+    public static Character loadCharacterEntryFromDB(org.gms.dao.model.StoreRow rs, List<Item> equipped) {
         Character ret = new Character();
 
         try {

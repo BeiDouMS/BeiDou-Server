@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8" ?>
-<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="org.gms.dao.jdbc.SessionDAO">
-    <sql id="deleteExpiredHwidAccountsDeleteHwidaccounts">DELETE FROM hwidaccounts WHERE expiresat &lt; CURRENT_TIMESTAMP</sql>
-    <sql id="getHwidsForAccountSelectHwidaccounts">SELECT hwid FROM hwidaccounts WHERE accountid = ?</sql>
-    <sql id="registerAccountAccessInsertHwidaccounts">INSERT INTO hwidaccounts (accountid, hwid, expiresat) VALUES (?, ?, ?)</sql>
-    <sql id="getHwidRelevanceSelectHwidaccounts">SELECT * FROM hwidaccounts WHERE accountid = ?</sql>
-    <sql id="updateAccountAccessUpdateHwidaccounts">UPDATE hwidaccounts SET relevance = ?, expiresat = ? WHERE accountid = ? AND hwid LIKE ?</sql>
-</mapper>

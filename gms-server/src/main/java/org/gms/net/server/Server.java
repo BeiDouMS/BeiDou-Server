@@ -21,7 +21,9 @@
  */
 package org.gms.net.server;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.ServerDataService;
+
 import lombok.Getter;
 import lombok.Setter;
 import org.gms.client.Character;
@@ -67,9 +69,6 @@ import org.gms.service.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
@@ -1311,7 +1310,7 @@ public class Server {
             lgnWLock.unlock();
         }
     }
-    
+
     /*
     public void deleteAccountEntry(Integer accountid) { is this even a thing?
         lgnWLock.lock();
@@ -1321,7 +1320,7 @@ public class Server {
         } finally {
             lgnWLock.unlock();
         }
-    
+
         for (World wserv : this.getWorlds()) {
             wserv.clearAccountCharacterView(accountid);
             wserv.unregisterAccountStorage(accountid);
@@ -1381,12 +1380,9 @@ public class Server {
                 playerEquips.add(ae.getLeft());
             }
 
-
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Server.class, "loadAccountCharactersViewFromDbSelectCharacters"))) {
-                ps.setInt(1, accId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
+            try (var store = ServerDataService.open()) {
+                {
+                    for (StoreRow rs : store.loadAccountCharactersViewFromDbSelectCharacters(accId)) {
                         characterCount++;
 
                         int cworld = rs.getByte("world");
@@ -1416,11 +1412,8 @@ public class Server {
     }
 
     public void loadAllAccountsCharactersView() {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Server.class, "loadAllAccountsCharactersViewSelectAccounts"));
-             ResultSet rs = ps.executeQuery()) {
-
-            while (rs.next()) {
+        try (var store = ServerDataService.open()) {
+            for (StoreRow rs : store.loadAllAccountsCharactersViewSelectAccounts()) {
                 int accountId = rs.getInt("id");
                 if (isFirstAccountLogin(accountId)) {
                     loadAccountCharactersView(accountId, 0, 0);
@@ -1761,7 +1754,6 @@ public class Server {
     }
 
     public synchronized void shutdownWithMsgAndInternal(ServerShutdownDTO serverShutdownDTO) {
-
         int time = 60000;
         // 原来就支持立即停止，不能忽视本地用户
         if (serverShutdownDTO.getMinutes() >= 0) {
@@ -1783,7 +1775,6 @@ public class Server {
             }
             strTime += I18nUtil.getMessage("ShutdownCommand.message5", minutes);
             strTime += I18nUtil.getMessage("ShutdownCommand.message6", seconds);
-
 
             String shutDownMsg = I18nUtil.getMessage("ShutdownCommand.message7", strTime);
 
@@ -1811,6 +1802,5 @@ public class Server {
         }
         TimerManager.getInstance().schedule(Server.getInstance().shutdown(false), time);
     }
-
 
 }

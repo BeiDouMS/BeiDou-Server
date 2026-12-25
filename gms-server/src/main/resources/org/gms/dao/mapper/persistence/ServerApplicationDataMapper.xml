@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.ServerApplicationDataMapper">
+    <update id="createSchema">
+        <if test="schema != null and schema.matches('[a-zA-Z0-9_]{1,64}')">
+            CREATE DATABASE IF NOT EXISTS `${schema}` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci
+        </if>
+    </update>
+    <select id="initDbSelectInformationSchema" resultType="org.gms.dao.model.StoreRow">
+        SELECT 1 FROM information_schema.schemata WHERE schema_name = #{schemaName}
+    </select>
+</mapper>

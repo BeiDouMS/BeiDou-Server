@@ -1,6 +1,8 @@
 package org.gms;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.ServerApplicationDataService;
+
 import com.alibaba.fastjson2.JSONObject;
 import lombok.extern.slf4j.Slf4j;
 import org.gms.util.RequireUtil;
@@ -14,8 +16,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.util.LinkedHashMap;
 
 @SpringBootApplication
@@ -70,18 +70,13 @@ public class ServerApplication {
         String dbName = dbSplit[dbSplit.length - 1];
         String dbPrefix = urlPrefix.substring(0, urlPrefix.length() - dbName.length());
         try (Connection connection = getConnection(driver, dbPrefix + "mysql", username, password)) {
-            try (PreparedStatement check = connection.prepareStatement(
-                    JdbcStatements.sql(ServerApplication.class, "initDbSelectInformationSchema"))) {
-                check.setString(1, dbName);
-                try (ResultSet result = check.executeQuery()) {
-                    if (result.next()) return;
+            {
+                {
+                    StoreRow result = StoreRow.first(ServerApplicationDataService.using(connection).initDbSelectInformationSchema(dbName));
+                    if (result != null) return;
                 }
             }
-            String ddl = JdbcStatements.sql(ServerApplication.class, "initDbCreateDatabaseIf")
-                    .formatted(dbName.replace("`", "``"));
-            try (PreparedStatement create = connection.prepareStatement(ddl)) {
-                create.executeUpdate();
-            }
+            ServerApplicationDataService.using(connection).initializeSchema(dbName);
         }
     }
 

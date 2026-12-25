@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.SessionDataMapper">
+    <delete id="deleteExpiredHwidAccountsDeleteHwidaccounts">
+        DELETE FROM hwidaccounts WHERE expiresat &lt; CURRENT_TIMESTAMP
+    </delete>
+    <select id="getHwidsForAccountSelectHwidaccounts" resultType="org.gms.dao.model.StoreRow">
+        SELECT hwid FROM hwidaccounts WHERE accountid = #{accountid}
+    </select>
+    <insert id="registerAccountAccessInsertHwidaccounts">
+        INSERT INTO hwidaccounts (accountid, hwid, expiresat) VALUES (#{accountid}, #{hwid}, #{expiresat})
+    </insert>
+    <select id="getHwidRelevanceSelectHwidaccounts" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM hwidaccounts WHERE accountid = #{accountid}
+    </select>
+    <update id="updateAccountAccessUpdateHwidaccounts">
+        UPDATE hwidaccounts SET relevance = #{relevance}, expiresat = #{expiresat} WHERE accountid = #{accountid} AND hwid LIKE #{hwid}
+    </update>
+</mapper>
