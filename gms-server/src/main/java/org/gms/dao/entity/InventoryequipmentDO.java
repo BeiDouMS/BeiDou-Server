@@ -83,8 +83,10 @@ public class InventoryequipmentDO implements Serializable  {
 
     private Integer potential3;
 
+    @Column("bonusPotential1")
     private Integer bonusPotential1;
 
+    @Column("bonusPotential2")
     private Integer bonusPotential2;
 
     private Integer ringid;
