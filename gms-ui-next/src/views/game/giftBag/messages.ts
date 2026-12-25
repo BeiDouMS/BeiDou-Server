@@ -1,0 +1,41 @@
+const zh = {
+  catalogue: '礼包列表', lookup: '礼包名称或 ID', status: '状态', all: '全部', on: '已启用', off: '已停用',
+  find: '查询', reset: '重置', refresh: '刷新', retry: '重试', empty: '没有符合条件的礼包',
+  denied: '无权查看礼包。', failed: '礼包列表读取失败。', uncertain: '未确认操作结果，请刷新核对礼包，勿直接重复提交。',
+  create: '新建礼包', view: '礼包详情', edit: '编辑', enable: '启用', disable: '停用', remove: '删除', actions: '操作',
+  name: '礼包名称', remark: '备注', price: '赞助商店价格（0 表示不出售）', points: '赞助点',
+  validity: '兑换时效', permanent: '永久', limited: '限时', start: '开始时间（UTC+8）', end: '结束时间（UTC+8）',
+  links: '关联情况', linked: 'CDK 批次 {c} · 商品 {p}（在售 {n}）',
+  linkRules: '点击名称查看奖励。关联 CDK 或在售商品时不可改奖励、变更时效或停用。存在关联时不可删除，包括已下架商品。时间为 UTC+8。',
+  protected: '关联的 CDK 或在售商品正在使用这份奖励和时效，暂不支持修改这两项。',
+  rewards: '奖励内容', nx: '点券', maple: '抵用券', meso: '金币', id: '道具 ID', qty: '数量', period: '有效期（秒）',
+  seconds: '{n} 秒', drop: '移除', addItem: '添加道具', useJson: '编辑 JSON', useForm: '返回表单',
+  itemRules: '最多 20 组。道具 ID 为 1000000–4999999，数量 1–32767，装备限 1 件。有效期填 0 表示永久。发货时另行核实道具和单格上限。',
+  invalidReward: '奖励内容无效，请检查整数范围、重复字段和 JSON 格式。', emptyReward: '请至少配置一项奖励。',
+  badName: '请填写礼包名称，名称最多 64 字，备注最多 255 字。', badPrice: '价格请输入 0–2147483647 的整数。',
+  badDates: '请填写有效的开始与结束时间，结束时间必须晚于开始时间。', review: '核对内容',
+  reviewPrompt: '确认{action}「{name}」？', createNote: '新礼包默认停用，核对后可单独启用。',
+  editNote: '将保存以上内容，当前启用状态不变。', toggleNote: '启停将影响礼包的兑换资格，请核对当前时效。',
+  removeNote: '删除后无法恢复。', confirm: '确认', cancel: '取消', close: '关闭', back: '返回修改', saved: '礼包 #{id} 操作已完成。'
+}
+const en: Record<keyof typeof zh, string> = {
+  catalogue: 'Gift bags', lookup: 'Name or ID', status: 'Status', all: 'All', on: 'Enabled', off: 'Disabled',
+  find: 'Search', reset: 'Reset', refresh: 'Refresh', retry: 'Retry', empty: 'No matching gift bags',
+  denied: 'You cannot view gift bags.', failed: 'Could not load gift bags.', uncertain: 'Result unconfirmed. Refresh and verify the bag before trying again.',
+  create: 'New gift bag', view: 'Gift bag details', edit: 'Edit', enable: 'Enable', disable: 'Disable', remove: 'Delete', actions: 'Actions',
+  name: 'Bag name', remark: 'Notes', price: 'Shop price (0 hides it from sale)', points: 'Points',
+  validity: 'Redemption window', permanent: 'Permanent', limited: 'Limited', start: 'Start (UTC+8)', end: 'End (UTC+8)',
+  links: 'Linked entries', linked: 'CDK batches {c} · Products {p} ({n} live)',
+  linkRules: 'Select a name to inspect rewards. CDK batches and live products lock rewards, dates and deactivation. All links, including offline products, prevent deletion. Times use UTC+8.',
+  protected: 'CDK batches or live products use these rewards and dates. Both are read-only.',
+  rewards: 'Rewards', nx: 'NX credit', maple: 'Maple points', meso: 'Mesos', id: 'Item ID', qty: 'Quantity', period: 'Lifetime (s)',
+  seconds: '{n} seconds', drop: 'Remove', addItem: 'Add item', useJson: 'JSON', useForm: 'Form',
+  itemRules: 'Up to 20 stacks. Item IDs 1000000–4999999, quantity 1–32767, equipment 1 only. Use 0 seconds for permanent items. Item availability and stack limits are checked at delivery.',
+  invalidReward: 'Check integer limits, duplicate fields and JSON syntax.', emptyReward: 'Add at least one reward.',
+  badName: 'Enter a name up to 64 characters and notes up to 255.', badPrice: 'Enter a whole number from 0 to 2147483647.',
+  badDates: 'Enter valid dates with the end after the start.', review: 'Review',
+  reviewPrompt: '{action} “{name}”?', createNote: 'New bags are disabled until explicitly enabled.',
+  editNote: 'The current activation status will stay the same.', toggleNote: 'This affects redemption. Check the redemption window.',
+  removeNote: 'Deletion is permanent.', confirm: 'Confirm', cancel: 'Cancel', close: 'Close', back: 'Back', saved: 'Gift bag #{id} updated.'
+}
+export default { 'zh-CN': zh, 'en-US': en }
