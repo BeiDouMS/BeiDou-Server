@@ -2,6 +2,7 @@ package org.gms.service;
 
 import org.gms.client.Character;
 import org.gms.client.Client;
+import org.gms.client.Stat;
 import org.gms.client.inventory.Equip;
 import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.InventoryType;
@@ -245,7 +246,7 @@ public final class DueySettlement implements InventorySettlement {
         if (!matches(owner) || !owner.saveInventory(this) && !completed) return false;
         try {
             if (transfer != null) transfer.notifyPlayer(owner);
-            if (balance != after) owner.notifyEnhancementBalance();
+            if (balance != after) owner.updateSingleStat(Stat.MESO, owner.getMeso());
         } catch (RuntimeException failure) {
             // 提交后的通知异常不能退回物品或重新扣费。旧会话需重连取得权威数据。
             owner.requireInventoryReload();
