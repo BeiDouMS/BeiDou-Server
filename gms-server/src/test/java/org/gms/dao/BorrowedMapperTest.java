@@ -2,7 +2,9 @@ package org.gms.dao;
 
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Update;
+import org.gms.service.persistence.MapperService;
 import org.junit.jupiter.api.Test;
+import org.springframework.aop.framework.ProxyFactory;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -14,6 +16,25 @@ class BorrowedMapperTest {
     interface Write {
         @Update("UPDATE demo SET amount = #{amount} WHERE id = #{id}")
         int change(@Param("id") int id, @Param("amount") int amount);
+    }
+
+    static class ScopedService extends MapperService<Write> {
+        ScopedService(Connection connection, boolean owned) {
+            super(Write.class, connection, owned);
+        }
+    }
+
+    @Test void springClassProxyDelegatesCleanupToTheConnectionOwner() throws SQLException {
+        for (boolean owned : new boolean[] {false, true}) {
+            var connection = mock(Connection.class);
+            var factory = new ProxyFactory(new ScopedService(connection, owned));
+            factory.setProxyTargetClass(true);
+            try (var service = (ScopedService) factory.getProxy()) {
+                assertSame(connection, service.connection());
+            }
+            verify(connection, times(owned ? 1 : 0)).close();
+            verifyNoMoreInteractions(connection);
+        }
     }
 
     @Test void leavesCommitRollbackAndCloseToOriginalOwner() throws Exception {
