@@ -38,10 +38,6 @@ public class DueyDataService extends MapperService<DueyDataMapper> {
         return mapped(m -> m.showDueyNotificationUpdateDueypackages(receiverId));
     }
 
-    public int removePackageFromDBDeleteDueypackages(int packageId) throws SQLException {
-        return mapped(m -> m.removePackageFromDBDeleteDueypackages(packageId));
-    }
-
     public List<StoreRow> loadPackagesSelectDueypackages(int receiverId) throws SQLException {
         return mapped(m -> m.loadPackagesSelectDueypackages(receiverId));
     }
@@ -50,15 +46,27 @@ public class DueyDataService extends MapperService<DueyDataMapper> {
         return mapped(m -> m.createPackageInsertDueypackages(receiverId, senderName, mesos, timeStamp, message, type, generated));
     }
 
-    public List<StoreRow> dueyClaimPackageSelectDueypackages(int packageId) throws SQLException {
-        return mapped(m -> m.dueyClaimPackageSelectDueypackages(packageId));
+    public static DueyDataService using(Connection con) {
+        return new DueyDataService(con, false);
     }
 
-    public List<StoreRow> runDueyExpireScheduleSelectDueypackages(Timestamp timeStamp) throws SQLException {
-        return mapped(m -> m.runDueyExpireScheduleSelectDueypackages(timeStamp));
+    public StoreRow lockPackage(int packageId, int receiverId) throws SQLException {
+        return mapped(m -> m.lockPackage(packageId, receiverId));
     }
 
-    public int runDueyExpireScheduleDeleteDueypackages(Timestamp timeStamp) throws SQLException {
-        return mapped(m -> m.runDueyExpireScheduleDeleteDueypackages(timeStamp));
+    public List<StoreRow> lockContents(int packageId) throws SQLException {
+        return mapped(m -> m.lockContents(packageId));
+    }
+
+    public void consume(int packageId, int receiverId, int expected) throws SQLException {
+        if (connection().getAutoCommit()) throw new SQLException();
+        int affected = mapped(m -> m.removeContents(packageId));
+        if (affected != expected || mapped(m -> m.removePackage(packageId, receiverId)) != 1) {
+            throw new SQLException();
+        }
+    }
+
+    public List<StoreRow> expired(Timestamp cutoff, int after) throws SQLException {
+        return mapped(m -> m.expired(cutoff, after));
     }
 }

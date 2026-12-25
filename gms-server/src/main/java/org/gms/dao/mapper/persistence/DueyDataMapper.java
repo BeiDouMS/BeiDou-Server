@@ -12,10 +12,11 @@ public interface DueyDataMapper {
     List<StoreRow> getAccountCharacterIdFromCNAMESelectCharacters(@Param("name") String name);
     List<StoreRow> showDueyNotificationSelectDueypackages(@Param("receiverId") int receiverId);
     int showDueyNotificationUpdateDueypackages(@Param("receiverId") int receiverId);
-    int removePackageFromDBDeleteDueypackages(@Param("packageId") int packageId);
     List<StoreRow> loadPackagesSelectDueypackages(@Param("receiverId") int receiverId);
     int createPackageInsertDueypackages(@Param("receiverId") int receiverId, @Param("senderName") String senderName, @Param("mesos") long mesos, @Param("timeStamp") Timestamp timeStamp, @Param("message") String message, @Param("type") int type, @Param("generated") GeneratedId generated);
-    List<StoreRow> dueyClaimPackageSelectDueypackages(@Param("packageId") int packageId);
-    List<StoreRow> runDueyExpireScheduleSelectDueypackages(@Param("timeStamp") Timestamp timeStamp);
-    int runDueyExpireScheduleDeleteDueypackages(@Param("timeStamp") Timestamp timeStamp);
+    StoreRow lockPackage(@Param("packageId") int packageId, @Param("receiverId") int receiverId);
+    List<StoreRow> lockContents(@Param("packageId") int packageId);
+    int removeContents(@Param("packageId") int packageId);
+    int removePackage(@Param("packageId") int packageId, @Param("receiverId") int receiverId);
+    List<StoreRow> expired(@Param("cutoff") Timestamp cutoff, @Param("after") int after);
 }

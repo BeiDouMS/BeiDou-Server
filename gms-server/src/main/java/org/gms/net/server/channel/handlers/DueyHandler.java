@@ -32,7 +32,7 @@ public final class DueyHandler extends AbstractPacketHandler {
 
     @Override
     public final void handlePacket(InPacket p, Client c) {
-        if (!GameConfig.getServerBoolean("use_duey")) {
+        if (!GameConfig.getServerBoolean("use_duey") || p.available() < 1) {
             c.sendPacket(PacketCreator.enableActions());
             return;
         }
@@ -50,16 +50,18 @@ public final class DueyHandler extends AbstractPacketHandler {
             String message = quick ? p.readString() : null;
 
             DueyProcessor.dueySendItem(c, inventId, itemPos, amount, mesos, message, recipient, quick);
-        } else if (operation == DueyProcessor.Actions.TOSERVER_REMOVE_PACKAGE.getCode()) {
-            int packageid = p.readInt();
-
-            DueyProcessor.dueyRemovePackage(c, packageid, true);
-        } else if (operation == DueyProcessor.Actions.TOSERVER_CLAIM_PACKAGE.getCode()) {
-            int packageid = p.readInt();
-
-            DueyProcessor.dueyClaimPackage(c, packageid);
-        } else if (operation == DueyProcessor.Actions.TOSERVER_CLAIM_PACKAGE.getCode()) {
-            DueyProcessor.dueySendTalk(c, false);
+        } else if (operation == DueyProcessor.Actions.TOSERVER_REMOVE_PACKAGE.getCode()
+                || operation == DueyProcessor.Actions.TOSERVER_CLAIM_PACKAGE.getCode()) {
+            if (p.available() < Integer.BYTES) {
+                c.sendPacket(PacketCreator.sendDueyMSG(DueyProcessor.Actions.TOCLIENT_RECV_UNKNOWN_ERROR.getCode()));
+                return;
+            }
+            int packageId = p.readInt();
+            if (operation == DueyProcessor.Actions.TOSERVER_REMOVE_PACKAGE.getCode()) {
+                DueyProcessor.dueyRemovePackage(c, packageId, true);
+            } else {
+                DueyProcessor.dueyClaimPackage(c, packageId);
+            }
         }
     }
 }

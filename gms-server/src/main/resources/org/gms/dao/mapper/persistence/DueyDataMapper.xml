@@ -10,22 +10,39 @@
     <update id="showDueyNotificationUpdateDueypackages">
         UPDATE dueypackages SET Checked = 0 where ReceiverId = #{receiverId}
     </update>
-    <delete id="removePackageFromDBDeleteDueypackages">
-        DELETE FROM dueypackages WHERE PackageId = #{packageId}
-    </delete>
     <select id="loadPackagesSelectDueypackages" resultType="org.gms.dao.model.StoreRow">
         SELECT * FROM dueypackages dp WHERE ReceiverId = #{receiverId}
     </select>
     <insert id="createPackageInsertDueypackages" useGeneratedKeys="true" keyProperty="generated.value">
         INSERT INTO `dueypackages` (ReceiverId, SenderName, Mesos, TimeStamp, Message, Type, Checked) VALUES (#{receiverId}, #{senderName}, #{mesos}, #{timeStamp}, #{message}, #{type}, 1)
     </insert>
-    <select id="dueyClaimPackageSelectDueypackages" resultType="org.gms.dao.model.StoreRow">
-        SELECT * FROM dueypackages dp WHERE PackageId = #{packageId}
+    <!-- Checked 会在通知时改变，与结算无关。收件人直接进入行锁条件。 -->
+    <select id="lockPackage" resultType="org.gms.dao.model.StoreRow">
+        SELECT PackageId, ReceiverId, SenderName, Mesos, `Timestamp`, Message, CAST(Type AS UNSIGNED) AS Type
+        FROM dueypackages WHERE PackageId = #{packageId} AND ReceiverId = #{receiverId} FOR UPDATE
     </select>
-    <select id="runDueyExpireScheduleSelectDueypackages" resultType="org.gms.dao.model.StoreRow">
-        SELECT `PackageId` FROM dueypackages WHERE `TimeStamp` &lt; #{timeStamp}
+    <!-- 只允许一个堆叠。完整装备列参与比较，物理编号、实例及持有凭据均不可被替换。 -->
+    <select id="lockContents" resultType="org.gms.dao.model.StoreRow">
+        SELECT i.inventoryitemid AS physicalId, i.itemid, i.inventorytype, i.quantity, i.position, i.owner,
+               i.petid, i.flag, i.expiration, i.giftFrom, e.*, s.instance_id, s.claim_key, s.store_type,
+               s.store_owner, s.template_id
+        FROM inventoryitems i
+        LEFT JOIN inventoryequipment e ON e.inventoryitemid = i.inventoryitemid
+        LEFT JOIN bd_equipment_instance s ON s.inventory_item_id = i.inventoryitemid
+        WHERE i.type = 9 AND i.characterid = #{packageId}
+        LIMIT 2 FOR UPDATE
     </select>
-    <delete id="runDueyExpireScheduleDeleteDueypackages">
-        DELETE FROM dueypackages WHERE `TimeStamp` &lt; #{timeStamp}
+    <delete id="removeContents">
+        DELETE i, e FROM inventoryitems i
+        LEFT JOIN inventoryequipment e ON e.inventoryitemid = i.inventoryitemid
+        WHERE i.type = 9 AND i.characterid = #{packageId}
     </delete>
+    <delete id="removePackage">
+        DELETE FROM dueypackages WHERE PackageId = #{packageId} AND ReceiverId = #{receiverId}
+    </delete>
+    <select id="expired" resultType="org.gms.dao.model.StoreRow">
+        SELECT PackageId, ReceiverId FROM dueypackages
+        WHERE `Timestamp` &lt; #{cutoff} AND PackageId &gt; #{after}
+        ORDER BY PackageId LIMIT 128
+    </select>
 </mapper>

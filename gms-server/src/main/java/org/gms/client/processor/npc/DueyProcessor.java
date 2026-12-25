@@ -23,35 +23,31 @@
 */
 package org.gms.client.processor.npc;
 
-import org.gms.dao.model.GeneratedId;
 import org.gms.dao.model.StoreRow;
 import org.gms.service.persistence.DueyDataService;
+import org.gms.service.DueySettlement;
+import org.gms.util.I18nUtil;
 
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.autoban.AutobanFactory;
-import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ItemFactory;
-import org.gms.client.inventory.manipulator.InventoryManipulator;
-import org.gms.client.inventory.manipulator.KarmaManipulator;
 import org.gms.config.GameConfig;
 import org.gms.constants.id.ItemId;
-import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.server.channel.Channel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.server.DueyPackage;
-import org.gms.server.ItemInformationProvider;
 import org.gms.server.Trade;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 
-import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Timestamp;
-import java.util.*;
+import java.util.LinkedList;
+import java.util.List;
 
 /**
  * @author RonanLana - synchronization of Duey modules
@@ -96,15 +92,13 @@ public class DueyProcessor {
     private static Pair<Integer, Integer> getAccountCharacterIdFromCNAME(String name) {
         Pair<Integer, Integer> ids = new Pair<>(-1, -1);
         try (var store = DueyDataService.open()) {
-            {
-                StoreRow rs = StoreRow.first(store.getAccountCharacterIdFromCNAMESelectCharacters(name));
-                if (rs != null) {
-                    ids.left = rs.getInt("accountid");
-                    ids.right = rs.getInt("id");
-                }
+            StoreRow rs = StoreRow.first(store.getAccountCharacterIdFromCNAMESelectCharacters(name));
+            if (rs != null) {
+                ids.left = rs.getInt("accountid");
+                ids.right = rs.getInt("id");
             }
         } catch (SQLException e) {
-            e.printStackTrace();
+            failed(0, e);
         }
 
         return ids;
@@ -112,40 +106,22 @@ public class DueyProcessor {
 
     private static void showDueyNotification(Client c, Character player) {
         try (var store = DueyDataService.open()) {
-            {
-                StoreRow rs = StoreRow.first(store.showDueyNotificationSelectDueypackages(player.getId()));
-                if (rs != null) {
-                    {
-                        store.showDueyNotificationUpdateDueypackages(player.getId());
-
-                        c.sendPacket(PacketCreator.sendDueyParcelReceived(rs.getString("SenderName"), rs.getInt("Type") == 1));
-                    }
-                }
+            StoreRow rs = StoreRow.first(store.showDueyNotificationSelectDueypackages(player.getId()));
+            if (rs != null) {
+                store.showDueyNotificationUpdateDueypackages(player.getId());
+                c.sendPacket(PacketCreator.sendDueyParcelReceived(rs.getString("SenderName"), rs.getInt("Type") == 1));
             }
         } catch (SQLException e) {
-            e.printStackTrace();
+            failed(0, e);
         }
     }
 
-    private static void deletePackageFromInventoryDB(Connection con, int packageId) throws SQLException {
-        ItemFactory.DUEY.saveItems(new LinkedList<>(), packageId, con);
-    }
-
-    private static void removePackageFromDB(int packageId) {
-        try (var store = DueyDataService.open()) {
-            store.removePackageFromDBDeleteDueypackages(packageId);
-
-            deletePackageFromInventoryDB(store.connection(), packageId);
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
-    }
-
-    private static DueyPackage getPackageFromDB(StoreRow rs) {
+    private static DueyPackage getPackageFromDB(DueyDataService store, StoreRow rs) {
         try {
             int packageId = rs.getInt("PackageId");
 
-            List<Pair<Item, InventoryType>> dueyItems = ItemFactory.DUEY.loadItems(packageId, false);
+            List<Pair<Item, InventoryType>> dueyItems = ItemFactory.DUEY.loadItems(store.connection(), packageId, false);
+            if (dueyItems.size() > 1) throw new SQLException();
             DueyPackage dueypack;
 
             if (!dueyItems.isEmpty()) {     // in a duey package there's only one item
@@ -155,14 +131,14 @@ public class DueyProcessor {
             }
 
             dueypack.setSender(rs.getString("SenderName"));
-            dueypack.setMesos(rs.getInt("Mesos"));
+            dueypack.setMesos(rs.getLong("Mesos"));
             dueypack.setSentTime(rs.getTimestamp("TimeStamp"), rs.getBoolean("Type"));
             dueypack.setMessage(rs.getString("Message"));
             dueypack.setReceiverId(rs.getInt("ReceiverId"));
 
             return dueypack;
         } catch (SQLException sqle) {
-            sqle.printStackTrace();
+            failed(0, sqle);
             return null;
         }
     }
@@ -170,104 +146,29 @@ public class DueyProcessor {
     private static List<DueyPackage> loadPackages(Character chr) {
         List<DueyPackage> packages = new LinkedList<>();
         try (var store = DueyDataService.open()) {
-            {
-                for (StoreRow rs : store.loadPackagesSelectDueypackages(chr.getId())) {
-                    DueyPackage dueypack = getPackageFromDB(rs);
-                    if (dueypack == null) {
-                        continue;
-                    }
-
-                    packages.add(dueypack);
-                }
+            for (StoreRow rs : store.loadPackagesSelectDueypackages(chr.getId())) {
+                DueyPackage dueypack = getPackageFromDB(store, rs);
+                if (dueypack != null) packages.add(dueypack);
             }
 
         } catch (SQLException e) {
-            e.printStackTrace();
+            failed(0, e);
         }
 
         return packages;
     }
 
-    private static int createPackage(long mesos, String message, String sender, int toCid, boolean quick) {
-        try (var store = DueyDataService.open()) {
-            var generatedPs = new GeneratedId();
-
-            int updateRows = store.createPackageInsertDueypackages(toCid, sender, mesos, new Timestamp(System.currentTimeMillis()), message, quick ? 1 : 0, generatedPs);
-            if (updateRows < 1) {
-                log.error("Error trying to create package [mesos: {}, sender: {}, quick: {}, receiver chrId: {}]", mesos, sender, quick, toCid);
-                return -1;
-            }
-
-            final int packageId;
-            {
-                if (generatedPs.getValue() != null) {
-                    packageId = Math.toIntExact(generatedPs.required());
-                } else {
-                    log.error("Failed inserting package [mesos: {}, sender: {}, quick: {}, receiver chrId: {}]", mesos, sender, quick, toCid);
-                    return -1;
-                }
-            }
-
-            return packageId;
-        } catch (SQLException sqle) {
-            sqle.printStackTrace();
-        }
-
-        return -1;
+    private static void failed(int packageId, Exception error) {
+        log.error(I18nUtil.getLogMessage("Duey.failed", packageId), error);
     }
 
-    private static boolean insertPackageItem(int packageId, Item item) {
-        ItemFactory.DUEY.receive(item, packageId);
-        Pair<Item, InventoryType> dueyItem = new Pair<>(item, InventoryType.getByType(item.getItemType()));
-        try (var store = DueyDataService.open()) {
-            ItemFactory.DUEY.saveItems(Collections.singletonList(dueyItem), packageId, store.connection());
+    private static boolean disconnected(Client client) {
+        Character chr = client.getPlayer();
+        if (chr != null && chr.requiresMerchantReload()) {
+            if (client.isSessionActive()) client.closeSession();
             return true;
-        } catch (SQLException sqle) {
-            sqle.printStackTrace();
         }
-
-        return false;
-    }
-
-    private static int addPackageItemFromInventory(int packageId, Client c, byte invTypeId, short itemPos, short amount) {
-        if (invTypeId > 0) {
-            ItemInformationProvider ii = ItemInformationProvider.getInstance();
-
-            InventoryType invType = InventoryType.getByType(invTypeId);
-            Inventory inv = c.getPlayer().getInventory(invType);
-
-            Item item;
-            inv.lockInventory();
-            try {
-                item = inv.getItem(itemPos);
-                if (item != null && amount > 0 && item.getQuantity() >= amount) {
-                    if (item.isUntradeable() || ii.isUnmerchable(item.getItemId())) {
-                        return -1;
-                    }
-
-                    if (ItemConstants.isRechargeable(item.getItemId())) {
-                        InventoryManipulator.removeFromSlot(c, invType, itemPos, item.getQuantity(), true);
-                    } else {
-                        InventoryManipulator.removeFromSlot(c, invType, itemPos, amount, true, false);
-                    }
-
-                    item = item.copyForTransfer();
-                } else {
-                    return -2;
-                }
-            } finally {
-                inv.unlockInventory();
-            }
-
-            KarmaManipulator.toggleKarmaFlagToUntradeable(item);
-            item.setQuantity(amount);
-
-            if (!insertPackageItem(packageId, item)) {
-                return 1;
-            }
-        }
-
-        return 0;
+        return chr == null;
     }
 
     public static void dueySendItem(Client c, byte invTypeId, short itemPos, short amount, long sendMesos, String sendMessage, String recipient, boolean quick) {
@@ -330,25 +231,18 @@ public class DueyProcessor {
                     return;
                 }
 
-                if (quick) {
-                    InventoryManipulator.removeById(c, InventoryType.CASH, ItemId.QUICK_DELIVERY_TICKET, (short) 1, false, false);
-                }
-
-                int packageId = createPackage(sendMesos, sendMessage, c.getPlayer().getName(), recipientCid, quick);
-                if (packageId == -1) {
-                    c.sendPacket(PacketCreator.sendDueyMSG(DueyProcessor.Actions.TOCLIENT_SEND_ENABLE_ACTIONS.getCode()));
+                try {
+                    if (!DueySettlement.send(c.getPlayer(), invTypeId, itemPos, amount, sendMesos,
+                            finalcost, sendMessage, recipientCid, quick)) {
+                        if (!disconnected(c)) c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_SEND_INCORRECT_REQUEST.getCode()));
+                        return;
+                    }
+                } catch (RuntimeException error) {
+                    failed(0, error);
+                    if (!disconnected(c)) c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_SEND_INCORRECT_REQUEST.getCode()));
                     return;
                 }
-                c.getPlayer().gainMeso(-finalcost, false);
-
-                int res = addPackageItemFromInventory(packageId, c, invTypeId, itemPos, amount);
-                if (res == 0) {
-                    c.sendPacket(PacketCreator.sendDueyMSG(DueyProcessor.Actions.TOCLIENT_SEND_SUCCESSFULLY_SENT.getCode()));
-                } else if (res > 0) {
-                    c.sendPacket(PacketCreator.sendDueyMSG(DueyProcessor.Actions.TOCLIENT_SEND_ENABLE_ACTIONS.getCode()));
-                } else {
-                    c.sendPacket(PacketCreator.sendDueyMSG(DueyProcessor.Actions.TOCLIENT_SEND_INCORRECT_REQUEST.getCode()));
-                }
+                c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_SEND_SUCCESSFULLY_SENT.getCode()));
 
                 Client rClient = null;
                 int channel = c.getWorldServer().find(recipient);
@@ -371,75 +265,47 @@ public class DueyProcessor {
         }
     }
 
-    public static void dueyRemovePackage(Client c, int packageid, boolean playerRemove) {
-        if (c.tryacquireClient()) {
-            try {
-                removePackageFromDB(packageid);
-                c.sendPacket(PacketCreator.removeItemFromDuey(playerRemove, packageid));
-            } finally {
-                c.releaseClient();
-            }
-        }
+    public static void dueyRemovePackage(Client c, int packageId, boolean playerRemove) {
+        if (playerRemove) receive(c, packageId, true);
     }
 
-    // 方法锁，修复复制外挂多人取同一个快递，也使得无法多人同时取快递。更优雅的做法是设置一个packageId锁，考虑快递业务用的不多，暂不如此处理
-    public static synchronized void dueyClaimPackage(Client c, int packageId) {
+    public static void dueyClaimPackage(Client c, int packageId) {
+        receive(c, packageId, false);
+    }
+
+    private static void receive(Client c, int packageId, boolean discard) {
+        if (!c.tryacquireClient()) {
+            c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_RECV_UNKNOWN_ERROR.getCode()));
+            return;
+        }
         try {
-            DueyPackage dp = null;
-            try (var store = DueyDataService.open()) {
-                {
-                    StoreRow rs = StoreRow.first(store.dueyClaimPackageSelectDueypackages(packageId));
-                    if (rs != null) {
-                        dp = getPackageFromDB(rs);
-                    }
-                }
-            }
-
-            if (dp == null) {
-                c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_RECV_UNKNOWN_ERROR.getCode()));
-                log.warn("Chr {} tried to receive package from duey with id {}", c.getPlayer().getName(), packageId);
-                return;
-            }
-
-            // 判断是否本人快递，不是本人那就是改包了
-            if (!Objects.equals(dp.getReceiverId(), c.getPlayer().getId())) {
-                AutobanFactory.PACKET_EDIT.alert(c.getPlayer(), c.getPlayer().getName() + " tried to packet edit with duey.");
-                c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_RECV_UNKNOWN_ERROR.getCode()));
-                log.warn("Chr {} tried to receive package from duey with receiverId {}", c.getPlayer().getName(), dp.getReceiverId());
-                return;
-            }
-
-            if (dp.isDeliveringTime()) {
-                c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_RECV_UNKNOWN_ERROR.getCode()));
-                return;
-            }
-
-            Item dpItem = dp.getItem();
-            if (dpItem != null) {
-                if (!c.getPlayer().canHoldMeso(dp.getMesos())) {
-                    c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_RECV_UNKNOWN_ERROR.getCode()));
-                    return;
-                }
-
-                if (!InventoryManipulator.checkSpace(c, dpItem.getItemId(), dpItem.getQuantity(), dpItem.getOwner())) {
-                    int itemid = dpItem.getItemId();
-                    if (ItemInformationProvider.getInstance().isPickupRestricted(itemid) && c.getPlayer().getInventory(ItemConstants.getInventoryType(itemid)).findById(itemid) != null) {
-                        c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_RECV_RECEIVER_WITH_UNIQUE.getCode()));
-                    } else {
-                        c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_RECV_NO_FREE_SLOTS.getCode()));
-                    }
-
-                    return;
+            Character chr = c.getPlayer();
+            if (chr == null || disconnected(c)) return;
+            DueySettlement.Result result;
+            try {
+                if (discard) {
+                    result = chr.isLoggedIn() && DueySettlement.discard(packageId, chr.getId(), null)
+                            ? DueySettlement.Result.OK : DueySettlement.Result.UNKNOWN;
                 } else {
-                    InventoryManipulator.addFromDrop(c, dpItem, false);
+                    result = DueySettlement.claim(c, packageId);
                 }
+            } catch (SQLException | RuntimeException error) {
+                failed(packageId, error);
+                result = DueySettlement.Result.UNKNOWN;
             }
-
-            c.getPlayer().gainMeso(dp.getMesos(), false);
-
-            dueyRemovePackage(c, packageId, false);
-        } catch (SQLException e) {
-            e.printStackTrace();
+            if (disconnected(c)) return;
+            if (result == DueySettlement.Result.OK) {
+                c.sendPacket(PacketCreator.removeItemFromDuey(discard, packageId));
+                return;
+            }
+            Actions error = switch (result) {
+                case FULL -> Actions.TOCLIENT_RECV_NO_FREE_SLOTS;
+                case UNIQUE -> Actions.TOCLIENT_RECV_RECEIVER_WITH_UNIQUE;
+                default -> Actions.TOCLIENT_RECV_UNKNOWN_ERROR;
+            };
+            c.sendPacket(PacketCreator.sendDueyMSG(error.getCode()));
+        } finally {
+            c.releaseClient();
         }
     }
 
@@ -465,34 +331,34 @@ public class DueyProcessor {
     }
 
     public static void dueyCreatePackage(Item item, long mesos, String sender, int recipientCid) {
-        int packageId = createPackage(mesos, null, sender, recipientCid, false);
-        if (packageId != -1) {
-            insertPackageItem(packageId, item);
+        try {
+            DueySettlement.issue(item, mesos, sender, recipientCid);
+        } catch (SQLException | RuntimeException failure) {
+            failed(0, failure);
         }
     }
 
     public static void runDueyExpireSchedule() {
-        Calendar c = Calendar.getInstance();
-        c.add(Calendar.DATE, -30);
-        final Timestamp ts = new Timestamp(c.getTime().getTime());
-
-        try (var store = DueyDataService.open()) {
-            List<Integer> toRemove = new LinkedList<>();
-            {
-                {
-                    for (StoreRow rs : store.runDueyExpireScheduleSelectDueypackages(ts)) {
-                        toRemove.add(rs.getInt("PackageId"));
+        Timestamp cutoff = DueySettlement.cutoff();
+        int after = 0;
+        try {
+            while (true) {
+                List<StoreRow> page;
+                try (var store = DueyDataService.open()) {
+                    page = store.expired(cutoff, after);
+                }
+                if (page.isEmpty()) return;
+                for (StoreRow row : page) {
+                    after = Math.toIntExact(row.getLong("PackageId"));
+                    try {
+                        DueySettlement.discard(after, row.getInt("ReceiverId"), cutoff);
+                    } catch (SQLException | RuntimeException failure) {
+                        failed(after, failure);
                     }
                 }
             }
-
-            for (Integer pid : toRemove) {
-                removePackageFromDB(pid);
-            }
-
-            store.runDueyExpireScheduleDeleteDueypackages(ts);
-        } catch (SQLException e) {
-            e.printStackTrace();
+        } catch (SQLException | RuntimeException failure) {
+            failed(after, failure);
         }
     }
 }

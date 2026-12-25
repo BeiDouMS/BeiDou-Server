@@ -8487,6 +8487,16 @@ public class Character extends AbstractCharacterObject {
 
     // 领取寄存与原角色存档共用事务。背包和钱包锁都不跨 JDBC 调用。
     public synchronized boolean saveCharToDB(boolean notAutosave, FredrickProcessor.Claim claim) {
+        return saveWithSettlement(notAutosave, claim, null);
+    }
+
+    /** 背包、钱包与业务记录共用存档事务，确认提交后才能修改在线投影。 */
+    public synchronized boolean saveInventory(InventorySettlement settlement) {
+        return settlement != null && saveWithSettlement(true, null, settlement);
+    }
+
+    private boolean saveWithSettlement(boolean notAutosave, FredrickProcessor.Claim claim,
+                                       InventorySettlement settlement) {
         if (!loggedIn) {
             // 如果已经退出登录，取消自动保存当前角色任务
             CharacterSaveService service = getCharacterSaveService();
@@ -8497,6 +8507,7 @@ public class Character extends AbstractCharacterObject {
         // 无法判定上次入账结果时，不能让旧内存覆盖已提交的钱包。
         if (!reconcileWallet()) return false;
         if (claim != null && !claim.matches(this)) return false;
+        if (settlement != null && !settlement.matches(this)) return false;
         log.info(I18nUtil.getLogMessage(notAutosave ? "Character.saveCharToDB.info1" : "Character.saveCharToDB.info2"), name);
 
         Server.getInstance().updateCharacterEntry(this);
@@ -8558,7 +8569,7 @@ public class Character extends AbstractCharacterObject {
                         row.setMap(getHp() < 1 ? map.getReturnMapId() : map.getId());
                     }
                 }
-                row.setMeso(meso.get());
+                row.setMeso(settlement == null ? meso.get() : settlement.nextBalance());
                 row.setHpMpUsed(hpMpApUsed);
                 if (map == null || map.getId() == MapId.CRIMSONWOOD_VALLEY_1 || map.getId() == MapId.CRIMSONWOOD_VALLEY_2) {  // reset to first spawnpoint on those maps
                     row.setSpawnPoint(0);
@@ -8674,6 +8685,10 @@ public class Character extends AbstractCharacterObject {
 
                 // Items
                 if (claim != null && !claim.transfer().project(itemsWithType)) throw new SQLException();
+                if (settlement != null) {
+                    settlement.beforeSave(con);
+                    if (!settlement.project(itemsWithType)) throw new SQLException();
+                }
                 ItemFactory.INVENTORY.saveItems(itemsWithType, id, con,
                         getInventory(InventoryType.EQUIP).storeVersion(), transaction.versions());
 
@@ -8752,8 +8767,22 @@ public class Character extends AbstractCharacterObject {
                     // commit 抛错时结果可能未知。未成功同步内存前拒绝后续交易和旧状态回写。
                     merchantReloadRequired = true;
                 }
+                if (settlement != null) {
+                    settlement.write(con, this);
+                    merchantReloadRequired = true;
+                }
                 transaction.commit();
                 if (savingStorage) savedStorageVersion = savingVersion;
+                if (settlement != null) {
+                    if (!petLock.tryLock()) return false;
+                    try {
+                        if (!settlement.complete(this)) return false;
+                        meso.set(settlement.nextBalance());
+                        merchantReloadRequired = false;
+                    } finally {
+                        petLock.unlock();
+                    }
+                }
                 if (claim != null) {
                     if (!completeClaim(claim)) return false;
                     merchantReloadRequired = false;
