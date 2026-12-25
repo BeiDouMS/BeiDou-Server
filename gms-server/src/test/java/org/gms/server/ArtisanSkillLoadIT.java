@@ -32,11 +32,15 @@ class ArtisanSkillLoadIT {
             assertNotNull(skill, Integer.toString(id));
             assertTrue(skill.getMaxLevel() > 0,"no usable level " + id);
         }
-        for (int id : new int[]{80001267, 80001268, 80001269, 80001273, 80001274, 80001281, 80001282, 80001321, 80001339, 80001340, 80001684, 80001694, 80001797, 80001799, 80001800, 80001801, 80001802, 80001804, 80001805, 80011173, 80011338}) {
+        for (int id : new int[]{80001267, 80001268, 80001269, 80001273, 80001274, 80001281, 80001282, 80001321, 80001339, 80001340, 80001684, 80001694, 80001797, 80001799, 80001800, 80001801, 80001802, 80001804, 80001805, 80001696, 80001697, 80011338}) {
             var active = SkillFactory.getSkill(id);
             assertNotNull(active, Integer.toString(id));
             assertTrue(active.getMaxLevel() >= 1, "no soul " + id);
         }
+        for (int id : new int[]{80001756,80001757,80001762,80001878,80002888,80002889,80002890,80003910,80003912})
+            assertNotNull(SkillFactory.getSkill(id), "rune template "+id);
+        assertEquals(120000,SkillFactory.getSkill(80001696).getEffect(1).getDuration());
+        assertEquals(120000,SkillFactory.getSkill(80001697).getEffect(1).getDuration());
         assertEquals(180000, SkillFactory.getSkill(80002280).getEffect(1).getDuration());
         assertEquals(10000, SkillFactory.getSkill(80001805).getEffect(1).getDuration());
         assertTrue(SkillFactory.getSkill(400011142).isNotCooltimeReset());

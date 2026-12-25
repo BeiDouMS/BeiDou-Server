@@ -367,5 +367,527 @@
             <int name="notRemoved" value="1" />
             <int name="notIncBuffDuration" value="1" />
         </imgdir>
+        <imgdir name="80001696">
+            <imgdir name="info">
+                <int name="type" value="1" />
+                <int name="pvp" value="0" />
+                <int name="cannotCancelByRButton" value="1" />
+            </imgdir>
+            <imgdir name="action">
+                <string name="0" value="soulSkillMugongJP" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="2" />
+                <string name="time" value="120" />
+                <string name="cooltime" value="180" />
+                <string name="soulmpCon" value="250" />
+                <string name="damage" value="1200+300*x" />
+                <string name="mobCount" value="7+x" />
+            </imgdir>
+            <imgdir name="summon">
+                <imgdir name="summoned" />
+                <imgdir name="move" />
+                <imgdir name="stand" />
+                <imgdir name="attack1">
+                    <imgdir name="info">
+                        <imgdir name="range">
+                            <vector name="lt" x="-450" y="-180" />
+                            <vector name="rb" x="350" y="100" />
+                        </imgdir>
+                        <int name="type" value="1" />
+                        <int name="attackAfter" value="780" />
+                        <int name="mobCount" value="8" />
+                        <int name="delay" value="60" />
+                    </imgdir>
+                </imgdir>
+                <imgdir name="die" />
+                <imgdir name="fly">
+                    <uol name="0" value="../move/0" />
+                    <uol name="1" value="../move/1" />
+                    <uol name="2" value="../move/2" />
+                    <uol name="3" value="../move/3" />
+                    <uol name="4" value="../move/4" />
+                    <uol name="5" value="../move/5" />
+                    <uol name="6" value="../move/6" />
+                    <uol name="7" value="../move/7" />
+                    <uol name="8" value="../move/8" />
+                    <uol name="9" value="../move/9" />
+                    <uol name="10" value="../move/10" />
+                    <uol name="11" value="../move/11" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="randomHitOrigin" value="25" />
+                    <int name="randomHitAngle" value="1" />
+                    <int name="useZ" value="1" />
+                    <int name="z" value="1" />
+                </imgdir>
+            </imgdir>
+            <int name="invisible" value="1" />
+            <int name="disableNextLevelInfo" value="1" />
+            <int name="disable" value="1" />
+            <int name="isUsableKaiserDragon" value="1" />
+            <int name="showSummonedBuffIcon" value="1" />
+            <int name="canJobRidingUse" value="1" />
+            <int name="resetByUnionCharTag" value="1" />
+        </imgdir>
+        <imgdir name="80001697">
+            <imgdir name="info">
+                <int name="type" value="1" />
+                <int name="pvp" value="0" />
+                <int name="cannotCancelByRButton" value="1" />
+            </imgdir>
+            <imgdir name="action">
+                <string name="0" value="soulSkillMugongJP" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="2" />
+                <string name="time" value="120" />
+                <string name="cooltime" value="180" />
+                <string name="soulmpCon" value="250" />
+                <string name="damage" value="1400+400*x" />
+                <string name="mobCount" value="8+2*x" />
+            </imgdir>
+            <imgdir name="summon">
+                <imgdir name="summoned" />
+                <imgdir name="move" />
+                <imgdir name="stand" />
+                <imgdir name="attack1">
+                    <imgdir name="info">
+                        <imgdir name="range">
+                            <vector name="lt" x="-450" y="-180" />
+                            <vector name="rb" x="350" y="100" />
+                        </imgdir>
+                        <int name="type" value="1" />
+                        <int name="attackAfter" value="780" />
+                        <int name="mobCount" value="10" />
+                    </imgdir>
+                </imgdir>
+                <imgdir name="die" />
+                <imgdir name="fly">
+                    <uol name="0" value="../move/0" />
+                    <uol name="1" value="../move/1" />
+                    <uol name="2" value="../move/2" />
+                    <uol name="3" value="../move/3" />
+                    <uol name="4" value="../move/4" />
+                    <uol name="5" value="../move/5" />
+                    <uol name="6" value="../move/6" />
+                    <uol name="7" value="../move/7" />
+                    <uol name="8" value="../move/8" />
+                    <uol name="9" value="../move/9" />
+                    <uol name="10" value="../move/10" />
+                    <uol name="11" value="../move/11" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="randomHitOrigin" value="25" />
+                    <int name="randomHitAngle" value="1" />
+                    <int name="useZ" value="1" />
+                    <int name="z" value="1" />
+                </imgdir>
+            </imgdir>
+            <int name="invisible" value="1" />
+            <int name="disableNextLevelInfo" value="1" />
+            <int name="disable" value="1" />
+            <int name="isUsableKaiserDragon" value="1" />
+            <int name="showSummonedBuffIcon" value="1" />
+            <int name="canJobRidingUse" value="1" />
+            <int name="resetByUnionCharTag" value="1" />
+        </imgdir>
+        <imgdir name="80001756">
+            <imgdir name="info">
+                <int name="runeSkill" value="1" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="1" />
+                <string name="time" value="45" />
+                <string name="x" value="3" />
+            </imgdir>
+            <int name="invisible" value="1" />
+            <int name="disable" value="1" />
+            <int name="notRemoved" value="1" />
+            <int name="notIncBuffDuration" value="1" />
+            <int name="isUsableExpressionRiver" value="1" />
+        </imgdir>
+        <imgdir name="80001757">
+            <imgdir name="info">
+                <int name="runeSkill" value="1" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="1" />
+                <string name="time" value="45" />
+                <string name="x" value="500" />
+                <string name="indieSpeed" value="200" />
+                <string name="indieJump" value="200" />
+            </imgdir>
+            <int name="invisible" value="1" />
+            <int name="disable" value="1" />
+            <int name="notRemoved" value="1" />
+            <int name="notIncBuffDuration" value="1" />
+            <int name="isUsableExpressionRiver" value="1" />
+        </imgdir>
+        <imgdir name="80001762">
+            <imgdir name="effect" />
+            <imgdir name="effect1" />
+            <imgdir name="effect2" />
+            <imgdir name="hit">
+                <imgdir name="0" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="1" />
+                <string name="prop" value="100" />
+                <string name="attackCount" value="1" />
+                <string name="mobCount" value="15" />
+                <vector name="lt" x="-300" y="-704" />
+                <vector name="rb" x="300" y="0" />
+                <string name="x" value="5000" />
+                <string name="z" value="1000" />
+                <string name="v" value="3" />
+                <string name="u" value="200" />
+                <string name="s" value="500" />
+                <string name="y" value="150" />
+                <string name="w" value="50" />
+            </imgdir>
+            <imgdir name="PVPcommon">
+                <int name="maxLevel" value="1" />
+                <string name="damage" value="600+8*x" />
+                <string name="attackCount" value="1" />
+                <string name="mobCount" value="6+d(x/10)" />
+                <string name="time" value="600" />
+                <string name="x" value="2" />
+                <string name="y" value="150" />
+                <string name="w" value="50" />
+                <vector name="lt" x="-300" y="-400" />
+                <vector name="rb" x="300" y="400" />
+                <vector name="lt2" x="-161" y="-704" />
+                <vector name="rb2" x="160" y="0" />
+            </imgdir>
+            <imgdir name="action">
+                <string name="0" value="jump" />
+            </imgdir>
+            <imgdir name="info">
+                <int name="runeSkill" value="1" />
+            </imgdir>
+            <imgdir name="info2">
+                <int name="type" value="1" />
+                <int name="areaAttack" value="1" />
+                <string name="mes" value="lifting" />
+            </imgdir>
+            <int name="invisible" value="1" />
+            <int name="disable" value="1" />
+            <int name="notRemoved" value="1" />
+            <int name="notIncBuffDuration" value="1" />
+            <int name="isUsableExpressionRiver" value="1" />
+            <imgdir name="trembleEffectList">
+                <imgdir name="0">
+                    <int name="delay" value="0" />
+                    <int name="force" value="15" />
+                    <int name="time" value="210" />
+                    <float name="reduction" value="0.85" />
+                    <int name="remote" value="0" />
+                </imgdir>
+                <imgdir name="1">
+                    <int name="delay" value="210" />
+                    <int name="force" value="15" />
+                    <int name="time" value="210" />
+                    <float name="reduction" value="0.85" />
+                    <int name="remote" value="0" />
+                </imgdir>
+                <imgdir name="2">
+                    <int name="delay" value="420" />
+                    <int name="force" value="10" />
+                    <int name="time" value="210" />
+                    <float name="reduction" value="0.85" />
+                    <int name="remote" value="0" />
+                </imgdir>
+            </imgdir>
+        </imgdir>
+        <imgdir name="80001878">
+            <imgdir name="info">
+                <int name="runeSkill" value="1" />
+                <int name="cannotCancelByRButton" value="1" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="1" />
+                <string name="time" value="180" />
+            </imgdir>
+            <int name="invisible" value="1" />
+            <int name="disable" value="1" />
+            <int name="notRemoved" value="1" />
+            <int name="notIncBuffDuration" value="1" />
+        </imgdir>
+        <imgdir name="80002888">
+            <imgdir name="common">
+                <int name="maxLevel" value="1" />
+                <string name="time" value="30" />
+                <string name="x" value="50" />
+                <string name="y" value="1000" />
+                <string name="z" value="30" />
+                <string name="damage" value="100" />
+                <string name="subTime" value="2000" />
+            </imgdir>
+            <imgdir name="info">
+                <int name="runeSkill" value="1" />
+            </imgdir>
+            <imgdir name="summon">
+                <imgdir name="summoned" />
+                <imgdir name="attack1">
+                    <imgdir name="info">
+                        <string name="mobCount" value="10" />
+                        <string name="attackCount" value="1" />
+                        <int name="attackAfter" value="180" />
+                        <imgdir name="range">
+                            <vector name="lt" x="-500" y="-500" />
+                            <vector name="rb" x="500" y="500" />
+                        </imgdir>
+                        <int name="rangeAttack" value="1" />
+                    </imgdir>
+                </imgdir>
+                <imgdir name="stand" />
+                <imgdir name="die">
+                    <int name="z" value="2" />
+                </imgdir>
+            </imgdir>
+            <int name="invisible" value="1" />
+            <int name="disable" value="1" />
+            <int name="notRemoved" value="1" />
+            <int name="notIncBuffDuration" value="1" />
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="onlyOnce" value="1" />
+                    <int name="z" value="1" />
+                </imgdir>
+            </imgdir>
+            <int name="isUsableKaiserDragon" value="1" />
+            <int name="isUsableSylphdia" value="1" />
+            <int name="canJobRidingUse" value="1" />
+            <int name="isUsableExpressionRiver" value="1" />
+        </imgdir>
+        <imgdir name="80002889">
+            <imgdir name="common">
+                <string name="time" value="30" />
+                <string name="damage" value="1000" />
+                <string name="subTime" value="4000" />
+                <vector name="lt" x="-750" y="-600" />
+                <vector name="rb" x="750" y="300" />
+                <vector name="lt2" x="-100" y="-100" />
+                <vector name="rb2" x="100" y="100" />
+                <string name="mobCount" value="15" />
+                <string name="attackCount" value="3" />
+                <string name="range" value="1100" />
+                <int name="maxLevel" value="1" />
+                <string name="updatableTime" value="3300" />
+            </imgdir>
+            <imgdir name="info">
+                <int name="runeSkill" value="1" />
+            </imgdir>
+            <imgdir name="summon">
+                <imgdir name="summoned" />
+                <imgdir name="attack1">
+                    <imgdir name="info">
+                        <string name="mobCount" value="10" />
+                        <string name="attackCount" value="5" />
+                        <int name="attackAfter" value="360" />
+                        <imgdir name="range">
+                            <vector name="lt" x="-2000" y="-2000" />
+                            <vector name="rb" x="2000" y="2000" />
+                        </imgdir>
+                        <int name="rangeAttack" value="1" />
+                    </imgdir>
+                </imgdir>
+                <imgdir name="stand">
+                    <int name="z" value="2" />
+                </imgdir>
+                <imgdir name="die">
+                    <int name="z" value="2" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="hit">
+                <int name="randomHit" value="1" />
+                <imgdir name="0">
+                    <int name="z" value="2" />
+                    <int name="randomHitOrigin" value="50" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="repeat" />
+            <int name="invisible" value="1" />
+            <int name="disable" value="1" />
+            <int name="notRemoved" value="1" />
+            <int name="notIncBuffDuration" value="1" />
+            <imgdir name="special">
+                <imgdir name="front" />
+                <imgdir name="middle" />
+                <imgdir name="back" />
+            </imgdir>
+            <int name="isUsableKaiserDragon" value="1" />
+            <int name="isUsableSylphdia" value="1" />
+            <int name="canJobRidingUse" value="1" />
+            <int name="isUsableExpressionRiver" value="1" />
+            <imgdir name="extraSkillInfo">
+                <imgdir name="0">
+                    <int name="skill" value="80002889" />
+                    <int name="delay" value="120" />
+                </imgdir>
+            </imgdir>
+            <int name="processtype" value="-1" />
+            <imgdir name="additional_process">
+                <int name="0" value="1" />
+                <int name="1" value="22" />
+                <int name="2" value="27" />
+                <int name="3" value="67" />
+                <int name="4" value="69" />
+                <int name="5" value="21" />
+                <int name="6" value="30" />
+                <int name="7" value="55" />
+                <int name="8" value="35" />
+            </imgdir>
+            <int name="fixLevel" value="1" />
+            <imgdir name="multiAttackInfo">
+                <imgdir name="0">
+                    <int name="attackTime" value="600" />
+                </imgdir>
+                <imgdir name="1">
+                    <int name="attackTime" value="400" />
+                </imgdir>
+                <imgdir name="2">
+                    <int name="attackTime" value="400" />
+                </imgdir>
+                <imgdir name="3">
+                    <int name="attackTime" value="400" />
+                </imgdir>
+                <imgdir name="4">
+                    <int name="attackTime" value="400" />
+                </imgdir>
+            </imgdir>
+        </imgdir>
+        <imgdir name="80002890">
+            <imgdir name="common">
+                <int name="maxLevel" value="1" />
+                <string name="time" value="45" />
+                <string name="damage" value="1250" />
+                <string name="mobCount" value="8" />
+                <string name="attackCount" value="5" />
+                <string name="x" value="450" />
+                <string name="y" value="400" />
+                <string name="subTime" value="120" />
+                <string name="z" value="400" />
+                <string name="cooltime" value="2" />
+                <string name="w" value="300" />
+                <vector name="lt" x="-300" y="-300" />
+                <vector name="rb" x="300" y="300" />
+            </imgdir>
+            <imgdir name="info">
+                <int name="runeSkill" value="1" />
+            </imgdir>
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="randomHitOrigin" value="50" />
+                    <int name="hitAfter" value="120" />
+                </imgdir>
+                <int name="randomHit" value="1" />
+                <int name="hitAfter" value="120" />
+            </imgdir>
+            <int name="invisible" value="1" />
+            <int name="disable" value="1" />
+            <int name="notRemoved" value="1" />
+            <int name="notIncBuffDuration" value="1" />
+            <imgdir name="effect">
+                <int name="z" value="0" />
+            </imgdir>
+            <imgdir name="extraSkillInfo">
+                <imgdir name="0">
+                    <int name="skill" value="80002890" />
+                    <int name="delay" value="0" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="ball">
+                <imgdir name="0" />
+                <imgdir name="front" />
+                <imgdir name="rear" />
+            </imgdir>
+            <int name="isUsableKaiserDragon" value="1" />
+            <int name="isUsableSylphdia" value="1" />
+            <int name="canJobRidingUse" value="1" />
+            <int name="isUsableExpressionRiver" value="1" />
+        </imgdir>
+        <imgdir name="80003910">
+            <imgdir name="info">
+                <int name="runeSkill" value="1" />
+                <int name="cannotCancelByRButton" value="1" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="1" />
+                <string name="time" value="180" />
+                <string name="indieExp" value="200" />
+            </imgdir>
+            <imgdir name="repeat" />
+            <imgdir name="start" />
+            <imgdir name="end" />
+            <int name="invisible" value="1" />
+            <int name="disable" value="1" />
+            <int name="notRemoved" value="1" />
+            <int name="notIncBuffDuration" value="1" />
+            <int name="notCooltimeReset" value="1" />
+        </imgdir>
+        <imgdir name="80003912">
+            <imgdir name="info">
+                <int name="type" value="1" />
+                <int name="areaAttack" value="1" />
+                <int name="runeSkill" value="1" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="1" />
+                <string name="damage" value="1000" />
+                <vector name="lt" x="-700" y="-950" />
+                <vector name="rb" x="700" y="450" />
+                <string name="subTime" value="1000" />
+                <string name="time" value="30" />
+            </imgdir>
+            <imgdir name="summon">
+                <imgdir name="summoned" />
+                <imgdir name="stand" />
+                <imgdir name="attack1">
+                    <imgdir name="info">
+                        <imgdir name="range">
+                            <vector name="lt" x="-700" y="-950" />
+                            <vector name="rb" x="700" y="450" />
+                        </imgdir>
+                        <string name="mobCount" value="15" />
+                        <string name="attackCount" value="1" />
+                        <int name="attackAfter" value="180" />
+                        <int name="rangeAttack" value="1" />
+                        <int name="magicAttack" value="1" />
+                    </imgdir>
+                </imgdir>
+                <imgdir name="die" />
+                <int name="createDelay" value="2000" />
+                <int name="baseAlpha" value="215" />
+            </imgdir>
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="z" value="1" />
+                    <int name="hitSoundProb" value="15" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="special" />
+            <imgdir name="additional_process">
+                <int name="0" value="7" />
+                <int name="1" value="27" />
+                <int name="2" value="33" />
+            </imgdir>
+            <int name="notCooltimeReset" value="1" />
+            <int name="notIncBuffDuration" value="1" />
+            <int name="invisible" value="1" />
+            <int name="notRemoved" value="1" />
+            <int name="disable" value="1" />
+            <int name="processtype" value="-1" />
+            <int name="showSummonedBuffIcon" value="2" />
+            <int name="isUsableKaiserDragon" value="1" />
+            <int name="canJobRidingUse" value="1" />
+            <int name="isUsableExpressionRiver" value="1" />
+            <int name="canGloryWingUse" value="1" />
+        </imgdir>
     </imgdir>
 </imgdir>
