@@ -1,0 +1,60 @@
+{
+  "name": "ruoyi-maple083",
+  "version": "3.9.3",
+  "description": "若依管理系统",
+  "author": "若依",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build:prod": "vite build",
+    "build:stage": "vite build --mode staging",
+    "preview": "vite preview",
+    "build": "vite build",
+    "type:check": "vue-tsc --noEmit",
+    "test:e2e": "playwright test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://gitee.com/y_project/RuoYi-Vue.git"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "2.3.2",
+    "@vueup/vue-quill": "1.5.5",
+    "@vueuse/core": "14.4.0",
+    "axios": "1.21.1",
+    "clipboard": "2.0.11",
+    "echarts": "6.1.0",
+    "element-plus": "2.14.4",
+    "file-saver": "2.0.5",
+    "fuse.js": "7.5.0",
+    "js-beautify": "1.15.4",
+    "js-cookie": "3.0.8",
+    "nprogress": "0.2.0",
+    "pinia": "3.0.4",
+    "vue": "3.5.46",
+    "vue-cropper": "1.1.1",
+    "vue-router": "4.6.5",
+    "vuedraggable": "4.1.0",
+    "vue-i18n": "^11.2.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "5.2.4",
+    "@vue/tsconfig": "0.9.1",
+    "sass-embedded": "1.100.0",
+    "typescript": "5.9.3",
+    "unplugin-auto-import": "0.19.0",
+    "unplugin-vue-setup-extend-plus": "1.0.1",
+    "vite": "6.4.6",
+    "vite-plugin-compression": "0.5.1",
+    "vite-plugin-svg-icons": "2.0.1",
+    "vue-tsc": "3.3.11",
+    "@playwright/test": "^1.56.1"
+  },
+  "overrides": {
+    "quill": "2.0.2"
+  },
+  "resolutions": {
+    "quill": "2.0.2"
+  }
+}

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" role="img" aria-label="萧">
+  <defs>
+    <linearGradient id="leaf" x2="0.18" y2="1">
+      <stop stop-color="#fff35f"/><stop offset=".24" stop-color="#ffac1a"/>
+      <stop offset=".48" stop-color="#ff5b14"/><stop offset=".8" stop-color="#df3117"/><stop offset="1" stop-color="#a42229"/>
+    </linearGradient>
+    <linearGradient id="letter" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset=".5" stop-color="#fffdf0"/><stop offset="1" stop-color="#ffde70"/>
+    </linearGradient>
+    <path id="maple" d="M64 6 77 28 94 17 92 41 109 33 107 50 122 54 110 71 116 78 94 88 101 105 69 99 67 120 59 120 60 99 28 105 34 88 11 78 18 71 5 54 22 50 19 33 36 41 34 17 51 28Z"/>
+    <path id="xiao" d="M35 42H93 M51 36V48 M77 36V48 M39 54H86V70H39 M34 62H94 M64 49V94 M43 76Q44 87 36 94 M54 78L50 87 M74 78L78 87 M87 76V94"/>
+    <path id="glint" d="M0-10 2-3 9 0 2 2 0 10-2 2-9 0-2-3Z"/>
+  </defs>
+  <g stroke-linejoin="round">
+    <use xlink:href="#maple" stroke="#5d2d22" stroke-width="9" transform="translate(0 2)"/>
+    <use xlink:href="#maple" stroke="#fff5bd" stroke-width="5" fill="url(#leaf)"/>
+    <path d="M64 10 64 33 75 29Z M39 23 52 32 42 34Z M96 46 106 39 103 51 97 54Z M9 56 27 53 20 66Z" fill="#fff786"/>
+    <path d="M64 95 32 101 45 89 18 77 37 75 28 62 58 77 101 55 90 74 111 78 84 88 96 101Z" fill="#bd2217" opacity=".62"/>
+    <g fill="none" stroke-linecap="square">
+      <use xlink:href="#xiao" stroke="#842025" stroke-width="12" transform="translate(0 3)"/>
+      <use xlink:href="#xiao" stroke="#702125" stroke-width="10"/>
+      <use xlink:href="#xiao" stroke="url(#letter)" stroke-width="5.6"/>
+    </g>
+    <g fill="#fff" stroke="#f79913" stroke-width="1">
+      <use xlink:href="#glint" transform="translate(102 25)"/>
+      <use xlink:href="#glint" transform="translate(23 92) scale(.8)"/>
+    </g>
+  </g>
+</svg>

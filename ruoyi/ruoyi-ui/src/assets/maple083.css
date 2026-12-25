@@ -1,0 +1,94 @@
+/* Shared 083 palette. Keep layout and component sizes controlled by RuoYi. */
+html:root {
+  --m83-canvas: #e9f0f7;
+  --m83-frame: #ccddee;
+  --m83-paper: #f8fafc;
+  --m83-panel: #fff;
+  --m83-ink: #1d3044;
+  --m83-muted: #495e72;
+  --m83-line: #c7d5e2;
+  --m83-rim: #557799;
+  --m83-accent: #225577;
+  --m83-hover: #ddeeff;
+  --m83-title: linear-gradient(#fff, #fff 60%, #edf5fc);
+  --m83-rose: #ee6688;
+  --m83-active-bg: #ffeff3;
+  --m83-active-ink: #852744;
+  --navbar-bg: var(--m83-panel);
+  --navbar-text: var(--m83-ink);
+}
+
+html:root.dark {
+  --m83-canvas: #191f26;
+  --m83-frame: #2d4053;
+  --m83-paper: #232e39;
+  --m83-panel: #222b34;
+  --m83-ink: #e3eaf1;
+  --m83-muted: #afbdc9;
+  --m83-line: #455665;
+  --m83-rim: #7796b6;
+  --m83-accent: #a6cbe9;
+  --m83-hover: #2b4254;
+  --m83-title: linear-gradient(#354351, #2d3945);
+  --m83-active-bg: #482f40;
+  --m83-active-ink: #ffbbcc;
+}
+
+html, body, #app { height: 100%; margin: 0; }
+.maple-loading {
+  display: grid;
+  gap: 12px;
+  place-content: center;
+  justify-items: center;
+  height: 100%;
+  font: 14px/1.5 "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  color: var(--m83-ink);
+  background: var(--m83-canvas);
+}
+.maple-loading span { color: var(--m83-muted); }
+
+#app .navbar { background: var(--m83-title); }
+#app .navbar .right-menu-item { color: var(--m83-muted); }
+#app .navbar .right-menu-item.hover-effect:hover { color: var(--m83-accent); background: var(--m83-hover); }
+#app .sidebar-container.theme-light { border-color: var(--m83-line); }
+#app .sidebar-container.theme-light .el-menu-item:not(.is-active):hover,
+#app .sidebar-container.theme-light .el-sub-menu__title:hover {
+  color: var(--m83-accent) !important;
+  background-color: var(--m83-hover) !important;
+}
+
+/* Element Plus and RuoYi set active colours inline, including their dark variants. */
+#app .sidebar-container.theme-light .el-menu-item.is-active,
+#app .sidebar-container.theme-light .el-sub-menu.is-active > .el-sub-menu__title,
+#app .navbar .el-menu--horizontal > .el-menu-item.is-active,
+#app .navbar .el-menu--horizontal > .el-sub-menu.is-active > .el-sub-menu__title {
+  color: var(--m83-active-ink) !important;
+  background-color: var(--m83-active-bg) !important;
+  border-bottom-color: var(--m83-rose) !important;
+}
+#app .sidebar-container.theme-light .el-menu-item.is-active::before {
+  background-color: transparent;
+  box-shadow: inset 3px 0 var(--m83-rose);
+}
+#app .sidebar-container.theme-light .is-active > .el-sub-menu__title :is(.svg-icon, span),
+#app .sidebar-container.theme-light .el-menu-item.is-active :is(.svg-icon, span),
+#app .navbar .el-menu--horizontal > .is-active > .el-sub-menu__title :is(.svg-icon, span),
+#app .navbar .el-menu--horizontal > .el-menu-item.is-active :is(.svg-icon, span) {
+  color: inherit !important;
+}
+#app .tags-view-container.tags-view-container--chrome {
+  --chrome-tab-active-bg: var(--m83-active-bg);
+  --chrome-tab-text-active: var(--m83-active-ink);
+}
+#app .tags-view-container:not(.tags-view-container--chrome) .tags-view-wrapper .tags-view-item.active {
+  border-color: #963450 !important;
+  background-color: var(--m83-rose) !important;
+  color: #2c1020 !important;
+}
+#app .tags-view-container:not(.tags-view-container--chrome) .tags-view-wrapper .tags-view-item.active::before {
+  background-color: #fff;
+}
+#app :is(.maple-auth, .maple-workbench, .navbar, .sidebar-container) :is(a, button):focus-visible {
+  outline: 2px solid var(--m83-rim);
+  outline-offset: -2px;
+}

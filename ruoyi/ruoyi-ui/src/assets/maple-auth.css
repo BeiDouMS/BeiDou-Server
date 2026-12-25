@@ -1,0 +1,128 @@
+.maple-auth {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  justify-items: center;
+  padding: 32px 16px;
+  color: var(--m83-ink);
+  background:
+    linear-gradient(to bottom, transparent 58%, var(--m83-frame)),
+    radial-gradient(ellipse at top, var(--m83-panel), transparent 75%),
+    var(--m83-canvas);
+}
+.maple-auth .auth-panel {
+  width: min(100%, 388px);
+  min-width: 0;
+  background: var(--m83-panel);
+  border: 1px solid var(--m83-rim);
+  border-radius: 7px;
+  box-shadow: 0 0 0 3px var(--m83-frame), 0 12px 32px #1838551c;
+  overflow: hidden;
+}
+.maple-auth .auth-header {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 18px 26px;
+  background: var(--m83-title);
+  border-bottom: 1px solid var(--m83-line);
+}
+.maple-auth h1 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.5;
+  font-weight: 600;
+  color: var(--m83-ink);
+}
+.maple-auth p { color: var(--m83-muted); margin: 2px 0 0; font-size: 13px; }
+.maple-auth .el-form {
+  padding: 22px 26px 24px;
+  --el-color-primary: var(--m83-accent);
+  --el-border-radius-base: 3px;
+  --el-border-color: var(--m83-rim);
+  --el-text-color-regular: var(--m83-ink);
+  --el-text-color-placeholder: var(--m83-muted);
+  --el-fill-color-blank: var(--m83-paper);
+}
+.maple-auth .el-form .el-form-item { margin-bottom: 20px; }
+.maple-auth .el-form .el-form-item__label { margin: 0 0 6px; color: var(--m83-muted); font-weight: 500; }
+.maple-auth .el-form .el-form-item__content { min-width: 0; }
+.maple-auth .el-checkbox { margin: -6px 0 12px; font-weight: 400; --el-checkbox-checked-icon-color: var(--m83-panel); }
+.maple-auth .el-form .el-button--primary {
+  width: 100%;
+  --el-button-bg-color: #225577;
+  --el-button-border-color: #225577;
+  --el-button-hover-bg-color: #174264;
+  --el-button-hover-border-color: #174264;
+  --el-button-active-bg-color: #0d3656;
+  --el-button-active-border-color: #0d3656;
+  --el-button-disabled-bg-color: var(--m83-frame);
+  --el-button-disabled-border-color: var(--m83-line);
+  --el-button-disabled-text-color: var(--m83-muted);
+}
+html.dark .maple-auth .el-form .el-button--primary {
+  --el-button-bg-color: #356789;
+  --el-button-border-color: #7796b6;
+  --el-button-hover-bg-color: #407499;
+  --el-button-hover-border-color: #a6cbe9;
+}
+#app .maple-auth .el-button--primary:not(.is-disabled) {
+  background-color: var(--el-button-bg-color);
+  border-color: var(--el-button-border-color);
+  color: #fff;
+}
+#app .maple-auth .el-button--primary:hover:not(.is-disabled, .is-loading) {
+  background-color: var(--el-button-hover-bg-color);
+  border-color: var(--el-button-hover-border-color);
+}
+#app .maple-auth .el-button--primary:active:not(.is-disabled, .is-loading) {
+  background-color: var(--el-button-active-bg-color);
+  border-color: var(--el-button-active-border-color);
+}
+.maple-auth .auth-challenge {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) 116px;
+  gap: 10px;
+}
+.maple-auth .auth-code {
+  cursor: pointer;
+  border: 1px solid var(--m83-line);
+  border-radius: 3px;
+  height: 40px;
+  background: var(--m83-paper);
+  color: var(--m83-accent);
+  padding: 0;
+  overflow: hidden;
+}
+.maple-auth .auth-code:hover:not(:disabled) { border-color: var(--m83-rim); }
+.maple-auth .auth-code:disabled { cursor: wait; }
+.maple-auth .auth-code img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.maple-auth footer {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  padding: 6px 16px;
+  background: var(--m83-paper);
+  border-top: 1px solid var(--m83-line);
+}
+.maple-auth footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  gap: 6px;
+  color: var(--m83-accent);
+  font-size: 14px;
+}
+.maple-auth footer a:hover { text-decoration: underline; }
+@media (max-width: 400px), (max-height: 620px) {
+  .maple-auth { padding: 14px 10px; }
+  .maple-auth .el-form, .maple-auth .auth-header { padding: 16px; }
+}
+@media (max-width: 330px) {
+  .maple-auth .auth-challenge { grid-template-columns: 1fr; }
+}
