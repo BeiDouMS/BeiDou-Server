@@ -344,6 +344,9 @@ public enum ItemFactory {
                             }
 
                             Item item = new Item(rs.getInt("itemid"), (byte) rs.getInt("position"), (short) rs.getInt("quantity"), petid);
+                            if ((this == STORAGE || this == MERCHANT) && petid > 0 && item.getPetId() != petid) {
+                                throw new SQLException("Incomplete pet record in " + name());
+                            }
                             item.setOwner(rs.getString("owner"));
                             item.setExpiration(rs.getLong("expiration"));
                             item.setGiftFrom(rs.getString("giftFrom"));
