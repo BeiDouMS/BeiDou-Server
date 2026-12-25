@@ -25,6 +25,7 @@ import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.autoban.AutobanFactory;
 import org.gms.client.inventory.Inventory;
+import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
@@ -525,9 +526,14 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                 ItemInformationProvider ii = ItemInformationProvider.getInstance();
                 InventoryType ivType = InventoryType.getByType(p.readByte());
                 short pos = p.readShort();
-                Item item = chr.getInventory(ivType).getItem(pos);
                 short quantity = p.readShort();
                 byte targetSlot = p.readByte();
+                if (ivType.getType() < 1 || ivType.getType() > 5 || pos <= 0
+                        || pos > chr.getInventory(ivType).getSlotLimit()) {
+                    c.sendPacket(PacketCreator.enableActions());
+                    return;
+                }
+                Item item = chr.getInventory(ivType).getItem(pos);
 
                 if (targetSlot < 1 || targetSlot > 9) {
                     log.warn(I18nUtil.getLogMessage("PlayerInteractionHandler.warn1"), chr.getName());
@@ -575,13 +581,19 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                         inv.lockInventory();
                         try {
                             Item checkItem = chr.getInventory(ivType).getItem(pos);
-                            if (checkItem != item || checkItem.getPosition() != item.getPosition()) {
+                            if (checkItem != item || checkItem.getPosition() != pos || checkItem.getInventoryType() != ivType
+                                    || pos > inv.getSlotLimit() || quantity > checkItem.getQuantity()) {
                                 c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("PlayerInteractionHandler.message2")));
                                 c.sendPacket(PacketCreator.enableActions());
                                 return;
                             }
 
-                            Item tradeItem = item.copy();
+                            // 普通 Item.copy 不保留赠送者和 SN，且宠物副本可能无效。
+                            Item tradeItem = InventoryTransfer.copy(item);
+                            if (tradeItem == null) {
+                                c.sendPacket(PacketCreator.enableActions());
+                                return;
+                            }
                             if (ItemConstants.isRechargeable(item.getItemId())) {
                                 quantity = item.getQuantity();
                             }
@@ -590,7 +602,7 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                             tradeItem.setPosition(targetSlot);
 
                             if (trade.addItem(tradeItem)) {
-                                InventoryManipulator.removeFromSlot(c, ivType, item.getPosition(), quantity, true);
+                                InventoryManipulator.removeFromSlot(c, ivType, pos, quantity, true);
 
                                 trade.getChr().sendPacket(PacketCreator.getTradeItemAdd((byte) 0, tradeItem));
                                 if (trade.getPartner() != null) {
