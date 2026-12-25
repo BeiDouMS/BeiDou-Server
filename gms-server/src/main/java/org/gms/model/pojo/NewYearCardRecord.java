@@ -19,7 +19,10 @@
 */
 package org.gms.model.pojo;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.GeneratedId;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.NewYearCardRecordDataService;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -31,12 +34,8 @@ import org.gms.manager.ServerManager;
 import org.gms.net.server.Server;
 import org.gms.server.TimerManager;
 import org.gms.service.NewYearCardService;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.HashSet;
 import java.util.List;
@@ -98,26 +97,13 @@ public class NewYearCardRecord {
     }
 
     public static void saveNewYearCard(NewYearCardRecord newyear) {
-        try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(NewYearCardRecord.class, "saveNewYearCardInsertNewyear"))) {
-                ps.setInt(1, newyear.senderId);
-                ps.setString(2, newyear.senderName);
-                ps.setInt(3, newyear.receiverId);
-                ps.setString(4, newyear.receiverName);
-
-                ps.setString(5, newyear.message);
-
-                ps.setBoolean(6, newyear.senderDiscardCard);
-                ps.setBoolean(7, newyear.receiverDiscardCard);
-                ps.setBoolean(8, newyear.receiverReceivedCard);
-
-                ps.setLong(9, newyear.dateSent);
-                ps.setLong(10, newyear.dateReceived);
-
-                ps.executeUpdate();
-                try (ResultSet rs = ps.getGeneratedKeys()) {
-                    rs.next();
-                    newyear.id = rs.getInt(1);
+        try (var store = NewYearCardRecordDataService.open()) {
+            {
+                var generatedPs = new GeneratedId();
+                store.saveNewYearCardInsertNewyear(newyear.senderId, newyear.senderName, newyear.receiverId, newyear.receiverName, newyear.message, newyear.senderDiscardCard, newyear.receiverDiscardCard, newyear.receiverReceivedCard, newyear.dateSent, newyear.dateReceived, generatedPs);
+                {
+                    generatedPs.required();
+                    newyear.id = Math.toIntExact(generatedPs.required());
                 }
             }
         } catch (SQLException sqle) {
@@ -129,13 +115,8 @@ public class NewYearCardRecord {
         newyear.receiverReceivedCard = true;
         newyear.dateReceived = System.currentTimeMillis();
 
-        try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(NewYearCardRecord.class, "updateNewYearCard"))) {
-                ps.setLong(1, newyear.dateReceived);
-                ps.setInt(2, newyear.id);
-
-                ps.executeUpdate();
-            }
+        try (var store = NewYearCardRecordDataService.open()) {
+            store.updateNewYearCard(newyear.dateReceived, newyear.id);
         } catch (SQLException sqle) {
             sqle.printStackTrace();
         }
@@ -147,11 +128,11 @@ public class NewYearCardRecord {
             return nyc;
         }
 
-        try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(NewYearCardRecord.class, "loadNewYearCardSelectNewyear"))) {
-                ps.setInt(1, cardid);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
+        try (var store = NewYearCardRecordDataService.open()) {
+            {
+                {
+                    StoreRow rs = StoreRow.first(store.loadNewYearCardSelectNewyear(cardid));
+                    if (rs != null) {
                         NewYearCardRecord newyear = new NewYearCardRecord(rs.getInt("senderid"), rs.getString("sendername"), rs.getInt("receiverid"), rs.getString("receivername"), rs.getString("message"));
                         newyear.setExtraNewYearCardRecord(rs.getInt("id"), rs.getBoolean("senderdiscard"), rs.getBoolean("receiverdiscard"), rs.getBoolean("received"), rs.getLong("timesent"), rs.getLong("timereceived"));
 
@@ -238,11 +219,8 @@ public class NewYearCardRecord {
     private static void deleteNewYearCard(int id) {
         Server.getInstance().removeNewYearCard(id);
 
-        try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(NewYearCardRecord.class, "deleteNewYearCard"))) {
-                ps.setInt(1, id);
-                ps.executeUpdate();
-            }
+        try (var store = NewYearCardRecordDataService.open()) {
+            store.deleteNewYearCard(id);
         } catch (SQLException sqle) {
             sqle.printStackTrace();
         }
@@ -250,19 +228,6 @@ public class NewYearCardRecord {
 
     public static void removeAllNewYearCard(boolean send, Character chr) {
         int cid = chr.getId();
-        
-        /* not truly needed since it's going to be hard removed from the DB
-        String actor = (send ? "sender" : "receiver");
-        
-        try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement("UPDATE newyear SET " + actor + "id = 1, received = 0 WHERE " + actor + "id = ?")) {
-                ps.setInt(1, cid);
-                ps.executeUpdate();
-            }
-        } catch(SQLException sqle) {
-            sqle.printStackTrace();
-        }
-        */
 
         Set<NewYearCardRecord> set = new HashSet<>(chr.getNewYearRecords());
         for (NewYearCardRecord nyc : set) {

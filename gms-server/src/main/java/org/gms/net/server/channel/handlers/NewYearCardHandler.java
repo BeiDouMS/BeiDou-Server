@@ -19,7 +19,9 @@
 */
 package org.gms.net.server.channel.handlers;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.NewYearCardDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.inventory.Item;
@@ -29,12 +31,8 @@ import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.net.server.Server;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 
 /**
@@ -43,7 +41,6 @@ import java.sql.SQLException;
  * Header layout thanks to Eric
  */
 public final class NewYearCardHandler extends AbstractPacketHandler {
-
     @Override
     public final void handlePacket(InPacket p, Client c) {
         final Character player = c.getPlayer();
@@ -130,11 +127,11 @@ public final class NewYearCardHandler extends AbstractPacketHandler {
     }
 
     private static int getReceiverId(String receiver, int world) {
-        try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(NewYearCardHandler.class, "getReceiverIdSelectCharacters"))) {
-                ps.setString(1, receiver);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
+        try (var store = NewYearCardDataService.open()) {
+            {
+                {
+                    StoreRow rs = StoreRow.first(store.getReceiverIdSelectCharacters(receiver));
+                    if (rs != null) {
                         if (rs.getInt("world") == world) {
                             return rs.getInt("id");
                         }

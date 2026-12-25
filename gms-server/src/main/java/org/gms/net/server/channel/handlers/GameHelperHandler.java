@@ -1,6 +1,8 @@
 package org.gms.net.server.channel.handlers;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.GameHelperDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.dao.entity.CharactersDO;
@@ -215,13 +217,9 @@ public final class GameHelperHandler extends AbstractPacketHandler {
                     itemId > 0 ? world.getAvailableItemBundles(itemId) : allMarketBundles(world);
             // 无活跃摆摊时，回退到 shopitems 表造演示数据（用户要求"造测试数据"）。
             if (bundles.isEmpty()) {
-                try (java.sql.Connection con = org.gms.util.DatabaseConnection.getConnection();
-                     java.sql.PreparedStatement ps = con.prepareStatement(
-                         JdbcStatements.sql(GameHelperHandler.class, "searchMarketSelectShopitems") +
-                         (itemId > 0 ? JdbcStatements.sql(GameHelperHandler.class, "searchMarketWhereItemid") : "") + JdbcStatements.sql(GameHelperHandler.class, "searchMarketOrderByShopitemidLimit30"))) {
-                    if (itemId > 0) ps.setInt(1, itemId);
-                    try (java.sql.ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
+                try (var store = GameHelperDataService.open()) {
+                {
+                    for (StoreRow rs : store.marketItems(itemId)) {
                             int iid = rs.getInt("itemid");
                             String name = itemName(iid);
                             if (!keyword.isEmpty() && !name.toLowerCase().contains(keyword.toLowerCase())

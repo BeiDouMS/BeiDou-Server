@@ -21,17 +21,15 @@
  */
 package org.gms.net.server.channel.handlers;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.service.persistence.ReportDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.net.server.Server;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -96,15 +94,8 @@ public final class ReportHandler extends AbstractPacketHandler {
     }
 
     private boolean addReport(int reporterid, int victimid, int reason, String description, String chatlog) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ReportHandler.class, "addReportInsertReports"))) {
-            ps.setTimestamp(1, Timestamp.from(Instant.now()));
-            ps.setInt(2, reporterid);
-            ps.setInt(3, victimid);
-            ps.setInt(4, reason);
-            ps.setString(5, chatlog);
-            ps.setString(6, description);
-            return ps.executeUpdate() == 1;
+        try (var store = ReportDataService.open()) {
+            return store.addReportInsertReports(Timestamp.from(Instant.now()), reporterid, victimid, reason, chatlog, description) == 1;
         } catch (SQLException ex) {
             ex.printStackTrace();
             return false;

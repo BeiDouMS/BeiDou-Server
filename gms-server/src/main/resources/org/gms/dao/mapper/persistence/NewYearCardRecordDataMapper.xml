@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.NewYearCardRecordDataMapper">
+    <insert id="saveNewYearCardInsertNewyear" useGeneratedKeys="true" keyProperty="generated.value">
+        INSERT INTO newyear VALUES (DEFAULT, #{value1}, #{value2}, #{value3}, #{value4}, #{value5}, #{value6}, #{value7}, #{value8}, #{value9}, #{value10})
+    </insert>
+    <update id="updateNewYearCard">
+        UPDATE newyear SET received=1, timereceived=#{timereceived} WHERE id=#{id}
+    </update>
+    <select id="loadNewYearCardSelectNewyear" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM newyear WHERE id = #{id}
+    </select>
+    <delete id="deleteNewYearCard">
+        DELETE FROM newyear WHERE id = #{id}
+    </delete>
+</mapper>

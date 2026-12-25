@@ -20,18 +20,16 @@
 
 package org.gms.net.server.channel.handlers;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.TransferNameDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.config.GameConfig;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.Calendar;
@@ -43,7 +41,6 @@ import static java.util.concurrent.TimeUnit.DAYS;
  * @author Ubaware
  */
 public final class TransferNameHandler extends AbstractPacketHandler {
-
     @Override
     public final void handlePacket(InPacket p, Client c) {
         p.readInt(); //cid
@@ -66,11 +63,8 @@ public final class TransferNameHandler extends AbstractPacketHandler {
             return;
         }
         //sql queries
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(TransferNameHandler.class, "handlePacketSelectNamechanges"))) { //double check, just in case
-            ps.setInt(1, chr.getId());
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
+        try (var store = TransferNameDataService.open()) { //double check, just in case
+            for (StoreRow rs : store.handlePacketSelectNamechanges(chr.getId())) {
                 Timestamp completedTimestamp = rs.getTimestamp("completionTime");
                 if (completedTimestamp == null) { //has pending name request
                     c.sendPacket(PacketCreator.sendNameTransferRules(1));
