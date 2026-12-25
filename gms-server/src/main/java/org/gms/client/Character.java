@@ -8512,6 +8512,15 @@ public class Character extends AbstractCharacterObject {
 
     /** 商店先核对完整差额，只有实际交付成功才结算。调用方持有角色同步锁。 */
     public boolean settleShop(long delta, BooleanSupplier delivery) {
+        return settleMeso(delta, delivery, true);
+    }
+
+    /** 面交两侧均落账后由 Trade 发余额通知；嵌套校验期间不发包。 */
+    public boolean settleTrade(long credit, BooleanSupplier delivery) {
+        return credit >= 0 && settleMeso(credit, delivery, false);
+    }
+
+    private boolean settleMeso(long delta, BooleanSupplier delivery, boolean notify) {
         if (!Thread.holdsLock(this) || merchantReloadRequired || pendingWalletCheck != null
                 || !petLock.tryLock()) return false;
         long next;
@@ -8524,7 +8533,7 @@ public class Character extends AbstractCharacterObject {
         } finally {
             petLock.unlock();
         }
-        if (delta != 0) updateSingleStat(Stat.MESO, next);
+        if (notify && delta != 0) updateSingleStat(Stat.MESO, next);
         return true;
     }
 

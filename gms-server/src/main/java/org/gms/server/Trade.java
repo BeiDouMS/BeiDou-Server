@@ -23,6 +23,7 @@ package org.gms.server;
 
 import org.gms.client.Character;
 import org.gms.client.Client;
+import org.gms.client.Stat;
 import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.manipulator.DropCapacity;
@@ -123,7 +124,6 @@ public class Trade {
     }
 
     private void completeTrade(InventoryTransfer delivery) {
-        boolean show = GameConfig.getServerBoolean("use_debug");
         items.clear();
         meso = 0;
 
@@ -132,7 +132,7 @@ public class Trade {
         if (exchangeMeso > 0) {//此处对金币交易进行扣税处理
             long fee = getFee(exchangeMeso);
 
-            chr.gainMeso(exchangeMeso - fee, show, true, show);
+            chr.updateSingleStat(Stat.MESO, chr.getMeso());
             if (fee > 0) {
                 chr.dropMessage(1, I18nUtil.getMessage("Trade.message.fee", GameConstants.numberWithCommas(fee), GameConstants.numberWithCommas(exchangeMeso - fee)));
             } else {
@@ -320,6 +320,24 @@ public class Trade {
         return first.apply(() -> second.apply(() -> true));
     }
 
+    // 预检后可能又收到金币。按角色 ID 固定顺序拿存档锁，钱包和目标背包
+    // 均用 tryLock 在最终校验内结算；任一余额溢出或落格失败时两侧都不交付。
+    private static boolean settleBoth(Trade first, InventoryTransfer firstItems,
+                                      Trade second, InventoryTransfer secondItems) {
+        if (first.chr.getId() > second.chr.getId()) {
+            return settleBoth(second, secondItems, first, firstItems);
+        }
+        long firstNet = first.exchangeMeso - getFee(first.exchangeMeso);
+        long secondNet = second.exchangeMeso - getFee(second.exchangeMeso);
+        synchronized (first.chr) {
+            synchronized (second.chr) {
+                if (first.chr.getTrade() != first || second.chr.getTrade() != second) return false;
+                return first.chr.settleTrade(firstNet, () ->
+                        second.chr.settleTrade(secondNet, () -> deliverBoth(firstItems, secondItems)));
+            }
+        }
+    }
+
     private boolean fitsUniquesInInventory() {
         List<Integer> exchangeItemids = new LinkedList<>();
         for (Item item : exchangeItems) {
@@ -437,7 +455,7 @@ public class Trade {
                 blocked.partner.chr.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("Trade.message.Mesos.PerDayMax1", level, mesomax)));
                 return;
             }
-            if (!deliverBoth(localDelivery, partnerDelivery)) {
+            if (!settleBoth(local, localDelivery, partner, partnerDelivery)) {
                 unlockAndCancel(chr, TradeResult.UNSUCCESSFUL);
                 return;
             }
@@ -691,7 +709,7 @@ public class Trade {
             ps.setString(5, getFormattedItemLogMessage(from.getItems()));
             ps.setInt(6, from.getChr().getMapId());
             ps.executeUpdate();
-        } catch (SQLException e) {
+        } catch (SQLException | RuntimeException e) {
             log.error("交易流水入库失败：", e);
         }
     }
