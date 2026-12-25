@@ -8,6 +8,8 @@ import org.gms.dao.entity.XyCashShopCategoryDO;
 import org.gms.dao.entity.XyCashShopItemDO;
 import org.gms.model.dto.ResultBody;
 import org.gms.model.dto.SubmitBody;
+import org.gms.model.dto.WindowCashShopClientSyncReqDTO;
+import org.gms.model.dto.WindowCashShopIconSyncReqDTO;
 import org.gms.model.dto.WindowCashShopClientSyncRtnDTO;
 import org.gms.model.dto.WindowCashShopIconSyncRtnDTO;
 import org.gms.server.cashshop.CashShopAssetCheck;
@@ -21,14 +23,6 @@ import java.util.Map;
 
 /**
  * 窗口现金商城管理（与经典 Commodity 商城 {@link CashShopController} 分离）。
- * <p>
- * 移植自 S10。按隔离降级桩策略：
- * <ul>
- *   <li>删除 4 个已迁移到 /clientPath/v1 的 deprecated 端点（S9 未移植 ClientPathService）；</li>
- *   <li>syncIcons / syncFromClientData 保留端点但返回「功能未开放」占位结果，
- *       待 S9 升级图标/客户端路径基础设施后补回。</li>
- * </ul>
- * 商品 CRUD / 分类 / 关联 / 导入 / 热重载 / 浏览等管理主链路完整保留。
  * <p>
  * 图标同步与客户端 Data 扫描已收敛到统一资源管理：路径由 ClientDataPath/ClientPathService
  * 单点维护，图片由 AssetService/SharedIconFiles 单份存储，具体实现见 ClientDataSyncService。
@@ -205,19 +199,8 @@ public class WindowCashShopController {
     @Operation(summary = "图标同步（统一资源管理：game-assets 单份）")
     @PostMapping("/" + ApiConstant.LATEST + "/syncIcons")
     public ResultBody<WindowCashShopIconSyncRtnDTO> syncIcons(
-            @RequestBody(required = false) SubmitBody<org.gms.model.dto.WindowCashShopIconSyncReqDTO> request) {
-        final String mode = request != null && request.getData() != null && request.getData().getMode() != null
-                ? request.getData().getMode() : "fillEmpty";
-        return ResultBody.success(WindowCashShopIconSyncRtnDTO.builder()
-                .mode(mode)
-                .iconDir("")
-                .requested(0)
-                .updated(0)
-                .skipped(0)
-                .filesWritten(0)
-                .failed(0)
-                .message("S9 未开放图标同步：请先移植 GameIconService/SharedIconFiles/AssetService")
-                .build());
+            @RequestBody(required = false) SubmitBody<WindowCashShopIconSyncReqDTO> request) {
+        return ResultBody.success(windowCashShopService.syncIcons(request == null ? null : request.getData()));
     }
 
     /**
@@ -227,23 +210,7 @@ public class WindowCashShopController {
     @Operation(summary = "从全局客户端 Data 扫描并 upsert 商品（幂等，路径/图片统一资源管理）")
     @PostMapping("/" + ApiConstant.LATEST + "/syncFromClientData")
     public ResultBody<WindowCashShopClientSyncRtnDTO> syncFromClientData(
-            @RequestBody(required = false) SubmitBody<org.gms.model.dto.WindowCashShopClientSyncReqDTO> request) {
-        return ResultBody.success(WindowCashShopClientSyncRtnDTO.builder()
-                .clientDataPath("")
-                .categoriesCreated(0)
-                .categoriesUpdated(0)
-                .itemsUpserted(0)
-                .linksUpserted(0)
-                .iconsFilled(0)
-                .scanned(0)
-                .skipped(0)
-                .categoriesPruned(0)
-                .linksMigrated(0)
-                .catalogReloaded(false)
-                .catalogSource(org.gms.server.cashshop.CashShopCatalog.source())
-                .catalogSize(org.gms.server.cashshop.CashShopCatalog.size())
-                .durationMs(0L)
-                .message("S9 未开放客户端 Data 扫描：请先移植 ClientPathService/图标系统")
-                .build());
+            @RequestBody(required = false) SubmitBody<WindowCashShopClientSyncReqDTO> request) {
+        return ResultBody.success(windowCashShopService.syncFromClientData(request == null ? null : request.getData()));
     }
 }
