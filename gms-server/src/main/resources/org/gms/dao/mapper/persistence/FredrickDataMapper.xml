@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.FredrickDataMapper">
+    <select id="netMesoSelectFredstorage" resultType="org.gms.dao.model.StoreRow">
+        SELECT `timestamp` FROM fredstorage WHERE cid = #{cid} <if test="lock"> FOR UPDATE</if>
+    </select>
+    <select id="manifestSelectInventoryitems" resultType="org.gms.dao.model.StoreRow">
+        SELECT i.inventoryitemid, m.bundles, i.quantity, i.inventorytype, i.petid FROM inventoryitems i LEFT JOIN inventorymerchant m ON m.inventoryitemid=i.inventoryitemid WHERE i.type=#{itemType} AND i.characterid=#{cid} ORDER BY i.inventoryitemid <if test="lock"> FOR UPDATE</if>
+    </select>
+    <delete id="removeFredrickLogDeleteFredstorage">
+        DELETE FROM `fredstorage` WHERE `cid` = #{cid}
+    </delete>
+    <insert id="insertFredrickLogInsertFredstorage">
+        INSERT INTO `fredstorage` (`cid`, `daynotes`, `timestamp`) VALUES (#{cid}, 0, #{timestamp})
+    </insert>
+    <delete id="removeFredrickRemindersDeleteNotes">
+        DELETE FROM `notes` WHERE `from` = #{fieldFrom} AND `to` = #{to}
+    </delete>
+    <select id="runFredrickScheduleSelectFredstorage" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM fredstorage f LEFT JOIN (SELECT id, name, world, lastLogoutTime FROM characters) AS c ON c.id = f.cid
+    </select>
+    <delete id="runFredrickScheduleDeleteInventoryitems">
+        DELETE FROM `inventoryitems` WHERE `type` = #{type} AND `characterid` = #{characterid}
+    </delete>
+    <update id="runFredrickScheduleUpdateCharacters">
+        UPDATE `characters` SET `MerchantMesos` = 0 WHERE `id` = #{id}
+    </update>
+    <update id="runFredrickScheduleUpdateFredstorage">
+        UPDATE `fredstorage` SET `daynotes` = #{daynotes} WHERE `cid` = #{cid}
+    </update>
+    <select id="writeSelectCharacters" resultType="org.gms.dao.model.StoreRow">
+        SELECT MerchantMesos, HasMerchant FROM characters WHERE id=#{id} FOR UPDATE
+    </select>
+    <delete id="writeDeleteInventoryitems">
+        DELETE FROM inventoryitems WHERE type=#{type} AND characterid=#{characterid}
+    </delete>
+    <update id="writeUpdateCharacters">
+        UPDATE characters SET meso=#{meso}, MerchantMesos=0 WHERE id=#{id}
+    </update>
+</mapper>

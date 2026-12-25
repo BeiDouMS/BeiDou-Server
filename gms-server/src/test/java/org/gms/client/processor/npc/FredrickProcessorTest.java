@@ -5,19 +5,19 @@ import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
+import org.gms.client.inventory.ItemFactory;
 import org.gms.client.inventory.manipulator.DropCapacity;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.FredrickDataService;
 import org.gms.util.Pair;
 import org.junit.jupiter.api.Test;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 class FredrickProcessorTest {
@@ -37,8 +37,13 @@ class FredrickProcessorTest {
         assertEquals(0, FredrickProcessor.prorate(Long.MAX_VALUE, 100));
         assertEquals(-49, FredrickProcessor.prorate(-99, 50));
         Connection con = mock(Connection.class);
-        when(con.prepareStatement(anyString())).thenThrow(new SQLException());
-        assertThrows(SQLException.class, () -> FredrickProcessor.netMeso(con, 1, 100, false));
+        var store = mock(FredrickDataService.class);
+        SQLException failed = new SQLException("fee lookup");
+        when(store.netMesoSelectFredstorage(1, false)).thenThrow(failed);
+        try (var source = mockStatic(FredrickDataService.class)) {
+            source.when(() -> FredrickDataService.using(con)).thenReturn(store);
+            assertSame(failed, assertThrows(SQLException.class, () -> FredrickProcessor.netMeso(con, 1, 100, false)));
+        }
     }
 
     @Test
@@ -64,22 +69,26 @@ class FredrickProcessorTest {
     @Test
     void changedRowsAbortBeforePayoutOrDeletion() throws SQLException {
         Character player = mock(Character.class);
+        when(player.getId()).thenReturn(42);
         when(player.getMerchantMeso()).thenReturn(5L);
         FredrickProcessor.Claim claim = new FredrickProcessor.Claim(player, 5,
                 List.of(new FredrickProcessor.Row(101, 2, -1)), InventoryTransfer.receive(List.of()));
         Connection con = mock(Connection.class);
-        PreparedStatement statement = mock(PreparedStatement.class);
-        ResultSet changed = mock(ResultSet.class);
-        when(con.prepareStatement(anyString())).thenReturn(statement);
-        when(statement.executeQuery()).thenReturn(changed);
-        when(changed.next()).thenReturn(true, false);
-        when(changed.getLong(1)).thenReturn(101L);
-        when(changed.getInt(2)).thenReturn(1);
-        when(changed.getInt(3)).thenReturn(1);
-        when(changed.getInt(4)).thenReturn(2);
-        when(changed.getInt(5)).thenReturn(-1);
-        assertThrows(SQLException.class, () -> claim.write(con, player));
-        verify(statement, never()).executeUpdate();
+        var store = mock(FredrickDataService.class);
+        var changed = new StoreRow();
+        changed.put("inventoryitemid", 101L);
+        changed.put("bundles", 1);
+        changed.put("quantity", 1);
+        changed.put("inventorytype", 2);
+        changed.put("petid", -1);
+        int merchant = ItemFactory.MERCHANT.getValue();
+        when(store.manifestSelectInventoryitems(merchant, 42, true)).thenReturn(List.of(changed));
+        try (var source = mockStatic(FredrickDataService.class)) {
+            source.when(() -> FredrickDataService.using(con)).thenReturn(store);
+            assertThrows(SQLException.class, () -> claim.write(con, player));
+            verify(store).manifestSelectInventoryitems(merchant, 42, true);
+            verifyNoMoreInteractions(store);
+        }
         verify(con, never()).commit();
         verify(player, never()).withdrawMerchantMesos();
     }

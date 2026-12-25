@@ -21,7 +21,9 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 package org.gms.server.maps;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.HiredMerchantDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.inventory.Inventory;
@@ -38,15 +40,11 @@ import org.gms.net.server.channel.Channel;
 import org.gms.net.server.world.World;
 import org.gms.server.ItemInformationProvider;
 import org.gms.server.Trade;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
@@ -340,23 +338,19 @@ public class HiredMerchant extends AbstractMapObject {
                         ownerName = owner.getName();
                         owner.addMerchantMesos(price);
                     } else {
-                        try (Connection con = DatabaseConnection.getConnection()) {
+                        try (var store = HiredMerchantDataService.open()) {
                             long merchantMesos = 0;
-                            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(HiredMerchant.class, "buySelectCharacters"))) {
-                                ps.setInt(1, ownerId);
-                                try (ResultSet rs = ps.executeQuery()) {
-                                    if (rs.next()) {
+                            {
+                                {
+                                    StoreRow rs = StoreRow.first(store.buySelectCharacters(ownerId));
+                                    if (rs != null) {
                                         merchantMesos = rs.getLong(1);
                                     }
                                 }
                             }
                             merchantMesos += price;
 
-                            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(HiredMerchant.class, "buyUpdateCharacters"), PreparedStatement.RETURN_GENERATED_KEYS)) {
-                                ps.setLong(1, merchantMesos);
-                                ps.setInt(2, ownerId);
-                                ps.executeUpdate();
-                            }
+                            store.buyUpdateCharacters(merchantMesos, ownerId);
                         } catch (Exception e) {
                             e.printStackTrace();
                         }
@@ -450,10 +444,8 @@ public class HiredMerchant extends AbstractMapObject {
         if (player != null) {
             player.setHasMerchant(false);
         } else {
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(HiredMerchant.class, "forceCloseUpdateCharacters"), PreparedStatement.RETURN_GENERATED_KEYS)) {
-                ps.setInt(1, ownerId);
-                ps.executeUpdate();
+            try (var store = HiredMerchantDataService.open()) {
+                store.forceCloseUpdateCharacters(ownerId);
             } catch (SQLException ex) {
                 log.error("Failed to clear HiredMerchant state ownerId={}", ownerId, ex);
             }
@@ -511,10 +503,8 @@ public class HiredMerchant extends AbstractMapObject {
             if (player != null) {
                 player.setHasMerchant(false);
             } else {
-                try (Connection con = DatabaseConnection.getConnection();
-                     PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(HiredMerchant.class, "forceCloseUpdateCharacters"), PreparedStatement.RETURN_GENERATED_KEYS)) {
-                    ps.setInt(1, ownerId);
-                    ps.executeUpdate();
+                try (var store = HiredMerchantDataService.open()) {
+                    store.forceCloseUpdateCharacters(ownerId);
                 }
             }
 
@@ -730,8 +720,8 @@ public class HiredMerchant extends AbstractMapObject {
             }
         }
 
-        try (Connection con = DatabaseConnection.getConnection()) {
-            ItemFactory.MERCHANT.saveItems(itemsWithType, bundles, this.ownerId, con);
+        try (var store = HiredMerchantDataService.open()) {
+            ItemFactory.MERCHANT.saveItems(itemsWithType, bundles, this.ownerId, store.connection());
         }
 
         FredrickProcessor.insertFredrickLog(this.ownerId);
@@ -846,7 +836,6 @@ public class HiredMerchant extends AbstractMapObject {
     }
 
     public class SoldItem {
-
         int itemid, mesos;
         short quantity;
         String buyer;

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.DueyDataMapper">
+    <select id="getAccountCharacterIdFromCNAMESelectCharacters" resultType="org.gms.dao.model.StoreRow">
+        SELECT id,accountid FROM characters WHERE name = #{name}
+    </select>
+    <select id="showDueyNotificationSelectDueypackages" resultType="org.gms.dao.model.StoreRow">
+        SELECT SenderName, Type FROM dueypackages WHERE ReceiverId = #{receiverId} AND Checked = 1 ORDER BY Type DESC
+    </select>
+    <update id="showDueyNotificationUpdateDueypackages">
+        UPDATE dueypackages SET Checked = 0 where ReceiverId = #{receiverId}
+    </update>
+    <delete id="removePackageFromDBDeleteDueypackages">
+        DELETE FROM dueypackages WHERE PackageId = #{packageId}
+    </delete>
+    <select id="loadPackagesSelectDueypackages" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM dueypackages dp WHERE ReceiverId = #{receiverId}
+    </select>
+    <insert id="createPackageInsertDueypackages" useGeneratedKeys="true" keyProperty="generated.value">
+        INSERT INTO `dueypackages` (ReceiverId, SenderName, Mesos, TimeStamp, Message, Type, Checked) VALUES (#{receiverId}, #{senderName}, #{mesos}, #{timeStamp}, #{message}, #{type}, 1)
+    </insert>
+    <select id="dueyClaimPackageSelectDueypackages" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM dueypackages dp WHERE PackageId = #{packageId}
+    </select>
+    <select id="runDueyExpireScheduleSelectDueypackages" resultType="org.gms.dao.model.StoreRow">
+        SELECT `PackageId` FROM dueypackages WHERE `TimeStamp` &lt; #{timeStamp}
+    </select>
+    <delete id="runDueyExpireScheduleDeleteDueypackages">
+        DELETE FROM dueypackages WHERE `TimeStamp` &lt; #{timeStamp}
+    </delete>
+</mapper>

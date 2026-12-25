@@ -23,7 +23,9 @@
 */
 package org.gms.client.processor.npc;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.FredrickDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.Stat;
@@ -38,13 +40,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.server.maps.HiredMerchant;
 import org.gms.service.NoteService;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
@@ -78,11 +77,10 @@ public class FredrickProcessor {
     }
 
     public static long netMeso(Connection con, int cid, long amount, boolean lock) throws SQLException {
-        String sql = JdbcStatements.sql(FredrickProcessor.class, "netMesoSelectFredstorage") + (lock ? JdbcStatements.sql(FredrickProcessor.class, "netMesoForUpdate") : "");
-        try (PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setInt(1, cid);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) return amount;
+        {
+            {
+                StoreRow rs = StoreRow.first(FredrickDataService.using(con).netMesoSelectFredstorage(cid, lock));
+                if (rs == null) return amount;
                 Timestamp since = rs.getTimestamp(1);
                 if (since == null) throw new SQLException();
                 return prorate(amount, timestampElapsedDays(since, System.currentTimeMillis()));
@@ -107,29 +105,21 @@ public class FredrickProcessor {
     }
 
     public static void removeFredrickLog(int cid) {
-        try (Connection con = DatabaseConnection.getConnection()) {
-            removeFredrickLog(con, cid);
+        try (var store = FredrickDataService.open()) {
+            removeFredrickLog(store.connection(), cid);
         } catch (SQLException sqle) {
             sqle.printStackTrace();
         }
     }
 
     private static void removeFredrickLog(Connection con, int cid) throws SQLException {
-        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FredrickProcessor.class, "removeFredrickLogDeleteFredstorage"))) {
-            ps.setInt(1, cid);
-            ps.executeUpdate();
-        }
+        FredrickDataService.using(con).removeFredrickLogDeleteFredstorage(cid);
     }
 
     public static void insertFredrickLog(int cid) {
-        try (Connection con = DatabaseConnection.getConnection()) {
-
-            removeFredrickLog(con, cid);
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FredrickProcessor.class, "insertFredrickLogInsertFredstorage"))) {
-                ps.setInt(1, cid);
-                ps.setTimestamp(2, new Timestamp(System.currentTimeMillis()));
-                ps.executeUpdate();
-            }
+        try (var store = FredrickDataService.open()) {
+            removeFredrickLog(store.connection(), cid);
+            store.insertFredrickLogInsertFredstorage(cid, new Timestamp(System.currentTimeMillis()));
         } catch (SQLException sqle) {
             sqle.printStackTrace();
         }
@@ -144,28 +134,26 @@ public class FredrickProcessor {
             }
         }
 
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FredrickProcessor.class, "removeFredrickRemindersDeleteNotes"))) {
-            ps.setString(1, "FREDRICK");
+        try (var store = FredrickDataService.open()) {
+            var pending = new ArrayList<FredrickDataService.RemoveFredrickRemindersDeleteNotesRow>();
 
             for (String cname : expiredCnames) {
-                ps.setString(2, cname);
-                ps.executeBatch();
+                pending.add(new FredrickDataService.RemoveFredrickRemindersDeleteNotesRow("FREDRICK", cname));
             }
+            store.removeFredrickRemindersDeleteNotesBatch(pending);
         } catch (SQLException e) {
             e.printStackTrace();
         }
     }
 
     public void runFredrickSchedule() {
-        try (Connection con = DatabaseConnection.getConnection()) {
+        try (var store = FredrickDataService.open()) {
             List<Pair<Integer, Integer>> expiredCids = new LinkedList<>();
             List<Pair<Pair<Integer, String>, Integer>> notifCids = new LinkedList<>();
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FredrickProcessor.class, "runFredrickScheduleSelectFredstorage"));
-                 ResultSet rs = ps.executeQuery()) {
+            {
+                var rsList = store.runFredrickScheduleSelectFredstorage();
                 long curTime = System.currentTimeMillis();
-
-                while (rs.next()) {
+                for (StoreRow rs : rsList) {
                     int cid = rs.getInt("cid");
                     int world = rs.getInt("world");
                     Timestamp ts = rs.getTimestamp("timestamp");
@@ -197,21 +185,19 @@ public class FredrickProcessor {
             }
 
             if (!expiredCids.isEmpty()) {
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FredrickProcessor.class, "runFredrickScheduleDeleteInventoryitems"))) {
-                    ps.setInt(1, ItemFactory.MERCHANT.getValue());
+                {
+                    var pending = new ArrayList<FredrickDataService.RunFredrickScheduleDeleteInventoryitemsRow>();
 
                     for (Pair<Integer, Integer> cid : expiredCids) {
-                        ps.setInt(2, cid.getLeft());
-                        ps.addBatch();
+                        pending.add(new FredrickDataService.RunFredrickScheduleDeleteInventoryitemsRow(ItemFactory.MERCHANT.getValue(), cid.getLeft()));
                     }
-
-                    ps.executeBatch();
+                    store.runFredrickScheduleDeleteInventoryitemsBatch(pending);
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FredrickProcessor.class, "runFredrickScheduleUpdateCharacters"))) {
+                {
+                    var pending = new ArrayList<FredrickDataService.RunFredrickScheduleUpdateCharactersRow>();
                     for (Pair<Integer, Integer> cid : expiredCids) {
-                        ps.setInt(1, cid.getLeft());
-                        ps.addBatch();
+                        pending.add(new FredrickDataService.RunFredrickScheduleUpdateCharactersRow(cid.getLeft()));
 
                         World wserv = Server.getInstance().getWorld(cid.getRight());
                         if (wserv != null) {
@@ -221,34 +207,30 @@ public class FredrickProcessor {
                             }
                         }
                     }
-
-                    ps.executeBatch();
+                    store.runFredrickScheduleUpdateCharactersBatch(pending);
                 }
 
                 removeFredrickReminders(expiredCids);
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FredrickProcessor.class, "removeFredrickLogDeleteFredstorage"))) {
+                {
+                    var pending = new ArrayList<FredrickDataService.RemoveFredrickLogDeleteFredstorageRow>();
                     for (Pair<Integer, Integer> cid : expiredCids) {
-                        ps.setInt(1, cid.getLeft());
-                        ps.addBatch();
+                        pending.add(new FredrickDataService.RemoveFredrickLogDeleteFredstorageRow(cid.getLeft()));
                     }
-
-                    ps.executeBatch();
+                    store.removeFredrickLogDeleteFredstorageBatch(pending);
                 }
             }
 
             if (!notifCids.isEmpty()) {
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(FredrickProcessor.class, "runFredrickScheduleUpdateFredstorage"))) {
+                {
+                    var pending = new ArrayList<FredrickDataService.RunFredrickScheduleUpdateFredstorageRow>();
                     for (Pair<Pair<Integer, String>, Integer> cid : notifCids) {
-                        ps.setInt(1, cid.getRight());
-                        ps.setInt(2, cid.getLeft().getLeft());
-                        ps.addBatch();
+                        pending.add(new FredrickDataService.RunFredrickScheduleUpdateFredstorageRow(cid.getRight(), cid.getLeft().getLeft()));
 
                         String msg = fredrickReminderMessage(cid.getRight() - 1);
                         noteService.sendNormal(msg, "FREDRICK", cid.getLeft().getRight());
                     }
-
-                    ps.executeBatch();
+                    store.runFredrickScheduleUpdateFredstorageBatch(pending);
                 }
             }
         } catch (SQLException e) {
@@ -261,18 +243,15 @@ public class FredrickProcessor {
     }
 
     static List<Row> manifest(Connection con, int cid, boolean lock) throws SQLException {
-        String sql = JdbcStatements.sql(FredrickProcessor.class, "manifestSelectInventoryitems") + (lock ? JdbcStatements.sql(FredrickProcessor.class, "netMesoForUpdate") : "");
-        try (PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setInt(1, ItemFactory.MERCHANT.getValue());
-            ps.setInt(2, cid);
+        {
             List<Row> result = new ArrayList<>();
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+            {
+                for (StoreRow rs : FredrickDataService.using(con).manifestSelectInventoryitems(ItemFactory.MERCHANT.getValue(), cid, lock)) {
                     int bundles = rs.getInt(2);
                     int quantity = rs.getInt(3);
                     int type = rs.getInt(4);
                     int petId = rs.getInt(5);
-                    if (rs.wasNull()) petId = -1;
+                    if (rs.getObject(5) == null) petId = -1;
                     long total = (long) bundles * quantity;
                     if (bundles <= 0 || quantity <= 0 || total > Short.MAX_VALUE || type < 1 || type > 5
                             || ((type == 1 || petId != -1) && total != 1)) throw new SQLException();
@@ -316,26 +295,15 @@ public class FredrickProcessor {
 
         public void write(Connection con, Character chr) throws SQLException {
             if (!matches(chr) || !transfer.valid() || !rows.equals(manifest(con, cid, true))) throw new SQLException();
-            try (PreparedStatement ps = con.prepareStatement(
-                    JdbcStatements.sql(FredrickProcessor.class, "writeSelectCharacters"))) {
-                ps.setInt(1, cid);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next() || rs.getLong(1) != gross || rs.getBoolean(2)) throw new SQLException();
+            {
+                {
+                    StoreRow rs = StoreRow.first(FredrickDataService.using(con).writeSelectCharacters(cid));
+                    if (rs == null || rs.getLong(1) != gross || rs.getBoolean(2)) throw new SQLException();
                 }
             }
             if (netMeso(con, cid, gross, true) != net) throw new SQLException();
-            try (PreparedStatement ps = con.prepareStatement(
-                    JdbcStatements.sql(FredrickProcessor.class, "writeDeleteInventoryitems"))) {
-                ps.setInt(1, ItemFactory.MERCHANT.getValue());
-                ps.setInt(2, cid);
-                if (ps.executeUpdate() != rows.size()) throw new SQLException();
-            }
-            try (PreparedStatement ps = con.prepareStatement(
-                    JdbcStatements.sql(FredrickProcessor.class, "writeUpdateCharacters"))) {
-                ps.setLong(1, Math.addExact(wallet, net));
-                ps.setInt(2, cid);
-                ps.executeUpdate();
-            }
+            if (FredrickDataService.using(con).writeDeleteInventoryitems(ItemFactory.MERCHANT.getValue(), cid) != rows.size()) throw new SQLException();
+            FredrickDataService.using(con).writeUpdateCharacters(Math.addExact(wallet, net), cid);
             removeFredrickLog(con, cid);
         }
 
@@ -361,9 +329,9 @@ public class FredrickProcessor {
                 try {
                     List<Row> rows;
                     long net;
-                    try (Connection con = DatabaseConnection.getConnection()) {
-                        rows = manifest(con, chr.getId(), false);
-                        net = netMeso(con, chr.getId(), chr.getMerchantMeso(), false);
+                    try (var store = FredrickDataService.open()) {
+                        rows = manifest(store.connection(), chr.getId(), false);
+                        net = netMeso(store.connection(), chr.getId(), chr.getMerchantMeso(), false);
                     }
                     List<Pair<Item, InventoryType>> items = ItemFactory.MERCHANT.loadItems(chr.getId(), false);
                     if (items.size() != rows.size() || (items.isEmpty() && chr.getMerchantMeso() == 0)) {

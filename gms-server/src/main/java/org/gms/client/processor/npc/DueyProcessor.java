@@ -23,7 +23,10 @@
 */
 package org.gms.client.processor.npc;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.GeneratedId;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.DueyDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.autoban.AutobanFactory;
@@ -42,15 +45,11 @@ import org.slf4j.LoggerFactory;
 import org.gms.server.DueyPackage;
 import org.gms.server.ItemInformationProvider;
 import org.gms.server.Trade;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.sql.Timestamp;
 import java.util.*;
 
@@ -96,12 +95,10 @@ public class DueyProcessor {
 
     private static Pair<Integer, Integer> getAccountCharacterIdFromCNAME(String name) {
         Pair<Integer, Integer> ids = new Pair<>(-1, -1);
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "getAccountCharacterIdFromCNAMESelectCharacters"))) {
-            ps.setString(1, name);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
+        try (var store = DueyDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.getAccountCharacterIdFromCNAMESelectCharacters(name));
+                if (rs != null) {
                     ids.left = rs.getInt("accountid");
                     ids.right = rs.getInt("id");
                 }
@@ -114,15 +111,12 @@ public class DueyProcessor {
     }
 
     private static void showDueyNotification(Client c, Character player) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "showDueyNotificationSelectDueypackages"))) {
-
-            ps.setInt(1, player.getId());
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "showDueyNotificationUpdateDueypackages"))) {
-                        ps2.setInt(1, player.getId());
-                        ps2.executeUpdate();
+        try (var store = DueyDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.showDueyNotificationSelectDueypackages(player.getId()));
+                if (rs != null) {
+                    {
+                        store.showDueyNotificationUpdateDueypackages(player.getId());
 
                         c.sendPacket(PacketCreator.sendDueyParcelReceived(rs.getString("SenderName"), rs.getInt("Type") == 1));
                     }
@@ -138,18 +132,16 @@ public class DueyProcessor {
     }
 
     private static void removePackageFromDB(int packageId) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "removePackageFromDBDeleteDueypackages"))) {
-            ps.setInt(1, packageId);
-            ps.executeUpdate();
+        try (var store = DueyDataService.open()) {
+            store.removePackageFromDBDeleteDueypackages(packageId);
 
-            deletePackageFromInventoryDB(con, packageId);
+            deletePackageFromInventoryDB(store.connection(), packageId);
         } catch (SQLException e) {
             e.printStackTrace();
         }
     }
 
-    private static DueyPackage getPackageFromDB(ResultSet rs) {
+    private static DueyPackage getPackageFromDB(StoreRow rs) {
         try {
             int packageId = rs.getInt("PackageId");
 
@@ -177,12 +169,9 @@ public class DueyProcessor {
 
     private static List<DueyPackage> loadPackages(Character chr) {
         List<DueyPackage> packages = new LinkedList<>();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "loadPackagesSelectDueypackages"))) {
-            ps.setInt(1, chr.getId());
-
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = DueyDataService.open()) {
+            {
+                for (StoreRow rs : store.loadPackagesSelectDueypackages(chr.getId())) {
                     DueyPackage dueypack = getPackageFromDB(rs);
                     if (dueypack == null) {
                         continue;
@@ -200,25 +189,19 @@ public class DueyProcessor {
     }
 
     private static int createPackage(long mesos, String message, String sender, int toCid, boolean quick) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "createPackageInsertDueypackages"), Statement.RETURN_GENERATED_KEYS)) {
-            ps.setInt(1, toCid);
-            ps.setString(2, sender);
-            ps.setLong(3, mesos);
-            ps.setTimestamp(4, new Timestamp(System.currentTimeMillis()));
-            ps.setString(5, message);
-            ps.setInt(6, quick ? 1 : 0);
+        try (var store = DueyDataService.open()) {
+            var generatedPs = new GeneratedId();
 
-            int updateRows = ps.executeUpdate();
+            int updateRows = store.createPackageInsertDueypackages(toCid, sender, mesos, new Timestamp(System.currentTimeMillis()), message, quick ? 1 : 0, generatedPs);
             if (updateRows < 1) {
                 log.error("Error trying to create package [mesos: {}, sender: {}, quick: {}, receiver chrId: {}]", mesos, sender, quick, toCid);
                 return -1;
             }
 
             final int packageId;
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) {
-                    packageId = rs.getInt(1);
+            {
+                if (generatedPs.getValue() != null) {
+                    packageId = Math.toIntExact(generatedPs.required());
                 } else {
                     log.error("Failed inserting package [mesos: {}, sender: {}, quick: {}, receiver chrId: {}]", mesos, sender, quick, toCid);
                     return -1;
@@ -236,8 +219,8 @@ public class DueyProcessor {
     private static boolean insertPackageItem(int packageId, Item item) {
         ItemFactory.DUEY.receive(item, packageId);
         Pair<Item, InventoryType> dueyItem = new Pair<>(item, InventoryType.getByType(item.getItemType()));
-        try (Connection con = DatabaseConnection.getConnection()) {
-            ItemFactory.DUEY.saveItems(Collections.singletonList(dueyItem), packageId, con);
+        try (var store = DueyDataService.open()) {
+            ItemFactory.DUEY.saveItems(Collections.singletonList(dueyItem), packageId, store.connection());
             return true;
         } catch (SQLException sqle) {
             sqle.printStackTrace();
@@ -403,12 +386,10 @@ public class DueyProcessor {
     public static synchronized void dueyClaimPackage(Client c, int packageId) {
         try {
             DueyPackage dp = null;
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "dueyClaimPackageSelectDueypackages"))) {
-                ps.setInt(1, packageId);
-
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
+            try (var store = DueyDataService.open()) {
+                {
+                    StoreRow rs = StoreRow.first(store.dueyClaimPackageSelectDueypackages(packageId));
+                    if (rs != null) {
                         dp = getPackageFromDB(rs);
                     }
                 }
@@ -495,13 +476,11 @@ public class DueyProcessor {
         c.add(Calendar.DATE, -30);
         final Timestamp ts = new Timestamp(c.getTime().getTime());
 
-        try (Connection con = DatabaseConnection.getConnection()) {
+        try (var store = DueyDataService.open()) {
             List<Integer> toRemove = new LinkedList<>();
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "runDueyExpireScheduleSelectDueypackages"))) {
-                ps.setTimestamp(1, ts);
-
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
+            {
+                {
+                    for (StoreRow rs : store.runDueyExpireScheduleSelectDueypackages(ts)) {
                         toRemove.add(rs.getInt("PackageId"));
                     }
                 }
@@ -511,10 +490,7 @@ public class DueyProcessor {
                 removePackageFromDB(pid);
             }
 
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(DueyProcessor.class, "runDueyExpireScheduleDeleteDueypackages"))) {
-                ps.setTimestamp(1, ts);
-                ps.executeUpdate();
-            }
+            store.runDueyExpireScheduleDeleteDueypackages(ts);
         } catch (SQLException e) {
             e.printStackTrace();
         }
