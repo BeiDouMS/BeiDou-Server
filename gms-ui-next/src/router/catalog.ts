@@ -1,6 +1,7 @@
 // Server grants select routes from this fixed module registry.
 const native = new Map([
   ['/dashboard/workplace', { name: 'Workplace', component: () => import('@/views/dashboard/workplace/index.vue') }],
+  ['/account/list', { name: 'AccountList', component: () => import('@/views/account/list/index.vue') }],
 ])
 // Categories describe business ownership. They never grant access or change v1 paths.
 export const groups = {
