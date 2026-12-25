@@ -9,7 +9,7 @@ const client = axios.create({
   timeout: 15000
 })
 type Envelope<T> = { code: number, data: T, message?: string, responseId?: string }
-type Options = Pick<AxiosRequestConfig, 'params' | 'signal'> & { candidate?: string; requestId?: string }
+type Options = Pick<AxiosRequestConfig, 'params' | 'signal' | 'timeout'> & { candidate?: string; requestId?: string }
 // In the RuoYi shell the two credentials are routed to separate authentication layers.
 let gateway: { baseURL: string, session: () => string | undefined, expired: () => void } | undefined
 export function useManagementGateway(baseURL: string, session: () => string | undefined, expired: () => void) {
@@ -34,7 +34,7 @@ export function requestId() {
   return [s.slice(0, 8), s.slice(8, 12), s.slice(12, 16), s.slice(16, 20), s.slice(20)].join('-')
 }
 
-async function send<T>(method: string, url: string, data?: unknown, options?: Options, binary = false): Promise<T> {
+async function send<T>(method: string, url: string, data?: unknown, options?: Options, binary = false, raw = false): Promise<T> {
   const outerSession = gateway?.session()
   if (gateway && !outerSession) {
     gateway.expired()
@@ -51,9 +51,10 @@ async function send<T>(method: string, url: string, data?: unknown, options?: Op
     if (token) expire()
     return fail(translate(token ? 'expired' : 'forbidden'))
   }
-  const body = data == null || data instanceof FormData ? data : { requestId: options?.requestId ?? requestId(), data }
+  const body = raw || data == null || data instanceof FormData ? data : { requestId: options?.requestId ?? requestId(), data }
   const response = await client.request<Envelope<T> | Blob>({
     params: options?.params, signal: options?.signal, url, method, data: body, responseType: binary ? 'blob' : 'json',
+    ...(options?.timeout && { timeout: options.timeout }),
     ...(gateway && { baseURL: gateway.baseURL }),
     headers: {
       'Accept-Language': i18n.global.locale.value,
@@ -70,7 +71,12 @@ async function send<T>(method: string, url: string, data?: unknown, options?: Op
     return fail(error.response?.data?.message || translate(error.response ? 'failed' : 'network'))
   })
   assertSession()
-  const result = response.data
+  let result = response.data
+  // Never save a permission denial or expired session as an exported configuration.
+  if (result instanceof Blob && result.type.includes('json')) {
+    result = JSON.parse(await result.text()) as Envelope<T>
+    assertSession()
+  }
   if (result instanceof Blob) {
     if (onPlayerSite) throw new Error('Inactive admin view')
     return result as T
@@ -90,6 +96,8 @@ async function send<T>(method: string, url: string, data?: unknown, options?: Op
 export default {
   get: <T>(url: string, options?: Options) => send<T>('GET', url, undefined, options),
   post: <T>(url: string, data: unknown, options?: Options) => send<T>('POST', url, data, options),
-  delete: <T>(url: string) => send<T>('DELETE', url),
+  put: <T>(url: string, data: unknown, options?: Options) => send<T>('PUT', url, data, options),
+  postRaw: <T>(url: string, data: unknown, options?: Options) => send<T>('POST', url, data, options, false, true),
+  delete: <T>(url: string, options?: Options) => send<T>('DELETE', url, undefined, options),
   download: (url: string, options?: Options) => send<Blob>('GET', url, undefined, options, true)
 }
