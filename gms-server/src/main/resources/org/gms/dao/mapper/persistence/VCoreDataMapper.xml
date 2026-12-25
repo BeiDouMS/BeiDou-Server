@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.VCoreDataMapper">
+    <select id="loadCoresSelectVcores" resultType="org.gms.dao.model.StoreRow">
+        SELECT vcoreid, skill1, skill2, skill3, level, exp, dateexpire, slot, idx, `lock` AS core_lock FROM vcores WHERE characterid = #{characterid} ORDER BY id ASC
+    </select>
+    <select id="loadFragmentsSelectVcorefragments" resultType="org.gms.dao.model.StoreRow">
+        SELECT fragments FROM vcorefragments WHERE characterid = #{characterid}
+    </select>
+    <select id="loadSlotExtendSelectVmatrixslots" resultType="org.gms.dao.model.StoreRow">
+        SELECT slot, `extend` AS slot_extend FROM vmatrixslots WHERE characterid = #{characterid}
+    </select>
+    <delete id="saveCoresDeleteVcores">
+        DELETE FROM vcores WHERE characterid = #{characterid}
+    </delete>
+    <insert id="saveCoresInsertVcores">
+        INSERT INTO vcores (characterid, vcoreid, skill1, skill2, skill3, level, exp, dateexpire, slot, idx, `lock`) VALUES (#{characterid}, #{vcoreid}, #{skill1}, #{skill2}, #{skill3}, #{level}, #{exp}, #{dateexpire}, #{slot}, #{idx}, #{lock})
+    </insert>
+    <insert id="saveFragmentsInsertVcorefragments">
+        INSERT INTO vcorefragments (characterid, fragments) VALUES (#{characterid}, #{fragments}) AS new ON DUPLICATE KEY UPDATE fragments = new.fragments
+    </insert>
+    <delete id="saveSlotExtendDeleteVmatrixslots">
+        DELETE FROM vmatrixslots WHERE characterid = #{characterid}
+    </delete>
+    <insert id="saveSlotExtendInsertVmatrixslots">
+        INSERT INTO vmatrixslots (characterid, slot, `index`, `extend`, `unlock`) VALUES (#{characterid}, #{slot}, -1, #{extend}, 0)
+    </insert>
+</mapper>

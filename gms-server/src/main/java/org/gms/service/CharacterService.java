@@ -1,6 +1,8 @@
 package org.gms.service;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.RequiredFilter;
+import org.gms.service.persistence.CharacterDataService;
+
 import org.gms.server.artisan.ArtisanWorkshop;
 import com.mybatisflex.core.paginate.Page;
 import com.mybatisflex.core.query.QueryWrapper;
@@ -38,9 +40,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.Connection;
 import java.sql.Date;
-import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.*;
 
@@ -261,14 +261,14 @@ public class CharacterService {
     public void saveTalent(int characterid, int talentid, int level) {
         try {
             TalentDO exist = talentMapper.selectOneByQuery(QueryWrapper.create()
-                    .where(JdbcStatements.sql(CharacterService.class, "saveTalentCharacteridAndTalentid"), characterid, talentid));
+                    .where(RequiredFilter.eq("characterid", characterid).and(RequiredFilter.eq("talentid", talentid))));
             if (exist == null) {
                 talentMapper.insert(TalentDO.builder()
                         .characterid(characterid).talentid(talentid).level(level).build());
             } else {
                 exist.setLevel(level);
                 talentMapper.updateByQuery(exist, QueryWrapper.create()
-                        .where(JdbcStatements.sql(CharacterService.class, "saveTalentCharacteridAndTalentid"), characterid, talentid));
+                        .where(RequiredFilter.eq("characterid", characterid).and(RequiredFilter.eq("talentid", talentid))));
             }
         } catch (Exception e) {
             log.warn("[Talent] save failed cid={} tid={} lv={}: {}", characterid, talentid, level, e.getMessage());
@@ -378,10 +378,8 @@ public class CharacterService {
                         ExtendType.CHARACTER_EXTEND_DAILY.getType(),
                         ExtendType.CHARACTER_EXTEND_WEEKLY.getType())));
         // 删除characterexplogs（经验日志，服务端由ExpLogger写入，无Mapper用原生JDBC）
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CharacterService.class, "deleteCharacterByIdDeleteCharacterexplogs"))) {
-            ps.setInt(1, cid);
-            ps.executeUpdate();
+        try (var store = CharacterDataService.open()) {
+            store.deleteCharacterByIdDeleteCharacterexplogs(cid);
         } catch (SQLException e) {
             log.error("删除 characterexplogs 失败, cid={}", cid, e);
         }
@@ -459,7 +457,7 @@ public class CharacterService {
         // 2026-11-29 天赋系统：登录时加载角色已学天赋等级到内存缓存。
         try {
             List<TalentDO> talentDOList = talentMapper.selectListByQuery(
-                    QueryWrapper.create().where(JdbcStatements.sql(CharacterService.class, "loadCharFromDBCharacterid"), cid));
+                    QueryWrapper.create().where(RequiredFilter.eq("characterid", cid)));
             talentDOList.forEach(t -> chr.getTalentLevels().put(t.getTalentid(), t.getLevel()));
         } catch (Exception e) {
             log.warn("[Talent] load talents failed cid={}: {}", cid, e.getMessage());

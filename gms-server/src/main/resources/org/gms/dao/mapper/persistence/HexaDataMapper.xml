@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.HexaDataMapper">
+    <select id="loadSkillsSelectHexaskills" resultType="org.gms.dao.model.StoreRow">
+        SELECT id, charid, skillid, slv, enabled, disabled FROM hexaskills WHERE charid = #{charid} ORDER BY id ASC
+    </select>
+    <select id="loadStatsSelectHexastats" resultType="org.gms.dao.model.StoreRow">
+        SELECT id, charid, `index`, coreid, stat0, level0, stat1, level1, stat2, level2 FROM hexastats WHERE charid = #{charid} ORDER BY `index` ASC
+    </select>
+    <delete id="saveSkillsDeleteHexaskills">
+        DELETE FROM hexaskills WHERE charid = #{charid}
+    </delete>
+    <insert id="saveSkillsInsertHexaskills">
+        INSERT INTO hexaskills (charid, skillid, slv, enabled, disabled) VALUES (#{charid}, #{skillid}, #{slv}, #{enabled}, #{disabled})
+    </insert>
+    <delete id="saveStatsDeleteHexastats">
+        DELETE FROM hexastats WHERE charid = #{charid}
+    </delete>
+    <insert id="saveStatsInsertHexastats">
+        INSERT INTO hexastats (charid, `index`, coreid, stat0, level0, stat1, level1, stat2, level2) VALUES (#{charid}, #{index}, #{coreid}, #{stat0}, #{level0}, #{stat1}, #{level1}, #{stat2}, #{level2})
+    </insert>
+</mapper>

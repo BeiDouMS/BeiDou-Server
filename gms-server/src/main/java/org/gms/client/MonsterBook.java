@@ -21,16 +21,15 @@
 */
 package org.gms.client;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.MonsterBookDataService;
+
 import org.gms.dao.entity.MonsterbookDO;
 import org.gms.manager.ServerManager;
 import org.gms.service.MonsterBookService;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.*;
 import java.util.Map.Entry;
@@ -179,35 +178,29 @@ public final class MonsterBook {
     }
 
     public void saveCards(Connection con, int chrId) throws SQLException {
-        final String query = JdbcStatements.sql(MonsterBook.class, "saveCardsInsertMonsterbook");
-        try (final PreparedStatement ps = con.prepareStatement(query)) {
+        {
+            var pending = new ArrayList<MonsterBookDataService.SaveCardsInsertMonsterbookRow>();
             for (Map.Entry<Integer, Integer> cardAndLevel : cards.entrySet()) {
                 final int card = cardAndLevel.getKey();
                 final int level = cardAndLevel.getValue();
                 // insert
-                ps.setInt(1, chrId);
-                ps.setInt(2, card);
-                ps.setInt(3, level);
 
                 // update
-                ps.setInt(4, level);
 
-                ps.addBatch();
+                pending.add(new MonsterBookDataService.SaveCardsInsertMonsterbookRow(chrId, card, level, level));
             }
-            ps.executeBatch();
+            MonsterBookDataService.using(con).saveCardsInsertMonsterbookBatch(pending);
         }
     }
 
     public static int[] getCardTierSize() {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MonsterBook.class, "getCardTierSizeSelectMonstercarddata"), ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY);
-             ResultSet rs = ps.executeQuery()) {
-            rs.last();
-            int[] tierSizes = new int[rs.getRow()];
-            rs.beforeFirst();
+        try (var store = MonsterBookDataService.open()) {
+            var rsList = store.getCardTierSizeSelectMonstercarddata();
 
-            while (rs.next()) {
-                tierSizes[rs.getRow() - 1] = rs.getInt(1);
+            int[] tierSizes = new int[rsList.size()];
+            int index = 0;
+            for (StoreRow rs : rsList) {
+                tierSizes[index++] = rs.getInt(1);
             }
 
             return tierSizes;

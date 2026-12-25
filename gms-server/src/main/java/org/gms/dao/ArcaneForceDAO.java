@@ -17,14 +17,14 @@
  */
 package org.gms.dao;
 
-import org.gms.dao.JdbcStatements;
-import org.gms.util.DatabaseConnection;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.ArcaneForceDataService;
+import org.springframework.stereotype.Service;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 
 /** 神秘/奥术之力持久化：single-row UPSERT + best-effort 降级，对齐 HexaDAO 风格。 */
@@ -50,8 +50,8 @@ public final class ArcaneForceDAO {
      * 读一行（best-effort）。表不存在/连接失败返回 null；V1.11.40 新列缺失时逐列降级为默认。
      */
     public static ForceRow load(int characterId) {
-        try (Connection con = DatabaseConnection.getConnection()) {
-            return loadFrom(con, characterId);
+        try (var store = ArcaneForceDataService.open()) {
+            return loadFrom(store.connection(), characterId);
         } catch (Exception e) {
             log.warn("[神秘之力] 载入失败（表可能未建）cid={}: {}", characterId, e.getMessage());
             return null;
@@ -59,11 +59,10 @@ public final class ArcaneForceDAO {
     }
 
     private static ForceRow loadFrom(Connection con, int characterId) throws SQLException {
-        try (PreparedStatement ps = con.prepareStatement(
-                JdbcStatements.sql(ArcaneForceDAO.class, "loadFromSelectCharacterForce"))) {
-            ps.setInt(1, characterId);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
+        {
+            {
+                StoreRow rs = StoreRow.first(ArcaneForceDataService.using(con).loadFromSelectCharacterForce(characterId));
+                if (rs == null) {
                     return null;
                 }
                 int arcane = rs.getInt("arcaneForce");
@@ -80,7 +79,7 @@ public final class ArcaneForceDAO {
     }
 
     /** 新列可能不存在：单列 try-catch 降级，避免整行读取失败。 */
-    private static int getIntOrDefault(ResultSet rs, String column, int def) {
+    private static int getIntOrDefault(StoreRow rs, String column, int def) {
         try {
             return rs.getInt(column);
         } catch (SQLException missing) {
@@ -93,26 +92,11 @@ public final class ArcaneForceDAO {
      * 再尝试写 V1.11.40 新列；新列缺失只 WARN，不影响基础数值保存。
      */
     public static void save(int characterId, ForceRow row) {
-        try (Connection con = DatabaseConnection.getConnection()) {
+        try (var store = ArcaneForceDataService.open()) {
             // 第一步：旧两列 UPSERT（V1.11.33 即可用）。
-            try (PreparedStatement ps = con.prepareStatement(
-                    JdbcStatements.sql(ArcaneForceDAO.class, "saveInsertCharacterForce"))) {
-                ps.setInt(1, characterId);
-                ps.setInt(2, row.arcaneForce());
-                ps.setInt(3, row.authenticForce());
-                ps.executeUpdate();
-            }
+            store.saveInsertCharacterForce(characterId, row.arcaneForce(), row.authenticForce());
             // 第二步：新列 UPSERT（V1.11.40 可用时覆盖；未执行则 WARN 降级）。
-            try (PreparedStatement ps = con.prepareStatement(
-                    JdbcStatements.sql(ArcaneForceDAO.class, "saveUpdateCharacterForce"))) {
-                ps.setInt(1, row.arcaneLevel());
-                ps.setInt(2, row.authenticLevel());
-                ps.setInt(3, row.mysticUnlockMask());
-                ps.setInt(4, row.mysticProgress());
-                ps.setInt(5, row.mysticLevelGate());
-                ps.setInt(6, characterId);
-                ps.executeUpdate();
-            }
+            store.saveUpdateCharacterForce(row.arcaneLevel(), row.authenticLevel(), row.mysticUnlockMask(), row.mysticProgress(), row.mysticLevelGate(), characterId);
         } catch (Exception e) {
             log.warn("[神秘之力] 保存失败（表可能未建）cid={}: {}", characterId, e.getMessage());
         }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.ArcaneForceDataMapper">
+    <select id="loadFromSelectCharacterForce" resultType="org.gms.dao.model.StoreRow">
+        SELECT arcaneForce, authenticForce FROM character_force WHERE characterid = #{characterid}
+    </select>
+    <insert id="saveInsertCharacterForce">
+        INSERT INTO character_force (characterid, arcaneForce, authenticForce) VALUES (#{characterid}, #{arcaneForce}, #{authenticForce}) AS new ON DUPLICATE KEY UPDATE arcaneForce = new.arcaneForce, authenticForce = new.authenticForce
+    </insert>
+    <update id="saveUpdateCharacterForce">
+        UPDATE character_force SET arcaneLevel = #{arcaneLevel}, authenticLevel = #{authenticLevel}, mysticUnlockMask = #{mysticUnlockMask}, mysticProgress = #{mysticProgress}, mysticLevelGate = #{mysticLevelGate} WHERE characterid = #{characterid}
+    </update>
+</mapper>

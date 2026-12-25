@@ -10,15 +10,14 @@
  */
 package org.gms.dao;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.VCoreDataService;
+
 import org.gms.client.inventory.VCoreSkillEntry;
-import org.gms.util.DatabaseConnection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -31,11 +30,9 @@ public final class VCoreDAO {
     /** 读取角色全部核心（vcores 表）。 */
     public static List<VCoreSkillEntry> loadCores(Connection con, int characterId) throws Exception {
         List<VCoreSkillEntry> list = new ArrayList<>();
-        try (PreparedStatement ps = con.prepareStatement(
-                JdbcStatements.sql(VCoreDAO.class, "loadCoresSelectVcores"))) {
-            ps.setInt(1, characterId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        {
+            {
+                for (StoreRow rs : VCoreDataService.using(con).loadCoresSelectVcores(characterId)) {
                     list.add(new VCoreSkillEntry(
                             rs.getInt("vcoreid"), rs.getInt("level"), rs.getInt("exp"),
                             rs.getInt("skill1"), rs.getInt("skill2"), rs.getInt("skill3"),
@@ -49,11 +46,10 @@ public final class VCoreDAO {
 
     /** 读取角色碎片余额（vcorefragments 表；无行返回 0）。 */
     public static int loadFragments(Connection con, int characterId) throws Exception {
-        try (PreparedStatement ps = con.prepareStatement(
-                JdbcStatements.sql(VCoreDAO.class, "loadFragmentsSelectVcorefragments"))) {
-            ps.setInt(1, characterId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getInt("fragments") : 0;
+        {
+            {
+                StoreRow rs = StoreRow.first(VCoreDataService.using(con).loadFragmentsSelectVcorefragments(characterId));
+                return rs != null ? rs.getInt("fragments") : 0;
             }
         }
     }
@@ -61,11 +57,9 @@ public final class VCoreDAO {
     /** 读取角色栏位 extend（vmatrixslots 表；返回长度 SLOT_MAX 的数组，未存行=0）。 */
     public static int[] loadSlotExtend(Connection con, int characterId, int slotMax) throws Exception {
         int[] extend = new int[slotMax];
-        try (PreparedStatement ps = con.prepareStatement(
-                JdbcStatements.sql(VCoreDAO.class, "loadSlotExtendSelectVmatrixslots"))) {
-            ps.setInt(1, characterId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        {
+            {
+                for (StoreRow rs : VCoreDataService.using(con).loadSlotExtendSelectVmatrixslots(characterId)) {
                     int slot = rs.getInt("slot");
                     if (slot >= 0 && slot < slotMax) {
                         extend[slot] = rs.getInt("slot_extend");
@@ -78,64 +72,40 @@ public final class VCoreDAO {
 
     /** 覆盖写入角色全部核心（先删后插，同一 connection 由调用方控制事务）。 */
     public static void saveCores(Connection con, int characterId, List<VCoreSkillEntry> cores) throws Exception {
-        try (PreparedStatement del = con.prepareStatement(JdbcStatements.sql(VCoreDAO.class, "saveCoresDeleteVcores"))) {
-            del.setInt(1, characterId);
-            del.executeUpdate();
-        }
+        VCoreDataService.using(con).saveCoresDeleteVcores(characterId);
         if (cores == null || cores.isEmpty()) {
             return;
         }
-        try (PreparedStatement ins = con.prepareStatement(
-                JdbcStatements.sql(VCoreDAO.class, "saveCoresInsertVcores"))) {
+        {
+            var pending = new ArrayList<VCoreDataService.SaveCoresInsertVcoresRow>();
             for (VCoreSkillEntry e : cores) {
-                ins.setInt(1, characterId);
-                ins.setInt(2, e.getVcoreid());
-                ins.setInt(3, e.getSkill1());
-                ins.setInt(4, e.getSkill2());
-                ins.setInt(5, e.getSkill3());
-                ins.setInt(6, e.getLevel());
-                ins.setInt(7, e.getExp());
-                ins.setLong(8, e.getDateExpire());
-                ins.setInt(9, e.getSlot());
-                ins.setInt(10, e.getIndex());
-                ins.setInt(11, e.getLock());
-                ins.addBatch();
+                pending.add(new VCoreDataService.SaveCoresInsertVcoresRow(characterId, e.getVcoreid(), e.getSkill1(), e.getSkill2(), e.getSkill3(), e.getLevel(), e.getExp(), e.getDateExpire(), e.getSlot(), e.getIndex(), e.getLock()));
             }
-            ins.executeBatch();
+            VCoreDataService.using(con).saveCoresInsertVcoresBatch(pending);
         }
     }
 
     /** 覆盖写入碎片余额。 */
     public static void saveFragments(Connection con, int characterId, int fragments) throws Exception {
-        try (PreparedStatement ps = con.prepareStatement(
-                JdbcStatements.sql(VCoreDAO.class, "saveFragmentsInsertVcorefragments"))) {
-            ps.setInt(1, characterId);
-            ps.setInt(2, fragments);
-            ps.executeUpdate();
-        }
+        VCoreDataService.using(con).saveFragmentsInsertVcorefragments(characterId, fragments);
     }
 
     /** 覆盖写入栏位 extend（仅写 extend>0 的栏位，减少行数）。 */
     public static void saveSlotExtend(Connection con, int characterId, int[] extend) throws Exception {
-        try (PreparedStatement del = con.prepareStatement(JdbcStatements.sql(VCoreDAO.class, "saveSlotExtendDeleteVmatrixslots"))) {
-            del.setInt(1, characterId);
-            del.executeUpdate();
-        }
+        VCoreDataService.using(con).saveSlotExtendDeleteVmatrixslots(characterId);
         if (extend == null) {
             return;
         }
-        try (PreparedStatement ins = con.prepareStatement(
-                JdbcStatements.sql(VCoreDAO.class, "saveSlotExtendInsertVmatrixslots"))) {
+        {
+            var pending = new ArrayList<VCoreDataService.SaveSlotExtendInsertVmatrixslotsRow>();
             for (int i = 0; i < extend.length; i++) {
                 if (extend[i] <= 0) {
                     continue;
                 }
-                ins.setInt(1, characterId);
-                ins.setInt(2, i);
-                ins.setInt(3, extend[i]);
-                ins.addBatch();
+
+                pending.add(new VCoreDataService.SaveSlotExtendInsertVmatrixslotsRow(characterId, i, extend[i]));
             }
-            ins.executeBatch();
+            VCoreDataService.using(con).saveSlotExtendInsertVmatrixslotsBatch(pending);
         }
     }
 
@@ -147,10 +117,10 @@ public final class VCoreDAO {
         List<VCoreSkillEntry> cores;
         int fragments;
         int[] extend;
-        try (Connection con = DatabaseConnection.getConnection()) {
-            cores = loadCores(con, characterId);
-            fragments = loadFragments(con, characterId);
-            extend = loadSlotExtend(con, characterId, slotMax);
+        try (var store = VCoreDataService.open()) {
+            cores = loadCores(store.connection(), characterId);
+            fragments = loadFragments(store.connection(), characterId);
+            extend = loadSlotExtend(store.connection(), characterId, slotMax);
         } catch (Exception e) {
             log.warn("[V核心] 载入失败 cid={}: {}", characterId, e.getMessage());
             return false;
@@ -164,19 +134,19 @@ public final class VCoreDAO {
 
     /** 一次性保存某人全部 V 核心数据（打开一个 connection，单事务）。 */
     public static boolean saveAll(int characterId, List<VCoreSkillEntry> cores, int fragments, int[] extend) {
-        try (Connection con = DatabaseConnection.getConnection()) {
-            boolean oldAuto = con.getAutoCommit();
-            con.setAutoCommit(false);
+        try (var store = VCoreDataService.open()) {
+            boolean oldAuto = store.connection().getAutoCommit();
+            store.connection().setAutoCommit(false);
             try {
-                saveCores(con, characterId, cores);
-                saveFragments(con, characterId, fragments);
-                saveSlotExtend(con, characterId, extend);
-                con.commit();
+                saveCores(store.connection(), characterId, cores);
+                saveFragments(store.connection(), characterId, fragments);
+                saveSlotExtend(store.connection(), characterId, extend);
+                store.connection().commit();
             } catch (Exception e) {
-                con.rollback();
+                store.connection().rollback();
                 throw e;
             } finally {
-                con.setAutoCommit(oldAuto);
+                store.connection().setAutoCommit(oldAuto);
             }
         } catch (Exception e) {
             log.warn("[V核心] 保存失败 cid={}: {}", characterId, e.getMessage());

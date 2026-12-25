@@ -19,7 +19,9 @@
 */
 package org.gms.server;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.SkillbookInformationProviderDataService;
+
 import org.gms.client.Character;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,16 +30,12 @@ import org.gms.provider.DataProvider;
 import org.gms.provider.DataProviderFactory;
 import org.gms.provider.DataTool;
 import org.gms.provider.wz.WZFiles;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.RuntimePaths;
 
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.*;
 import java.util.regex.Matcher;
@@ -170,14 +168,11 @@ public class SkillbookInformationProvider {
     private static Map<Integer, SkillBookEntry> fetchSkillbooksFromReactors() {
         Map<Integer, SkillBookEntry> loadedSkillbooks = new HashMap<>();
 
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(SkillbookInformationProvider.class, "fetchSkillbooksFromReactorsSelectReactordrops"))) {
-            ps.setInt(1, SKILLBOOK_MIN_ITEMID);
-            ps.setInt(2, SKILLBOOK_MAX_ITEMID);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.isBeforeFirst()) {
-                    while (rs.next()) {
+        try (var store = SkillbookInformationProviderDataService.open()) {
+            {
+                var rsList = store.fetchSkillbooksFromReactorsSelectReactordrops(SKILLBOOK_MIN_ITEMID, SKILLBOOK_MAX_ITEMID);
+                {
+                    for (StoreRow rs : rsList) {
                         loadedSkillbooks.put(rs.getInt("itemid"), SkillBookEntry.REACTOR);
                     }
                 }
@@ -195,7 +190,6 @@ public class SkillbookInformationProvider {
         // get all the files from a directory
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(directory)) {
             for (Path path : stream) {
-
                 if (Files.isRegularFile(path)) {
                     files.add(path);
                 } else if (Files.isDirectory(path)) {
@@ -232,9 +226,8 @@ public class SkillbookInformationProvider {
         Scanner scanner = new Scanner(file, encoding);
         String text = "";
         try (scanner) {
-           
            text = scanner.useDelimiter("\\A").next();
-            
+
         } catch (NoSuchElementException e) {
         }
 
