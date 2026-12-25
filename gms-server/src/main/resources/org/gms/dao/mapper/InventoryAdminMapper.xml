@@ -57,6 +57,12 @@
         <include refid="ITEM"/> AND i.inventoryitemid=#{id} FOR UPDATE
     </select>
 
+    <insert id="invalidateInventory">
+        INSERT INTO bd_item_container_version (store_type, store_owner, revision)
+        VALUES (1, #{cid}, 1)
+        ON DUPLICATE KEY UPDATE revision = revision + 1
+    </insert>
+
     <update id="edit">
         UPDATE inventoryitems SET quantity=#{quantity},expiration=#{expiration}
          WHERE inventoryitemid=#{id} AND type=1 AND characterid=#{cid} AND inventorytype=#{tab}

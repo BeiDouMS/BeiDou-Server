@@ -45,6 +45,8 @@ class AdminInventoryScratchMysqlTest {
             try (var connection = ds.getConnection(); var fixture = connection.createStatement()) {
                 ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration/V1.0.17__create_inventory.sql"));
                 seed(fixture);
+                ScriptUtils.executeSqlScript(connection,
+                        new ClassPathResource("db/migration/V1.12.111__item_container_version.sql"));
                 var factory = new FlexSqlSessionFactoryBean();
                 factory.setDataSource(new FlexDataSource("inventory_scratch", ds, false));
                 var sessions = new SqlSessionTemplate(Objects.requireNonNull(factory.getObject()));
@@ -55,7 +57,9 @@ class AdminInventoryScratchMysqlTest {
                 when(game.itemName(anyInt())).thenReturn("test");
                 when(game.stackLimit(2000000)).thenReturn(100);
                 ownershipAndOnline(fixture);
+                assertRevision(fixture, 1); // 失败的离线修改不能推进版本
                 raceForOneVersion();
+                assertRevision(fixture, 3); // 六个并发编辑仅一笔成功，随后一次删除
                 equipmentAndRemoval(fixture);
             } finally {
                 sql.execute("DROP DATABASE " + schema);
@@ -123,6 +127,13 @@ class AdminInventoryScratchMysqlTest {
         // 模拟写入期间另一个角色恢复在线，第二次检查失败必须回滚。
         assertThrows(BizException.class, () -> service.change(Operation.EDIT, count(item, 5)));
         assertEquals(item, item(2, "101"));
+    }
+
+    private static void assertRevision(Statement sql, long expected) throws Exception {
+        try (var row = sql.executeQuery("SELECT revision FROM bd_item_container_version WHERE store_type=1 AND store_owner=10")) {
+            assertTrue(row.next());
+            assertEquals(expected, row.getLong(1));
+        }
     }
 
     private void raceForOneVersion() throws Exception {

@@ -30,6 +30,8 @@ public interface InventoryAdminMapper {
 
     List<Map<String, Object>> lockItem(@Param("owner") int owner, @Param("cid") int cid, @Param("id") long id);
 
+    int invalidateInventory(@Param("cid") int cid);
+
     int edit(@Param("cid") int cid, @Param("id") long id, @Param("tab") int tab,
              @Param("quantity") int quantity, @Param("expiration") long expiration);
 

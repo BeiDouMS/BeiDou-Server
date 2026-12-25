@@ -136,6 +136,8 @@ public class InventoryAdminService {
             require(mapper.lockCharacter(owner, cid) != null, "commerce.owner");
             List<Integer> ids = members(List.of(owner)).getOrDefault(owner, List.of());
             require(ids.contains(cid) && !runtime.active(owner, ids), "commerce.offline");
+            // 先取得与在线存档相同的容器行锁。后续校验或更新失败时随事务回滚。
+            mapper.invalidateInventory(cid);
             var rows = mapper.lockItem(owner, cid, id);
             require(rows.size() == 1, CONFLICT);
             var row = normalized(rows.getFirst());
