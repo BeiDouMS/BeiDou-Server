@@ -133,7 +133,16 @@ public class ConfigService {
                 .updateTime(new Date())
                 .build());
         gameConfigDO.setConfigValue(condition.getConfigValue());
-        GameConfig.update(gameConfigDO);
+        if ("allow_steal_quest_item".equals(gameConfigDO.getConfigCode())
+                && TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() {
+                    GameConfig.update(gameConfigDO);
+                }
+            });
+        } else {
+            GameConfig.update(gameConfigDO);
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)

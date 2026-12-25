@@ -56,6 +56,14 @@ class MonsterDropCacheTest {
         assertEquals(2, calls.get());
     }
 
+    @Test void changingQuestPolicyDoesNotMixCumulativeWeights() {
+        var cache = new MonsterDropCache(List.of(), id -> List.of());
+        cache.chances(true).put(7, List.of(20, 60));
+        cache.chances(false).put(7, List.of(0, 40));
+        assertEquals(List.of(20, 60), cache.chances(true).get(7));
+        assertEquals(List.of(0, 40), cache.chances(false).get(7));
+    }
+
     @Test void dropMappingsResolveBothConstructors() throws Exception {
         var config = new Configuration();
         config.addMapper(MonsterDropMapper.class);

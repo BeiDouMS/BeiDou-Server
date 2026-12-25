@@ -161,14 +161,15 @@ public class MonsterInformationProvider {
 
     private List<Integer> dropPool(MonsterDropCache snapshot, int monsterId, List<MonsterDropEntry> dropList) {
         if (dropList.isEmpty()) return List.of();
-        return snapshot.chances.computeIfAbsent(monsterId, id -> {
+        boolean allowQuest = GameConfig.getServerBoolean("allow_steal_quest_item");
+        return snapshot.chances(allowQuest).computeIfAbsent(monsterId, id -> {
             ItemInformationProvider ii = ItemInformationProvider.getInstance();
             List<Integer> ret = new ArrayList<>();
 
             int accProp = 0;
             for (MonsterDropEntry mde : dropList) {
                 if (
-                      GameConfig.getServerBoolean("allow_steal_quest_item") ||
+                      allowQuest ||
                       !ii.isQuestItem(mde.itemId) && !ii.isPartyQuestItem(mde.itemId)
                 ) {
                     accProp += mde.chance;

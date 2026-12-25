@@ -16,7 +16,12 @@ final class MonsterDropCache {
     final List<MonsterGlobalDropEntry> global;
     final Map<Integer, List<MonsterGlobalDropEntry>> continents = new ConcurrentHashMap<>();
     final Map<Integer, List<MonsterDropEntry>> multi = new ConcurrentHashMap<>();
-    final Map<Integer, List<Integer>> chances = new ConcurrentHashMap<>();
+    private final Map<Integer, List<Integer>> regular = new ConcurrentHashMap<>();
+    private final Map<Integer, List<Integer>> includingQuest = new ConcurrentHashMap<>();
+
+    Map<Integer, List<Integer>> chances(boolean allowQuest) {
+        return allowQuest ? includingQuest : regular;
+    }
     private final Map<Integer, CompletableFuture<List<MonsterDropEntry>>> entries = new ConcurrentHashMap<>();
     private final Loader loader;
 
