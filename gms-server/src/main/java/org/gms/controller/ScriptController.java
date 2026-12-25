@@ -110,7 +110,15 @@ public class ScriptController {
         String fileName = d.get("fileName");
         String kind = d.getOrDefault("kind", "npc");
         String dir = kindDir(kind);
-        String tpl = "/* LOWCODE: new " + kind + " script */\nfunction start() {\n  cm.dispose();\n}\n";
+        String tpl = "/* LOWCODE: new " + kind + " script */\n" + switch (kind) {
+            case "portal" -> "function enter(pi) { return false; }\n";
+            case "reactor" -> "function act() {}\n";
+            case "quest" -> "function start(mode, type, selection) { qm.dispose(); }\n"
+                    + "function end(mode, type, selection) { qm.dispose(); }\n";
+            case "event" -> "function init() {}\n";
+            case "map" -> "function start(ms) {}\n";
+            default -> "function start() { cm.dispose(); }\n";
+        };
         try {
             scriptDeployService.createNew(dir, fileName, tpl);
         } catch (IOException e) {

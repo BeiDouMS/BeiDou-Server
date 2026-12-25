@@ -98,6 +98,9 @@ public class ScriptDeployService {
 
     public void createNew(String directory, String filename, String content) throws IOException {
         ManagedScripts.validateName(filename);
+        if (content == null || content.isBlank() || !content.contains("function ")) {
+            throw new BizException("新建脚本须包含函数定义");
+        }
         Path target = scriptRoot().resolve(directory).resolve(filename).normalize();
         ManagedScripts.check(BASE, target);
         Files.createDirectories(target.getParent());
@@ -164,6 +167,12 @@ public class ScriptDeployService {
         try {
             if (!Files.exists(target)) throw new BizException("目标脚本不存在: " + r.targetPath);
             byte[] current = Files.readAllBytes(target);
+            // The editor writes UTF-8. Never silently transcode a legacy file read in fallback mode.
+            try {
+                StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(current));
+            } catch (java.nio.charset.CharacterCodingException invalid) {
+                throw new BizException("非 UTF-8 脚本只可查看，请先备份并核对文件编码");
+            }
             String currentHash = sha256(current);
             r.previousHash = currentHash;
             ManagedScripts.checkVersion(expectedHash, currentHash);
