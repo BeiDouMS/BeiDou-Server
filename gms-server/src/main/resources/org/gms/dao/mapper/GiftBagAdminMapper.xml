@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.GiftBagAdminMapper">
+
+    <sql id="FIELDS">
+        b.id,b.name,b.remark,b.reward_json AS rewardJson,b.exchange_mode AS exchangeMode,
+        DATE_FORMAT(b.exchange_start,'%Y-%m-%d %H:%i:%s') AS exchangeStart,
+        DATE_FORMAT(b.exchange_end,'%Y-%m-%d %H:%i:%s') AS exchangeEnd,
+        b.sponsor_price AS sponsorPrice,b.enabled,
+        SHA2(JSON_ARRAY(b.id,b.name,b.remark,b.reward_json,b.exchange_mode,b.exchange_start,
+                        b.exchange_end,b.sponsor_price,b.enabled,b.update_time),256) AS revision
+    </sql>
+
+    <sql id="FILTER">
+        FROM xy_gift_bag WHERE (#{search}='' OR LOCATE(#{search},name)&gt;0 OR CAST(id AS CHAR)=#{search})
+          AND (#{enabled} IS NULL OR enabled=#{enabled})
+    </sql>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) <include refid="FILTER"/>
+    </select>
+
+    <select id="list" resultType="org.gms.dao.mapper.GiftBagAdminMapper$Bag">
+        WITH bags AS (SELECT * <include refid="FILTER"/>  ORDER BY id DESC LIMIT #{size} OFFSET #{offset})
+        SELECT
+        <include refid="FIELDS"/>      ,COALESCE(c.batches,0) AS batches,COALESCE(p.products,0) AS products,
+               COALESCE(p.published,0) AS published
+        FROM bags b
+        LEFT JOIN (SELECT gift_bag_id,COUNT(*) AS batches FROM xy_cdk_batch
+                   WHERE gift_bag_id IN (SELECT id FROM bags) GROUP BY gift_bag_id) c ON c.gift_bag_id=b.id
+        LEFT JOIN (SELECT gift_bag_id,COUNT(*) AS products,SUM(enabled=1) AS published FROM portal_product
+                   WHERE gift_bag_id IN (SELECT id FROM bags) GROUP BY gift_bag_id) p ON p.gift_bag_id=b.id
+        ORDER BY b.id DESC
+    </select>
+
+    <select id="lock" resultType="org.gms.dao.mapper.GiftBagAdminMapper$Bag">
+        SELECT <include refid="FIELDS"/> FROM xy_gift_bag b WHERE b.id=#{id} FOR UPDATE
+    </select>
+
+    <select id="legacyResult" resultType="org.gms.dao.entity.GiftBagDO">
+        SELECT id,name,remark,reward_json AS rewardJson,exchange_mode AS exchangeMode,
+               exchange_start AS exchangeStart,exchange_end AS exchangeEnd,sponsor_price AS sponsorPrice,
+               enabled,create_by AS createBy,create_time AS createTime,update_time AS updateTime
+          FROM xy_gift_bag WHERE id=#{id}
+    </select>
+
+    <select id="lockNames" resultType="string">
+        SELECT role_key FROM bd_admin_role WHERE role_key='root' FOR UPDATE
+    </select>
+
+    <select id="duplicates" resultType="long">
+        SELECT COUNT(*) FROM xy_gift_bag WHERE name=#{name} AND id!=#{exclude}
+    </select>
+
+    <select id="linked" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM xy_cdk_batch WHERE gift_bag_id=#{id})
+            OR EXISTS(SELECT 1 FROM portal_product WHERE gift_bag_id=#{id}
+                         AND (#{includeDrafts} OR enabled=1))
+    </select>
+
+    <insert id="create" useGeneratedKeys="true" keyProperty="bag.id">
+        INSERT INTO xy_gift_bag(name,remark,reward_json,exchange_mode,exchange_start,exchange_end,
+                                sponsor_price,enabled,create_by,create_time,update_time)
+        VALUES (#{bag.name},#{bag.remark},#{bag.rewardJson},#{bag.exchangeMode},#{bag.exchangeStart},
+                #{bag.exchangeEnd},#{bag.sponsorPrice},0,#{actor},NOW(),NOW())
+    </insert>
+
+    <update id="edit">
+        UPDATE xy_gift_bag SET name=#{name},remark=#{remark},reward_json=#{rewardJson},
+             exchange_mode=#{exchangeMode},exchange_start=#{exchangeStart},exchange_end=#{exchangeEnd},
+             sponsor_price=#{sponsorPrice},update_time=NOW() WHERE id=#{id}
+    </update>
+
+    <update id="toggle">
+        UPDATE xy_gift_bag SET enabled=#{enabled},update_time=NOW() WHERE id=#{id}
+    </update>
+
+    <delete id="remove">
+        DELETE FROM xy_gift_bag WHERE id=#{id}
+    </delete>
+
+</mapper>

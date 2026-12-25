@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.InventoryAdminMapper">
+
+    <sql id="CHARACTERS">
+        FROM characters c JOIN accounts a ON a.id=c.accountid
+        <where>
+          <if test="cid != null"> AND c.id=#{cid} </if>
+          <if test="name != ''"> AND LOCATE(#{name},c.name) > 0 </if>
+        </where>
+    </sql>
+
+    <sql id="COLUMNS">
+        SELECT c.id AS characterId,c.name AS characterName,c.world,c.accountid AS ownerId,
+               COALESCE(a.loggedin,1) AS loggedIn
+    </sql>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) <include refid="CHARACTERS"/>
+    </select>
+
+    <select id="search" resultType="org.gms.dao.mapper.InventoryAdminMapper$CharacterRow">
+        <include refid="COLUMNS"/><include refid="CHARACTERS"/> ORDER BY c.id LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="character" resultType="org.gms.dao.mapper.InventoryAdminMapper$CharacterRow">
+        <include refid="COLUMNS"/> FROM characters c JOIN accounts a ON a.id=c.accountid WHERE c.id=#{cid}
+    </select>
+
+    <select id="members" resultType="org.gms.dao.mapper.InventoryAdminMapper$Member">
+        SELECT accountid AS ownerId, id AS characterId FROM characters WHERE accountid IN
+        <foreach collection="owners" item="owner" open="(" separator="," close=")">#{owner}</foreach>
+    </select>
+
+    <select id="lockAccount" resultType="java.lang.Integer">
+        SELECT loggedin FROM accounts WHERE id=#{owner} FOR UPDATE
+    </select>
+
+    <select id="lockCharacter" resultType="java.lang.Integer">
+        SELECT id FROM characters WHERE id=#{cid} AND accountid=#{owner} FOR UPDATE
+    </select>
+
+    <sql id="ITEM">
+        SELECT i.inventoryitemid AS bagid,i.characterid,i.accountid,i.itemid,i.inventorytype,
+               i.position,i.quantity,i.owner,i.petid,i.flag,i.expiration,i.giftFrom,e.*
+          FROM inventoryitems i
+          LEFT JOIN inventoryequipment e ON e.inventoryitemid=i.inventoryitemid
+         WHERE i.type=1 AND i.characterid=#{cid}
+           AND (i.accountid IS NULL OR i.accountid=0 OR i.accountid=#{owner})
+    </sql>
+
+    <select id="items" resultType="map">
+        <include refid="ITEM"/> AND i.inventorytype=#{tab} ORDER BY i.position,i.inventoryitemid,e.inventoryequipmentid LIMIT 1001
+    </select>
+
+    <select id="lockItem" resultType="map">
+        <include refid="ITEM"/> AND i.inventoryitemid=#{id} FOR UPDATE
+    </select>
+
+    <update id="edit">
+        UPDATE inventoryitems SET quantity=#{quantity},expiration=#{expiration}
+         WHERE inventoryitemid=#{id} AND type=1 AND characterid=#{cid} AND inventorytype=#{tab}
+    </update>
+
+    <update id="equipment">
+        UPDATE inventoryequipment SET upgradeslots=#{v.upgradeSlots},level=#{v.level},
+               str=#{v.str},dex=#{v.dex},`int`=#{v.int},luk=#{v.luk},hp=#{v.hp},mp=#{v.mp},
+               watk=#{v.pAtk},matk=#{v.mAtk},wdef=#{v.pDef},mdef=#{v.mDef},
+               acc=#{v.acc},avoid=#{v.avoid},hands=#{v.hands},speed=#{v.speed},jump=#{v.jump},
+               vicious=#{v.vicious},itemlevel=#{v.itemLevel},itemexp=#{v.itemExp}
+         WHERE inventoryequipmentid=#{gear} AND inventoryitemid=#{id} AND ringid=-1
+    </update>
+
+    <delete id="removeEquipment">
+        DELETE FROM inventoryequipment WHERE inventoryequipmentid=#{gear} AND inventoryitemid=#{id} AND ringid=-1
+    </delete>
+
+    <delete id="remove">
+        DELETE FROM inventoryitems WHERE inventoryitemid=#{id} AND type=1 AND characterid=#{cid} AND inventorytype=#{tab}
+    </delete>
+
+</mapper>

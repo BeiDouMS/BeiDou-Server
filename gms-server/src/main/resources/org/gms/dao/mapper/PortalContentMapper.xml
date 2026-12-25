@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.PortalContentMapper">
+
+    <sql id="COLUMNS">
+        SELECT id, category, locale, title, body, enabled, sort_order AS sortOrder,
+               CAST(updated_at AS CHAR) AS updatedAt, version, created_by AS createdBy,
+               updated_by AS updatedBy, published_by AS publishedBy, CAST(published_at AS CHAR) AS publishedAt
+        FROM bd_portal_article
+    </sql>
+
+    <sql id="FILTER">
+        WHERE deleted = 0
+        <if test="category != null"> AND category = #{category} </if>
+        <if test="locale != null"> AND locale = #{locale} </if>
+    </sql>
+
+    <select id="list" resultType="org.gms.dao.mapper.PortalContentMapper$Article">
+        <include refid="COLUMNS"/><include refid="FILTER"/>ORDER BY updated_at DESC, id DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM bd_portal_article <include refid="FILTER"/>
+    </select>
+
+    <select id="get" resultType="org.gms.dao.mapper.PortalContentMapper$Article">
+        <include refid="COLUMNS"/>WHERE id = #{id} AND deleted = 0
+    </select>
+
+    <select id="published" resultType="org.gms.dao.mapper.PortalContentMapper$Published">
+        SELECT id, category, locale, title, body, CAST(updated_at AS CHAR) AS updatedAt
+        FROM bd_portal_article
+        WHERE category = #{category} AND locale = #{locale} AND deleted = 0
+          AND enabled = 1 AND published_at &lt;= CURRENT_TIMESTAMP
+        ORDER BY sort_order DESC, published_at DESC, id DESC LIMIT 20
+    </select>
+
+    <select id="gameNotices" resultType="org.gms.dao.mapper.PortalContentMapper$Published">
+        SELECT -id AS id, 'notice' AS category, 'zh-CN' AS locale, title,
+               content AS body, CAST(update_time AS CHAR) AS updatedAt
+        FROM game_notice WHERE enabled = 1 AND (publish_time IS NULL OR publish_time &lt;= CURRENT_TIMESTAMP)
+        ORDER BY sort_order DESC, update_time DESC, id DESC LIMIT 10
+    </select>
+
+    <insert id="create" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO bd_portal_article (category, locale, title, body, sort_order,
+                creator_id, created_by, editor_id, updated_by)
+        VALUES (#{category}, #{locale}, #{title}, #{body}, #{sortOrder},
+                #{actorId}, #{actor}, #{actorId}, #{actor})
+    </insert>
+
+    <update id="edit">
+        UPDATE bd_portal_article
+        SET category=#{category}, locale=#{locale}, title=#{title}, body=#{body}, sort_order=#{sortOrder},
+            editor_id=#{actorId}, updated_by=#{actor}, updated_at=CURRENT_TIMESTAMP,
+            version=version+1, published_by=NULL, published_at=NULL
+        WHERE id=#{id} AND version=#{version} AND enabled=0 AND deleted=0
+    </update>
+
+    <update id="publish">
+        UPDATE bd_portal_article
+        SET enabled=1, published_by=#{actor}, published_at=CURRENT_TIMESTAMP, version=version+1
+        WHERE id=#{id} AND version=#{version} AND enabled=0 AND deleted=0
+          AND creator_id &lt;&gt; #{actorId} AND editor_id &lt;&gt; #{actorId}
+          AND created_by &lt;&gt; #{actor} AND updated_by &lt;&gt; #{actor}
+    </update>
+
+    <update id="withdraw">
+        UPDATE bd_portal_article SET enabled=0, version=version+1
+        WHERE id=#{id} AND version=#{version} AND enabled=1 AND deleted=0
+    </update>
+
+    <update id="archive">
+        UPDATE bd_portal_article SET deleted=1, version=version+1
+        WHERE id=#{id} AND version=#{version} AND enabled=0 AND deleted=0
+    </update>
+
+    <insert id="logEvent">
+        INSERT INTO bd_portal_article_event (article_id, version, actor_id, actor, action_type)
+        VALUES (#{id}, #{version}, #{actorId}, #{actor}, #{action})
+    </insert>
+
+</mapper>

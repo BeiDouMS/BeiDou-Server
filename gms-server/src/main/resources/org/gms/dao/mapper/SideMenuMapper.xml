@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.SideMenuMapper">
+
+    <select id="currentMenu" resultType="org.gms.dao.entity.SideMenuDO">
+        SELECT id, revision, json_text AS jsonText, remark FROM xy_side_menu ORDER BY id LIMIT 1
+    </select>
+
+    <insert id="initialize">
+        INSERT INTO xy_side_menu(id,revision,json_text,remark) VALUES(1,#{next},#{json},#{remark})
+    </insert>
+
+    <update id="replaceMenu">
+        UPDATE xy_side_menu SET revision=#{next},json_text=#{json},remark=#{remark},update_time=CURRENT_TIMESTAMP
+         WHERE id=#{id} AND revision=#{expected}
+    </update>
+
+</mapper>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.AccountsMapper">
+
+    <update id="updateAllLoggedIn">
+        UPDATE accounts SET loggedin = #{value}
+    </update>
+
+    <select id="selectOneByName" resultType="org.gms.dao.entity.AccountsDO">
+        SELECT * FROM accounts WHERE name = #{name}
+    </select>
+
+    <insert id="addAccount">
+        INSERT INTO accounts(name, password, birthday, tempban, language) VALUES (#{name}, #{password}, #{birthday}, #{tempban}, #{language})
+    </insert>
+
+</mapper>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.NxcouponsMapper">
+
+    <select id="selectActiveCouponIds" resultType="java.lang.Integer">
+        SELECT couponid FROM nxcoupons WHERE (activeday &amp; #{weekDay}) = #{weekDay} AND starthour &lt;= #{hourDay} AND endhour &gt; #{hourDay}
+    </select>
+
+</mapper>

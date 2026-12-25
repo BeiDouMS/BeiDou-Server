@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.PlayerGrantMapper">
+
+    <select id="lockOwner" resultType="java.lang.Integer">
+        SELECT account_id FROM bd_admin_assignment
+         WHERE account_id=#{admin} AND role_key='root' FOR UPDATE
+    </select>
+
+    <select id="latest" resultType="org.gms.dao.mapper.PlayerGrantMapper$Row">
+        SELECT request_id AS requestId, previous, payload, state FROM bd_player_grant
+         WHERE admin_id=#{admin} ORDER BY id DESC LIMIT 1
+    </select>
+
+    <select id="find" resultType="org.gms.dao.mapper.PlayerGrantMapper$Row">
+        SELECT request_id AS requestId, previous, payload, state FROM bd_player_grant
+         WHERE admin_id=#{admin} AND request_id=#{requestId}
+    </select>
+
+    <insert id="reserve">
+        INSERT INTO bd_player_grant (admin_id, request_id, previous, payload, state)
+        VALUES (#{admin}, #{requestId}, #{previous}, #{payload}, 'PROCESSING')
+    </insert>
+
+    <update id="finish">
+        UPDATE bd_player_grant SET state=#{state}, failure_class=#{failureClass}, settled_at=CURRENT_TIMESTAMP(3)
+         WHERE admin_id=#{admin} AND request_id=#{requestId} AND state='PROCESSING'
+    </update>
+
+    <update id="check">
+        UPDATE bd_player_grant SET state='CHECKED', checked_at=CURRENT_TIMESTAMP(3)
+         WHERE admin_id=#{admin} AND request_id=#{requestId} AND state='UNKNOWN'
+    </update>
+
+</mapper>

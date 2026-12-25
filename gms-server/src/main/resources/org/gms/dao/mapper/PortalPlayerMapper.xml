@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.PortalPlayerMapper">
+
+    <select id="credentialsByName" resultType="org.gms.dao.entity.AccountsDO">
+        SELECT id, name, password, banned, tempban FROM accounts WHERE name = #{name}
+    </select>
+
+    <select id="credentialsById" resultType="org.gms.dao.entity.AccountsDO">
+        SELECT id, name, password, banned, tempban FROM accounts WHERE id = #{id}
+    </select>
+
+    <select id="profile" resultType="org.gms.dao.mapper.PortalPlayerMapper$Profile">
+        SELECT id, name, COALESCE(nick, '') AS nick FROM accounts WHERE id = #{id}
+    </select>
+
+    <select id="owns" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM characters WHERE accountid = #{account} AND id = #{cid})
+    </select>
+
+    <select id="characters" resultType="org.gms.dao.mapper.PortalPlayerMapper$CharacterRow">
+        SELECT id, name, level, world, job, map, hp, mp, maxhp AS maxHp, maxmp AS maxMp, meso, exp, fame
+        FROM characters WHERE accountid = #{account}
+        <if test="cid != null">AND id = #{cid}</if>
+        ORDER BY world, id
+    </select>
+
+    <select id="progress" resultType="org.gms.dao.mapper.PortalPlayerMapper$Progress">
+        SELECT (SELECT COUNT(*) FROM queststatus q WHERE q.characterid=c.id AND q.status=2) AS questsCompleted,
+               (SELECT COUNT(*) FROM queststatus q WHERE q.characterid=c.id AND q.status=1) AS questsActive,
+               (SELECT COUNT(*) FROM pq_visit_log p WHERE p.character_id=c.id AND p.event_type='ENTER') AS partyVisits,
+               (SELECT COUNT(*) FROM pq_visit_log p WHERE p.character_id=c.id AND p.event_type='COMPLETE') AS partyCompletions
+        FROM characters c WHERE c.accountid = #{account} AND c.id = #{cid}
+    </select>
+
+</mapper>

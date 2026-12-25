@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.ArtisanValueMapper">
+
+    <select id="get" resultType="string">
+        SELECT COALESCE(extend_value,'') FROM extend_value WHERE extend_id=#{id} AND extend_type=#{type} AND extend_name=#{name}
+    </select>
+
+    <sql id="INSERT">
+        INSERT INTO extend_value(extend_id,extend_type,extend_name,extend_value,create_time) VALUES(#{id},#{type},#{name},#{value},CURRENT_TIMESTAMP)
+    </sql>
+
+    <insert id="receipt">
+        <include refid="INSERT"/>
+    </insert>
+
+    <insert id="save">
+        <include refid="INSERT"/> ON DUPLICATE KEY UPDATE extend_value=#{value},update_time=CURRENT_TIMESTAMP
+    </insert>
+
+</mapper>

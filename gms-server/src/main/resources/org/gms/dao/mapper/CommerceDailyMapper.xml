@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.CommerceDailyMapper">
+
+    <select id="legacyClaim" resultType="int">
+        SELECT COUNT(*) FROM extend_value
+         WHERE extend_id=CAST(#{cid} AS CHAR) AND extend_type=22
+           AND extend_name='超级月卡工资' AND extend_value='1'
+           AND COALESCE(update_time,create_time) &gt;= #{day}
+    </select>
+
+    <update id="saveCredit">
+        UPDATE accounts SET nxCredit=#{credit} WHERE id=#{owner} AND loggedin=2 AND banned=0
+    </update>
+
+    <update id="saveMesos">
+        UPDATE characters SET meso=#{mesos} WHERE id=#{cid} AND accountid=#{owner}
+    </update>
+
+</mapper>

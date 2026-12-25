@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.CommerceGameMapper">
+
+    <select id="lockAccount" resultType="java.lang.Integer">
+        SELECT loggedin FROM accounts WHERE id=#{id} AND banned=0 FOR UPDATE
+    </select>
+
+    <select id="characterIds" resultType="java.lang.Integer">
+        SELECT id FROM characters WHERE accountid=#{owner}
+    </select>
+
+    <select id="lockCharacter" resultType="string">
+        SELECT name FROM characters WHERE id=#{cid} AND accountid=#{owner} FOR UPDATE
+    </select>
+
+    <sql id="SPONSOR">
+        SELECT id,character_id AS characterId,total_sponsor AS totalSponsor,
+               spendable_sponsor AS spendableSponsor,create_time AS createTime,update_time AS updateTime
+          FROM xy_character_sponsor WHERE character_id=#{cid}
+    </sql>
+
+    <select id="sponsor" resultType="org.gms.dao.entity.CharacterSponsorDO">
+        <include refid="SPONSOR"/>
+    </select>
+
+    <select id="lockSponsor" resultType="org.gms.dao.entity.CharacterSponsorDO">
+        <include refid="SPONSOR"/> FOR UPDATE
+    </select>
+
+    <insert id="ensureSponsor">
+        INSERT INTO xy_character_sponsor(character_id,total_sponsor,spendable_sponsor,create_time,update_time)
+        VALUES(#{cid},0,0,NOW(),NOW()) ON DUPLICATE KEY UPDATE character_id=character_id
+    </insert>
+
+    <select id="batchId" resultType="java.lang.Long">
+        SELECT batch_id FROM xy_cdk_code WHERE code=#{code}
+    </select>
+
+    <select id="lockCode" resultType="org.gms.dao.entity.CdkCodeDO">
+        SELECT id,batch_id AS batchId,status,exchange_count AS exchangeCount,max_exchange AS maxExchange
+          FROM xy_cdk_code WHERE code=#{code} FOR UPDATE
+    </select>
+
+    <select id="lockBatch" resultType="org.gms.dao.entity.CdkBatchDO">
+        SELECT id,batch_name AS batchName,recharge_amount AS rechargeAmount,reward_json AS rewardJson,
+               gift_bag_id AS giftBagId,used_count AS usedCount,exchange_start AS exchangeStart,
+               exchange_end AS exchangeEnd,enabled
+          FROM xy_cdk_batch WHERE id=#{id} FOR UPDATE
+    </select>
+
+    <update id="takeCode">
+        UPDATE xy_cdk_code SET status=IF(exchange_count+1&gt;=max_exchange,1,0),
+               exchange_count=exchange_count+1,character_id=#{cid},character_name=#{name},
+               exchange_time=NOW(),exchange_ip=#{ip}
+         WHERE id=#{id} AND status=0 AND exchange_count&lt;max_exchange
+    </update>
+
+    <update id="takeBatch">
+        UPDATE xy_cdk_batch SET used_count=used_count+1
+         WHERE id=#{id} AND enabled=1 AND (exchange_start IS NULL OR exchange_start&lt;=NOW())
+         AND (exchange_end IS NULL OR exchange_end&gt;=NOW())
+    </update>
+
+    <insert id="recordRedemption">
+        INSERT INTO xy_cdk_exchange_log(code_id,character_id,account_id,recharge_amount,reward_json,
+               result,fail_reason,exchange_time)
+        VALUES(#{codeId},#{cid},#{owner},#{amount},#{snapshot},1,'',NOW())
+    </insert>
+
+    <select id="lockBag" resultType="org.gms.dao.entity.GiftBagDO">
+        SELECT id,enabled,reward_json AS rewardJson,exchange_mode AS exchangeMode,
+               exchange_start AS exchangeStart,exchange_end AS exchangeEnd
+          FROM xy_gift_bag WHERE id=#{id} FOR UPDATE
+    </select>
+
+    <insert id="recordSponsor">
+        INSERT INTO xy_sponsor_ledger(account_id,account_name,character_id,character_name,amount,
+               balance_after,source,ref_id,create_time)
+        SELECT a.id,a.name,c.id,c.name,#{amount},#{total},#{source},#{ref},NOW()
+          FROM accounts a JOIN characters c ON c.accountid=a.id
+         WHERE a.id=#{owner} AND c.id=#{cid}
+    </insert>
+
+    <insert id="sponsorAudit">
+        INSERT INTO xy_sponsor_audit(account_id,character_id,action,amount,detail,operator,create_time)
+        VALUES(#{owner},#{cid},#{action},#{amount},#{ref},#{operator},NOW())
+    </insert>
+
+    <select id="membership" resultType="string">
+        SELECT extend_value FROM extend_value
+         WHERE extend_id=CAST(#{cid} AS CHAR) AND extend_type=21 AND extend_name='super_monthcard_expire'
+    </select>
+
+    <select id="lockExtension" resultType="string">
+        SELECT extend_value FROM extend_value
+         WHERE extend_id=CAST(#{cid} AS CHAR) AND extend_type=#{type} AND extend_name=#{key} FOR UPDATE
+    </select>
+
+    <insert id="extension">
+        INSERT INTO extend_value(extend_id,extend_type,extend_name,extend_value,create_time)
+        VALUES(#{cid},#{type},#{key},#{value},NOW())
+        ON DUPLICATE KEY UPDATE extend_value=#{value},update_time=NOW()
+    </insert>
+
+    <update id="addCash">
+        UPDATE accounts SET nxCredit=COALESCE(nxCredit,0)+#{nx},maplePoint=COALESCE(maplePoint,0)+#{maple}
+         WHERE id=#{owner} AND loggedin=0 AND banned=0
+           AND COALESCE(nxCredit,0)&lt;=2147483647-#{nx} AND COALESCE(maplePoint,0)&lt;=2147483647-#{maple}
+    </update>
+
+    <insert id="parcel" useGeneratedKeys="true" keyProperty="id" keyColumn="PackageId">
+        INSERT INTO dueypackages(ReceiverId,SenderName,Mesos,TimeStamp,Message,Type,Checked)
+        VALUES(#{characterId},'BeiDou',#{mesos},NOW(),#{orderNo},1,1)
+    </insert>
+
+    <select id="parcelItem" resultType="int">
+        SELECT COUNT(*) FROM inventoryitems WHERE type=9 AND characterid=#{id} AND itemid=#{item} AND quantity=#{quantity}
+    </select>
+
+</mapper>

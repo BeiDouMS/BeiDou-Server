@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.XyCashShopItemMapper">
+
+    <update id="backfillIconUrl">
+        UPDATE xy_cashshop_item SET icon_url = CONCAT('/game-assets/item/', item_id, '.png'), updated_at = NOW() WHERE (icon_url IS NULL OR icon_url = '') AND item_id IN <foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>
+    </update>
+
+</mapper>
