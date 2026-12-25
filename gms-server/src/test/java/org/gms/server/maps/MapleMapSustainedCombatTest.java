@@ -141,10 +141,24 @@ class MapleMapSustainedCombatTest {
         for (String script : List.of("V1.0.0__create_accounts", "V1.11.38__hexa", "V1.12.109__equipment_instance", "V1.12.110__equipment_listing",
                 "V1.0.2__create_area_info", "V1.0.5__create_buddies", "V1.0.10__create_eventstats",
                 "V1.0.19__create_keymap", "V1.0.23__create_monster", "V1.0.34__create_quickslotkeymapped",
-                "V1.0.39__create_savedlocations", "V1.0.43__create_skill", "V1.0.46__create_trocklocations")) {
+                "V1.0.39__create_savedlocations", "V1.0.43__create_skill", "V1.0.46__create_trocklocations",
+                "V1.8.7__add_buddies_characterid_index", "V1.11.4__add_keymap_characterid_index",
+                "V1.12.114__character_save_indexes")) {
             var ddl = new ResourceDatabasePopulator(new ClassPathResource("db/migration/" + script + ".sql"));
             ddl.setCommentPrefixes("--", "#");
             ddl.populate(db);
+        }
+        // 联测从精简建库开始，确保按角色清理明细也具备正式表的索引。
+        try (var sql = db.createStatement();
+             var rows = sql.executeQuery("""
+                     SELECT COUNT(DISTINCT table_name) FROM information_schema.statistics
+                     WHERE table_schema=DATABASE() AND seq_in_index=1 AND is_visible='YES'
+                       AND ((table_name IN ('keymap','buddies','skillmacros','savedlocations','trocklocations',
+                                           'queststatus','questprogress','medalmaps') AND column_name='characterid')
+                         OR (table_name='area_info' AND column_name='charid'))
+                     """)) {
+            assertTrue(rows.next());
+            assertEquals(9, rows.getInt(1));
         }
         Quest quest;
         try (var templates = mockStatic(DataProviderFactory.class)) {
