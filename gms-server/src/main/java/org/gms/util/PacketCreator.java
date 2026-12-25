@@ -4868,19 +4868,20 @@ public class PacketCreator {
     public static Packet updateBuddylist(Collection<BuddylistEntry> buddylist) {
         OutPacket p = OutPacket.create(SendOpcode.BUDDYLIST);
         p.writeByte(7);
-        p.writeByte(buddylist.size());
-        for (BuddylistEntry buddy : buddylist) {
-            if (buddy.isVisible()) {
-                p.writeInt(buddy.getCharacterId()); // cid
-                p.writeFixedString(getRightPaddedStr(buddy.getName(), '\0', 13));
-                p.writeByte(0); // opposite status
-                p.writeInt(buddy.getChannel() - 1);
-                p.writeFixedString(getRightPaddedStr(buddy.getGroup(), '\0', 13));
-                p.writeInt(0);//mapid?
-            }
+        // Pending requests are not rows. Count, body and trailing int array
+        // must refer to the same snapshot even when a request changes visibility.
+        List<BuddylistEntry> visible = buddylist.stream().filter(BuddylistEntry::isVisible).toList();
+        p.writeByte(visible.size());
+        for (BuddylistEntry buddy : visible) {
+            p.writeInt(buddy.getCharacterId());
+            p.writeFixedString(buddy.getName(), 13);
+            p.writeByte(0); // opposite status
+            p.writeInt(buddy.getChannel() - 1);
+            p.writeFixedString(buddy.getGroup(), 13);
+            p.writeInt(0);
         }
-        for (int x = 0; x < buddylist.size(); x++) {
-            p.writeInt(0);//mapid?
+        for (int x = 0; x < visible.size(); x++) {
+            p.writeInt(0);
         }
         return p;
     }
