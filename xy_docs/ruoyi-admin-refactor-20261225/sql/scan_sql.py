@@ -4,6 +4,7 @@ import collections
 import json
 from pathlib import Path
 import re
+import subprocess
 
 SOURCE = Path(__file__).resolve().parents[3] / "gms-server/src/main/java/org/gms"
 # Lex strings separately from Java comments, including Java 21 text blocks.
@@ -30,12 +31,15 @@ CALLS = {key: re.compile(pattern) for key, pattern in CALLS.items()}
 def scan(source):
     hits = collections.defaultdict(list)
     literals = []
+    fragments = []
 
     def redact(match):
         if match.lastgroup == "string":
             quote = 3 if match[0].startswith('"""') else 1
             if SQL.match(match[0][quote:-quote]):
                 literals.append(match.start())
+            elif re.search(r"[?=<>]|\b(?:like|is null|between|in\s*\()", match[0][quote:-quote], re.I):
+                fragments.append(match.start())
             return "§" + " " * (len(match[0]) - 1)
         return " " * len(match[0])
 
@@ -44,6 +48,9 @@ def scan(source):
     for name, pattern in CALLS.items():
         for match in pattern.finditer(code):
             hits[name].append(source.count("\n", 0, match.start()) + 1)
+    for offset in fragments:
+        if re.search(r"\.(?:where|and|or|having|apply|setSql|inSql)\s*\(\s*$", code[max(0, offset - 120):offset]):
+            hits["wrapperSql"].append(source.count("\n", 0, offset) + 1)
     for offset in literals:
         line = source.count("\n", 0, offset) + 1
         hits["sqlStart"].append(line)
@@ -64,12 +71,17 @@ def group(key):
     return "other"
 
 
-def inventory(include_details):
+def inventory(include_details, tracked_only=False):
     summary = collections.defaultdict(collections.Counter)
     files = {}
     if not SOURCE.is_dir():
         raise SystemExit("找不到服务端 Java 源码目录")
-    for path in sorted(SOURCE.rglob("*.java")):
+    if tracked_only:
+        names = subprocess.check_output(["git", "ls-files", "-z", "--", "*.java"], cwd=SOURCE)
+        paths = (SOURCE / name for name in names.decode("utf-8").split("\0") if name)
+    else:
+        paths = SOURCE.rglob("*.java")
+    for path in sorted(paths):
         key = path.relative_to(SOURCE).as_posix()
         hits = scan(path.read_text(encoding="utf-8-sig"))
         if hits and include_details:
@@ -112,6 +124,8 @@ def self_test():
     assert scan('"DELETE a FROM sample a"') == {"sqlStart": [1]}
     assert scan('"SELECT name " + "FROM x"') == {"sqlStart": [1]}
     assert scan('"SELECT name FROM x" + where') == {"sqlStart": [1], "assembly": [1]}
+    assert scan('query.where("id=?", key).and("scope = ?", scope);') == {"wrapperSql": [1, 1]}
+    assert not scan('query.where(Filter.eq("id", key)); // query.or("a = ?")')
     print("OK")
 
 
@@ -119,8 +133,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--details", action="store_true", help="包含命中文件路径及行号")
     parser.add_argument("--self-test", action="store_true", help="仅执行本机自测")
+    parser.add_argument("--tracked-only", action="store_true", help="仅读取 Git 已跟踪路径的工作树内容")
+    parser.add_argument("--check", action="store_true", help="发现语句、注解或条件字符串时返回非零状态")
     args = parser.parse_args()
     if args.self_test:
         self_test()
     else:
-        print(json.dumps(inventory(args.details), ensure_ascii=True, sort_keys=True, indent=2))
+        report = inventory(args.details, args.tracked_only)
+        print(json.dumps(report, ensure_ascii=True, sort_keys=True, indent=2))
+        if args.check:
+            counts = report["summary"]["total"]
+            if not counts["javaFiles"] or any(counts[k] for k in ("sqlStart", "annotation", "wrapperSql")):
+                raise SystemExit(1)
