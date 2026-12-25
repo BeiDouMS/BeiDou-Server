@@ -61,6 +61,15 @@ import java.util.List;
 public final class MTSHandler extends AbstractPacketHandler {
     private static final Logger log = LoggerFactory.getLogger(MTSHandler.class);
 
+    private static void freezeInventory(Client client) {
+        client.getPlayer().requireInventoryReload();
+        if (client.isSessionActive()) client.closeSession();
+    }
+
+    private static void restoreOrReload(Client client, Item item) {
+        if (!InventoryManipulator.addFromDrop(client, item, false)) freezeInventory(client);
+    }
+
     private static boolean receiveEquipment(Client c, Connection con, int listing, Equip item) {
         Character chr = c.getPlayer();
         synchronized (chr) {
@@ -84,8 +93,7 @@ public final class MTSHandler extends AbstractPacketHandler {
                         con.commit();
                         if (!transfer.apply(() -> true)) throw new IllegalStateException("Market slot changed under lock");
                     } catch (SQLException | RuntimeException | Error uncertain) {
-                        chr.requireInventoryReload();
-                        if (c.isSessionActive()) c.closeSession();
+                        freezeInventory(c);
                         throw uncertain;
                     }
                 } catch (SQLException failure) {
@@ -225,15 +233,16 @@ public final class MTSHandler extends AbstractPacketHandler {
                             // 提交回执丢失时先用新连接核对持有链，不能盲目补发一份。
                             try (var store = MTSDataService.open()) {
                                 if (ItemMarket.MTS.stillHeldBySource(store.connection(), i)) {
-                                    InventoryManipulator.addFromDrop(c, i, false);
+                                    restoreOrReload(c, i);
                                     return;
                                 }
                             } catch (SQLException unknown) {
                                 log.error("MTS equipment settlement requires verification", unknown);
+                                freezeInventory(c);
                                 return;
                             }
                         } else {
-                            InventoryManipulator.addFromDrop(c, i, false);
+                            restoreOrReload(c, i);
                             return;
                         }
                     }
