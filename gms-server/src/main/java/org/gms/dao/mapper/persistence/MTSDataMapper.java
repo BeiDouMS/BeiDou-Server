@@ -19,10 +19,6 @@ public interface MTSDataMapper {
     List<StoreRow> handlePacketSelectMtsCart(@Param("cid") int cid, @Param("itemid") int itemid);
     int handlePacketInsertMtsCart(@Param("cid") int cid, @Param("itemid") int itemid);
     int handlePacketDeleteMtsCart2(@Param("itemid") int itemid, @Param("cid") int cid);
-    List<StoreRow> handlePacketSelectMtsItems4(@Param("id") int id);
-    List<StoreRow> handlePacketSelectCharacters(@Param("id") int id);
-    int handlePacketUpdateAccounts(@Param("value1") int value1, @Param("id") int id);
-    int handlePacketUpdateMtsItems2(@Param("seller") int seller, @Param("id") int id);
     List<StoreRow> getNotYetSoldSelectMtsItems(@Param("seller") int seller);
     List<StoreRow> getCartSelectMtsCart(@Param("cid") int cid);
     List<StoreRow> getCartSelectMtsItems(@Param("id") int id);

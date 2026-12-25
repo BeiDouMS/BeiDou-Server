@@ -33,7 +33,7 @@ import org.gms.client.inventory.ItemFactory;
 import org.gms.config.GameConfig;
 import org.gms.constants.id.ItemId;
 import org.gms.constants.inventory.ItemConstants;
-import org.gms.dao.entity.AccountsDO;
+import org.gms.dao.mapper.MtsPurchaseMapper.Offer;
 import org.gms.dao.entity.ModifiedCashItemDO;
 import org.gms.dao.entity.WishlistsDO;
 import org.gms.manager.ServerManager;
@@ -44,7 +44,7 @@ import org.gms.provider.DataProvider;
 import org.gms.provider.DataProviderFactory;
 import org.gms.provider.DataTool;
 import org.gms.provider.wz.WZFiles;
-import org.gms.service.AccountService;
+import org.gms.service.MtsPurchaseService;
 import org.gms.service.CashShopService;
 import org.gms.service.CharacterService;
 import org.gms.service.ItemContainerVersion;
@@ -77,14 +77,17 @@ public class CashShop {
     private int nxCredit;
     private int maplePoint;
     private int nxPrepaid;
-    private boolean opened;
+    private long mtsWalletVersion;
+    private volatile boolean opened;
+    private boolean mts;
+    private Map<Integer, Offer> listings = Map.of();
+    private Map<Integer, Offer> cart = Map.of();
     private ItemFactory factory;
     private final ItemContainerVersion storeVersion = new ItemContainerVersion();
     private final List<Item> inventory = new ArrayList<>();
     private final List<Integer> wishList = new ArrayList<>();
     private int notes = 0;
     private final Lock lock = new ReentrantLock();
-    private static final AccountService accountService = ServerManager.getApplicationContext().getBean(AccountService.class);
     private static final CharacterService characterService = ServerManager.getApplicationContext().getBean(CharacterService.class);
 
     public CashShop(int accountId, int characterId, int jobType) {
@@ -107,10 +110,12 @@ public class CashShop {
             factory = ItemFactory.CASH_OVERALL;
         }
 
-        AccountsDO accountsDO = accountService.findById(accountId);
-        this.nxCredit = Optional.ofNullable(accountsDO.getNxCredit()).orElse(0);
-        this.maplePoint = Optional.ofNullable(accountsDO.getMaplePoint()).orElse(0);
-        this.nxPrepaid = Optional.ofNullable(accountsDO.getNxPrepaid()).orElse(0);
+        // 余额与版本必须来自同一行的同一份数据库快照。
+        var wallet = MtsPurchaseService.loadWallet(accountId);
+        this.nxCredit = wallet.credit();
+        this.maplePoint = wallet.points();
+        this.nxPrepaid = wallet.prepaid();
+        this.mtsWalletVersion = wallet.version();
 
         try {
             for (Pair<Item, InventoryType> item : factory.loadItems(accountId, false, storeVersion)) {
@@ -312,8 +317,47 @@ public class CashShop {
         return opened;
     }
 
-    public void open(boolean b) {
+    public synchronized void open(boolean b) {
         opened = b;
+        mts = false;
+        listings = cart = Map.of();
+    }
+
+    public synchronized void openMts() {
+        open(true);
+        mts = true;
+    }
+
+    public synchronized boolean isMts() {
+        return opened && mts;
+    }
+
+    public synchronized void rememberOffers(List<MTSItemInfo> rows, boolean fromCart) {
+        if (!isMts()) return;
+        var page = new HashMap<Integer, Offer>();
+        for (var row : rows) {
+            Item item = row.getItem();
+            page.put(row.getID(), new Offer(row.getID(), row.getSellerId(), item.getItemId(),
+                    item.getQuantity(), row.getPrice()));
+        }
+        if (fromCart) cart = Map.copyOf(page);
+        else listings = Map.copyOf(page);
+    }
+
+    public synchronized Offer offer(int listing, boolean fromCart) {
+        return isMts() ? (fromCart ? cart : listings).get(listing) : null;
+    }
+
+    public synchronized long mtsWalletVersion() {
+        return mtsWalletVersion;
+    }
+
+    /** 仅发布数据库已确认的结果。原余额或版本已变化时由结算方冻结旧会话。 */
+    public synchronized boolean publishMts(int before, int after, long nextVersion) {
+        if (nxPrepaid != before || after < 0 || nextVersion <= 0 || nextVersion - 1 != mtsWalletVersion) return false;
+        nxPrepaid = after;
+        mtsWalletVersion = nextVersion;
+        return true;
     }
 
     public List<Item> getInventory() {
@@ -469,7 +513,17 @@ public class CashShop {
     }
 
     public void save(Connection con, ItemContainerVersion.Batch versions) throws SQLException {
-        CashShopDataService.using(con).saveUpdateAccounts(nxCredit, maplePoint, nxPrepaid, accountId);
+        // 调用方已持有角色监视器，读取内存时不跨 JDBC 持有钱包锁。
+        int credit, points, prepaid;
+        long version;
+        synchronized (this) {
+            credit = nxCredit;
+            points = maplePoint;
+            prepaid = nxPrepaid;
+            version = mtsWalletVersion;
+        }
+        MtsPurchaseService.checkSaveVersion(con, accountId, version);
+        CashShopDataService.using(con).saveUpdateAccounts(credit, points, prepaid, accountId);
 
         List<Pair<Item, InventoryType>> itemsWithType = new ArrayList<>();
 

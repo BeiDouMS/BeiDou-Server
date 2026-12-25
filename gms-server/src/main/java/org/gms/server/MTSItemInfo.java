@@ -32,6 +32,7 @@ import java.util.Calendar;
  */
 public class MTSItemInfo {
     private final int price;
+    private final int sellerId;
     private final Item item;
     private final String seller;
     private final int id;
@@ -46,6 +47,7 @@ public class MTSItemInfo {
         this.item = item;
         this.price = price;
         this.seller = seller;
+        this.sellerId = cid;
         this.id = id;
         this.year = sellEnd.getYear();
         this.month = sellEnd.getMonthValue();
@@ -54,6 +56,10 @@ public class MTSItemInfo {
 
     public Item getItem() {
         return item;
+    }
+
+    public int getSellerId() {
+        return sellerId;
     }
 
     public int getPrice() {

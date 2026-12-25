@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.MtsPurchaseMapper">
+    <sql id="wallet">
+        SELECT id AS account, loggedin AS loggedIn, COALESCE(nxPrepaid, 0) AS prepaid,
+               mts_wallet_version AS version, COALESCE(nxCredit, 0) AS credit, COALESCE(maplePoint, 0) AS points
+        FROM accounts WHERE id = #{id}
+    </sql>
+    <select id="load" resultType="org.gms.dao.mapper.MtsPurchaseMapper$Wallet">
+        <include refid="wallet"/>
+    </select>
+    <select id="lock" resultType="org.gms.dao.mapper.MtsPurchaseMapper$Wallet">
+        <include refid="wallet"/> FOR UPDATE
+    </select>
+    <select id="owner" resultType="int">
+        SELECT accountid FROM characters WHERE id = #{cid}
+    </select>
+    <select id="lockOwner" resultType="int">
+        SELECT accountid FROM characters WHERE id = #{cid} FOR UPDATE
+    </select>
+    <select id="lockCart" resultType="int">
+        SELECT id FROM mts_cart WHERE itemid = #{id} AND cid = #{cid} LIMIT 1 FOR UPDATE
+    </select>
+    <update id="transfer">
+        UPDATE mts_items SET seller = #{cid}, transfer = 1
+        WHERE id = #{offer.id} AND seller = #{offer.seller} AND transfer = 0
+          AND price = #{offer.price} AND itemid = #{offer.itemId} AND quantity = #{offer.quantity}
+          AND sell_ends REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND sell_ends &gt;= #{today}
+          AND (expiration = -1 OR expiration &gt; #{now})
+    </update>
+    <update id="adjust">
+        UPDATE accounts SET nxPrepaid = #{after}, mts_wallet_version = mts_wallet_version + 1
+        WHERE id = #{wallet.account} AND mts_wallet_version = #{wallet.version}
+          AND COALESCE(nxPrepaid, 0) = #{wallet.prepaid} AND loggedin = #{wallet.loggedIn}
+          AND #{after} &gt;= 0
+    </update>
+    <delete id="removeCarts">
+        DELETE FROM mts_cart WHERE itemid = #{id}
+    </delete>
+    <insert id="record">
+        INSERT INTO mts_purchase_receipt
+        (listing_id, request_id, buyer_account, buyer_character, seller_account, seller_character,
+         item_id, quantity, seller_price, buyer_cost, buyer_before, seller_before, buyer_version, seller_version, from_cart)
+        VALUES
+        (#{r.offer.id}, #{r.request}, #{r.buyer}, #{r.buyerCharacter}, #{r.seller}, #{r.offer.seller},
+         #{r.offer.itemId}, #{r.offer.quantity}, #{r.offer.price}, #{r.cost}, #{r.buyerBefore}, #{r.sellerBefore},
+         #{r.buyerVersion}, #{r.sellerVersion}, #{r.cart})
+    </insert>
+    <select id="confirmed" resultType="int">
+        SELECT 1 FROM mts_purchase_receipt WHERE listing_id = #{id} AND request_id = #{request}
+    </select>
+</mapper>

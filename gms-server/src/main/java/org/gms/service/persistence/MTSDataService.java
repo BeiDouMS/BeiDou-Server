@@ -73,22 +73,6 @@ public class MTSDataService extends MapperService<MTSDataMapper> {
         return mapped(m -> m.handlePacketDeleteMtsCart2(itemid, cid));
     }
 
-    public List<StoreRow> handlePacketSelectMtsItems4(int id) throws SQLException {
-        return mapped(m -> m.handlePacketSelectMtsItems4(id));
-    }
-
-    public List<StoreRow> handlePacketSelectCharacters(int id) throws SQLException {
-        return mapped(m -> m.handlePacketSelectCharacters(id));
-    }
-
-    public int handlePacketUpdateAccounts(int value1, int id) throws SQLException {
-        return mapped(m -> m.handlePacketUpdateAccounts(value1, id));
-    }
-
-    public int handlePacketUpdateMtsItems2(int seller, int id) throws SQLException {
-        return mapped(m -> m.handlePacketUpdateMtsItems2(seller, id));
-    }
-
     public List<StoreRow> getNotYetSoldSelectMtsItems(int seller) throws SQLException {
         return mapped(m -> m.getNotYetSoldSelectMtsItems(seller));
     }

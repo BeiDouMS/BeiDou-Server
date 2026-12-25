@@ -7,7 +7,11 @@ import java.util.List;
 /** 只在调用方已开启的事务中使用。按账号、角色、仓库或原券顺序校验并写入。 */
 public interface SlotPurchaseMapper {
     record Owner(int accountId, int characterId, int world, int characterSlots) {}
-    record Charge(int currency, int balance, int cost) {}
+    record Charge(int currency, int balance, int cost, long walletVersion) {
+        public Charge(int currency, int balance, int cost) {
+            this(currency, balance, cost, 0L);
+        }
+    }
     record Increase(int type, int before, int amount, int limit) {}
     record Card(int position, int itemId, int count, long expiration) {}
 

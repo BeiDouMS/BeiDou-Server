@@ -14,7 +14,7 @@
         INSERT INTO mts_items (tab, type, itemid, quantity, expiration, giftFrom, seller, price, upgradeslots, level, str, dex, `int`, luk, hp, mp, watk, matk, wdef, mdef, acc, avoid, hands, speed, jump, locked, owner, sellername, sell_ends, vicious, flag, itemexp, itemlevel, ringid) VALUES (#{tab}, #{type}, #{itemid}, #{quantity}, #{expiration}, #{giftFrom}, #{seller}, #{price}, #{upgradeslots}, #{level}, #{str}, #{dex}, #{fieldInt}, #{luk}, #{hp}, #{mp}, #{watk}, #{matk}, #{wdef}, #{mdef}, #{acc}, #{avoid}, #{hands}, #{speed}, #{jump}, #{locked}, #{owner}, #{sellername}, #{sellEnds}, #{vicious}, #{flag}, #{itemexp}, #{itemlevel}, #{ringid})
     </insert>
     <update id="handlePacketUpdateMtsItems">
-        UPDATE mts_items SET transfer = 1 WHERE id = #{id} AND seller = #{seller}
+        UPDATE mts_items SET transfer = 1 WHERE id = #{id} AND seller = #{seller} AND transfer = 0
     </update>
     <delete id="handlePacketDeleteMtsCart">
         DELETE FROM mts_cart WHERE itemid = #{itemid}
@@ -23,7 +23,7 @@
         SELECT * FROM mts_items WHERE seller = #{seller} AND transfer = 1  AND id= #{id} ORDER BY id DESC
     </select>
     <select id="handlePacketSelectMtsItems3" resultType="org.gms.dao.model.StoreRow">
-        SELECT id FROM mts_items WHERE id = #{id} AND seller &lt;&gt; #{seller}
+        SELECT id FROM mts_items WHERE id = #{id} AND seller &lt;&gt; #{seller} AND transfer = 0
     </select>
     <select id="handlePacketSelectMtsCart" resultType="org.gms.dao.model.StoreRow">
         SELECT cid FROM mts_cart WHERE cid = #{cid} AND itemid = #{itemid}
@@ -34,18 +34,6 @@
     <delete id="handlePacketDeleteMtsCart2">
         DELETE FROM mts_cart WHERE itemid = #{itemid} AND cid = #{cid}
     </delete>
-    <select id="handlePacketSelectMtsItems4" resultType="org.gms.dao.model.StoreRow">
-        SELECT * FROM mts_items WHERE id = #{id} ORDER BY id DESC
-    </select>
-    <select id="handlePacketSelectCharacters" resultType="org.gms.dao.model.StoreRow">
-        SELECT accountid FROM characters WHERE id = #{id}
-    </select>
-    <update id="handlePacketUpdateAccounts">
-        UPDATE accounts SET nxPrepaid = nxPrepaid + #{value1} WHERE id = #{id}
-    </update>
-    <update id="handlePacketUpdateMtsItems2">
-        UPDATE mts_items SET seller = #{seller}, transfer = 1 WHERE id = #{id}
-    </update>
     <select id="getNotYetSoldSelectMtsItems" resultType="org.gms.dao.model.StoreRow">
         SELECT * FROM mts_items WHERE seller = #{seller} AND transfer = 0 ORDER BY id DESC
     </select>
@@ -53,7 +41,7 @@
         SELECT * FROM mts_cart WHERE cid = #{cid} ORDER BY id DESC
     </select>
     <select id="getCartSelectMtsItems" resultType="org.gms.dao.model.StoreRow">
-        SELECT * FROM mts_items WHERE id = #{id}
+        SELECT * FROM mts_items WHERE id = #{id} AND transfer = 0
     </select>
     <select id="getCartSelectMtsCart2" resultType="org.gms.dao.model.StoreRow">
         SELECT COUNT(*) FROM mts_cart WHERE cid = #{cid}

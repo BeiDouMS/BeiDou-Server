@@ -52,7 +52,7 @@ public final class SlotPurchaseService {
             if (shop == null || !ready(client, player)) return false;
             synchronized (shop) {
                 var owner = owner(client, player);
-                Charge charge = new Charge(currency, shop.getCash(currency), cost);
+                Charge charge = new Charge(currency, shop.getCash(currency), cost, shop.mtsWalletVersion());
                 if (charge.balance() < cost) return false;
                 List<Increase> changes = new ArrayList<>();
                 for (int type = 0; type < amounts.length; type++) {

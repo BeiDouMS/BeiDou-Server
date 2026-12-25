@@ -28,6 +28,7 @@
     <update id="charge">
         UPDATE accounts SET <include refid="currency"/> = #{charge.balance} - #{charge.cost}
         WHERE id = #{owner.accountId} AND <include refid="currency"/> = #{charge.balance}
+          AND mts_wallet_version = #{charge.walletVersion}
           AND #{charge.cost} &gt; 0 AND #{charge.balance} &gt;= #{charge.cost}
     </update>
 

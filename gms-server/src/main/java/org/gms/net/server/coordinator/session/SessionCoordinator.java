@@ -129,6 +129,11 @@ public class SessionCoordinator {
         return onlineClients.putIfAbsent(id, client) == null;
     }
 
+    /** 只返回当前会话快照，结算前仍需按账号重新核对在线所有权。 */
+    public Client onlineClient(int accountId) {
+        return onlineClients.get(accountId);
+    }
+
     public boolean ownsOnlineClient(Client client) {
         return onlineClients.get(client.getAccID()) == client;
     }

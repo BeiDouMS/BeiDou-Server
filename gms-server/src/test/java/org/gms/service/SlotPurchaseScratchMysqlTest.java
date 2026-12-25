@@ -58,7 +58,7 @@ class SlotPurchaseScratchMysqlTest {
             sql.execute("""
                     CREATE TABLE accounts (
                       id INT PRIMARY KEY, loggedin INT, characterslots INT,
-                      nxCredit INT, maplePoint INT, nxPrepaid INT
+                      nxCredit INT, maplePoint INT, nxPrepaid INT, mts_wallet_version BIGINT NOT NULL DEFAULT 0
                     ) ENGINE=InnoDB
                     """);
             sql.execute("""
@@ -79,7 +79,7 @@ class SlotPurchaseScratchMysqlTest {
                       itemid INT, quantity INT, expiration BIGINT
                     ) ENGINE=InnoDB
                     """);
-            sql.execute("INSERT INTO accounts VALUES (11,2,3,20000,5000,8000), (12,2,127,9000,0,0)");
+            sql.execute("INSERT INTO accounts VALUES (11,2,3,20000,5000,8000,0), (12,2,127,9000,0,0,0)");
             sql.execute("INSERT INTO characters(id, accountid, world) VALUES (101,11,0), (102,12,0)");
             sql.execute("INSERT INTO storages VALUES (11,0,40),(11,1,4)");
             sql.execute("""
@@ -93,6 +93,9 @@ class SlotPurchaseScratchMysqlTest {
     private static void verifyMoneyAndCapacity(UnpooledDataSource ds) throws SQLException {
         Charge nx = new Charge(1, 20000, 4000);
         Increase equip = new Increase(1, 24, 4, 96);
+        // 即使余额碰巧相同，MTS 钱包版本不一致也不得扣款。
+        assertEquals(Outcome.REJECTED, transact(ds::getConnection,
+                c -> pay(c, PLAYER, new Charge(4, 8000, 4000, 1), List.of(equip))));
         // 第一栏已写，第二栏原容量不同，整笔回滚。
         assertEquals(REJECTED, transact(ds::getConnection, c -> pay(c, PLAYER, nx,
                 List.of(equip, new Increase(2, 30, 4, 96)))));

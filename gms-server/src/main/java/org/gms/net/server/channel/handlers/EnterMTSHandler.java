@@ -109,63 +109,12 @@ public final class EnterMTSHandler extends AbstractPacketHandler {
         } catch (Exception ex) {
             ex.printStackTrace();
         }
-        chr.getCashShop().open(true);// xD
+        chr.getCashShop().openMts();
         c.enableCSActions();
         c.sendPacket(PacketCreator.MTSWantedListingOver(0, 0));
         c.sendPacket(PacketCreator.showMTSCash(c.getPlayer()));
-        List<MTSItemInfo> items = new ArrayList<>();
-        int pages = 0;
-        try (var store = EnterMTSDataService.open()) {
-            {
-                for (StoreRow rs : store.handlePacketSelectMtsItems()) {
-                    if (rs.getInt("type") != 1) {
-                        Item i = new Item(rs.getInt("itemid"), (short) 0, (short) rs.getInt("quantity"));
-                        i.setOwner(rs.getString("owner"));
-                        items.add(new MTSItemInfo(i, rs.getInt("price") + 100 + (int) (rs.getInt("price") * 0.1), rs.getInt("id"), rs.getInt("seller"), rs.getString("sellername"), rs.getString("sell_ends")));
-                    } else {
-                        Equip equip = new Equip(rs.getInt("itemid"), (byte) rs.getInt("position"), -1);
-                        equip.setOwner(rs.getString("owner"));
-                        equip.setQuantity((short) 1);
-                        equip.setAcc((short) rs.getInt("acc"));
-                        equip.setAvoid((short) rs.getInt("avoid"));
-                        equip.setDex((short) rs.getInt("dex"));
-                        equip.setHands((short) rs.getInt("hands"));
-                        equip.setHp((short) rs.getInt("hp"));
-                        equip.setInt((short) rs.getInt("int"));
-                        equip.setJump((short) rs.getInt("jump"));
-                        equip.setVicious((short) rs.getInt("vicious"));
-                        equip.setFlag((short) rs.getInt("flag"));
-                        equip.setLuk((short) rs.getInt("luk"));
-                        equip.setMatk((short) rs.getInt("matk"));
-                        equip.setMdef((short) rs.getInt("mdef"));
-                        equip.setMp((short) rs.getInt("mp"));
-                        equip.setSpeed((short) rs.getInt("speed"));
-                        equip.setStr((short) rs.getInt("str"));
-                        equip.setWatk((short) rs.getInt("watk"));
-                        equip.setWdef((short) rs.getInt("wdef"));
-                        equip.setUpgradeSlots((byte) rs.getInt("upgradeslots"));
-                        equip.setLevel((byte) rs.getInt("level"));
-                        equip.setItemLevel(rs.getByte("itemlevel"));
-                        equip.setItemExp(rs.getInt("itemexp"));
-                        equip.setRingId(rs.getInt("ringid"));
-                        equip.setExpiration(rs.getLong("expiration"));
-                        equip.setGiftFrom(rs.getString("giftFrom"));
-
-                        items.add(new MTSItemInfo(equip, rs.getInt("price") + 100 + (int) (rs.getInt("price") * 0.1), rs.getInt("id"), rs.getInt("seller"), rs.getString("sellername"), rs.getString("sell_ends")));
-                    }
-                }
-            }
-
-            {
-                StoreRow rs = StoreRow.first(store.handlePacketSelectMtsItems2());
-                if (rs != null) {
-                    pages = (int) Math.ceil(rs.getInt(1) / 16);
-                }
-            }
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
-        c.sendPacket(PacketCreator.sendMTS(items, 1, 0, 0, pages));
+        // 与翻页复用同一报价，首页不再跳过首 16 条或重复计税。
+        c.sendPacket(MTSHandler.getMTS(chr.getCashShop(), 1, 0, 0));
         c.sendPacket(PacketCreator.transferInventory(getTransfer(chr.getId())));
         c.sendPacket(PacketCreator.notYetSoldInv(getNotYetSold(chr.getId())));
     }
