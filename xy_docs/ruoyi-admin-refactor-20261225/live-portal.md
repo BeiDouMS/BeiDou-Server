@@ -6,6 +6,12 @@
 
 页面截图使用模拟数据。两个页面共享 083 主题、萧徽章及中英文支持。截图里的订单、流水和文章只在截屏时存在。
 
+新版沿用原有插画和图标，界面改为紧凑的桌面窗口样式。详见[布局与控件状态检查](web083/manifest.md)。
+
+[管理登录](web083/desktop-login.png) · [管理工作台](web083/desktop-workplace.png) · [角色资料](web083/desktop-player.png) · [英文深色背包](web083/mobile-dark-bag.png)
+
+旧站入口中，`/game/elemental` 对应的页面存在于本机旧站工作区，旧站基线未包含该页。开启旧站路径直达前应核对部署版本。入口测试校验了链接地址，未对旧站页面逐一做在线验收。
+
 ![玩家登录与公开内容](web083/portal-live-entry.png)
 
 ![复核岗位和订单详情](web083/offline-review.png)
