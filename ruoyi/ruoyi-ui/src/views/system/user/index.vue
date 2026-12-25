@@ -352,15 +352,14 @@ function handleAuthRole(row: SysUser) {
 /** 重置密码按钮操作 */
 function handleResetPwd(row: SysUser) {
   proxy.$prompt(`请输入「${row.userName}」的新密码`, "重置密码", {
+    inputType: "password",
     confirmButtonText: "确定",
     cancelButtonText: "取消",
     closeOnClickModal: false,
     inputValidator: value => pwdPromptValidator(value) ?? true
-  }).then(({ value }: { value: string }) => { 
-    resetUserPwd(row.userId!, value).then(() => {
-      proxy.$modal.msgSuccess("修改成功，新密码是：" + value)
-    })
-  }).catch(() => {})
+  }).then(({ value }) => resetUserPwd(row.userId!, value))
+    .then(() => proxy.$modal.msgSuccess("密码重置成功"))
+    .catch(() => {})
 }
 
 /** 选择条数  */

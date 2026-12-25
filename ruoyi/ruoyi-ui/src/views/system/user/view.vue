@@ -1,6 +1,8 @@
 <template>
   <el-drawer title="用户信息详情" v-model="visible" direction="rtl" size="68%" append-to-body :before-close="handleClose" class="detail-drawer">
-    <div v-loading="loading" class="drawer-content">
+    <el-skeleton v-if="loading" animated :rows="8" />
+    <el-empty v-else-if="!info" description="用户资料加载失败，请关闭后重试" />
+    <div v-else class="drawer-content">
       <!-- 基本信息 -->
       <h4 class="section-header">基本信息</h4>
       <el-row :gutter="20" class="mb8">
@@ -133,44 +135,58 @@ import type { SysPost } from '@/types/api/system/post'
 
 const visible = ref<boolean>(false)
 const loading = ref<boolean>(false)
-const info = reactive<SysUser>({})
+const info = ref<SysUser>()
+let requestNo = 0
 const postOptions = ref<SysPost[]>([])
 const roleOptions = ref<SysRole[]>([])
 
 const { sys_user_sex } = useDict("sys_user_sex")
 
-const sexLabel = computed(() => selectDictLabel(sys_user_sex.value, info.sex) || '-')
+const sexLabel = computed(() => selectDictLabel(sys_user_sex.value, info.value?.sex) || '-')
 
 const postNames = computed<string>(() => {
-  if (!postOptions.value.length || !info.postIds) return ''
-  return postOptions.value.filter((p: SysPost) => p.postId != null && info.postIds?.includes(p.postId)).map((p: SysPost) => p.postName).join('、') || ''
+  const ids = info.value?.postIds
+  return postOptions.value.filter(p => p.postId != null && ids?.includes(p.postId)).map(p => p.postName).join('、')
 })
 
 const roleNames = computed<string>(() => {
-  if (!roleOptions.value.length || !info.roleIds) return ''
-  return roleOptions.value.filter((r: SysRole) => r.roleId != null && info.roleIds?.includes(r.roleId)).map((r: SysRole) => r.roleName).join('、') || ''
+  const ids = info.value?.roleIds
+  return roleOptions.value.filter(r => r.roleId != null && ids?.includes(r.roleId)).map(r => r.roleName).join('、')
 })
 
+function clearInfo() {
+  requestNo++
+  info.value = undefined
+  postOptions.value = []
+  roleOptions.value = []
+}
+
 const open = async (userId: number): Promise<void> => {
+  clearInfo()
+  const current = requestNo
   visible.value = true
   loading.value = true
   try {
     const res = await getUser(userId)
-    Object.assign(info, res.data || {})
+    if (current !== requestNo || !res.data || res.data.userId !== userId) return
     postOptions.value = res.posts || []
     roleOptions.value = res.roles || []
-    info.postIds = res.postIds || []
-    info.roleIds = res.roleIds || []
+    info.value = { ...res.data, postIds: res.postIds ?? [], roleIds: res.roleIds ?? [] }
   } catch {
-    visible.value = false // 请求层已报告错误，不展示上一条用户资料。
+    // 请求层已报告错误，抽屉保留失败提示。
   } finally {
-    loading.value = false
+    if (current === requestNo) loading.value = false
   }
 }
 
 const handleClose = (): void => {
+  clearInfo()
   visible.value = false
+  loading.value = false
 }
+
+onDeactivated(handleClose)
+onBeforeUnmount(handleClose)
 
 defineExpose({
   open
