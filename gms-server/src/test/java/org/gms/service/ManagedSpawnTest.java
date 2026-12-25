@@ -30,8 +30,9 @@ class ManagedSpawnTest {
         assertEquals(0, service.batchSpawn(input, "ops"));
         verify(manager, never()).spawnNow(anyInt(), anyInt(), anyString(), anyString());
         when(state.getStatus()).thenReturn(WildBossManager.Status.DEAD);
-        when(manager.spawnNow(0, 1, "test", "ops")).thenReturn(true);
+        when(manager.spawnIfDead(0, 1, "test", "ops")).thenReturn(true);
         assertEquals(1, service.batchSpawn(input, "ops"));
-        verify(manager).spawnNow(0, 1, "test", "ops");
+        verify(manager).spawnIfDead(0, 1, "test", "ops");
+        verify(manager, never()).spawnNow(anyInt(), anyInt(), anyString(), anyString());
     }
 }

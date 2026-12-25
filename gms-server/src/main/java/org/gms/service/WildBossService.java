@@ -181,6 +181,7 @@ public class WildBossService {
         record Target(int channel, String key) {}
         var targets = new java.util.LinkedHashSet<Target>();
         if (req.getTargets() != null) {
+            if (req.getTargets().size() > 10000) return 0;
             for (var entry : req.getTargets()) {
                 if (entry == null || entry.getChannelId() < 1 || entry.getDefKey() == null
                         || entry.getDefKey().isBlank()) return 0;
@@ -202,7 +203,10 @@ public class WildBossService {
             BossState state = manager.getState(req.getWorldId(), target.channel(), target.key());
             if (state == null || state.getStatus() == WildBossManager.Status.DISABLED
                     || (req.isDeadOnly() && state.getStatus() != WildBossManager.Status.DEAD)) continue;
-            if (manager.spawnNow(req.getWorldId(), target.channel(), target.key(), operator)) count++;
+            boolean scheduled = req.isDeadOnly()
+                    ? manager.spawnIfDead(req.getWorldId(), target.channel(), target.key(), operator)
+                    : manager.spawnNow(req.getWorldId(), target.channel(), target.key(), operator);
+            if (scheduled) count++;
         }
         return count;
     }

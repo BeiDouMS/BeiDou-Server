@@ -63,6 +63,8 @@ public class WildBossManager {
         private final String defKey;
         private final Def def;
         private volatile Status status = Status.DEAD;
+        private boolean removing;
+        private long scheduleVersion; // guarded by this state, never shared by different channels
         private volatile Monster monster;
         private volatile ScheduledFuture<?> spawnTask;
         private volatile long nextSpawnAt;
@@ -212,6 +214,13 @@ public class WildBossManager {
 
     /** 排一次刷怪；delayMs=0 立即。 */
     private void schedule(BossState st, long delayMs) {
+        synchronized (st) {
+            if (st.getStatus() == Status.DISABLED) return;
+            scheduleLocked(st, delayMs);
+        }
+    }
+
+    private void scheduleLocked(BossState st, long delayMs) {
         ScheduledFuture<?> old = st.getSpawnTask();
         if (old != null) {
             old.cancel(false);
@@ -220,7 +229,13 @@ public class WildBossManager {
         long at = System.currentTimeMillis() + delayMs;
         st.setNextSpawnAt(at);
         st.setStatus(Status.DEAD);
-        ScheduledFuture<?> task = TimerManager.getInstance().schedule(() -> spawn(st), Math.max(0, delayMs));
+        long version = ++st.scheduleVersion;
+        ScheduledFuture<?> task = TimerManager.getInstance().schedule(() -> {
+            synchronized (st) {
+                if (version != st.scheduleVersion || st.getStatus() != Status.DEAD) return;
+                spawn(st);
+            }
+        }, Math.max(0, delayMs));
         st.setSpawnTask(task);
         // 落库 DEAD 状态（下次刷新时间）
         persistState(st);
@@ -294,9 +309,14 @@ public class WildBossManager {
         long intervalMs = effectiveIntervalSec(st.getDef()) * 1000L;
         long respawnAt = now + intervalMs;
 
-        st.setLastKill(now, killer == null ? 0 : killer.getId(), killer == null ? null : killer.getName());
-        st.setMonster(null);
-        st.setStatus(Status.DEAD);
+        final long killedVersion;
+        synchronized (st) {
+            if (st.monster != mob || st.getStatus() == Status.DISABLED || st.removing) return;
+            st.setLastKill(now, killer == null ? 0 : killer.getId(), killer == null ? null : killer.getName());
+            st.setMonster(null);
+            st.setStatus(Status.DEAD);
+            killedVersion = st.scheduleVersion;
+        }
 
         // 逐参与者明细：伤害快照 cid→damage，名字从地图玩家取；MVP=伤害最高者
         MapleMap map = mob.getMap();
@@ -352,10 +372,11 @@ public class WildBossManager {
         WildBossStore.insertKill(worldId, channelId, defKey, mob.getId(),
                 killer == null ? null : killer.getId(), killer == null ? null : killer.getName(),
                 partyId, new Timestamp(now), new Timestamp(respawnAt), participants);
-        persistState(st);
-
-        // 重排下次刷新（interval 后），同时落库
-        schedule(st, intervalMs);
+        synchronized (st) {
+            // A live operation may have changed the state while the kill record was being written.
+            if (st.scheduleVersion != killedVersion || st.getStatus() != Status.DEAD || st.removing) return;
+            scheduleLocked(st, intervalMs);
+        }
         log.info("[WildBoss] killed {} w{}c{} by {} participants={} nextSpawn={}",
                 defKey, worldId, channelId, killer == null ? "?" : killer.getName(),
                 participants.size(), new Timestamp(respawnAt));
@@ -369,9 +390,20 @@ public class WildBossManager {
         if (st == null) {
             return false;
         }
-        removeExistingMob(st);
-        schedule(st, 0);
+        if (!replaceSpawn(st, 0)) return false;
         WildBossStore.insertOp(operator, "SPAWN_NOW", worldId, channelId, defKey, "immediate spawn");
+        return true;
+    }
+
+    /** Batch requests can only advance a pending spawn. Never remove a live monster. */
+    public boolean spawnIfDead(int worldId, int channelId, String defKey, String operator) {
+        BossState st = states.get(key(worldId, channelId, defKey));
+        if (st == null) return false;
+        synchronized (st) {
+            if (st.removing || st.getStatus() != Status.DEAD || st.monster != null) return false;
+            scheduleLocked(st, 0);
+        }
+        WildBossStore.insertOp(operator, "SPAWN_NOW", worldId, channelId, defKey, "dead only");
         return true;
     }
 
@@ -381,8 +413,7 @@ public class WildBossManager {
         if (st == null) {
             return false;
         }
-        removeExistingMob(st);
-        schedule(st, Math.max(0, delaySec * 1000L));
+        if (!replaceSpawn(st, Math.max(0, delaySec * 1000L))) return false;
         WildBossStore.insertOp(operator, "DELAY", worldId, channelId, defKey, "delay " + delaySec + "s");
         return true;
     }
@@ -393,17 +424,26 @@ public class WildBossManager {
         if (st == null) {
             return false;
         }
-        if (enabled) {
-            st.setStatus(Status.DEAD);
-            schedule(st, 0);
-        } else {
-            ScheduledFuture<?> t = st.getSpawnTask();
-            if (t != null) {
-                t.cancel(false);
+        synchronized (st) {
+            if (st.removing) return false;
+            if (enabled) {
+                if (st.getStatus() != Status.DISABLED) return false;
+                scheduleLocked(st, 0);
+            } else {
+                st.removing = true;
+                ++st.scheduleVersion;
+                ScheduledFuture<?> task = st.getSpawnTask();
+                if (task != null) task.cancel(false);
+                st.setStatus(Status.DISABLED);
             }
-            removeExistingMob(st);
-            st.setStatus(Status.DISABLED);
-            persistState(st);
+        }
+        if (!enabled) {
+            try {
+                removeExistingMob(st);
+                persistState(st);
+            } finally {
+                synchronized (st) { st.removing = false; }
+            }
         }
         WildBossStore.insertOp(operator, enabled ? "ENABLE" : "DISABLE", worldId, channelId, defKey, "");
         return true;
@@ -417,6 +457,25 @@ public class WildBossManager {
         }
         st.getDef().setIntervalOverrideSec(intervalSec);
         WildBossStore.insertOp(operator, "SET_INTERVAL", worldId, channelId, defKey, "interval=" + intervalSec + "s");
+        return true;
+    }
+
+    private boolean replaceSpawn(BossState st, long delayMs) {
+        synchronized (st) {
+            if (st.removing || st.getStatus() == Status.DISABLED) return false;
+            st.removing = true;
+            ++st.scheduleVersion;
+        }
+        boolean cleared = false;
+        try {
+            removeExistingMob(st);
+            cleared = true;
+        } finally {
+            synchronized (st) {
+                st.removing = false;
+                if (cleared) scheduleLocked(st, delayMs);
+            }
+        }
         return true;
     }
 
