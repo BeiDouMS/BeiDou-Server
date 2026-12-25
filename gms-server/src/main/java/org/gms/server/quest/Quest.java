@@ -261,13 +261,28 @@ public class Quest {
         return ir.getInterval() < HOURS.toMillis(GameConfig.getServerLong("quest_point_repeatable_interval"));
     }
 
+    /** A passive check must not attach an unstarted quest to the character. */
+    public QuestStatus getStatusForCheck(Character chr, boolean notifyFailure) {
+        if (notifyFailure) {
+            return chr.getQuest(this);
+        }
+        QuestStatus current = chr.getQuestNoAdd(this);
+        return current != null ? current : new QuestStatus(this, Status.NOT_STARTED);
+    }
+
     public boolean canStartQuestByStatus(Character chr) {
-        QuestStatus mqs = chr.getQuest(this);
+        return canStartQuestByStatus(chr.getQuest(this));
+    }
+
+    private boolean canStartQuestByStatus(QuestStatus mqs) {
         return !(!mqs.getStatus().equals(Status.NOT_STARTED) && !(mqs.getStatus().equals(Status.COMPLETED) && repeatable));
     }
 
     public boolean canQuestByInfoProgress(Character chr) {
-        QuestStatus mqs = chr.getQuest(this);
+        return canQuestByInfoProgress(chr, chr.getQuest(this), true);
+    }
+
+    private boolean canQuestByInfoProgress(Character chr, QuestStatus mqs, boolean notifyFailure) {
         List<String> ix = mqs.getInfoEx();
         if (!ix.isEmpty()) {
             short questid = mqs.getQuestID();
@@ -276,9 +291,19 @@ public class Quest {
                 infoNumber = questid;  // on default infoNumber mimics questid
             }
 
+            // AbstractPlayerInteraction.getQuestProgress attaches absent records.
+            // Mirror its indexed infoNumber redirect for the read-only map path.
+            QuestStatus info = notifyFailure ? null : getInstance(infoNumber).getStatusForCheck(chr, false);
             int ixSize = ix.size();
             for (int i = 0; i < ixSize; i++) {
-                String progress = chr.getAbstractPlayerInteraction().getQuestProgress(infoNumber, i);
+                String progress;
+                if (notifyFailure) {
+                    progress = chr.getAbstractPlayerInteraction().getQuestProgress(infoNumber, i);
+                } else if (i > 0 && info.getInfoNumber() == i) {
+                    progress = getInstance(i).getStatusForCheck(chr, false).getProgress(0);
+                } else {
+                    progress = info.getProgress(i);
+                }
                 String ixProgress = ix.get(i);
 
                 if (!progress.contentEquals(ixProgress)) {
@@ -295,7 +320,8 @@ public class Quest {
     }
 
     public boolean canStart(Character chr, int npcid, boolean notifyFailure) {
-        if (!canStartQuestByStatus(chr)) {
+        QuestStatus mqs = getStatusForCheck(chr, notifyFailure);
+        if (!canStartQuestByStatus(mqs)) {
             return false;
         }
 
@@ -305,7 +331,7 @@ public class Quest {
             }
         }
 
-        return canQuestByInfoProgress(chr);
+        return canQuestByInfoProgress(chr, mqs, notifyFailure);
     }
 
     public boolean canComplete(Character chr, Integer npcid) {
@@ -313,8 +339,8 @@ public class Quest {
     }
 
     public boolean canComplete(Character chr, Integer npcid, boolean notifyFailure) {
-        QuestStatus mqs = chr.getQuest(this);
-        if (!mqs.getStatus().equals(Status.STARTED)) {
+        QuestStatus mqs = notifyFailure ? chr.getQuest(this) : chr.getQuestNoAdd(this);
+        if (mqs == null || !mqs.getStatus().equals(Status.STARTED)) {
             return false;
         }
 
@@ -324,7 +350,7 @@ public class Quest {
             }
         }
 
-        return canQuestByInfoProgress(chr);
+        return canQuestByInfoProgress(chr, mqs, notifyFailure);
     }
 
     public void start(Character chr, int npc) {

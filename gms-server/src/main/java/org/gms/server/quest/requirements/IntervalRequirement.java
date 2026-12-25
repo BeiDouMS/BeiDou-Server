@@ -92,8 +92,9 @@ public class IntervalRequirement extends AbstractQuestRequirement {
 
     @Override
     public boolean check(Character chr, Integer npcid, boolean notifyFailure) {
-        boolean check = !chr.getQuest(Quest.getInstance(questID)).getStatus().equals(QuestStatus.Status.COMPLETED);
-        boolean check2 = chr.getQuest(Quest.getInstance(questID)).getCompletionTime() <= System.currentTimeMillis() - interval;
+        QuestStatus status = Quest.getInstance(questID).getStatusForCheck(chr, notifyFailure);
+        boolean check = !status.getStatus().equals(QuestStatus.Status.COMPLETED);
+        boolean check2 = status.getCompletionTime() <= System.currentTimeMillis() - interval;
 
         if (check || check2) {
             return true;

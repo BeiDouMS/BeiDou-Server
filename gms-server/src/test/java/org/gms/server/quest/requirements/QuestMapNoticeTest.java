@@ -5,12 +5,14 @@ import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.provider.Data;
+import org.gms.server.quest.Quest;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -56,6 +58,18 @@ class QuestMapNoticeTest {
         when(player.isGM()).thenReturn(true);
         assertTrue(requirement.check(player, 1, false));
         assertTrue(requirement.check(player, 1));
+    }
+
+    @Test
+    void passivePrerequisitesDoNotCreateMissingRecords() {
+        QuestRequirement prerequisite = new QuestRequirement(null, mock(Data.class));
+        prerequisite.quests.put(998, 0);
+        assertTrue(prerequisite.check(player, 1, false));
+        prerequisite.quests.put(998, 2);
+        assertFalse(prerequisite.check(player, 1, false));
+        when(player.getQuestStatus(998)).thenReturn((byte) 2);
+        assertTrue(prerequisite.check(player, 1, false));
+        verify(player, never()).getQuest(any(Quest.class));
     }
 
     @Test

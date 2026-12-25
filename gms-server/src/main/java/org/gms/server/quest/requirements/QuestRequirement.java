@@ -54,8 +54,20 @@ public class QuestRequirement extends AbstractQuestRequirement {
 
     @Override
     public boolean check(Character chr, Integer npcid) {
+        return check(chr, npcid, true);
+    }
+
+    @Override
+    public boolean check(Character chr, Integer npcid, boolean notifyFailure) {
         for (Integer questID : quests.keySet()) {
             int stateReq = quests.get(questID);
+            if (!notifyFailure) {
+                // A missing record is NOT_STARTED (0); no definition or record needs creating.
+                if (chr.getQuestStatus(questID) != stateReq) {
+                    return false;
+                }
+                continue;
+            }
             QuestStatus qs = chr.getQuest(Quest.getInstance(questID));
 
             if (qs == null && QuestStatus.Status.getById(stateReq).equals(QuestStatus.Status.NOT_STARTED)) {

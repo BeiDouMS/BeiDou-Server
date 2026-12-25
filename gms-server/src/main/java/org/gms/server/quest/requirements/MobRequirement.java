@@ -62,7 +62,12 @@ public class MobRequirement extends AbstractQuestRequirement {
 
     @Override
     public boolean check(Character chr, Integer npcid) {
-        QuestStatus status = chr.getQuest(Quest.getInstance(questID));
+        return check(chr, npcid, true);
+    }
+
+    @Override
+    public boolean check(Character chr, Integer npcid, boolean notifyFailure) {
+        QuestStatus status = Quest.getInstance(questID).getStatusForCheck(chr, notifyFailure);
         for (Integer mobID : mobs.keySet()) {
             int countReq = mobs.get(mobID);
             int progress;
@@ -70,7 +75,9 @@ public class MobRequirement extends AbstractQuestRequirement {
             try {
                 progress = Integer.parseInt(status.getProgress(mobID));
             } catch (NumberFormatException ex) {
-                log.warn("Mob: {}, quest: {}, chrId: {}, progress: {}", mobID, questID, chr.getId(), status.getProgress(mobID), ex);
+                if (notifyFailure) {
+                    log.warn("Mob: {}, quest: {}, chrId: {}, progress: {}", mobID, questID, chr.getId(), status.getProgress(mobID), ex);
+                }
                 return false;
             }
 
