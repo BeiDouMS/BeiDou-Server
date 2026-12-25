@@ -1,4 +1,5 @@
 import auth from '@/plugins/auth'
+import { isHttp } from '@/utils/validate'
 import router, { constantRoutes, dynamicRoutes } from '@/router'
 import { getRouters } from '@/api/menu'
 import Layout from '@/layout/index.vue'
@@ -8,10 +9,14 @@ import InnerLink from '@/layout/components/InnerLink/index.vue'
 // 匹配views里面所有的.vue文件
 const modules = import.meta.glob('./../../views/**/*.vue')
 
+// Vue Router returns a removal callback even for unnamed records.
+const removeRoutes: Array<() => void> = []
+
 const usePermissionStore = defineStore(
   'permission',
   {
     state: () => ({
+      initialized: false,
       routes: [] as any[],
       addRoutes: [] as any[],
       defaultRoutes: [] as any[],
@@ -19,6 +24,10 @@ const usePermissionStore = defineStore(
       sidebarRouters: [] as any[]
     }),
     actions: {
+      dropRoutes() {
+        for (const remove of removeRoutes.splice(0).reverse()) remove()
+        this.$reset()
+      },
       setRoutes(routes: any[]) {
         this.addRoutes = routes
         this.routes = constantRoutes.concat(routes)
@@ -43,11 +52,14 @@ const usePermissionStore = defineStore(
             const rewriteRoutes = filterAsyncRouter(rdata, false, true)
             const defaultRoutes = filterAsyncRouter(defaultData)
             const asyncRoutes = filterDynamicRoutes(dynamicRoutes)
-            asyncRoutes.forEach(route => { router.addRoute(route) })
+            for (const route of [...asyncRoutes, ...rewriteRoutes]) {
+              if (!isHttp(route.path)) removeRoutes.push(router.addRoute(route))
+            }
             this.setRoutes(rewriteRoutes)
             this.setSidebarRouters(constantRoutes.concat(sidebarRoutes))
             this.setDefaultRoutes(sidebarRoutes)
             this.setTopbarRoutes(defaultRoutes)
+            this.initialized = true
             resolve(rewriteRoutes)
           }).catch(reject)
         })

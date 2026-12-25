@@ -7,6 +7,9 @@ import { ElMessageBox } from 'element-plus'
 import { login, logout, getInfo } from '@/api/login'
 import { getToken, setToken, removeToken } from '@/utils/auth'
 import { isHttp, isEmpty } from "@/utils/validate"
+import usePermissionStore from './permission'
+import useTagsViewStore from './tagsView'
+import useDictStore from './dict'
 import useLockStore from '@/store/modules/lock'
 import defAva from '@/assets/images/profile.jpg'
 
@@ -33,6 +36,15 @@ const useUserStore = defineStore(
       permissions: []
     }),
     actions: {
+      clearSession() {
+        removeToken()
+        useGameStore().clear()
+        usePermissionStore().dropRoutes()
+        useTagsViewStore().clearSession()
+        useDictStore().$reset()
+        cache.session.remove('pwrChrtype')
+        this.$reset()
+      },
       // 登录
       login(userInfo: { username: string; password: string; code: string; uuid: string }) {
         const username = userInfo.username.trim()
@@ -41,7 +53,7 @@ const useUserStore = defineStore(
         const uuid = userInfo.uuid
         return new Promise<void>((resolve, reject) => {
           login(username, password, code, uuid).then(res => {
-            useGameStore().clear()
+            this.clearSession()
             setToken(res.token)
             this.token = res.token
             useLockStore().unlockScreen()
@@ -97,12 +109,7 @@ const useUserStore = defineStore(
         try {
           await logout()
         } finally {
-          this.token = ''
-          this.roles = []
-          this.permissions = []
-          this.id = ''
-          this.name = ''
-          removeToken()
+          this.clearSession()
         }
       }
     }

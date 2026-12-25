@@ -1,0 +1,168 @@
+import { expect, test, type Page, type Request } from '@playwright/test'
+
+const home = '/maple/dashboard/workplace'
+const game = '/dev-api/maple-api'
+const system = { name: 'System', path: '/system', component: 'Layout', meta: { title: '系统管理' },
+  children: [{ name: 'Menu', path: 'menu', component: 'system/menu/index', meta: { title: '菜单管理' } }] }
+const maple = { name: 'MapleHub', path: '/maple', component: 'Layout', meta: { title: '游戏管理' },
+  children: [
+    { name: 'Workplace', path: 'dashboard/workplace', component: 'maple/index', meta: { title: '游戏工作台', noCache: true } },
+    { name: 'Inventory', path: 'game/inventory', component: 'maple/index', meta: { title: '背包', noCache: true } }
+  ] }
+
+function gate() {
+  let release!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  return { wait, release }
+}
+
+async function fixture(page: Page) {
+  const requests: Request[] = []
+  const state = { gameAccess: true, gameExpiry: false, outerExpiry: false,
+    delayVersion: undefined as Promise<void> | undefined,
+    delayLogout: undefined as Promise<void> | undefined }
+  await page.route(url => /^\/(dev-api|api)\//.test(url.pathname), async route => {
+    const request = route.request()
+    requests.push(request)
+    const path = new URL(request.url()).pathname
+    const send = (json: object) => route.fulfill({ json })
+    const ok = (data: unknown) => send({ code: 200, data })
+    const result = (data: unknown) => send({ code: 20000, data })
+    if (path.startsWith('/api/portal/v1/')) return result([])
+    if (path === '/dev-api/captchaImage') return send({ code: 200, captchaEnabled: false })
+    if (path === '/dev-api/login') return send({ code: 200, token: state.gameAccess ? 'outer' : 'new' })
+    if (path === '/dev-api/getInfo') return send({
+      code: 200, user: { userId: 7, userName: 'staff', nickName: state.gameAccess ? 'Staff' : 'Reader', avatar: '' },
+      roles: ['employee'], permissions: state.gameAccess
+        ? ['maple:workplace:open', 'maple:inventory:open', 'system:menu:list'] : ['system:menu:list']
+    })
+    if (path === '/dev-api/getRouters') return ok(state.gameAccess ? [system, maple] : [system])
+    if (path === '/dev-api/logout') {
+      await state.delayLogout
+      return ok(null)
+    }
+    if (path === game + '/auth/v1/login') return result({ token: 'inner' })
+    if (path === game + '/account/v1/info') return result({
+      name: 'example', id: 1, webadmin: 1, permissions: ['*:*:*'], menus: []
+    })
+    if (path === game + '/server/v1/version') {
+      await state.delayVersion
+      if (state.outerExpiry) return send({ code: 401, msg: 'expired' })
+      if (state.gameExpiry) return route.fulfill({ status: 401, json: { code: 401, message: 'expired' } })
+      return result('083-test')
+    }
+    if (path.startsWith(game + '/')) return result(true)
+    return ok([])
+  })
+  return { state, requests, matching: (path: string) => requests.filter(req => new URL(req.url()).pathname === path) }
+}
+
+async function login(page: Page) {
+  await page.locator('.login-form input[autocomplete=username]').fill('staff')
+  await page.locator('.login-form input[type=password]').fill('fixture-only')
+  await page.locator('.login-form button[type=submit]').click()
+  await expect(page.locator('.maple-workbench')).toBeVisible()
+}
+
+async function connect(page: Page) {
+  await page.locator('a.open-game').click()
+  await expect(page).toHaveURL(home)
+  await page.locator('#game-admin-name').fill('gm')
+  await page.locator('#game-admin-password').fill('fixture-only')
+  await page.locator('.game-connect button[type=submit]').click()
+}
+
+test('workbench uses the dynamic routes and narrows even a game superuser to the assigned menus', async ({ page }) => {
+  const { matching } = await fixture(page)
+  await page.goto('/login')
+  await login(page)
+  await expect(page.locator('.maple-workbench a[href="/system/menu"]')).toHaveText(/菜单管理/)
+  await connect(page)
+  await expect(page.getByText('083-test', { exact: true })).toBeVisible()
+  await expect(page.locator('.entries a')).toHaveCount(2)
+  await expect(page.locator('.entries a[href="/maple/game/inventory"]')).toBeVisible()
+  await expect(page.locator('a[href*="8787"], a[href*="legacy"]')).toHaveCount(0)
+  const first = matching(game + '/auth/v1/login')[0].headers()
+  expect(first.authorization).toBe('Bearer outer')
+  expect(first['x-game-authorization']).toBeUndefined()
+  const info = matching(game + '/account/v1/info')[0].headers()
+  expect(info.authorization).toBe('Bearer outer')
+  expect(info['x-game-authorization']).toBe('Bearer inner')
+  await page.getByText('断开游戏账号').click()
+  await expect(page.locator('#game-admin-name')).toBeVisible()
+  await expect.poll(() => matching(game + '/auth/v1/logout').length).toBe(1)
+  expect(await page.evaluate(() => sessionStorage.getItem('bd.ruoyi.session'))).toBe('outer')
+})
+
+test('a game rejection leaves the main account available', async ({ page }) => {
+  const { state } = await fixture(page)
+  const version = gate()
+  state.delayVersion = version.wait
+  state.gameExpiry = true
+  await page.goto('/login')
+  await login(page)
+  await connect(page)
+  await expect(page.locator('.game-account')).toBeVisible()
+  version.release()
+  await expect(page.locator('.game-account')).toHaveCount(0)
+  await expect(page.locator('#game-admin-name')).toBeVisible()
+  expect(await page.evaluate(() => ['bd.ruoyi.session', 'bd.maple.session'].map(k => sessionStorage.getItem(k))))
+    .toEqual(['outer', null])
+})
+
+test('player requests never carry either administrator token', async ({ page }) => {
+  const { requests } = await fixture(page)
+  await page.addInitScript(() => {
+    sessionStorage.setItem('bd.ruoyi.session', 'outer')
+    sessionStorage.setItem('bd.maple.session', 'inner')
+  })
+  await page.goto('/portal')
+  await expect(page.getByTestId('player-login')).toBeVisible()
+  await expect.poll(() => requests.length).toBeGreaterThan(0)
+  for (const req of requests) {
+    expect(new URL(req.url()).pathname).toMatch(/^\/api\/portal\/v1\//)
+    expect(req.headers().authorization).toBeUndefined()
+    expect(req.headers()['x-game-authorization']).toBeUndefined()
+  }
+})
+
+test('late expiry stays on the portal and a different operator gets a fresh menu', async ({ page }) => {
+  const { state, matching } = await fixture(page)
+  const version = gate()
+  state.delayVersion = version.wait
+  state.outerExpiry = true
+  await page.goto('/portal')
+  await page.locator('a[href="/login"]').click()
+  await login(page)
+  await connect(page)
+  await expect.poll(() => matching(game + '/server/v1/version').length).toBe(1)
+  await page.goBack()
+  await page.locator('.maple-workbench a[href="/portal"]').click()
+  await expect(page.getByTestId('player-login')).toBeVisible()
+  version.release()
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('bd.ruoyi.session'))).toBeNull()
+  await expect(page).toHaveURL('/portal')
+  state.gameAccess = false
+  await page.locator('a[href="/login"]').click()
+  await login(page)
+  await expect(page.locator('.identity')).toContainText('Reader')
+  expect(matching('/dev-api/getRouters')).toHaveLength(2)
+  await expect(page.locator('a[href^="/maple/"]')).toHaveCount(0)
+})
+
+test('locked logout remains locked until revocation completes', async ({ page }) => {
+  const { state, matching } = await fixture(page)
+  const logout = gate()
+  state.delayLogout = logout.wait
+  await page.goto('/login')
+  await login(page)
+  await page.evaluate(() => sessionStorage.setItem('screen-lock', 'true'))
+  await page.goto('/lock')
+  await page.getByRole('button', { name: '退出重新登录' }).click()
+  await expect.poll(() => matching('/dev-api/logout').length).toBe(1)
+  await expect(page.getByRole('button', { name: '解锁' })).toBeDisabled()
+  expect(await page.evaluate(() => sessionStorage.getItem('screen-lock'))).toBe('true')
+  logout.release()
+  await expect(page).toHaveURL('/login')
+  expect(await page.evaluate(() => sessionStorage.getItem('bd.ruoyi.session'))).toBeNull()
+})

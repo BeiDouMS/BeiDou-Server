@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { ElNotification , ElMessageBox, ElMessage, ElLoading } from 'element-plus'
 import { getToken } from '@/utils/auth'
+import { isPlayerSite } from '@maple/utils/request'
 import errorCode from '@/utils/errorCode'
 import { tansParams, blobValidate } from '@/utils/ruoyi'
 // Repeat detection only needs transient state. Do not persist request bodies or passwords.
@@ -63,8 +64,19 @@ service.interceptors.request.use((config: any) => {
     return Promise.reject(error)
 })
 
+// Discard responses for a previous administrator even if the request finished successfully.
+function stale(config?: { headers?: { Authorization?: string } }) {
+  const auth = config?.headers?.Authorization
+  return !!auth && auth !== 'Bearer ' + getToken()
+}
+
 // 响应拦截器
 service.interceptors.response.use((res: any) => {
+    if (stale(res.config)) return Promise.reject(new Error('管理会话已切换'))
+    if (isPlayerSite()) {
+      if (res.data?.code === 401 && res.config.headers.Authorization) useUserStore().clearSession()
+      return Promise.reject(new Error('已离开管理页面'))
+    }
     // 未设置状态码则默认成功状态
     const code = res.data.code || 200
     // 获取错误信息
@@ -78,7 +90,8 @@ service.interceptors.response.use((res: any) => {
         isRelogin.show = true
         ElMessageBox.confirm('登录状态已过期，您可以继续留在该页面，或者重新登录', '系统提示', { confirmButtonText: '重新登录', cancelButtonText: '取消', type: 'warning' }).then(() => {
           isRelogin.show = false
-          useUserStore().logOut().then(() => {
+          if (isPlayerSite() || stale(res.config)) return
+          useUserStore().logOut().catch(() => {}).then(() => {
             location.href = import.meta.env.BASE_URL + 'index'
           })
       }).catch(() => {
@@ -100,6 +113,7 @@ service.interceptors.response.use((res: any) => {
     }
   },
   (error: any) => {
+    if (isPlayerSite() || stale(error.config)) return Promise.reject(error)
     let { message } = error
     if (message == "Network Error") {
       message = "后端接口连接异常"

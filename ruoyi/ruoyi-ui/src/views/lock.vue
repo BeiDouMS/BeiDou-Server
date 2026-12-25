@@ -17,9 +17,9 @@
       <div class="lock-hint">系统已锁定，请输入密码解锁</div>
 
       <div class="input-wrap" :class="{ shake: isShaking }">
-        <input ref="passwordInput" v-model="password" type="password" placeholder="请输入登录密码" class="lock-input" @keydown.enter="handleUnlock" autocomplete="off" />
-        <button class="unlock-btn" @click="handleUnlock" :disabled="loading">
-          <span v-if="!loading">→</span>
+        <input ref="passwordInput" v-model="password" type="password" placeholder="请输入登录密码" class="lock-input" @keydown.enter="handleUnlock" :disabled="!!action" autocomplete="off" />
+        <button class="unlock-btn" aria-label="解锁" @click="handleUnlock" :disabled="!!action">
+          <span v-if="action !== 'unlock'">→</span>
           <span v-else class="loading-dot">···</span>
         </button>
       </div>
@@ -27,14 +27,16 @@
       <div v-if="errorMsg" class="error-msg">{{ errorMsg }}</div>
 
       <div class="lock-footer">
-        <a href="javascript:;" @click="goLogin">退出重新登录</a>
+        <button type="button" :disabled="!!action" @click="goLogin">
+          {{ action === 'logout' ? '正在退出…' : '退出重新登录' }}
+        </button>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import useUserStore from '@/store/modules/user'
 import useLockStore from '@/store/modules/lock'
 import { unlockScreen } from '@/api/login'
@@ -45,7 +47,7 @@ const userStore = useUserStore()
 const lockStore = useLockStore()
 
 const password = ref<string>('')
-const loading = ref<boolean>(false)
+const action = ref<'unlock' | 'logout'>()
 const errorMsg = ref<string>('')
 const isShaking = ref<boolean>(false)
 const currentTime = ref<string>('')
@@ -73,26 +75,29 @@ const startClock = () => {
   timer = window.setInterval(update, 1000)
 }
 
+// 未结束的解锁或退出请求不能在离页后改变另一页面的锁定状态。
+onBeforeRouteLeave(() => !action.value || !lockStore.isLock)
+
 const handleUnlock = async () => {
-  if (loading.value) return
+  if (action.value) return
   if (!password.value) {
     showError('请输入密码')
     return
   }
-  loading.value = true
+  action.value = 'unlock'
   errorMsg.value = ''
   try {
     await unlockScreen(password.value)
     const lockPath = lockStore.lockPath
     lockStore.unlockScreen()
-    router.replace(lockPath)
+    await router.replace(lockPath)
   } catch (err) {
     const msg = err instanceof Error ? err.message : typeof err === 'string' ? err : '解锁失败'
     showError(msg)
     password.value = ''
     nextTick(() => passwordInput.value?.focus())
   } finally {
-    loading.value = false
+    action.value = undefined
   }
 }
 
@@ -102,11 +107,18 @@ const showError = (msg: string) => {
   setTimeout(() => { isShaking.value = false }, 600)
 }
 
-const goLogin = () => {
+const goLogin = async () => {
+  if (action.value) return
+  action.value = 'logout'
+  password.value = ''
+  errorMsg.value = ''
+  try {
+    await userStore.logOut()
+  } catch {
+    // 请求失败由请求层提示，用户模块仍在 finally 中清除本地会话。
+  }
   lockStore.unlockScreen()
-  userStore.logOut().then(() => {
-    router.push('/login')
-  })
+  location.replace(import.meta.env.BASE_URL + 'login')
 }
 
 const initParticles = () => {
@@ -364,14 +376,21 @@ onBeforeUnmount(() => {
   margin-top: 24px;
 }
 
-.lock-footer a {
+.lock-footer button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
   color: rgba(255,255,255,0.4);
   font-size: 13px;
   text-decoration: none;
   transition: color 0.2s;
 }
 
-.lock-footer a:hover {
+.lock-footer button:disabled {
+  cursor: not-allowed;
+}
+
+.lock-footer button:hover:not(:disabled) {
   color: rgba(255,255,255,0.8);
 }
 </style>

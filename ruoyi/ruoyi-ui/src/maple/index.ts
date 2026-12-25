@@ -7,7 +7,7 @@ import { onExpired, useManagementGateway } from '@maple/utils/request'
 import { setMenuScope } from '@maple/store/modules/permission'
 import { useUserStore as useGame } from '@maple/store/modules/user'
 import useUserStore from '@/store/modules/user'
-import { getToken, removeToken } from '@/utils/auth'
+import { getToken } from '@/utils/auth'
 import usePermissionStore from '@/store/modules/permission'
 import router from '@/router'
 import '@maple/assets/base.css'
@@ -34,7 +34,7 @@ export function canOpenGamePage(path: string) {
   const grants = useUserStore().permissions
   if (!key || !(grants.includes('*:*:*') || grants.includes(key))) return false
   const parent = usePermissionStore().addRoutes.find(route => route.path === '/maple')
-  return !!parent && !parent.hidden && parent.children?.some((child: any) =>
+  return !!parent && !parent.hidden && !!parent.children?.some((child: { hidden?: boolean, path: string, component?: unknown }) =>
     !child.hidden && '/' + child.path === path && !!child.component)
 }
 
@@ -44,8 +44,7 @@ export function installMaple(app: App) {
   setMenuPrefix('/maple')
   setMenuScope(canOpenGamePage)
   useManagementGateway(import.meta.env.VITE_APP_BASE_API + '/maple-api', getToken, () => {
-    useGame().clear()
-    removeToken()
+    useUserStore().clearSession()
     // A full navigation clears stale dynamic routes and caches. Never interrupt player pages.
     if (!router.currentRoute.value.meta.portal) location.replace(import.meta.env.BASE_URL + 'login')
   })

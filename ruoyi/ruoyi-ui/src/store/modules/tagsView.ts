@@ -10,15 +10,15 @@ function isPersistEnabled() {
 function saveVisitedViews(views: any) {
   if (!isPersistEnabled()) return
   const toSave = views.filter((v: any) => !(v.meta && v.meta.affix)).map((v: any) => ({ path: v.path, fullPath: v.fullPath, name: v.name, title: v.title, query: v.query, meta: v.meta }))
-  cache.local.setJSON(PERSIST_KEY, toSave)
+  cache.session.setJSON(PERSIST_KEY, toSave)
 }
 
 function loadVisitedViews() {
-  return cache.local.getJSON(PERSIST_KEY) || []
+  return cache.session.getJSON(PERSIST_KEY) || []
 }
 
 function clearVisitedViews() {
-  cache.local.remove(PERSIST_KEY)
+  cache.session.remove(PERSIST_KEY)
 }
 
 interface ViewMeta {
@@ -46,6 +46,10 @@ const useTagsViewStore = defineStore(
     }),
 
     actions: {
+      clearSession() {
+        clearVisitedViews()
+        this.$reset()
+      },
       addView(view: any) {
         this.addVisitedView(view)
         this.addCachedView(view)

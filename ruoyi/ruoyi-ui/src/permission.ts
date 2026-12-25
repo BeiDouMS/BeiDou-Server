@@ -1,11 +1,11 @@
 import router from './router'
 import { hasPlayerSession, isPreview } from '@maple/views/portal/session'
-import { setPlayerSite } from '@maple/utils/request'
-import { ElMessage } from 'element-plus'
+import { isPlayerSite, setPlayerSite } from '@maple/utils/request'
+import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
 import NProgress from 'nprogress'
 import 'nprogress/nprogress.css'
 import { getToken } from '@/utils/auth'
-import { isHttp, isPathMatch } from '@/utils/validate'
+import { isPathMatch } from '@/utils/validate'
 import { isRelogin } from '@/utils/request'
 import useUserStore from '@/store/modules/user'
 import useLockStore from '@/store/modules/lock'
@@ -24,11 +24,16 @@ router.beforeEach(async (to, from) => {
   NProgress.start()
   setPlayerSite(!!to.meta.portal)
   if (to.meta.portal) {
-    if (!from.meta.portal) ElMessage.closeAll()
+    if (!from.meta.portal) {
+      ElMessage.closeAll()
+      ElMessageBox.close()
+      ElNotification.closeAll()
+    }
     if (to.meta.player && !hasPlayerSession()) return '/portal'
     return to.meta.preview && !isPreview() ? '/portal' : true
   }
-  if (getToken()) {
+  const token = getToken()
+  if (token) {
     to.meta.title && useSettingsStore().setTitle(to.meta.title as string)
     const isLock = useLockStore().isLock
     if (to.path === '/login') {
@@ -46,24 +51,21 @@ router.beforeEach(async (to, from) => {
       NProgress.done()
       return { path: '/' }
     }
-    if (useUserStore().roles.length === 0) {
+    if (!usePermissionStore().initialized) {
       isRelogin.show = true
       try {
         // 拉取user_info信息
         await useUserStore().getInfo()
         isRelogin.show = false
         // 根据roles权限生成可访问的路由
-        const accessRoutes = await usePermissionStore().generateRoutes()
-        accessRoutes.forEach((route: any) => {
-          if (!isHttp(route.path)) {
-            router.addRoute(route)
-          }
-        })
+        await usePermissionStore().generateRoutes()
         // 重新导航到目标路由，确保动态路由已注册
         return { path: to.path, hash: to.hash, query: to.query, replace: true }
       } catch (err) {
         isRelogin.show = false
+        if (isPlayerSite() || getToken() !== token) return false
         await useUserStore().logOut().catch(() => {})
+        if (isPlayerSite() || getToken()) return false
         ElMessage.error(err instanceof Error ? err.message : typeof err === 'string' ? err : '登录信息加载失败')
         return { path: '/' }
       }
