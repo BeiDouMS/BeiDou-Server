@@ -44,6 +44,8 @@ class TradePersistenceTest {
             second = new Snapshot(2, 12, Long.MAX_VALUE, List.of(), b,
                     new PlayerTradeMapper.Entry(2, 1, 100_000, 800, "[]", 10));
             when(connection.getAutoCommit()).thenReturn(true, false);
+            when(storage.storageId()).thenReturn(23);
+            when(trades.lockStorage(1, 11, 23)).thenReturn(23);
             when(trades.lockWallet(1, 11)).thenReturn(0L);
             when(trades.lockWallet(2, 12)).thenReturn(5L);
             when(trades.saveWallet(anyInt(), anyInt(), anyLong())).thenReturn(1);
@@ -75,6 +77,7 @@ class TradePersistenceTest {
             ordered.verify(tx.trades).saveWallet(1, 11, 100);
             ordered.verify(tx.trades).saveWallet(2, 12, Long.MAX_VALUE);
             ordered.verify(tx.items).advanceVersion(1, 1, 3);
+            ordered.verify(tx.trades).lockStorage(1, 11, 23);
             ordered.verify(tx.storage).saveToDB(eq(tx.connection), any());
             ordered.verify(tx.items).advanceVersion(1, 2, 4);
             ordered.verify(tx.trades).insertPair(tx.first.receipt(), tx.second.receipt());
@@ -118,6 +121,19 @@ class TradePersistenceTest {
                 if (lost) tx.unchanged();
                 else assertEquals(5, tx.b.revision());
             }
+        }
+    }
+
+    @Test
+    void deletedStorageWrongAccountOrWorldCannotCommitAnInventoryOnlyWithdrawal() throws Exception {
+        try (Tx tx = new Tx()) {
+            when(tx.trades.lockStorage(1, 11, 23)).thenReturn(null);
+            assertEquals(Outcome.FAILED, TradePersistence.save(tx.connection, tx.first, tx.second, () -> true));
+            verify(tx.storage, never()).saveToDB(any(), any());
+            verify(tx.trades, never()).insertPair(any(), any());
+            verify(tx.connection).rollback();
+            verify(tx.connection, never()).commit();
+            tx.unchanged();
         }
     }
 

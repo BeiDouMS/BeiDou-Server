@@ -14,5 +14,9 @@ public interface PlayerTradeMapper {
     @Update("UPDATE characters SET meso = #{balance} WHERE id = #{id} AND accountid = #{account}")
     int saveWallet(@Param("id") int id, @Param("account") int account, @Param("balance") long balance);
 
+    @Select("SELECT s.storageid FROM storages s JOIN characters c ON c.accountid = s.accountid AND c.world = s.world "
+            + "WHERE s.storageid = #{storage} AND c.id = #{id} AND c.accountid = #{account} FOR UPDATE")
+    Integer lockStorage(@Param("id") int id, @Param("account") int account, @Param("storage") int storage);
+
     int insertPair(@Param("first") Entry first, @Param("second") Entry second);
 }

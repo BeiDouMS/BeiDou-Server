@@ -99,6 +99,9 @@ public class Storage {
         }
     }
 
+    // 只供同包面交事务核对实际持有人。不得把客户端传入的数值当作仓库主键。
+    int storageId() { return id; }
+
     public byte getSlots() {
         return slots;
     }

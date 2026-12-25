@@ -51,7 +51,14 @@ final class TradePersistence {
 
         private void inventory(Connection con, ItemContainerVersion.Batch versions) throws SQLException {
             ItemFactory.INVENTORY.saveItems(items, id, con, version, versions);
-            if (pendingStorage != null) pendingStorage.storage().saveToDB(con, versions);
+            if (pendingStorage != null) {
+                Storage storage = pendingStorage.storage();
+                int key = storage.storageId();
+                Integer locked = BorrowedMapper.call(con, PlayerTradeMapper.class,
+                        mapper -> mapper.lockStorage(id, accountId, key));
+                if (key <= 0 || locked == null || locked != key) throw new SQLException("Invalid storage owner");
+                storage.saveToDB(con, versions);
+            }
         }
     }
 
