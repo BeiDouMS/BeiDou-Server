@@ -33,6 +33,8 @@ import org.gms.client.inventory.manipulator.DropCapacity;
 import org.gms.client.inventory.manipulator.KarmaManipulator;
 import org.gms.config.GameConfig;
 import org.gms.constants.game.GameConstants;
+import org.gms.dao.BorrowedMapper;
+import org.gms.dao.mapper.PlayerTradeMapper;
 import org.gms.net.server.coordinator.world.InviteCoordinator;
 import org.gms.net.server.coordinator.world.InviteCoordinator.InviteResult;
 import org.gms.net.server.coordinator.world.InviteCoordinator.InviteResultType;
@@ -44,7 +46,6 @@ import org.gms.util.PacketCreator;
 import org.gms.util.DatabaseConnection;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedList;
@@ -472,10 +473,8 @@ public class Trade {
             }
 
             logTrade(local, partner);
-            // 2026-11-30：交易流水入库（双向各一条），与文本日志并列供查询审计。
-            // 写库失败只记日志，不影响已完成的交易结算。
+            // 已完成内存结算。流水保存失败不应导致二次结算或重复发放。
             writeTradeLog(local, partner);
-            writeTradeLog(partner, local);
             local.completeTrade();
             partner.completeTrade();
 
@@ -715,22 +714,24 @@ public class Trade {
         }
     }
 
-    // 2026-11-30：交易成功写一条流水到 trade_log 表（见迁移 V1.10.0）。
-    // 失败只记 error，不阻断已完成的交易结算；同步写库，DB 抖动时会略增结算耗时。
-    private static void writeTradeLog(Trade from, Trade to) {
-        final String sql = "INSERT INTO trade_log (charid_from, charid_to, meso, fee, items, mapid) VALUES (?, ?, ?, ?, ?, ?)";
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setInt(1, from.getChr().getId());
-            ps.setInt(2, to.getChr().getId());
-            final long exchangeMeso = from.getMeso();
-            ps.setLong(3, exchangeMeso);
-            ps.setLong(4, getFee(exchangeMeso));
-            ps.setString(5, getFormattedItemLogMessage(from.getItems()));
-            ps.setInt(6, from.getChr().getMapId());
-            ps.executeUpdate();
+    private static PlayerTradeMapper.Entry tradeEntry(Trade from, Trade to) {
+        long amount = from.getMeso();
+        return new PlayerTradeMapper.Entry(from.getChr().getId(), to.getChr().getId(), amount, getFee(amount),
+                getFormattedItemLogMessage(from.getItems()), from.getChr().getMapId());
+    }
+
+    // 先生成两份摘要，再借一次连接写入双向流水。InnoDB 单条语句失败时不会留下半笔记录。
+    private static void writeTradeLog(Trade local, Trade partner) {
+        try {
+            var first = tradeEntry(local, partner);
+            var second = tradeEntry(partner, local);
+            try (Connection con = DatabaseConnection.getConnection()) {
+                int rows = BorrowedMapper.call(con, PlayerTradeMapper.class, mapper -> mapper.insertPair(first, second));
+                if (rows != 2) log.error(I18nUtil.getLogMessage("GameStore.failure"), "tradeLog", rows);
+            }
         } catch (SQLException | RuntimeException e) {
-            log.error("交易流水入库失败：", e);
+            log.error(I18nUtil.getLogMessage("GameStore.failure"), "tradeLog",
+                    e instanceof SQLException sql ? sql.getSQLState() : e.getClass().getSimpleName());
         }
     }
 

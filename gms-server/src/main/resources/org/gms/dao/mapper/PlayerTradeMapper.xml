@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.PlayerTradeMapper">
+
+    <insert id="insertPair">
+        INSERT INTO trade_log (charid_from, charid_to, meso, fee, items, mapid) VALUES
+        (#{first.fromId}, #{first.toId}, #{first.meso}, #{first.fee}, #{first.items}, #{first.mapId}),
+        (#{second.fromId}, #{second.toId}, #{second.meso}, #{second.fee}, #{second.items}, #{second.mapId})
+    </insert>
+</mapper>
