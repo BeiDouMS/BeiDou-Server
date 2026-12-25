@@ -8,6 +8,9 @@
     <button class="icon-button search" :title="t('search')" :aria-label="t('search')" @click="open = true">
       <el-icon><Search /></el-icon><span>{{ t('search') }}</span><kbd>Ctrl K</kbd>
     </button>
+    <router-link class="portal-link" to="/portal" :title="t('enterPortal')" :aria-label="t('enterPortal')">
+      <GameIcon kind="bag" width="22" /><span>{{ t('portal') }}</span>
+    </router-link>
     <Appearance />
     <button v-if="canFullscreen" class="icon-button wide" :title="t('fullscreen')" :aria-label="t('fullscreen')" @click="fullscreen">
       <el-icon><FullScreen /></el-icon>
@@ -45,6 +48,7 @@ import { legacyUrl } from '@/utils/legacy'
 import { useUserStore } from '@/store/modules/user'
 import { usePermissionStore } from '@/store/modules/permission'
 import Hamburger from '@/components/Hamburger/index.vue'
+import GameIcon from '@/components/GameIcon.vue'
 import Appearance from '@/components/Appearance.vue'
 import MenuLink from '@/components/MenuLink.vue'
 

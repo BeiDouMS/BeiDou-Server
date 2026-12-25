@@ -16,7 +16,9 @@
     </section>
     <section>
       <div class="tool-heading"><h2>{{ t('tools') }}</h2>
+        <button class="maple-button" @click="planning = true"><GameIcon kind="book" width="19" />{{ t('road') }}</button>
       </div>
+      <Roadmap v-model="planning" />
       <div v-if="quick.length" class="tools">
         <router-link v-for="item in quick" :key="item.path" :to="item.path" class="page-panel">
           <div class="slot"><GameIcon :kind="item.icon" width="33" /></div>
@@ -52,6 +54,7 @@ import { useI18n } from 'vue-i18n'
 import { ArrowRight, Refresh, Search } from '@element-plus/icons-vue'
 import { usePermissionStore } from '@/store/modules/permission'
 import GameIcon from '@/components/GameIcon.vue'
+import Roadmap from './Roadmap.vue'
 import MenuLink from '@/components/MenuLink.vue'
 import request from '@/utils/request'
 import { deepLinks } from '@/utils/legacy'
@@ -61,6 +64,7 @@ const { t } = useI18n()
 const permissions = usePermissionStore()
 const group = ref('all')
 const query = ref('')
+const planning = ref(false)
 const details: Record<string, { tip: string }> = {
   AccountList: { tip: 'accountsTip' }, CommandInfo: { tip: 'commandsTip' }, PartyQuest: { tip: 'partyTip' },
   Orders: { tip: 'ordersTip' }, Content: { tip: 'contentTip' }, Products: { tip: 'productsTip' },

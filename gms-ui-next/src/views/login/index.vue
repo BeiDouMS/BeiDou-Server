@@ -17,6 +17,9 @@
         <el-button type="primary" size="large" :loading="busy" native-type="submit">{{ t('login') }}</el-button>
       </form>
       <footer>
+        <router-link class="maple-button blue" to="/portal">
+          <GameIcon kind="bag" width="23" />{{ t('portal') }}
+        </router-link>
         <a :href="legacyUrl(home.path)" target="_blank" rel="noopener noreferrer">{{ t('legacy') }} ↗</a>
       </footer>
     </section>
@@ -32,6 +35,7 @@ import { User, Lock } from '@element-plus/icons-vue'
 import { home, safeDestination } from '@/router/catalog'
 import { useUserStore } from '@/store/modules/user'
 import { legacyUrl } from '@/utils/legacy'
+import GameIcon from '@/components/GameIcon.vue'
 import Appearance from '@/components/Appearance.vue'
 
 const { t } = useI18n()
