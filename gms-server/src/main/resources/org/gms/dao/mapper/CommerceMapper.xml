@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.CommerceMapper">
+
+    <sql id="product">
+        SELECT id,kind,title,description,price,amount,duration_days AS durationDays,
+               gift_bag_id AS giftBagId,reward_hash AS rewardHash,enabled,version
+          FROM portal_product
+    </sql>
+
+    <select id="products" resultType="org.gms.portal.commerce.Commerce$Product">
+        <include refid="product"/>
+        WHERE #{admin} OR (enabled=1 AND (gift_bag_id IS NULL OR EXISTS (
+            SELECT 1 FROM xy_gift_bag b WHERE b.id=portal_product.gift_bag_id AND b.enabled=1
+              AND (b.exchange_mode=1 OR (b.exchange_mode=2 AND b.exchange_start &lt; b.exchange_end
+                AND CURRENT_TIMESTAMP(3) BETWEEN b.exchange_start AND b.exchange_end))
+        ))) ORDER BY id
+    </select>
+    <select id="lockProduct" resultType="org.gms.portal.commerce.Commerce$Product">
+        <include refid="product"/> WHERE id=#{id} FOR UPDATE
+    </select>
+    <insert id="insertProduct" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO portal_product(kind,title,description,price,amount,duration_days,gift_bag_id,reward_hash,enabled)
+        VALUES(#{kind},#{title},#{description},#{price},#{amount},#{durationDays},#{giftBagId},#{rewardHash},#{enabled})
+    </insert>
+    <update id="editProduct">
+        UPDATE portal_product SET title=#{title},description=#{description},price=#{price},amount=#{amount},
+               duration_days=#{durationDays},gift_bag_id=#{giftBagId},reward_hash=#{rewardHash},enabled=#{enabled},
+               version=version+1
+         WHERE id=#{id} AND kind=#{kind} AND version=#{version}
+    </update>
+
+    <sql id="trade">
+        SELECT t.order_no AS orderNo,t.account_id AS accountId,t.character_id AS characterId,
+               t.request_key AS requestKey,t.fingerprint,t.kind,t.product_id AS productId,
+               t.product_version AS productVersion,t.title,t.price,t.amount,t.duration_days AS durationDays,
+               t.gift_bag_id AS giftBagId,t.grant_key AS grantKey,t.status,t.payment_ref AS paymentRef,
+               t.received_by AS receivedBy,t.reviewed_by AS reviewedBy,t.reason,
+               t.created_at AS createdAt,t.updated_at AS updatedAt,d.package_ids AS packageIds
+          FROM portal_trade t LEFT JOIN portal_delivery d ON d.order_no=t.order_no
+    </sql>
+    <select id="lock" resultType="org.gms.portal.commerce.Commerce$Trade">
+        <include refid="trade"/>
+        WHERE t.order_no=#{no} AND (#{owner} IS NULL OR t.account_id=#{owner}) FOR UPDATE
+    </select>
+    <select id="byKey" resultType="org.gms.portal.commerce.Commerce$Trade">
+        <include refid="trade"/> WHERE t.account_id=#{owner} AND t.request_key=#{key}
+    </select>
+
+    <sql id="tradeFilter">
+        <where>
+          <if test="owner != null">AND t.account_id=#{owner}</if>
+          <if test="cid != null">AND t.character_id=#{cid}</if>
+          <if test="status != null">AND t.status=#{status}</if>
+          <if test="no != null">AND t.order_no=#{no}</if>
+        </where>
+    </sql>
+    <select id="trades" resultType="org.gms.portal.commerce.Commerce$Trade">
+        <include refid="trade"/>
+        <include refid="tradeFilter"/>
+        ORDER BY t.created_at DESC,t.order_no DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM portal_trade t <include refid="tradeFilter"/>
+    </select>
+
+    <insert id="insertTrade">
+        INSERT INTO portal_trade(order_no,account_id,character_id,request_key,fingerprint,kind,
+               product_id,product_version,title,price,amount,duration_days,gift_bag_id,grant_key,status)
+        VALUES(#{orderNo},#{accountId},#{characterId},#{requestKey},#{fingerprint},#{kind},
+               #{productId},#{productVersion},#{title},#{price},#{amount},#{durationDays},#{giftBagId},#{grantKey},#{status})
+    </insert>
+    <update id="move">
+        UPDATE portal_trade SET status=#{next},reason=#{reason},payment_ref=#{trade.paymentRef},
+               received_by=#{trade.receivedBy},reviewed_by=#{trade.reviewedBy}
+         WHERE order_no=#{trade.orderNo} AND status=#{trade.status}
+    </update>
+    <insert id="receipt">
+        INSERT INTO portal_delivery(order_no,reward_json,package_ids,balance_after,membership_until)
+        VALUES(#{no},#{json},#{packages},#{balance},#{until})
+    </insert>
+    <insert id="audit">
+        INSERT INTO portal_trade_audit(target,action,actor,detail)
+        VALUES(#{target},#{action},#{actor},#{detail})
+    </insert>
+    <select id="history" resultType="org.gms.portal.commerce.Commerce$Audit">
+        SELECT action,actor,detail,created_at AS createdAt FROM portal_trade_audit
+         WHERE target=#{target} ORDER BY id
+    </select>
+    <select id="reconciliation" resultType="org.gms.portal.commerce.Commerce$Summary">
+        SELECT status,COUNT(*) AS count,SUM(amount) AS amount,SUM(price) AS price
+          FROM portal_trade WHERE kind='TOPUP' GROUP BY status ORDER BY status
+    </select>
+    <select id="administrator" resultType="java.lang.Integer">
+        SELECT id FROM accounts WHERE name=#{name} AND webadmin=1 AND banned=0
+    </select>
+</mapper>
