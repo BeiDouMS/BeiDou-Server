@@ -9,10 +9,7 @@ import org.gms.net.packet.OutPacket;
 import org.gms.server.maps.MapFactory;
 import org.gms.server.quest.Quest;
 
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -51,13 +48,15 @@ public final class WorldMapQuestMarksHandler extends AbstractPacketHandler {
         } else {
             // mapId → flags（bit0=可接, bit1=可交付），只保留本分区
             Map<Integer, Integer> flagsByMap = new LinkedHashMap<>();
-            try {
-                for (Quest q : Quest.getAllQuests()) {
+            // Checking a prerequisite can lazily add it to the live Quest registry.
+            for (Quest q : Quest.getAllQuests().toArray(Quest[]::new)) {
+                try {
                     if (q == null) continue;
                     int startNpc = q.getNpcRequirement(false);
                     int endNpc = q.getNpcRequirement(true);
-                    boolean canAccept = startNpc > 0 && q.canStart(self, startNpc);
-                    boolean canComplete = endNpc > 0 && q.canComplete(self, endNpc);
+                    // Passive map lookups must not send failure notices to chat.
+                    boolean canAccept = startNpc > 0 && q.canStart(self, startNpc, false);
+                    boolean canComplete = endNpc > 0 && q.canComplete(self, endNpc, false);
                     if (!canAccept && !canComplete) continue;
 
                     int npcId = canAccept ? startNpc : endNpc;
@@ -69,9 +68,9 @@ public final class WorldMapQuestMarksHandler extends AbstractPacketHandler {
                     if (canAccept) flags |= 0x01;
                     if (canComplete) flags |= 0x02;
                     flagsByMap.put(mapId, flags);
+                } catch (RuntimeException ignored) {
+                    // 单个异常任务不应截断后续地图标记。
                 }
-            } catch (Exception ignored) {
-                // 单个任务判定异常不影响整包
             }
             payload = serialize(prefix, flagsByMap);
             CACHE.values().removeIf(e -> now >= e.expiresAt());

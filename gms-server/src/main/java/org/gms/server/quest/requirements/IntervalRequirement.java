@@ -87,14 +87,20 @@ public class IntervalRequirement extends AbstractQuestRequirement {
 
     @Override
     public boolean check(Character chr, Integer npcid) {
+        return check(chr, npcid, true);
+    }
+
+    @Override
+    public boolean check(Character chr, Integer npcid, boolean notifyFailure) {
         boolean check = !chr.getQuest(Quest.getInstance(questID)).getStatus().equals(QuestStatus.Status.COMPLETED);
         boolean check2 = chr.getQuest(Quest.getInstance(questID)).getCompletionTime() <= System.currentTimeMillis() - interval;
 
         if (check || check2) {
             return true;
-        } else {
-            chr.message("This quest will become available again in approximately " + getIntervalTimeLeft(chr, this) + ".");
-            return false;
         }
+        if (notifyFailure) {
+            chr.message("This quest will become available again in approximately " + getIntervalTimeLeft(chr, this) + ".");
+        }
+        return false;
     }
 }

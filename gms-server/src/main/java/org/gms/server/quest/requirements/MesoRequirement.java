@@ -44,11 +44,17 @@ public class MesoRequirement extends AbstractQuestRequirement {
 
     @Override
     public boolean check(Character chr, Integer npcid) {
+        return check(chr, npcid, true);
+    }
+
+    @Override
+    public boolean check(Character chr, Integer npcid, boolean notifyFailure) {
         if (chr.getMeso() >= meso) {
             return true;
-        } else {
-            chr.dropMessage(5, "You don't have enough mesos to complete this quest.");
-            return false;
         }
+        if (notifyFailure) {
+            chr.dropMessage(5, "You don't have enough mesos to complete this quest.");
+        }
+        return false;
     }
 }

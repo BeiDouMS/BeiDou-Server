@@ -286,12 +286,16 @@ public class Quest {
     }
 
     public boolean canStart(Character chr, int npcid) {
+        return canStart(chr, npcid, true);
+    }
+
+    public boolean canStart(Character chr, int npcid, boolean notifyFailure) {
         if (!canStartQuestByStatus(chr)) {
             return false;
         }
 
         for (AbstractQuestRequirement r : startReqs.values()) {
-            if (!r.check(chr, npcid)) {
+            if (!r.check(chr, npcid, notifyFailure)) {
                 return false;
             }
         }
@@ -300,13 +304,17 @@ public class Quest {
     }
 
     public boolean canComplete(Character chr, Integer npcid) {
+        return canComplete(chr, npcid, true);
+    }
+
+    public boolean canComplete(Character chr, Integer npcid, boolean notifyFailure) {
         QuestStatus mqs = chr.getQuest(this);
         if (!mqs.getStatus().equals(Status.STARTED)) {
             return false;
         }
 
         for (AbstractQuestRequirement r : completeReqs.values()) {
-            if (!r.check(chr, npcid)) {
+            if (!r.check(chr, npcid, notifyFailure)) {
                 return false;
             }
         }

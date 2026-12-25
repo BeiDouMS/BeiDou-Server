@@ -46,6 +46,11 @@ public abstract class AbstractQuestRequirement {
      */
     public abstract boolean check(Character chr, Integer npcid);
 
+    /** Passive queries use the same conditions without failure notices. */
+    public boolean check(Character chr, Integer npcid, boolean notifyFailure) {
+        return check(chr, npcid);
+    }
+
     /**
      * Processes the data and stores it in the class for future use.
      *

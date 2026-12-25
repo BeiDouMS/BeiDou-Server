@@ -59,7 +59,11 @@ public class ItemRequirement extends AbstractQuestRequirement {
 
     @Override
     public boolean check(Character chr, Integer npcid) {
-        ItemInformationProvider ii = ItemInformationProvider.getInstance();
+        return check(chr, npcid, true);
+    }
+
+    @Override
+    public boolean check(Character chr, Integer npcid, boolean notifyFailure) {
         for (Integer itemId : items.keySet()) {
             int countNeeded = items.get(itemId);
             int count = 0;
@@ -78,13 +82,11 @@ public class ItemRequirement extends AbstractQuestRequirement {
                     for (Item item : chr.getInventory(InventoryType.EQUIPPED).listById(itemId)) {
                         count += item.getQuantity();
                     }
-                } else {
-                    if (count < countNeeded) {
-                        if (chr.getInventory(InventoryType.EQUIPPED).countById(itemId) + count >= countNeeded) {
-                            chr.dropMessage(5, "Unequip the required " + ii.getName(itemId) + " before trying this quest operation.");
-                            return false;
-                        }
-                    }
+                } else if (notifyFailure && count < countNeeded
+                        && chr.getInventory(InventoryType.EQUIPPED).countById(itemId) + count >= countNeeded) {
+                    ItemInformationProvider ii = ItemInformationProvider.getInstance();
+                    chr.dropMessage(5, "Unequip the required " + ii.getName(itemId) + " before trying this quest operation.");
+                    return false;
                 }
             }
 
