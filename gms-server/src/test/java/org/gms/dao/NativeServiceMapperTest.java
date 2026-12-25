@@ -36,7 +36,17 @@ class NativeServiceMapperTest {
                             parameters.put(key, sample(parameter.getType(), full));
                         }
                         var sql = statement.getBoundSql(parameters);
+                        if (method.getName().equals("createSchema") && !full) {
+                            assertTrue(sql.getSql().isBlank(), "Reject empty schema identifiers");
+                            parameters.put("schema", "invalid-name");
+                            assertTrue(statement.getBoundSql(parameters).getSql().isBlank());
+                            continue;
+                        }
                         assertFalse(sql.getSql().isBlank(), statement.getId());
+                        if (method.getName().equals("createSchema")) assertTrue(sql.getSql().contains("`sample`"));
+                        if (statement.getSqlCommandType() != org.apache.ibatis.mapping.SqlCommandType.SELECT) {
+                            assertFalse(sql.getSql().stripTrailing().endsWith(";"), statement.getId());
+                        }
                         assertEquals(sql.getSql().chars().filter(c -> c == '?').count(),
                                 sql.getParameterMappings().size(), statement.getId());
                         for (var binding : sql.getParameterMappings()) {

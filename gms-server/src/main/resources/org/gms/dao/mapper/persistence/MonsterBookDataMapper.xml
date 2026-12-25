@@ -4,7 +4,7 @@
     <insert id="saveCardsInsertMonsterbook">
         INSERT INTO monsterbook (charid, cardid, level)
         VALUES (#{charid}, #{cardid}, #{level})
-        ON DUPLICATE KEY UPDATE level = #{level4};
+        ON DUPLICATE KEY UPDATE level = #{level4}
     </insert>
     <select id="getCardTierSizeSelectMonstercarddata" resultType="org.gms.dao.model.StoreRow">
         SELECT COUNT(*) FROM monstercarddata GROUP BY floor(cardid / 1000);
