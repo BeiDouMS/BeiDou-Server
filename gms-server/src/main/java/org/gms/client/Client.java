@@ -38,6 +38,7 @@ import org.gms.net.netty.InvalidPacketHeaderException;
 import org.gms.net.opcodes.RecvOpcode;
 import org.gms.net.packet.InPacket;
 import org.gms.net.packet.Packet;
+import org.gms.net.netty.ChannelIngress;
 import org.gms.net.netty.ChannelOutbox;
 import org.gms.net.packet.logging.LoggingUtil;
 import org.gms.net.packet.logging.MonitoredChrLogger;
@@ -117,7 +118,8 @@ public class Client extends ChannelInboundHandlerAdapter {
     private String remoteAddress;
     private volatile boolean inTransition;
 
-    private io.netty.channel.Channel ioChannel;
+    private volatile io.netty.channel.Channel ioChannel;
+    private volatile ChannelIngress ingress;
     private Character player;
     private int channel = 1;
     private int accId = -4;
@@ -141,6 +143,8 @@ public class Client extends ChannelInboundHandlerAdapter {
     private byte csattempt = 0;
     private byte gender = -1;
     private boolean disconnecting = false;
+    private record DisconnectRequest(boolean shutdown, boolean cashshop) {}
+    private volatile DisconnectRequest requestedDisconnect;
     private final Semaphore actionsSemaphore = new Semaphore(7);
     private final Lock lock = new ReentrantLock(true);
     private final Lock encoderLock = new ReentrantLock(true);
@@ -152,7 +156,7 @@ public class Client extends ChannelInboundHandlerAdapter {
     private int voteTime = -1;
     private int visibleWorlds;
     private long lastNpcClick;
-    private long lastPacket = System.currentTimeMillis();
+    private volatile long lastPacket = System.currentTimeMillis();
     private int lang = 0;
     // 提供公共方法来获取 sysRescue
     @Getter
@@ -186,20 +190,26 @@ public class Client extends ChannelInboundHandlerAdapter {
         return new Client(null, -1, null, null, -123, -123);
     }
 
-    @Override
-    public void channelActive(ChannelHandlerContext ctx) {
+    /** 在事件循环完成协议和出站管道装配，业务线程不再依赖可能已经移除的上下文。 */
+    public void bindTransport(ChannelHandlerContext ctx, ChannelIngress ingress) {
         final io.netty.channel.Channel channel = ctx.channel();
-        if (!Server.getInstance().isOnline()) {
-            channel.close();
-            return;
-        }
-
+        this.ingress = ingress;
         this.remoteAddress = getRemoteAddress(channel);
         this.ioChannel = channel;
         if (type == Type.CHANNEL) {
             var queue = new ChannelOutbox(channel);
             ctx.pipeline().addBefore(ctx.name(), "ChannelOutbox", queue);
             outbox = queue;
+        }
+    }
+
+    @Override
+    public void channelActive(ChannelHandlerContext ctx) {
+        if (!ctx.channel().isActive()) return;
+        if (ioChannel == null) bindTransport(ctx, null);
+        if (!Server.getInstance().isOnline()) {
+            closeSession();
+            return;
         }
 
         // 2026-12-10：握手完成、ioChannel 绑定后立刻下发登录配置（CLIENT_CONFIG 0x37A0）。
@@ -284,7 +294,7 @@ public class Client extends ChannelInboundHandlerAdapter {
         if (cause instanceof InvalidPacketHeaderException) {
             SessionCoordinator.getInstance().closeSession(this, true);
         } else if (cause instanceof IOException) {
-            closeMapleSession();
+            closeSession();
         }
     }
 
@@ -301,8 +311,16 @@ public class Client extends ChannelInboundHandlerAdapter {
 
         try {
             // client freeze issues on session transition states found thanks to yolinlin, Omo Oppa, Nozphex
-            if (!inTransition) {
-                disconnect(false, false);
+            var request = requestedDisconnect;
+            if ((!inTransition || request != null) && ioChannel != null) {
+                // 正式入口已在独立消费者中，离线存档也占用本会话名额直到完成。
+                if (ingress != null) {
+                    if (canDisconnect()) {
+                        disconnectInternal(request != null && request.shutdown(), request != null && request.cashshop());
+                    }
+                } else {
+                    disconnect(false, false);
+                }
             }
         } catch (Throwable t) {
             log.warn("账号卡住", t);
@@ -319,14 +337,21 @@ public class Client extends ChannelInboundHandlerAdapter {
         return lastPacket;
     }
 
+    private void stopIngress() {
+        var input = ingress;
+        if (input != null) input.stopAccepting();
+    }
+
     public void closeSession() {
+        stopIngress();
         var queue = outbox;
         if (queue != null) queue.finish();
-        else ioChannel.close();
+        else if (ioChannel != null) ioChannel.close();
     }
 
     public void disconnectSession() {
-        ioChannel.disconnect();
+        stopIngress();
+        if (ioChannel != null) ioChannel.disconnect();
     }
 
     public Hwid getHwid() {
@@ -841,14 +866,36 @@ public class Client extends ChannelInboundHandlerAdapter {
     }
 
     public final void disconnect(final boolean shutdown, final boolean cashshop) {
+        if (ingress != null) {
+            // 业务主动下线同样经过 channelInactive，避免另一任务与当前封包并发清角色。
+            synchronized (this) {
+                if (disconnecting || requestedDisconnect != null) return;
+                requestedDisconnect = new DisconnectRequest(shutdown, cashshop);
+            }
+            closeSession();
+            return;
+        }
         if (canDisconnect()) {
             ThreadManager.getInstance().newTask(() -> disconnectInternal(shutdown, cashshop));
         }
     }
 
     public final void forceDisconnect() {
+        var input = ingress;
+        if (input != null) {
+            // 旧连接若仍在结算，保留它的账号名额直到本次业务和离线存档真正结束。
+            input.stopAccepting();
+            if (input.hasInFlight()) {
+                disconnect(true, false);
+                return;
+            }
+        }
         if (canDisconnect()) {
-            disconnectInternal(true, false);
+            try {
+                disconnectInternal(true, false);
+            } finally {
+                if (ingress != null) closeSession();
+            }
         }
     }
 
@@ -862,7 +909,8 @@ public class Client extends ChannelInboundHandlerAdapter {
     }
 
     public void timeoutDisconnect() {
-        disconnectInternal(false, true);
+        if (ingress != null) disconnect(false, true);
+        else disconnectInternal(false, true);
     }
 
     private synchronized boolean canDisconnect() {
@@ -871,6 +919,7 @@ public class Client extends ChannelInboundHandlerAdapter {
         }
 
         disconnecting = true;
+        stopIngress();
         return true;
     }
 
@@ -1092,7 +1141,8 @@ public class Client extends ChannelInboundHandlerAdapter {
 //                        updateLoginState(Client.LOGIN_NOTLOGGEDIN);
 //                        disconnectSession();
                         // 按正常的规则去移除这个客户端，避免client被close了，但是对象还在内存中引发后续报错
-                        closeMapleSession();
+                        // 定时器只请求关闭，离线逻辑与在途业务由同一消费者依序完成。
+                        closeSession();
                     }
                 }
             } catch (NullPointerException e) {

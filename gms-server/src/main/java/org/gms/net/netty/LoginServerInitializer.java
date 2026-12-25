@@ -1,7 +1,6 @@
 package org.gms.net.netty;
 
 import org.gms.client.Client;
-import io.netty.channel.socket.SocketChannel;
 import org.gms.net.PacketProcessor;
 import org.gms.net.server.coordinator.session.SessionCoordinator;
 import org.gms.util.I18nUtil;
@@ -13,25 +12,21 @@ public class LoginServerInitializer extends ServerChannelInitializer {
     private static final Logger log = LoggerFactory.getLogger(LoginServerInitializer.class);
 
     @Override
-    public void initChannel(SocketChannel socketChannel) {
-        final String clientIp = socketChannel.remoteAddress().getHostString();
-        log.info(I18nUtil.getLogMessage("LoginServerInitializer.initChannel.info1"), clientIp);
+    Client admit(String remoteAddress) {
+        log.info(I18nUtil.getLogMessage("LoginServerInitializer.initChannel.info1"), remoteAddress);
 
         PacketProcessor packetProcessor = PacketProcessor.getLoginServerProcessor();
         final long clientSessionId = sessionId.getAndIncrement();
-        final String remoteAddress = getRemoteAddress(socketChannel);
         if (!RateLimitUtil.getInstance().check(remoteAddress)) {
             log.warn(I18nUtil.getLogMessage("LoginServerInitializer.initChannel.warn1"), remoteAddress);
-            socketChannel.close();
-            return;
+            return null;
         }
         final Client client = Client.createLoginClient(clientSessionId, remoteAddress, packetProcessor, LoginServer.WORLD_ID, LoginServer.CHANNEL_ID);
 
         if (!SessionCoordinator.getInstance().canStartLoginSession(client)) {
-            socketChannel.close();
-            return;
+            return null;
         }
 
-        initPipeline(socketChannel, client);
+        return client;
     }
 }

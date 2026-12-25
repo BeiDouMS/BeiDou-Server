@@ -5,7 +5,6 @@ import org.gms.constants.net.ServerConstants;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelInitializer;
-import io.netty.channel.ChannelPipeline;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.handler.timeout.IdleStateHandler;
 import org.gms.net.encryption.ClientCyphers;
@@ -39,18 +38,29 @@ public abstract class ServerChannelInitializer extends ChannelInitializer<Socket
         return remoteAddress;
     }
 
-    void initPipeline(SocketChannel socketChannel, Client client) {
+    /** 连接限流可能触发封禁写库，登录名额检查也需等待其他会话。准入统一交由本连接消费者完成。 */
+    abstract Client admit(String remoteAddress);
+
+    @Override
+    public final void initChannel(SocketChannel socketChannel) {
+        socketChannel.config().setAutoRead(false);
+        String remoteAddress = getRemoteAddress(socketChannel);
+        socketChannel.pipeline().addLast("Client", new ChannelIngress(() -> admit(remoteAddress),
+                (context, target, ingress) -> {
+                    Client client = (Client) target;
+                    initPipeline(socketChannel, client);
+                    client.bindTransport(context, ingress);
+                }));
+    }
+
+    private void initPipeline(SocketChannel socketChannel, Client client) {
         final InitializationVector sendIv = InitializationVector.generateSend();
         final InitializationVector recvIv = InitializationVector.generateReceive();
         final ProtocolFactory protocolFactory = new ProtocolFactory(ClientCyphers.of(sendIv, recvIv));
         protocolFactory.getProtocol(ServerConstants.VERSION).writeInitialUnencryptedHelloPacket(socketChannel, sendIv, recvIv, client);
-        setUpHandlers(socketChannel.pipeline(), protocolFactory, client);
-    }
-
-    private void setUpHandlers(ChannelPipeline pipeline, ProtocolFactory protocolFactory, Client client) {
-        pipeline.addLast("IdleStateHandler", new IdleStateHandler(0, 0, IDLE_TIME_SECONDS));
-        pipeline.addLast("PacketCodec", new PacketCodec(protocolFactory));
-        pipeline.addLast("Client", client);
+        var pipeline = socketChannel.pipeline();
+        pipeline.addBefore("Client", "IdleStateHandler", new IdleStateHandler(0, 0, IDLE_TIME_SECONDS));
+        pipeline.addBefore("Client", "PacketCodec", new PacketCodec(protocolFactory));
 
         pipeline.addBefore("Client", "SendPacketLogger", sendPacketLogger);
         pipeline.addBefore("Client", "ReceivePacketLogger", receivePacketLogger);
