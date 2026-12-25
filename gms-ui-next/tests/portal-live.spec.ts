@@ -186,8 +186,16 @@ test('leaving during a player sign-in prevents a late session on the admin site'
   const aborted = page.waitForEvent('requestfailed', req => req.url().endsWith('/portal/v1/auth/login'))
   await credentials(page)
   await pending
-  await page.getByRole('link', { name: /管理后台/ }).click()
-  release()
+  try {
+    const preview = page.getByRole('button', { name: '使用示例角色进入' })
+    await expect(preview).toBeDisabled()
+    await preview.hover()
+    await expect(preview).toHaveCSS('background-color', 'rgb(225, 227, 229)')
+    await expect(preview).toHaveCSS('color', 'rgb(81, 91, 101)')
+    await page.getByRole('link', { name: /管理后台/ }).click()
+  } finally {
+    release()
+  }
   await aborted
   await expect(page.locator('#username')).toBeVisible()
   expect(await page.evaluate(() => sessionStorage.getItem('bd.portal.session'))).toBeNull()

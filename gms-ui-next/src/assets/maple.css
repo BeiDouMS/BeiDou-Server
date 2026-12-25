@@ -1,17 +1,25 @@
 /* The 083 scene and emblems are illustrations. Controls follow a compact desktop palette. */
 html:root {
-  --canvas: #eef1f4;
-  --frame: #e9eef3;
-  --paper: #fbfaf7;
-  --ink: #253646;
-  --muted: #596b7b;
-  --line: #d7dfe6;
-  --edge: #b4c1cd;
-  --rim: #899cac;
-  --accent: #235b83;
-  --soft: #e6f0f8;
-  --title: linear-gradient(#f9fbfd, #e5ebf1);
-  --field-edge: #798b9c;
+  /* Skill window frame, warehouse rows and neutral tab plates, sampled at 1x. */
+  --canvas: #e9f0f7;
+  --frame: #ccddee;
+  --paper: #f8fafc;
+  --ink: #1d3044;
+  --muted: #495e72;
+  --line: #c7d5e2;
+  --edge: #99aacc;
+  --rim: #557799;
+  --accent: #225577;
+  --soft: #ddeeff;
+  --title: linear-gradient(#fff, #fff 60%, #edf5fc);
+  --field-edge: #668099;
+  --tab-rest: #e6e7e9;
+  --tab-edge: #a7afb7;
+  --disabled-bg: #e1e3e5;
+  --disabled-ink: #515b65;
+  --secondary: #225577;
+  --secondary-hover: #003366;
+  --el-bg-color: #fff;
   /* 083 skill book uses the same selected tab plates as the inventory. */
   --tab-rose: #ee6688;
   --tab-ink: #2c1020;
@@ -22,7 +30,7 @@ html:root {
   --selection-text: #852744;
   --orange-button: #b15415;
   --orange-hover: #99420e;
-  --el-color-primary: #2b628b;
+  --el-color-primary: var(--accent);
   --el-color-primary-dark-2: #204d6f;
   --el-color-primary-light-3: #537c9b;
   --el-color-primary-light-5: #84a4be;
@@ -41,9 +49,15 @@ html:root.dark {
   --selection-edge: var(--tab-rose);
   --selection-bg: #482f40;
   --selection-text: #ffbbcc;
+  --tab-rest: #35414d;
+  --tab-edge: #5e7081;
+  --disabled-bg: #303a44;
+  --disabled-ink: #a7b4bf;
+  --secondary: #356789;
+  --secondary-hover: #3b7295;
   --canvas: #191f26;
-  --frame: #2b3540;
-  --paper: #252c32;
+  --frame: #2d4053;
+  --paper: #232e39;
   --ink: #e3eaf1;
   --muted: #afbdc9;
   --line: #3c4956;
@@ -63,7 +77,11 @@ html:root.dark {
   --el-color-primary-light-8: #354d60;
   --el-color-primary-light-9: var(--soft);
 }
-/* Use dark check marks and radio dots against the light blue selection fill. */
+/* Keep selected numbers and check marks legible against the light blue fill. */
+html.dark .el-pagination.is-background .el-pager li.is-active:not(.is-disabled),
+html.dark :is(.el-date-table,.el-month-table,.el-year-table) td.current:not(.disabled) .el-date-table-cell__text {
+  color: var(--canvas);
+}
 html.dark .el-checkbox { --el-checkbox-checked-icon-color: var(--canvas); }
 html.dark .el-radio__input.is-checked:not(.is-disabled) .el-radio__inner::after,
 html.dark .el-switch.is-checked:not(.is-disabled) .el-switch__action { background-color: var(--canvas); }
@@ -101,7 +119,7 @@ body .el-drawer__header { margin: 0; }
 .maple-scene { background: #76c8f8 url('./village.webp') center center / cover no-repeat; min-height: 100dvh; }
 .dark .maple-scene { background-color: #637292; background-blend-mode: multiply; }
 
-/* One border per control. Only the primary action receives warm emphasis. */
+/* Keep the primary action orange and secondary actions blue. */
 html .el-button:not(.is-text,.is-link,.is-circle),.maple-button {
   border-radius: 3px; font-family: inherit; font-weight: 500;
 }
@@ -127,15 +145,23 @@ html .el-button.el-button--primary:not(.is-link,.is-text,.is-plain,.is-disabled,
   border-color: var(--orange-hover); background: var(--orange-hover);
 }
 html .el-button.el-button--primary.is-plain:not(.is-link,.is-disabled),.maple-button.blue {
-  background: var(--el-bg-color); border-color: var(--edge); color: var(--accent);
+  background: var(--secondary); border-color: var(--secondary); color: #fff;
 }
-html .el-button.el-button--primary.is-plain:not(.is-link,.is-disabled):hover,
-.maple-button:not(.orange,.selected):hover:not(:disabled) {
+html .el-button.el-button--primary.is-plain:not(.is-link,.is-disabled):hover,.maple-button.blue:hover:not(:disabled) {
+  background: var(--secondary-hover); border-color: var(--secondary-hover);
+}
+.maple-button:not(.orange,.blue,.selected):hover:not(:disabled) {
   background: var(--soft); border-color: var(--accent); color: var(--accent);
 }
+html .el-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+html .el-button.el-button--primary:not(.is-link,.is-text,.is-disabled):focus-visible,
+.maple-button:is(.blue,.orange):focus-visible {
+  outline: 2px solid #fff; outline-offset: -4px;
+}
 html .el-button:not(.is-disabled,.is-loading,.is-link):active,.maple-button:active:not(:disabled) { filter: brightness(.94); }
-html .el-button.is-disabled:not(.is-link,.is-text),.maple-button:disabled {
-  background: var(--frame); border-color: var(--line); color: var(--muted); opacity: .9; cursor: not-allowed;
+html .el-button.is-disabled:not(.is-link,.is-text),
+html .el-button.is-disabled.is-plain:not(.is-link,.is-text),.maple-button:disabled {
+  background: var(--disabled-bg); border-color: var(--tab-edge); color: var(--disabled-ink); cursor: not-allowed;
 }
 html .el-input,html .el-textarea,html .el-select,html .el-date-editor {
   --el-border-color-hover: var(--accent);
@@ -157,8 +183,15 @@ html .el-table {
 html .el-table th.el-table__cell { font-weight: 600; background: var(--frame); }
 /* Keep the full tab clickable, including the first and last label in a scrollable bar. */
 html .el-tabs--top > .el-tabs__header .el-tabs__item.is-top {
-  height: 34px; padding-inline: 12px; font-size: 13px;
+  height: 34px; padding-inline: 11px; font-size: 13px;
   border: 1px solid transparent; border-radius: 4px 4px 0 0;
+}
+html .el-tabs--top > .el-tabs__header .el-tabs__nav { gap: 2px; }
+html .el-tabs__header .el-tabs__item.is-top:not(.is-active,.is-disabled),.app-wrapper .tabs nav div:not(.active) {
+  color: var(--ink); background: var(--tab-rest); border-color: var(--tab-edge);
+}
+html .el-tabs__item.is-top:not(.is-active,.is-disabled):hover,.app-wrapper .tabs nav div:not(.active):hover {
+  background: var(--soft); color: var(--accent); border-color: var(--rim);
 }
 html .el-tabs__item.is-top.is-active:not(.is-disabled),.app-wrapper .tabs nav div.active {
   background: var(--tab-rose); color: var(--tab-ink); border-color: var(--tab-outline);

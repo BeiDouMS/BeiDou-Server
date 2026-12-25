@@ -17,7 +17,7 @@
         <el-button type="primary" size="large" :loading="busy" native-type="submit">{{ t('login') }}</el-button>
       </form>
       <footer>
-        <router-link class="maple-button blue" to="/portal">
+        <router-link class="portal-link" to="/portal">
           <GameIcon kind="bag" width="23" />{{ t('portal') }}
         </router-link>
         <a :href="legacyUrl(home.path)" target="_blank" rel="noopener noreferrer">{{ t('legacy') }} ↗</a>
@@ -74,7 +74,7 @@ label { display: block; font-size: 13px; margin: 12px 0 5px; font-weight: 500; }
 .el-button { margin-top: 20px; font-size: 15px; width: 100%; }
 footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 6px 14px; border-top: 1px solid var(--line); background: var(--frame); }
 footer a { font-size: 13px; }
-footer .maple-button.blue { background: transparent; border-color: transparent; padding: 3px 6px; }
+footer .portal-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 3px 6px; }
 footer a:hover { text-decoration: underline; }
 @media (max-width: 720px) {
   .sign-in { padding: 90px 14px 30px; justify-content: center; }

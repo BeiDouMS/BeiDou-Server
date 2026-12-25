@@ -226,6 +226,20 @@ test('late admin 401 does not interrupt a player preview', async ({ page }) => {
   await expect(page.locator('.el-message')).toHaveCount(0)
 })
 
+test('dark account filters keep the selected page and date legible', async ({ page }) => {
+  await login(page, '/account/list')
+  await button(page, '切换主题').click()
+  const darkInk = 'rgb(25, 31, 38)'
+  await expect(page.locator('.el-pager li.is-active')).toHaveCSS('color', darkInk)
+  const from = page.locator('.dates input').first()
+  await from.click()
+  await page.locator('.el-date-table:visible td.today').click()
+  await expect(page.locator('.el-date-table:visible')).toHaveCount(0)
+  await from.click()
+  await expect(page.locator('.el-date-table:visible td.current .el-date-table-cell__text')).toHaveCSS('color', darkInk)
+  await page.keyboard.press('Escape')
+})
+
 test('account paging, search, detail and safe create', async ({ page }) => {
   await login(page, '/account/list')
   await expect(page.getByText('maple1')).toBeVisible()
