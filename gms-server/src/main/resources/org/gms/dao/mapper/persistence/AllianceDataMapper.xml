@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.AllianceDataMapper">
+    <select id="findByName" resultType="org.gms.dao.model.StoreRow">
+        SELECT name FROM alliance WHERE name = #{name}
+    </select>
+    <insert id="create" useGeneratedKeys="true" keyProperty="generated.value">
+        INSERT INTO alliance (name, capacity) SELECT #{value1}, #{value2} WHERE NOT EXISTS (SELECT 1 FROM alliance WHERE name = #{name})
+    </insert>
+    <select id="lockFoundingGuilds" resultType="org.gms.dao.model.StoreRow">
+        SELECT g.guildid, g.allianceId, g.leader, c.id AS leaderCharacterId FROM guilds g LEFT JOIN characters c ON c.id = g.leader AND c.guildid = g.guildid WHERE g.guildid IN (#{value1}, #{value2}) ORDER BY g.guildid FOR UPDATE
+    </select>
+    <delete id="clearFoundingMemberships">
+        DELETE FROM allianceguilds WHERE guildid IN (#{value1}, #{value2})
+    </delete>
+    <update id="attachFoundingGuilds">
+        UPDATE guilds SET allianceId = #{allianceId} WHERE guildid IN (#{value2}, #{value3}) AND allianceId = 0
+    </update>
+    <insert id="insertFoundingMembers">
+        INSERT INTO allianceguilds (allianceid, guildid) VALUES (#{allianceid}, #{guildid}), (#{value3}, #{value4})
+    </insert>
+    <update id="assignFoundingRanks">
+        UPDATE characters c JOIN (SELECT #{value1} AS guildid, #{value2} AS leaderid, 1 AS leaderRank UNION ALL SELECT #{value3}, #{value4}, 2) target ON target.guildid = c.guildid SET c.allianceRank = IF(c.id = target.leaderid, target.leaderRank, 5) WHERE c.allianceRank &lt;&gt; IF(c.id = target.leaderid, target.leaderRank, 5)
+    </update>
+    <select id="findById" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM alliance WHERE id = #{id}
+    </select>
+    <select id="guildIds" resultType="org.gms.dao.model.StoreRow">
+        SELECT ag.guildid FROM allianceguilds ag JOIN guilds g ON g.guildid = ag.guildid AND g.allianceId = ag.allianceid WHERE ag.allianceid = #{allianceid} GROUP BY ag.guildid ORDER BY MIN(ag.id)
+    </select>
+    <update id="updateTitles">
+        UPDATE alliance SET rank1 = IF(#{value1}, #{value2}, rank1), rank2 = IF(#{value3}, #{value4}, rank2), rank3 = IF(#{value5}, #{value6}, rank3), rank4 = IF(#{value7}, #{value8}, rank4), rank5 = IF(#{value9}, #{value10}, rank5) WHERE id = #{id}
+    </update>
+    <update id="updateNotice">
+        UPDATE alliance SET notice = #{notice} WHERE id = #{id}
+    </update>
+    <select id="lockAlliance" resultType="org.gms.dao.model.StoreRow">
+        SELECT id FROM alliance WHERE id = #{id} FOR UPDATE
+    </select>
+    <select id="lockLeader" resultType="org.gms.dao.model.StoreRow">
+        SELECT DISTINCT c.id, c.guildid FROM characters c JOIN guilds g ON g.guildid = c.guildid JOIN allianceguilds ag ON ag.guildid = g.guildid AND ag.allianceid = g.allianceId WHERE g.allianceId = #{allianceId} AND c.id = g.leader AND c.allianceRank = 1
+    </select>
+    <update id="demoteLeader">
+        UPDATE characters SET allianceRank = 2 WHERE id = #{id} AND guildid = #{guildid} AND allianceRank = 1
+    </update>
+    <update id="promoteLeader">
+        UPDATE characters c JOIN guilds g ON g.guildid = c.guildid JOIN allianceguilds ag ON ag.guildid = g.guildid AND ag.allianceid = g.allianceId SET c.allianceRank = 1 WHERE c.id = #{id} AND c.guildid = #{guildid} AND c.guildrank = 1 AND c.allianceRank = 2 AND g.allianceId = #{allianceId}
+    </update>
+    <select id="exists" resultType="org.gms.dao.model.StoreRow">
+        SELECT 1 FROM alliance WHERE id = #{id} LIMIT 1
+    </select>
+    <select id="lockCapacity" resultType="org.gms.dao.model.StoreRow">
+        SELECT capacity FROM alliance WHERE id = #{id} FOR UPDATE
+    </select>
+    <select id="countGuilds" resultType="org.gms.dao.model.StoreRow">
+        SELECT COUNT(DISTINCT ag.guildid) FROM allianceguilds ag JOIN guilds g ON g.guildid = ag.guildid AND g.allianceId = ag.allianceid WHERE ag.allianceid = #{allianceid}
+    </select>
+    <update id="attachGuild">
+        UPDATE guilds g JOIN characters c ON c.id = g.leader AND c.guildid = g.guildid SET g.allianceId = #{allianceId} WHERE g.guildid = #{guildid} AND g.allianceId = 0 AND g.leader = #{leader}
+    </update>
+    <delete id="clearGuildMembership">
+        DELETE FROM allianceguilds WHERE guildid = #{guildid}
+    </delete>
+    <insert id="insertMembership">
+        INSERT INTO allianceguilds (allianceid, guildid) VALUES (#{allianceid}, #{guildid})
+    </insert>
+    <update id="assignGuildRanks">
+        UPDATE characters SET allianceRank = IF(id = #{id}, 2, 5) WHERE guildid = #{guildid} AND allianceRank &lt;&gt; IF(id = #{id3}, 2, 5)
+    </update>
+    <update id="detachGuild">
+        UPDATE guilds SET allianceId = 0 WHERE guildid = #{guildid} AND allianceId = #{allianceId}
+    </update>
+    <delete id="deleteMembership">
+        DELETE FROM allianceguilds WHERE allianceid = #{allianceid} AND guildid = #{guildid}
+    </delete>
+    <update id="resetGuildRanks">
+        UPDATE characters SET allianceRank = 5 WHERE guildid = #{guildid} AND allianceRank &lt;&gt; 5
+    </update>
+    <update id="resetOtherRanks">
+        UPDATE characters c JOIN guilds g ON g.guildid = c.guildid SET c.allianceRank = 5 WHERE g.allianceId = #{allianceId} AND g.guildid &lt;&gt; #{guildid} AND c.allianceRank &lt;&gt; 5
+    </update>
+    <update id="detachAll">
+        UPDATE guilds SET allianceId = 0 WHERE allianceId = #{allianceId}
+    </update>
+    <delete id="deleteMemberships">
+        DELETE FROM allianceguilds WHERE allianceid = #{allianceid}
+    </delete>
+    <delete id="deleteAlliance">
+        DELETE FROM alliance WHERE id = #{id}
+    </delete>
+    <update id="clearGuildMembers">
+        UPDATE characters SET guildid = 0, guildrank = 5, allianceRank = 5 WHERE guildid = #{guildid}
+    </update>
+    <delete id="deleteGuild">
+        DELETE FROM guilds WHERE guildid = #{guildid}
+    </delete>
+    <update id="resetAllRanks">
+        UPDATE characters c JOIN guilds g ON g.guildid = c.guildid SET c.allianceRank = 5 WHERE g.allianceId = #{allianceId} AND c.allianceRank &lt;&gt; 5
+    </update>
+    <update id="increaseCapacity">
+        UPDATE alliance SET capacity = #{capacity} WHERE id = #{id} AND capacity = #{capacity3} AND capacity &lt; #{capacity4}
+    </update>
+    <update id="updateMeso">
+        UPDATE characters SET meso = #{meso} WHERE id = #{id}
+    </update>
+    <select id="findLeaderGuild" resultType="org.gms.dao.model.StoreRow">
+        SELECT DISTINCT g.guildid FROM characters c JOIN guilds g ON g.guildid = c.guildid JOIN allianceguilds ag ON ag.guildid = g.guildid AND ag.allianceid = g.allianceId WHERE g.allianceId = #{allianceId} AND c.id = g.leader AND c.allianceRank = 1
+    </select>
+</mapper>

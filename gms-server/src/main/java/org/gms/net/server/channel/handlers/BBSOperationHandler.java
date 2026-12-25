@@ -21,7 +21,10 @@
  */
 package org.gms.net.server.channel.handlers;
 
-import org.gms.dao.JdbcStatements;
+import java.util.List;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.BBSOperationDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.net.AbstractPacketHandler;
@@ -29,11 +32,7 @@ import org.gms.net.packet.InPacket;
 import org.gms.net.server.guild.GuildPackets;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.gms.util.DatabaseConnection;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 
 public final class BBSOperationHandler extends AbstractPacketHandler {
@@ -101,12 +100,9 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
     }
 
     private static void listBBSThreads(Client c, int start) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "listBBSThreadsSelectBbsThreads"),
-                     ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY)) {
-
-            ps.setInt(1, c.getPlayer().getGuildId());
-            try (ResultSet rs = ps.executeQuery()) {
+        try (var store = BBSOperationDataService.open()) {
+            {
+                var rs = store.listBBSThreadsSelectBbsThreads(c.getPlayer().getGuildId());
                 c.sendPacket(GuildPackets.BBSThreadList(rs, start));
             }
         } catch (SQLException se) {
@@ -118,14 +114,12 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
         if (c.getPlayer().getGuildId() <= 0) {
             return;
         }
-        try (Connection con = DatabaseConnection.getConnection()) {
+        try (var store = BBSOperationDataService.open()) {
             final int threadid;
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "newBBSReplySelectBbsThreads"))) {
-                ps.setInt(1, c.getPlayer().getGuildId());
-                ps.setInt(2, localthreadid);
-
-                try (ResultSet threadRS = ps.executeQuery()) {
-                    if (!threadRS.next()) {
+            {
+                {
+                    StoreRow threadRS = StoreRow.first(store.newBBSReplySelectBbsThreads(c.getPlayer().getGuildId(), localthreadid));
+                    if (threadRS == null) {
                         return;
                     }
 
@@ -133,18 +127,9 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "newBBSReplyInsertBbsReplies"))) {
-                ps.setInt(1, threadid);
-                ps.setInt(2, c.getPlayer().getId());
-                ps.setLong(3, currentServerTime());
-                ps.setString(4, text);
-                ps.executeUpdate();
-            }
+            store.newBBSReplyInsertBbsReplies(threadid, c.getPlayer().getId(), currentServerTime(), text);
 
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "newBBSReplyUpdateBbsThreads"))) {
-                ps.setInt(1, threadid);
-                ps.executeUpdate();
-            }
+            store.newBBSReplyUpdateBbsThreads(threadid);
 
             displayThread(c, localthreadid);
         } catch (SQLException se) {
@@ -157,18 +142,8 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
         if (chr.getGuildId() < 1) {
             return;
         }
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "editBBSThreadUpdateBbsThreads"))) {
-
-            ps.setString(1, title);
-            ps.setLong(2, currentServerTime());
-            ps.setInt(3, icon);
-            ps.setString(4, text);
-            ps.setInt(5, chr.getGuildId());
-            ps.setInt(6, localthreadid);
-            ps.setInt(7, chr.getId());
-            ps.setBoolean(8, chr.getGuildRank() < 3);
-            ps.execute();
+        try (var store = BBSOperationDataService.open()) {
+            store.editBBSThreadUpdateBbsThreads(title, currentServerTime(), icon, text, chr.getGuildId(), localthreadid, chr.getId(), chr.getGuildRank() < 3);
 
             displayThread(client, localthreadid);
         } catch (SQLException se) {
@@ -182,27 +157,18 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
             return;
         }
         int nextId = 0;
-        try (Connection con = DatabaseConnection.getConnection()) {
+        try (var store = BBSOperationDataService.open()) {
             if (!bNotice) {
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "newBBSThreadSelectBbsThreads"))) {
-                    ps.setInt(1, chr.getGuildId());
-                    try (ResultSet rs = ps.executeQuery()) {
-                        rs.next();
+                {
+                    {
+                        StoreRow rs = StoreRow.required(store.newBBSThreadSelectBbsThreads(chr.getGuildId()));
+
                         nextId = rs.getInt("lastLocalId") + 1;
                     }
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "newBBSThreadInsertBbsThreads"))) {
-                ps.setInt(1, chr.getId());
-                ps.setString(2, title);
-                ps.setLong(3, currentServerTime());
-                ps.setInt(4, icon);
-                ps.setString(5, text);
-                ps.setInt(6, chr.getGuildId());
-                ps.setInt(7, nextId);
-                ps.executeUpdate();
-            }
+            store.newBBSThreadInsertBbsThreads(chr.getId(), title, currentServerTime(), icon, text, chr.getGuildId(), nextId);
 
             displayThread(client, nextId);
         } catch (SQLException se) {
@@ -217,15 +183,12 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
             return;
         }
 
-        try (Connection con = DatabaseConnection.getConnection()) {
-
+        try (var store = BBSOperationDataService.open()) {
             final int threadid;
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "deleteBBSThreadSelectBbsThreads"))) {
-                ps.setInt(1, mc.getGuildId());
-                ps.setInt(2, localthreadid);
-
-                try (ResultSet threadRS = ps.executeQuery()) {
-                    if (!threadRS.next()) {
+            {
+                {
+                    StoreRow threadRS = StoreRow.first(store.deleteBBSThreadSelectBbsThreads(mc.getGuildId(), localthreadid));
+                    if (threadRS == null) {
                         return;
                     }
 
@@ -237,15 +200,9 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "deleteBBSThreadDeleteBbsReplies"))) {
-                ps.setInt(1, threadid);
-                ps.executeUpdate();
-            }
+            store.deleteBBSThreadDeleteBbsReplies(threadid);
 
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "deleteBBSThreadDeleteBbsThreads"))) {
-                ps.setInt(1, threadid);
-                ps.executeUpdate();
-            }
+            store.deleteBBSThreadDeleteBbsThreads(threadid);
         } catch (SQLException se) {
             se.printStackTrace();
         }
@@ -258,13 +215,11 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
         }
 
         final int threadid;
-        try (Connection con = DatabaseConnection.getConnection()) {
-
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "deleteBBSReplySelectBbsReplies"))) {
-                ps.setInt(1, replyid);
-
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
+        try (var store = BBSOperationDataService.open()) {
+            {
+                {
+                    StoreRow rs = StoreRow.first(store.deleteBBSReplySelectBbsReplies(replyid));
+                    if (rs == null) {
                         return;
                     }
 
@@ -276,15 +231,9 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "deleteBBSReplyDeleteBbsReplies"))) {
-                ps.setInt(1, replyid);
-                ps.executeUpdate();
-            }
+            store.deleteBBSReplyDeleteBbsReplies(replyid);
 
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "deleteBBSReplyUpdateBbsThreads"))) {
-                ps.setInt(1, threadid);
-                ps.executeUpdate();
-            }
+            store.deleteBBSReplyUpdateBbsThreads(threadid);
 
             displayThread(client, threadid, false);
         } catch (SQLException se) {
@@ -302,22 +251,17 @@ public final class BBSOperationHandler extends AbstractPacketHandler {
             return;
         }
 
-        try (Connection con = DatabaseConnection.getConnection()) {
+        try (var store = BBSOperationDataService.open()) {
             // TODO clean up this block and use try-with-resources
-            try (PreparedStatement ps = con.prepareStatement(bIsThreadIdLocal
-                    ? JdbcStatements.sql(BBSOperationHandler.class, "displayThreadSelectBbsThreads")
-                    : JdbcStatements.sql(BBSOperationHandler.class, "displayThreadSelectBbsThreads2"))) {
-                ps.setInt(1, mc.getGuildId());
-                ps.setInt(2, threadid);
-                ResultSet threadRS = ps.executeQuery();
-                if (!threadRS.next()) {
+            {
+                StoreRow threadRS = StoreRow.first(bIsThreadIdLocal ? store.displayThreadSelectBbsThreads(mc.getGuildId(), threadid) : store.displayThreadSelectBbsThreads2(mc.getGuildId(), threadid));
+                if (threadRS == null) {
                     return;
                 }
-                ResultSet repliesRS = null;
-                try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(BBSOperationHandler.class, "displayThreadSelectBbsReplies"))) {
+                List<StoreRow> repliesRS = List.of();
+                {
                     if (threadRS.getInt("replycount") >= 0) {
-                        ps2.setInt(1, !bIsThreadIdLocal ? threadid : threadRS.getInt("threadid"));
-                        repliesRS = ps2.executeQuery();
+                        repliesRS = store.displayThreadSelectBbsReplies(!bIsThreadIdLocal ? threadid : threadRS.getInt("threadid"));
                     }
                     client.sendPacket(GuildPackets.showThread(bIsThreadIdLocal ? threadid : threadRS.getInt("localthreadid"), threadRS, repliesRS));
                 }

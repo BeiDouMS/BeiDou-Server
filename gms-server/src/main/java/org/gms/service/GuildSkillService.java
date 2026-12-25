@@ -28,17 +28,15 @@
  */
 package org.gms.service;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.GuildSkillDataService;
+
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
 import org.gms.server.StatEffect;
-import org.gms.util.DatabaseConnection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -82,11 +80,9 @@ public final class GuildSkillService {
     /** 从 DB 加载公会技能（197 MapleGuild.java:214-230）。 */
     private static Map<Integer, GuildSkillInfo> loadFromDb(int guildId) {
         Map<Integer, GuildSkillInfo> map = new TreeMap<>();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(GuildSkillService.class, "loadFromDbSelectGuildskills"))) {
-            ps.setInt(1, guildId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = GuildSkillDataService.open()) {
+            {
+                for (StoreRow rs : store.loadFromDbSelectGuildskills(guildId)) {
                     int skillId = rs.getInt("skillid");
                     if (skillId < MIN_GUILD_SKILL_ID) {
                         // 197 :219 是解散公会；s9 降级为跳过坏行 + warn（无解散语义）。
@@ -110,21 +106,11 @@ public final class GuildSkillService {
         if (!DIRTY.remove(guildId)) return;
         Map<Integer, GuildSkillInfo> map = CACHE.get(guildId);
         if (map == null) return;
-        try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement del = con.prepareStatement(JdbcStatements.sql(GuildSkillService.class, "flushToDbDeleteGuildskills"))) {
-                del.setInt(1, guildId);
-                del.executeUpdate();
-            }
-            try (PreparedStatement ins = con.prepareStatement(
-                    JdbcStatements.sql(GuildSkillService.class, "flushToDbInsertGuildskills"))) {
-                ins.setInt(1, guildId);
+        try (var store = GuildSkillDataService.open()) {
+            store.flushToDbDeleteGuildskills(guildId);
+            {
                 for (GuildSkillInfo j : map.values()) {
-                    ins.setInt(2, j.skillId());
-                    ins.setByte(3, (byte) j.level());
-                    ins.setLong(4, j.timestamp());
-                    ins.setString(5, j.purchaser() == null ? "" : j.purchaser());
-                    ins.setString(6, j.activator() == null ? "" : j.activator());
-                    ins.executeUpdate();
+                    store.flushToDbInsertGuildskills(guildId, j.skillId(), (byte) j.level(), j.timestamp(), j.purchaser() == null ? "" : j.purchaser(), j.activator() == null ? "" : j.activator());
                 }
             }
             log.info("[公会技能] guildId={} 落库技能数={}", guildId, map.size());
@@ -242,10 +228,8 @@ public final class GuildSkillService {
     public static void deleteGuild(int guildId) {
         CACHE.remove(guildId);
         DIRTY.remove(guildId);
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(GuildSkillService.class, "flushToDbDeleteGuildskills"))) {
-            ps.setInt(1, guildId);
-            ps.executeUpdate();
+        try (var store = GuildSkillDataService.open()) {
+            store.flushToDbDeleteGuildskills(guildId);
         } catch (SQLException e) {
             log.error("[公会技能] guildId={} 删除失败", guildId, e);
         }

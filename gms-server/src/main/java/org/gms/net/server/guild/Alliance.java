@@ -21,6 +21,10 @@
 */
 package org.gms.net.server.guild;
 
+import org.gms.dao.model.GeneratedId;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.AllianceDataService;
+
 import lombok.extern.slf4j.Slf4j;
 import org.gms.client.Character;
 import org.gms.client.Client;
@@ -31,13 +35,9 @@ import org.gms.net.server.coordinator.world.InviteCoordinator.InviteResult;
 import org.gms.net.server.coordinator.world.InviteCoordinator.InviteType;
 import org.gms.net.server.world.Party;
 import org.gms.net.server.world.PartyCharacter;
-import org.gms.dao.JdbcStatements;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.I18nUtil;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.LinkedList;
 import java.util.List;
@@ -77,12 +77,10 @@ public class Alliance {
             return false;
         }
 
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "findByName"))) {
-            ps.setString(1, name);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
+        try (var store = AllianceDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.findByName(name));
+                if (rs != null) {
                     return false;
                 }
             }
@@ -188,33 +186,28 @@ public class Alliance {
         Character secondGuildMaster = guildMasters.get(1);
         int firstGuildId = guildIds.get(0);
         int secondGuildId = guildIds.get(1);
-        try (Connection con = DatabaseConnection.getConnection()) {
-            boolean previousAutoCommit = con.getAutoCommit();
-            con.setAutoCommit(false);
+        try (var store = AllianceDataService.open()) {
+            store.connection().setAutoCommit(false);
             try {
                 int allianceId;
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "create"),
-                        PreparedStatement.RETURN_GENERATED_KEYS)) {
-                    ps.setString(1, name);
-                    ps.setInt(2, guildIds.size());
-                    ps.setString(3, name);
-                    if (ps.executeUpdate() != 1) {
+                {
+                    var generatedPs = new GeneratedId();
+
+                    if (store.create(name, guildIds.size(), name, generatedPs) != 1) {
                         throw new SQLException("Alliance name already exists: " + name);
                     }
-                    try (ResultSet rs = ps.getGeneratedKeys()) {
-                        if (!rs.next()) {
+                    {
+                        if (generatedPs.getValue() == null) {
                             throw new SQLException("Alliance id was not generated");
                         }
-                        allianceId = rs.getInt(1);
+                        allianceId = Math.toIntExact(generatedPs.required());
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "lockFoundingGuilds"))) {
-                    ps.setInt(1, firstGuildId);
-                    ps.setInt(2, secondGuildId);
+                {
                     int lockedGuilds = 0;
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
+                    {
+                        for (StoreRow rs : store.lockFoundingGuilds(firstGuildId, secondGuildId)) {
                             int guildId = rs.getInt("guildid");
                             int expectedLeaderId = guildId == firstGuildId
                                     ? firstGuildMaster.getId() : secondGuildMaster.getId();
@@ -231,46 +224,25 @@ public class Alliance {
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "clearFoundingMemberships"))) {
-                    ps.setInt(1, firstGuildId);
-                    ps.setInt(2, secondGuildId);
-                    ps.executeUpdate();
-                }
+                store.clearFoundingMemberships(firstGuildId, secondGuildId);
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "attachFoundingGuilds"))) {
-                    ps.setInt(1, allianceId);
-                    ps.setInt(2, firstGuildId);
-                    ps.setInt(3, secondGuildId);
-                    if (ps.executeUpdate() != guildIds.size()) {
+                {
+                    if (store.attachFoundingGuilds(allianceId, firstGuildId, secondGuildId) != guildIds.size()) {
                         throw new SQLException("Alliance guild state changed: " + guildIds);
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "insertFoundingMembers"))) {
-                    ps.setInt(1, allianceId);
-                    ps.setInt(2, firstGuildId);
-                    ps.setInt(3, allianceId);
-                    ps.setInt(4, secondGuildId);
-                    ps.executeUpdate();
-                }
+                store.insertFoundingMembers(allianceId, firstGuildId, allianceId, secondGuildId);
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "assignFoundingRanks"))) {
-                    ps.setInt(1, firstGuildId);
-                    ps.setInt(2, firstGuildMaster.getId());
-                    ps.setInt(3, secondGuildId);
-                    ps.setInt(4, secondGuildMaster.getId());
-                    ps.executeUpdate();
-                }
+                store.assignFoundingRanks(firstGuildId, firstGuildMaster.getId(), secondGuildId, secondGuildMaster.getId());
 
-                updateCharacterMeso(con, payerId, balanceAfter);
-                con.commit();
+                updateCharacterMeso(store.connection(), payerId, balanceAfter);
+                store.connection().commit();
                 return allianceId;
             } catch (Exception e) {
-                rollback(con, e);
+                rollback(store.connection(), e);
                 log.error(I18nUtil.getLogMessage("Alliance.create.error1"), name, guildIds, e);
                 return -1;
-            } finally {
-                restoreAutoCommit(con, previousAutoCommit, "Alliance.create");
             }
         } catch (Exception e) {
             log.error(I18nUtil.getLogMessage("Alliance.create.error1"), name, guildIds, e);
@@ -283,13 +255,11 @@ public class Alliance {
             return null;
         }
         Alliance alliance = new Alliance(null, -1);
-        try (Connection con = DatabaseConnection.getConnection()) {
-
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "findById"))) {
-                ps.setInt(1, id);
-
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
+        try (var store = AllianceDataService.open()) {
+            {
+                {
+                    StoreRow rs = StoreRow.first(store.findById(id));
+                    if (rs == null) {
                         return null;
                     }
 
@@ -308,10 +278,9 @@ public class Alliance {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "guildIds"))) {
-                ps.setInt(1, id);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
+            {
+                {
+                    for (StoreRow rs : store.guildIds(id)) {
                         int guildId = rs.getInt("guildid");
                         if (alliance.addLoadedGuild(guildId) &&
                                 alliance.getGuilds().size() > alliance.capacity) {
@@ -337,16 +306,10 @@ public class Alliance {
         String[] next = ranks.clone();
         if (Objects.deepEquals(rankTitles, next)) return true;
 
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "updateTitles"))) {
+        try (var store = AllianceDataService.open()) {
             // 只覆盖本次修改的职称，固定列绑定保留其他职称在数据库中的并发更新。
-            int index = 1;
-            for (int i = 0; i < next.length; i++) {
-                ps.setBoolean(index++, !Objects.equals(rankTitles[i], next[i]));
-                ps.setString(index++, next[i]);
-            }
-            ps.setInt(index, allianceId);
-            if (ps.executeUpdate() != 1) {
+
+            if (store.updateTitles(!Objects.equals(rankTitles[0], next[0]), next[0], !Objects.equals(rankTitles[1], next[1]), next[1], !Objects.equals(rankTitles[2], next[2]), next[2], !Objects.equals(rankTitles[3], next[3]), next[3], !Objects.equals(rankTitles[4], next[4]), next[4], allianceId) != 1) {
                 return false;
             }
             rankTitles = next;
@@ -361,11 +324,8 @@ public class Alliance {
         if (Objects.equals(notice, newNotice)) {
             return true;
         }
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "updateNotice"))) {
-            ps.setString(1, newNotice);
-            ps.setInt(2, allianceId);
-            if (ps.executeUpdate() != 1) {
+        try (var store = AllianceDataService.open()) {
+            if (store.updateNotice(newNotice, allianceId) != 1) {
                 return false;
             }
             notice = newNotice;
@@ -385,28 +345,28 @@ public class Alliance {
         }
 
         int[] previousLeader = {-1, -1};
-        try (Connection con = DatabaseConnection.getConnection()) {
-            boolean previousAutoCommit = con.getAutoCommit();
-            con.setAutoCommit(false);
+        try (var store = AllianceDataService.open()) {
+            store.connection().setAutoCommit(false);
             try {
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "lockAlliance"))) {
-                    ps.setInt(1, allianceId);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (!rs.next()) {
+                {
+                    {
+                        StoreRow rs = StoreRow.first(store.lockAlliance(allianceId));
+                        if (rs == null) {
                             throw new SQLException("Alliance does not exist: " + allianceId);
                         }
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "lockLeader"))) {
-                    ps.setInt(1, allianceId);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (!rs.next()) {
+                {
+                    {
+                        var matching = store.lockLeader(allianceId);
+                        StoreRow rs = StoreRow.first(matching);
+                        if (rs == null) {
                             throw new SQLException("Alliance leader does not exist: " + allianceId);
                         }
                         previousLeader[0] = rs.getInt("id");
                         previousLeader[1] = rs.getInt("guildid");
-                        if (rs.next()) {
+                        if (matching.size() > 1) {
                             throw new SQLException("Alliance has multiple leaders: " + allianceId);
                         }
                         if (previousLeader[0] != currentLeader.getId()) {
@@ -416,31 +376,23 @@ public class Alliance {
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "demoteLeader"))) {
-                    ps.setInt(1, previousLeader[0]);
-                    ps.setInt(2, previousLeader[1]);
-                    if (ps.executeUpdate() != 1) {
+                {
+                    if (store.demoteLeader(previousLeader[0], previousLeader[1]) != 1) {
                         throw new SQLException("Alliance leader state changed: " + previousLeader[0]);
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "promoteLeader"))) {
-                    ps.setInt(1, newLeader.getId());
-                    ps.setInt(2, newLeader.getGuildId());
-                    ps.setInt(3, allianceId);
-                    if (ps.executeUpdate() != 1) {
+                {
+                    if (store.promoteLeader(newLeader.getId(), newLeader.getGuildId(), allianceId) != 1) {
                         throw new SQLException("New alliance leader state changed: " + newLeader.getId());
                     }
                 }
-
-                con.commit();
+                store.connection().commit();
             } catch (Exception e) {
-                rollback(con, e);
+                rollback(store.connection(), e);
                 log.error(I18nUtil.getLogMessage("Alliance.leader.error1"),
                         allianceId, newLeader.getId(), e);
                 return false;
-            } finally {
-                restoreAutoCommit(con, previousAutoCommit, "Alliance.changeLeader");
             }
         } catch (Exception e) {
             log.error(I18nUtil.getLogMessage("Alliance.leader.error1"),
@@ -468,11 +420,10 @@ public class Alliance {
     }
 
     public static boolean isAllianceMissing(int allianceId) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "exists"))) {
-            ps.setInt(1, allianceId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return !rs.next();
+        try (var store = AllianceDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.exists(allianceId));
+                return rs == null;
             }
         } catch (Exception e) {
             log.error(I18nUtil.getLogMessage("Alliance.load.error2"), allianceId, e);
@@ -511,15 +462,14 @@ public class Alliance {
     }
 
     private boolean saveGuildJoin(int guildId, int guildMasterId) {
-        try (Connection con = DatabaseConnection.getConnection()) {
-            boolean previousAutoCommit = con.getAutoCommit();
-            con.setAutoCommit(false);
+        try (var store = AllianceDataService.open()) {
+            store.connection().setAutoCommit(false);
             try {
                 int persistedCapacity;
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "lockCapacity"))) {
-                    ps.setInt(1, allianceId);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (!rs.next()) {
+                {
+                    {
+                        StoreRow rs = StoreRow.first(store.lockCapacity(allianceId));
+                        if (rs == null) {
                             throw new SQLException("Alliance does not exist: " + allianceId);
                         }
                         persistedCapacity = rs.getInt("capacity");
@@ -529,51 +479,33 @@ public class Alliance {
                     throw new SQLException("Alliance capacity changed: " + allianceId);
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "countGuilds"))) {
-                    ps.setInt(1, allianceId);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        rs.next();
+                {
+                    {
+                        StoreRow rs = StoreRow.required(store.countGuilds(allianceId));
+
                         if (rs.getInt(1) >= persistedCapacity) {
                             throw new SQLException("Alliance capacity is full: " + allianceId);
                         }
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "attachGuild"))) {
-                    ps.setInt(1, allianceId);
-                    ps.setInt(2, guildId);
-                    ps.setInt(3, guildMasterId);
-                    if (ps.executeUpdate() != 1) {
+                {
+                    if (store.attachGuild(allianceId, guildId, guildMasterId) != 1) {
                         throw new SQLException("Guild or guild master state changed: " + guildId);
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "clearGuildMembership"))) {
-                    ps.setInt(1, guildId);
-                    ps.executeUpdate();
-                }
+                store.clearGuildMembership(guildId);
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "insertMembership"))) {
-                    ps.setInt(1, allianceId);
-                    ps.setInt(2, guildId);
-                    ps.executeUpdate();
-                }
+                store.insertMembership(allianceId, guildId);
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "assignGuildRanks"))) {
-                    ps.setInt(1, guildMasterId);
-                    ps.setInt(2, guildId);
-                    ps.setInt(3, guildMasterId);
-                    ps.executeUpdate();
-                }
-
-                con.commit();
+                store.assignGuildRanks(guildMasterId, guildId, guildMasterId);
+                store.connection().commit();
                 return true;
             } catch (Exception e) {
-                rollback(con, e);
+                rollback(store.connection(), e);
                 log.error(I18nUtil.getLogMessage("Alliance.member.error1"), allianceId, guildId, e);
                 return false;
-            } finally {
-                restoreAutoCommit(con, previousAutoCommit, "Alliance.addGuild");
             }
         } catch (Exception e) {
             log.error(I18nUtil.getLogMessage("Alliance.member.error1"), allianceId, guildId, e);
@@ -582,46 +514,35 @@ public class Alliance {
     }
 
     private boolean saveGuildRemoval(int guildId) {
-        try (Connection con = DatabaseConnection.getConnection()) {
-            boolean previousAutoCommit = con.getAutoCommit();
-            con.setAutoCommit(false);
+        try (var store = AllianceDataService.open()) {
+            store.connection().setAutoCommit(false);
             try {
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "lockAlliance"))) {
-                    ps.setInt(1, allianceId);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (!rs.next()) {
+                {
+                    {
+                        StoreRow rs = StoreRow.first(store.lockAlliance(allianceId));
+                        if (rs == null) {
                             throw new SQLException("Alliance does not exist: " + allianceId);
                         }
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "detachGuild"))) {
-                    ps.setInt(1, guildId);
-                    ps.setInt(2, allianceId);
-                    if (ps.executeUpdate() != 1) {
+                {
+                    if (store.detachGuild(guildId, allianceId) != 1) {
                         throw new SQLException("Guild alliance state changed: " + guildId);
                     }
                 }
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "deleteMembership"))) {
-                    ps.setInt(1, allianceId);
-                    ps.setInt(2, guildId);
-                    if (ps.executeUpdate() < 1) {
+                {
+                    if (store.deleteMembership(allianceId, guildId) < 1) {
                         throw new SQLException("Alliance membership does not exist: " + guildId);
                     }
                 }
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "resetGuildRanks"))) {
-                    ps.setInt(1, guildId);
-                    ps.executeUpdate();
-                }
-
-                con.commit();
+                store.resetGuildRanks(guildId);
+                store.connection().commit();
                 return true;
             } catch (Exception e) {
-                rollback(con, e);
+                rollback(store.connection(), e);
                 log.error(I18nUtil.getLogMessage("Alliance.member.error2"), allianceId, guildId, e);
                 return false;
-            } finally {
-                restoreAutoCommit(con, previousAutoCommit, "Alliance.removeGuild");
             }
         } catch (Exception e) {
             log.error(I18nUtil.getLogMessage("Alliance.member.error2"), allianceId, guildId, e);
@@ -640,75 +561,50 @@ public class Alliance {
 
         synchronized (alliance) {
             boolean leaderGuild;
-            try (Connection con = DatabaseConnection.getConnection()) {
-                boolean previousAutoCommit = con.getAutoCommit();
-                con.setAutoCommit(false);
+            try (var store = AllianceDataService.open()) {
+                store.connection().setAutoCommit(false);
                 try {
-                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "lockAlliance"))) {
-                        ps.setInt(1, allianceId);
-                        try (ResultSet rs = ps.executeQuery()) {
-                            if (!rs.next()) {
+                    {
+                        {
+                            StoreRow rs = StoreRow.first(store.lockAlliance(allianceId));
+                            if (rs == null) {
                                 throw new SQLException("Alliance does not exist: " + allianceId);
                             }
                         }
                     }
 
-                    int leaderGuildId = findLeaderGuildId(con, allianceId);
+                    int leaderGuildId = findLeaderGuildId(store.connection(), allianceId);
                     leaderGuild = leaderGuildId == guildId;
                     if (leaderGuild) {
-                        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "resetOtherRanks"))) {
-                            ps.setInt(1, allianceId);
-                            ps.setInt(2, guildId);
-                            ps.executeUpdate();
-                        }
-                        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "detachAll"))) {
-                            ps.setInt(1, allianceId);
-                            ps.executeUpdate();
-                        }
-                        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "deleteMemberships"))) {
-                            ps.setInt(1, allianceId);
-                            ps.executeUpdate();
-                        }
-                        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "deleteAlliance"))) {
-                            ps.setInt(1, allianceId);
-                            if (ps.executeUpdate() != 1) {
+                        store.resetOtherRanks(allianceId, guildId);
+                        store.detachAll(allianceId);
+                        store.deleteMemberships(allianceId);
+                        {
+                            if (store.deleteAlliance(allianceId) != 1) {
                                 throw new SQLException("Alliance does not exist: " + allianceId);
                             }
                         }
                     } else {
-                        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "detachGuild"))) {
-                            ps.setInt(1, guildId);
-                            ps.setInt(2, allianceId);
-                            if (ps.executeUpdate() != 1) {
+                        {
+                            if (store.detachGuild(guildId, allianceId) != 1) {
                                 throw new SQLException("Guild alliance state changed: " + guildId);
                             }
                         }
-                        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "deleteMembership"))) {
-                            ps.setInt(1, allianceId);
-                            ps.setInt(2, guildId);
-                            ps.executeUpdate();
-                        }
+                        store.deleteMembership(allianceId, guildId);
                     }
 
-                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "clearGuildMembers"))) {
-                        ps.setInt(1, guildId);
-                        ps.executeUpdate();
-                    }
-                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "deleteGuild"))) {
-                        ps.setInt(1, guildId);
-                        if (ps.executeUpdate() != 1) {
+                    store.clearGuildMembers(guildId);
+                    {
+                        if (store.deleteGuild(guildId) != 1) {
                             throw new SQLException("Guild does not exist: " + guildId);
                         }
                     }
-
-                    con.commit();
+                    store.connection().commit();
                 } catch (Exception e) {
-                    rollback(con, e);
+                    rollback(store.connection(), e);
                     log.error(I18nUtil.getLogMessage("Alliance.guildDisband.error1"),
                             allianceId, guildId, e);
                     return false;
-                } finally {
-                    restoreAutoCommit(con, previousAutoCommit, "Alliance.disbandGuild");
                 }
             } catch (Exception e) {
                 log.error(I18nUtil.getLogMessage("Alliance.guildDisband.error1"),
@@ -746,43 +642,30 @@ public class Alliance {
         }
 
         synchronized (alliance) {
-            try (Connection con = DatabaseConnection.getConnection()) {
-                boolean previousAutoCommit = con.getAutoCommit();
-                con.setAutoCommit(false);
+            try (var store = AllianceDataService.open()) {
+                store.connection().setAutoCommit(false);
                 try {
-                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "lockAlliance"))) {
-                        ps.setInt(1, allianceId);
-                        try (ResultSet rs = ps.executeQuery()) {
-                            if (!rs.next()) {
+                    {
+                        {
+                            StoreRow rs = StoreRow.first(store.lockAlliance(allianceId));
+                            if (rs == null) {
                                 throw new SQLException("Alliance does not exist: " + allianceId);
                             }
                         }
                     }
-                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "resetAllRanks"))) {
-                        ps.setInt(1, allianceId);
-                        ps.executeUpdate();
-                    }
-                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "detachAll"))) {
-                        ps.setInt(1, allianceId);
-                        ps.executeUpdate();
-                    }
-                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "deleteMemberships"))) {
-                        ps.setInt(1, allianceId);
-                        ps.executeUpdate();
-                    }
-                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "deleteAlliance"))) {
-                        ps.setInt(1, allianceId);
-                        if (ps.executeUpdate() != 1) {
+                    store.resetAllRanks(allianceId);
+                    store.detachAll(allianceId);
+                    store.deleteMemberships(allianceId);
+                    {
+                        if (store.deleteAlliance(allianceId) != 1) {
                             throw new SQLException("Alliance does not exist: " + allianceId);
                         }
                     }
-                    con.commit();
+                    store.connection().commit();
                 } catch (Exception e) {
-                    rollback(con, e);
+                    rollback(store.connection(), e);
                     log.error(I18nUtil.getLogMessage("Alliance.disband.error1"), allianceId, e);
                     return false;
-                } finally {
-                    restoreAutoCommit(con, previousAutoCommit, "Alliance.disband");
                 }
             } catch (Exception e) {
                 log.error(I18nUtil.getLogMessage("Alliance.disband.error1"), allianceId, e);
@@ -938,29 +821,22 @@ public class Alliance {
     private boolean saveCapacityPurchase(int buyerId, long balanceAfter,
                                          int expectedCapacity, int newCapacity,
                                          int maxCapacity) {
-        try (Connection con = DatabaseConnection.getConnection()) {
-            boolean previousAutoCommit = con.getAutoCommit();
-            con.setAutoCommit(false);
+        try (var store = AllianceDataService.open()) {
+            store.connection().setAutoCommit(false);
             try {
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "increaseCapacity"))) {
-                    ps.setInt(1, newCapacity);
-                    ps.setInt(2, allianceId);
-                    ps.setInt(3, expectedCapacity);
-                    ps.setInt(4, maxCapacity);
-                    if (ps.executeUpdate() != 1) {
+                {
+                    if (store.increaseCapacity(newCapacity, allianceId, expectedCapacity, maxCapacity) != 1) {
                         throw new SQLException("Alliance capacity state changed: " + allianceId);
                     }
                 }
-                updateCharacterMeso(con, buyerId, balanceAfter);
-                con.commit();
+                updateCharacterMeso(store.connection(), buyerId, balanceAfter);
+                store.connection().commit();
                 return true;
             } catch (Exception e) {
-                rollback(con, e);
+                rollback(store.connection(), e);
                 log.error(I18nUtil.getLogMessage("Alliance.capacity.error1"),
                         allianceId, buyerId, e);
                 return false;
-            } finally {
-                restoreAutoCommit(con, previousAutoCommit, "Alliance.purchaseCapacity");
             }
         } catch (Exception e) {
             log.error(I18nUtil.getLogMessage("Alliance.capacity.error1"),
@@ -989,10 +865,8 @@ public class Alliance {
 
     private static void updateCharacterMeso(Connection con, int characterId,
                                             long balanceAfter) throws SQLException {
-        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "updateMeso"))) {
-            ps.setLong(1, balanceAfter);
-            ps.setInt(2, characterId);
-            if (ps.executeUpdate() != 1) {
+        {
+            if (AllianceDataService.using(con).updateMeso(balanceAfter, characterId) != 1) {
                 throw new SQLException("Character does not exist: " + characterId);
             }
         }
@@ -1003,14 +877,6 @@ public class Alliance {
             con.rollback();
         } catch (SQLException rollbackError) {
             cause.addSuppressed(rollbackError);
-        }
-    }
-
-    private static void restoreAutoCommit(Connection con, boolean autoCommit, String operation) {
-        try {
-            con.setAutoCommit(autoCommit);
-        } catch (SQLException e) {
-            log.error(I18nUtil.getLogMessage("Alliance.connection.error1"), operation, e);
         }
     }
 
@@ -1046,8 +912,8 @@ public class Alliance {
             return leader.getGuildId();
         }
 
-        try (Connection con = DatabaseConnection.getConnection()) {
-            return findLeaderGuildId(con, allianceId);
+        try (var store = AllianceDataService.open()) {
+            return findLeaderGuildId(store.connection(), allianceId);
         } catch (Exception e) {
             log.error(I18nUtil.getLogMessage("Alliance.load.error2"), allianceId, e);
             return -1;
@@ -1060,14 +926,15 @@ public class Alliance {
     }
 
     private static int findLeaderGuildId(Connection con, int allianceId) throws SQLException {
-        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "findLeaderGuild"))) {
-            ps.setInt(1, allianceId);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
+        {
+            {
+                var matching = AllianceDataService.using(con).findLeaderGuild(allianceId);
+                StoreRow rs = StoreRow.first(matching);
+                if (rs == null) {
                     throw new SQLException("Alliance leader does not exist: " + allianceId);
                 }
                 int leaderGuildId = rs.getInt("guildid");
-                if (rs.next()) {
+                if (matching.size() > 1) {
                     throw new SQLException("Alliance has multiple leaders: " + allianceId);
                 }
                 return leaderGuildId;

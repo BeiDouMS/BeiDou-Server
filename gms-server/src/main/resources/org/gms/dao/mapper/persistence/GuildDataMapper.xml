@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.GuildDataMapper">
+    <select id="findById" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM guilds WHERE guildid = #{guildid}
+    </select>
+    <select id="members" resultType="org.gms.dao.model.StoreRow">
+        SELECT id, name, level, job, guildrank, allianceRank FROM characters WHERE guildid = #{guildid} ORDER BY guildrank ASC, name ASC
+    </select>
+    <update id="updateGuild">
+        UPDATE guilds SET GP = #{gP}, logo = #{logo}, logoColor = #{logoColor}, logoBG = #{logoBG}, logoBGColor = #{logoBGColor}, rank1title = #{rank1title}, rank2title = #{rank2title}, rank3title = #{rank3title}, rank4title = #{rank4title}, rank5title = #{rank5title}, capacity = #{capacity}, notice = #{notice} WHERE guildid = #{guildid}
+    </update>
+    <select id="lockGuild" resultType="org.gms.dao.model.StoreRow">
+        SELECT allianceId FROM guilds WHERE guildid = #{guildid} FOR UPDATE
+    </select>
+    <update id="detachMembers">
+        UPDATE characters SET guildid = 0, guildrank = 5, allianceRank = 5 WHERE guildid = #{guildid}
+    </update>
+    <delete id="deleteDisbanded">
+        DELETE FROM guilds WHERE guildid = #{guildid} AND allianceId = 0
+    </delete>
+    <select id="findByName" resultType="org.gms.dao.model.StoreRow">
+        SELECT guildid FROM guilds WHERE name = #{name}
+    </select>
+    <insert id="create">
+        INSERT INTO guilds (`leader`, `name`, `signature`) VALUES (#{leader}, #{name}, #{signature})
+    </insert>
+    <select id="findByLeader" resultType="org.gms.dao.model.StoreRow">
+        SELECT guildid FROM guilds WHERE leader = #{leader}
+    </select>
+    <update id="attachLeader">
+        UPDATE characters SET guildid = #{guildid} WHERE id = #{id}
+    </update>
+    <select id="topGuilds" resultType="org.gms.dao.model.StoreRow">
+        SELECT `name`, `GP`, `logoBG`, `logoBGColor`, `logo`, `logoColor` FROM guilds ORDER BY `GP` DESC LIMIT 50
+    </select>
+    <update id="setAlliance">
+        UPDATE guilds SET allianceId = #{allianceId} WHERE guildid = #{guildid}
+    </update>
+</mapper>

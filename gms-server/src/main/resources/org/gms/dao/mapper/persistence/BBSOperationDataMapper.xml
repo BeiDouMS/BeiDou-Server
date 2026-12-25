@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.BBSOperationDataMapper">
+    <select id="displayThreadSelectBbsThreads" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM bbs_threads WHERE guildid = #{guildid} AND localthreadid = #{localthreadid}
+    </select>
+    <select id="displayThreadSelectBbsThreads2" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM bbs_threads WHERE guildid = #{guildid} AND threadid = #{threadid}
+    </select>
+    <select id="listBBSThreadsSelectBbsThreads" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM bbs_threads WHERE guildid = #{guildid} ORDER BY localthreadid DESC
+    </select>
+    <select id="newBBSReplySelectBbsThreads" resultType="org.gms.dao.model.StoreRow">
+        SELECT threadid FROM bbs_threads WHERE guildid = #{guildid} AND localthreadid = #{localthreadid}
+    </select>
+    <insert id="newBBSReplyInsertBbsReplies">
+        INSERT INTO bbs_replies (`threadid`, `postercid`, `timestamp`, `content`) VALUES (#{threadid}, #{postercid}, #{timestamp}, #{content})
+    </insert>
+    <update id="newBBSReplyUpdateBbsThreads">
+        UPDATE bbs_threads SET replycount = replycount + 1 WHERE threadid = #{threadid}
+    </update>
+    <update id="editBBSThreadUpdateBbsThreads">
+        UPDATE bbs_threads SET `name` = #{name}, `timestamp` = #{timestamp}, `icon` = #{icon}, `startpost` = #{startpost} WHERE guildid = #{guildid} AND localthreadid = #{localthreadid} AND (postercid = #{postercid} OR #{value8})
+    </update>
+    <select id="newBBSThreadSelectBbsThreads" resultType="org.gms.dao.model.StoreRow">
+        SELECT MAX(localthreadid) AS lastLocalId FROM bbs_threads WHERE guildid = #{guildid}
+    </select>
+    <insert id="newBBSThreadInsertBbsThreads">
+        INSERT INTO bbs_threads (`postercid`, `name`, `timestamp`, `icon`, `startpost`, `guildid`, `localthreadid`) VALUES(#{postercid}, #{name}, #{timestamp}, #{icon}, #{startpost}, #{guildid}, #{localthreadid})
+    </insert>
+    <select id="deleteBBSThreadSelectBbsThreads" resultType="org.gms.dao.model.StoreRow">
+        SELECT threadid, postercid FROM bbs_threads WHERE guildid = #{guildid} AND localthreadid = #{localthreadid}
+    </select>
+    <delete id="deleteBBSThreadDeleteBbsReplies">
+        DELETE FROM bbs_replies WHERE threadid = #{threadid}
+    </delete>
+    <delete id="deleteBBSThreadDeleteBbsThreads">
+        DELETE FROM bbs_threads WHERE threadid = #{threadid}
+    </delete>
+    <select id="deleteBBSReplySelectBbsReplies" resultType="org.gms.dao.model.StoreRow">
+        SELECT postercid, threadid FROM bbs_replies WHERE replyid = #{replyid}
+    </select>
+    <delete id="deleteBBSReplyDeleteBbsReplies">
+        DELETE FROM bbs_replies WHERE replyid = #{replyid}
+    </delete>
+    <update id="deleteBBSReplyUpdateBbsThreads">
+        UPDATE bbs_threads SET replycount = replycount - 1 WHERE threadid = #{threadid}
+    </update>
+    <select id="displayThreadSelectBbsReplies" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM bbs_replies WHERE threadid = #{threadid}
+    </select>
+</mapper>

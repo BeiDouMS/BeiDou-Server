@@ -10,7 +10,7 @@ import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 import org.gms.util.StringUtil;
 
-import java.sql.ResultSet;
+import org.gms.dao.model.StoreRow;
 import java.sql.SQLException;
 import java.util.Collection;
 import java.util.List;
@@ -223,7 +223,7 @@ public class GuildPackets {
         return p;
     }
 
-    public static void addThread(final OutPacket p, ResultSet rs) throws SQLException {
+    public static void addThread(final OutPacket p, StoreRow rs) throws SQLException {
         p.writeInt(rs.getInt("localthreadid"));
         p.writeInt(rs.getInt("postercid"));
         p.writeString(rs.getString("name"));
@@ -232,16 +232,17 @@ public class GuildPackets {
         p.writeInt(rs.getInt("replycount"));
     }
 
-    public static Packet BBSThreadList(ResultSet rs, int start) throws SQLException {
+    public static Packet BBSThreadList(List<StoreRow> rows, int start) throws SQLException {
         OutPacket p = OutPacket.create(SendOpcode.GUILD_BBS_PACKET);
         p.writeByte(0x06);
-        if (!rs.last()) {
+        if (rows.isEmpty()) {
             p.writeByte(0);
             p.writeInt(0);
             p.writeInt(0);
             return p;
         }
-        int threadCount = rs.getRow();
+        int threadCount = rows.size();
+        StoreRow rs = rows.getLast();
         if (rs.getInt("localthreadid") == 0) { //has a notice
             p.writeByte(1);
             addThread(p, rs);
@@ -249,20 +250,18 @@ public class GuildPackets {
         } else {
             p.writeByte(0);
         }
-        if (!rs.absolute(start + 1)) { //seek to the thread before where we start
-            rs.first(); //uh, we're trying to start at a place past possible
+        if (start < 0 || start >= rows.size()) {
             start = 0;
         }
         p.writeInt(threadCount);
         p.writeInt(Math.min(10, threadCount - start));
         for (int i = 0; i < Math.min(10, threadCount - start); i++) {
-            addThread(p, rs);
-            rs.next();
+            addThread(p, rows.get(start + i));
         }
         return p;
     }
 
-    public static Packet showThread(int localthreadid, ResultSet threadRS, ResultSet repliesRS) throws SQLException, RuntimeException {
+    public static Packet showThread(int localthreadid, StoreRow threadRS, List<StoreRow> replies) throws SQLException, RuntimeException {
         OutPacket p = OutPacket.create(SendOpcode.GUILD_BBS_PACKET);
         p.writeByte(0x07);
         p.writeInt(localthreadid);
@@ -271,17 +270,18 @@ public class GuildPackets {
         p.writeString(threadRS.getString("name"));
         p.writeString(threadRS.getString("startpost"));
         p.writeInt(threadRS.getInt("icon"));
-        if (repliesRS != null) {
+        if (replies != null) {
             int replyCount = threadRS.getInt("replycount");
             p.writeInt(replyCount);
             int i;
-            for (i = 0; i < replyCount && repliesRS.next(); i++) {
+            for (i = 0; i < replyCount && i < replies.size(); i++) {
+                StoreRow repliesRS = replies.get(i);
                 p.writeInt(repliesRS.getInt("replyid"));
                 p.writeInt(repliesRS.getInt("postercid"));
                 p.writeLong(PacketCreator.getTime(repliesRS.getLong("timestamp")));
                 p.writeString(repliesRS.getString("content"));
             }
-            if (i != replyCount || repliesRS.next()) {
+            if (i != replyCount || i != replies.size()) {
                 throw new RuntimeException(String.valueOf(threadRS.getInt("threadid")));
             }
         } else {
@@ -290,17 +290,17 @@ public class GuildPackets {
         return p;
     }
 
-    public static Packet showGuildRanks(int npcid, ResultSet rs) throws SQLException {
+    public static Packet showGuildRanks(int npcid, List<StoreRow> rows) throws SQLException {
         OutPacket p = OutPacket.create(SendOpcode.GUILD_OPERATION);
         p.writeByte(0x49);
         p.writeInt(npcid);
-        if (!rs.last()) { //no guilds o.o
+        if (rows.isEmpty()) { //no guilds o.o
             p.writeInt(0);
             return p;
         }
-        p.writeInt(rs.getRow()); //number of entries
-        rs.beforeFirst();
-        while (rs.next()) {
+        p.writeInt(rows.size()); //number of entries
+
+        for (StoreRow rs : rows) {
             p.writeString(rs.getString("name"));
             p.writeInt(rs.getInt("GP"));
             p.writeInt(rs.getInt("logo"));

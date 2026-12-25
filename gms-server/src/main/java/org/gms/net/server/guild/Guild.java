@@ -21,6 +21,9 @@
 */
 package org.gms.net.server.guild;
 
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.GuildDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.config.GameConfig;
@@ -35,14 +38,9 @@ import org.gms.net.server.coordinator.world.InviteCoordinator.InviteType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.service.NoteService;
-import org.gms.dao.JdbcStatements;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.I18nUtil;
 import org.gms.util.PacketCreator;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -75,11 +73,11 @@ public class Guild {
         this.world = world;
         members = new ArrayList<>();
 
-        try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "findById"))) {
-                ps.setInt(1, guildid);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
+        try (var store = GuildDataService.open()) {
+            {
+                {
+                    StoreRow rs = StoreRow.first(store.findById(guildid));
+                    if (rs == null) {
                         id = -1;
                         return;
                     }
@@ -103,17 +101,15 @@ public class Guild {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "members"))) {
-                ps.setInt(1, guildid);
-
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
+            {
+                {
+                    var memberRows = store.members(guildid);
+                    if (memberRows.isEmpty()) {
                         return;
                     }
-
-                    do {
+                    for (StoreRow rs : memberRows) {
                         members.add(new GuildCharacter(null, rs.getInt("id"), rs.getInt("level"), rs.getString("name"), (byte) -1, world, rs.getInt("job"), rs.getInt("guildrank"), guildid, false, rs.getInt("allianceRank")));
-                    } while (rs.next());
+                    }
                 }
             }
         } catch (SQLException se) {
@@ -167,21 +163,8 @@ public class Guild {
             return disbandOnDb();
         }
 
-        try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "updateGuild"))) {
-                ps.setInt(1, gp);
-                ps.setInt(2, logo);
-                ps.setInt(3, logoColor);
-                ps.setInt(4, logoBG);
-                ps.setInt(5, logoBGColor);
-                for (int i = 6; i < 11; i++) {
-                    ps.setString(i, rankTitles[i - 6]);
-                }
-                ps.setInt(11, capacity);
-                ps.setString(12, notice);
-                ps.setInt(13, this.id);
-                ps.executeUpdate();
-            }
+        try (var store = GuildDataService.open()) {
+            store.updateGuild(gp, logo, logoColor, logoBG, logoBGColor, rankTitles[0], rankTitles[1], rankTitles[2], rankTitles[3], rankTitles[4], capacity, notice, this.id);
             return true;
         } catch (SQLException se) {
             log.error(I18nUtil.getLogMessage("Guild.writeToDB.error1"), id, bDisband, se);
@@ -190,44 +173,33 @@ public class Guild {
     }
 
     private boolean disbandOnDb() {
-        try (Connection con = DatabaseConnection.getConnection()) {
-            boolean previousAutoCommit = con.getAutoCommit();
-            con.setAutoCommit(false);
+        try (var store = GuildDataService.open()) {
+            store.connection().setAutoCommit(false);
             try {
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "lockGuild"))) {
-                    ps.setInt(1, id);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (!rs.next() || rs.getInt("allianceId") != 0) {
+                {
+                    {
+                        StoreRow rs = StoreRow.first(store.lockGuild(id));
+                        if (rs == null || rs.getInt("allianceId") != 0) {
                             throw new SQLException("Guild alliance state changed: " + id);
                         }
                     }
                 }
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "detachMembers"))) {
-                    ps.setInt(1, id);
-                    ps.executeUpdate();
-                }
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "deleteDisbanded"))) {
-                    ps.setInt(1, id);
-                    if (ps.executeUpdate() != 1) {
+                store.detachMembers(id);
+                {
+                    if (store.deleteDisbanded(id) != 1) {
                         throw new SQLException("Guild does not exist: " + id);
                     }
                 }
-                con.commit();
+                store.connection().commit();
                 return true;
             } catch (SQLException e) {
                 try {
-                    con.rollback();
+                    store.connection().rollback();
                 } catch (SQLException rollbackError) {
                     e.addSuppressed(rollbackError);
                 }
                 log.error(I18nUtil.getLogMessage("Guild.writeToDB.error1"), id, true, e);
                 return false;
-            } finally {
-                try {
-                    con.setAutoCommit(previousAutoCommit);
-                } catch (SQLException e) {
-                    log.error(I18nUtil.getLogMessage("Guild.writeToDB.error1"), id, true, e);
-                }
             }
         } catch (SQLException e) {
             log.error(I18nUtil.getLogMessage("Guild.writeToDB.error1"), id, true, e);
@@ -469,39 +441,28 @@ public class Guild {
     }
 
     public static int createGuild(int leaderId, String name) {
-        try (Connection con = DatabaseConnection.getConnection()) {
-
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "findByName"))) {
-                ps.setString(1, name);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
+        try (var store = GuildDataService.open()) {
+            {
+                {
+                    StoreRow rs = StoreRow.first(store.findByName(name));
+                    if (rs != null) {
                         return 0;
                     }
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "create"))) {
-                ps.setInt(1, leaderId);
-                ps.setString(2, name);
-                ps.setInt(3, (int) System.currentTimeMillis());
-                ps.executeUpdate();
-            }
+            store.create(leaderId, name, (int) System.currentTimeMillis());
 
             final int guildId;
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "findByLeader"))) {
-                ps.setInt(1, leaderId);
+            {
+                {
+                    StoreRow rs = StoreRow.required(store.findByLeader(leaderId));
 
-                try (ResultSet rs = ps.executeQuery()) {
-                    rs.next();
                     guildId = rs.getInt("guildid");
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "attachLeader"))) {
-                ps.setInt(1, guildId);
-                ps.setInt(2, leaderId);
-                ps.executeUpdate();
-            }
+            store.attachLeader(guildId, leaderId);
 
             return guildId;
         } catch (Exception e) {
@@ -806,9 +767,8 @@ public class Guild {
     }
 
     public static void displayGuildRanks(Client c, int npcid) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "topGuilds"), ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY);
-             ResultSet rs = ps.executeQuery()) {
+        try (var store = GuildDataService.open()) {
+            var rs = store.topGuilds();
             c.sendPacket(GuildPackets.showGuildRanks(npcid, rs));
         } catch (SQLException e) {
             log.error("Failed to display guild ranks.", e);
@@ -821,11 +781,8 @@ public class Guild {
 
     public void setAllianceId(int aid) {
         setAllianceIdInMemory(aid);
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "setAlliance"))) {
-            ps.setInt(1, aid);
-            ps.setInt(2, id);
-            ps.executeUpdate();
+        try (var store = GuildDataService.open()) {
+            store.setAlliance(aid, id);
         } catch (SQLException e) {
             e.printStackTrace();
         }
