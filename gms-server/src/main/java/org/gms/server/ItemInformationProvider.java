@@ -1809,17 +1809,26 @@ public class ItemInformationProvider {
         }
     }
 
-    public Pair<Integer, List<RewardItem>> getItemReward(int itemId) {//Thanks Celino - used some stuffs :)
+    public synchronized Pair<Integer, List<RewardItem>> getItemReward(int itemId) {
         if (rewardCache.containsKey(itemId)) {
             return rewardCache.get(itemId);
         }
         int totalprob = 0;
         List<RewardItem> rewards = new ArrayList<>();
-        for (Data child : getItemData(itemId).getChildByPath("reward").getChildren()) {
+        Data item = getItemData(itemId);
+        Data table = item == null ? null : item.getChildByPath("reward");
+        if (table == null) return new Pair<>(0, List.of());
+        for (Data child : table.getChildren()) {
             RewardItem reward = new RewardItem();
             reward.itemid = DataTool.getInt("item", child, 0);
             reward.prob = DataTool.getInt("prob", child, 0);
-            reward.quantity = (short) DataTool.getInt("count", child, 0);
+            if (reward.prob == 0) continue;
+            // 缺省数量为一件。显式零、负数或越界不得缩窄到 short 后继续抽取。
+            Data count = child.getChildByPath("count");
+            int quantity = count == null ? 1 : DataTool.getInt(count, 0);
+            if (quantity < 1 || quantity > Short.MAX_VALUE || reward.prob < 0
+                    || reward.prob > Integer.MAX_VALUE - totalprob) return new Pair<>(0, List.of());
+            reward.quantity = (short) quantity;
             reward.effect = DataTool.getString("Effect", child, "");
             reward.worldmsg = DataTool.getString("worldMsg", child, null);
             reward.period = DataTool.getInt("period", child, -1);
