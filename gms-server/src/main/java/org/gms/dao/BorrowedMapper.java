@@ -9,6 +9,9 @@ import org.apache.ibatis.transaction.Transaction;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.Objects;
 import java.util.function.Function;
 
@@ -23,6 +26,8 @@ public final class BorrowedMapper {
         @Override protected Configuration computeValue(Class<?> mapper) {
             var config = new Configuration();
             config.setCacheEnabled(false);
+            config.setCallSettersOnNulls(true);
+            config.setReturnInstanceForEmptyRow(true);
             config.setLocalCacheScope(LocalCacheScope.STATEMENT);
             config.addMapper(mapper);
             return config;
@@ -43,6 +48,39 @@ public final class BorrowedMapper {
             }
             throw new SQLException(mapperType.getName(), error);
         }
+    }
+
+    /** 只提交到驱动的批次队列。与普通调用一样，业务事务由外层拥有。 */
+    public static <M,T> void batch(Connection connection, Class<M> type, List<T> rows,
+                                   BiConsumer<M,T> write) throws SQLException {
+        if (rows.isEmpty()) return;
+        var config = METADATA.get(type);
+        var executor = config.newExecutor(new Borrowed(connection), ExecutorType.BATCH);
+        try (var session = new DefaultSqlSession(config, executor, true)) {
+            var mapper = session.getMapper(type);
+            int pending = 0;
+            for (T row : rows) {
+                write.accept(mapper, row);
+                if (++pending == 256) {
+                    flush(session, pending);
+                    pending = 0;
+                }
+            }
+            if (pending != 0) flush(session, pending);
+        } catch (PersistenceException error) {
+            throw new SQLException(type.getName(), error);
+        }
+    }
+
+    private static void flush(DefaultSqlSession session, int expected) throws SQLException {
+        int received = 0;
+        for (var batch : session.flushStatements()) {
+            for (int count : batch.getUpdateCounts()) {
+                if (count == Statement.EXECUTE_FAILED) throw new SQLException(batch.getMappedStatement().getId());
+                received++;
+            }
+        }
+        if (received != expected) throw new SQLException("Incomplete batch", "HY000");
     }
 
     private record Borrowed(Connection connection) implements Transaction {
