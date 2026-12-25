@@ -42,6 +42,11 @@ public final class TradeOffer {
                 || source.getExpiration() != quote.getExpiration()
                 || (source.getExpiration() != -1 && source.getExpiration() <= System.currentTimeMillis())) return false;
         if (source instanceof Equip equip) return quote instanceof Equip copy && equip.sameTradeStats(copy);
+        return samePet(source, quote);
+    }
+
+    public static boolean samePet(Item source, Item quote) {
+        if (source.getPetId() != quote.getPetId()) return false;
         if (source.getPetId() < 0) return true;
         Pet pet = source.getPet(), shown = quote.getPet();
         return pet != null && shown != null && !pet.isSummoned() && !shown.isSummoned()

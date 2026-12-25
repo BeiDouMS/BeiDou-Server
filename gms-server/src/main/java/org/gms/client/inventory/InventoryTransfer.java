@@ -32,12 +32,18 @@ public final class InventoryTransfer {
     }
 
     public static InventoryTransfer receive(List<DropCapacity.Placement> placements) {
+        return receive(placements, false);
+    }
+
+    /** 面交入包时宠物已经在锁外生成并复核独立副本，不能在锁内再读库。 */
+    public static InventoryTransfer receive(List<DropCapacity.Placement> placements, boolean preparedPets) {
         InventoryTransfer transfer = new InventoryTransfer();
         for (DropCapacity.Placement part : placements) {
             Item old = part.previous();
             Item next = null;
             if (part.source() != null) {
-                next = copy(part.source());
+                next = preparedPets && part.source().getPetId() >= 0 && part.source() != old
+                        ? part.source() : copy(part.source());
                 if (next == null) return null;
                 next.setQuantity(part.quantity());
                 next.setPosition(part.slot());

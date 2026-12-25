@@ -142,6 +142,21 @@ class TradeDeliveryTest {
     }
 
     @Test
+    void differentSerialCannotMergeIntoAnExistingStack() {
+        try (var ignored = mockItems()) {
+            Bag recipient = bag(1);
+            Item old = stack(10);
+            old.setSN(211);
+            recipient.items.addItem(old);
+            Item offered = stack(5);
+            offered.setSN(222);
+            assertNull(Trade.planDelivery(recipient.client, List.of(offered)));
+            assertEquals(211, old.getSN());
+            assertEquals(10, old.getQuantity());
+        }
+    }
+
+    @Test
     void staleSecondBagCannotLeaveFirstBagCredited() {
         try (var ignored = mockItems()) {
             Bag a = bag(1);

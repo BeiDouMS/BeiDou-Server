@@ -123,7 +123,7 @@ public class Trade {
     }
 
     private void fetchExchangedItems() {
-        exchangeItems = partner.getItems();
+        exchangeItems = prepareIncoming(partner.getItems());
         exchangeMeso = partner.getMeso();
     }
 
@@ -271,15 +271,24 @@ public class Trade {
     }
 
     static InventoryTransfer planDelivery(Client client, List<Item> offered, List<TradeOffer> outgoing) {
+        return allocateDelivery(client, prepareIncoming(offered), outgoing);
+    }
+
+    private static List<Item> prepareIncoming(List<Item> offered) {
         List<Item> incoming = new ArrayList<>(offered.size());
         for (Item original : offered) {
             Item copy = InventoryTransfer.copy(original);
-            if (copy == null) return null;
+            if (copy == null || !TradeOffer.samePet(original, copy)) return null;
             KarmaManipulator.toggleKarmaFlagToUntradeable(copy);
             incoming.add(copy);
         }
+        return incoming;
+    }
+
+    private static InventoryTransfer allocateDelivery(Client client, List<Item> incoming, List<TradeOffer> outgoing) {
+        if (incoming == null) return null;
         var plan = DropCapacity.exchange(client, incoming, outgoing);
-        return plan == null ? null : InventoryTransfer.receive(plan);
+        return plan == null ? null : InventoryTransfer.receive(plan, true);
     }
 
     // 两侧快照均须通过锁内复核。内层失败时外层也不落格，不会部分到账。
@@ -297,7 +306,7 @@ public class Trade {
     private boolean prepareDelivery() {
         Client client = chr.getClient();
         if (client == null || client.getPlayer() != chr) return false;
-        delivery = planDelivery(client, exchangeItems, items);
+        delivery = allocateDelivery(client, exchangeItems, items);
         inventoryRejected = delivery == null;
         return !inventoryRejected;
     }
@@ -401,6 +410,10 @@ public class Trade {
             }
             local.fetchExchangedItems();
             partner.fetchExchangedItems();
+            if (local.exchangeItems == null || partner.exchangeItems == null) {
+                unlockAndCancel(local, TradeResult.UNSUCCESSFUL);
+                return;
+            }
 
             if (!local.fitsMeso()) {
                 unlockAndCancel(local, TradeResult.UNSUCCESSFUL);

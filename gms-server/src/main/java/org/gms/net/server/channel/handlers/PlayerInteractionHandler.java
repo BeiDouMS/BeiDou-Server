@@ -508,28 +508,32 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                         }
 
                         Inventory inv = chr.getInventory(ivType);
+                        if (!trade.canAddItem(inv, pos, targetSlot)) {
+                            c.sendPacket(PacketCreator.enableActions());
+                            return;
+                        }
+                        if (ItemConstants.isRechargeable(item.getItemId())) quantity = item.getQuantity();
+                        // 收回已召唤宠物会取 petLock 并存档，宠物副本也会查库；不能占着背包锁等。
+                        if (item.getPetId() >= 0) {
+                            int petIdx = chr.getPetIndex(item.getPetId());
+                            if (petIdx >= 0) {
+                                var pet = chr.getPet(petIdx);
+                                if (pet == null || pet.getUniqueId() != item.getPetId()) {
+                                    c.sendPacket(PacketCreator.enableActions());
+                                    return;
+                                }
+                                chr.unEquipPet(pet, true);
+                            }
+                        }
+                        TradeOffer offer = TradeOffer.create(inv, item, quantity, targetSlot);
                         inv.lockInventory();
                         try {
-                            Item checkItem = chr.getInventory(ivType).getItem(pos);
-                            if (checkItem != item || checkItem.getPosition() != pos || checkItem.getInventoryType() != ivType
-                                    || pos > inv.getSlotLimit() || quantity > checkItem.getQuantity()) {
+                            if (offer == null || offer.slot() != pos || !offer.current()
+                                    || (ItemConstants.isRechargeable(item.getItemId()) && quantity != item.getQuantity())) {
                                 c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("PlayerInteractionHandler.message2")));
                                 c.sendPacket(PacketCreator.enableActions());
                                 return;
                             }
-
-                            if (!trade.canAddItem(inv, pos, targetSlot)) {
-                                c.sendPacket(PacketCreator.enableActions());
-                                return;
-                            }
-                            if (ItemConstants.isRechargeable(item.getItemId())) quantity = item.getQuantity();
-                            // 沿用原先交易时收回已召唤宠物的行为。原道具继续保留在背包，
-                            // 只有双方确认且报价仍有效时才在同一事务内扣出和转入。
-                            if (item.getPetId() >= 0) {
-                                int petIdx = chr.getPetIndex(item.getPetId());
-                                if (petIdx >= 0) chr.unEquipPet(chr.getPet(petIdx), true);
-                            }
-                            TradeOffer offer = TradeOffer.create(inv, item, quantity, targetSlot);
                             if (!trade.addItem(offer)) {
                                 c.sendPacket(PacketCreator.enableActions());
                                 return;

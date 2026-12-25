@@ -34,22 +34,22 @@ public final class DropCapacity {
     }
 
     private static List<Placement> plan(Client c, Collection<Item> items, boolean useAddFromDrop) {
-        return plan(c, items, useAddFromDrop, List.of());
+        return plan(c, items, useAddFromDrop, List.of(), false);
     }
 
     /** 先在快照中移出本方报价，再试放对方的物品。支持两个满包互换。 */
     public static List<Placement> exchange(Client c, Collection<Item> incoming, List<TradeOffer> outgoing) {
-        return plan(c, incoming, false, outgoing);
+        return plan(c, incoming, false, outgoing, true);
     }
 
-    private static List<Placement> plan(Client c, Collection<Item> items, boolean useAddFromDrop, List<TradeOffer> outgoing) {
+    private static List<Placement> plan(Client c, Collection<Item> items, boolean useAddFromDrop, List<TradeOffer> outgoing, boolean exchange) {
         Character chr = c.getPlayer();
         ItemInformationProvider ii = ItemInformationProvider.getInstance();
         Map<InventoryType, Bag> bags = new EnumMap<>(InventoryType.class);
         for (TradeOffer offer : outgoing) {
             Inventory inv = offer.inventory();
             if (inv != chr.getInventory(inv.getType()) || !offer.current()) return null;
-            Bag bag = bags.computeIfAbsent(inv.getType(), key -> new Bag(inv));
+            Bag bag = bags.computeIfAbsent(inv.getType(), key -> new Bag(inv, exchange));
             if (!bag.withdraw(offer.slot(), offer.item().getQuantity())) return null;
         }
         Set<Integer> restricted = new HashSet<>();
@@ -67,7 +67,7 @@ public final class DropCapacity {
             boolean whole = equip || ItemConstants.isRechargeable(id) || item.getPetId() != -1;
             if ((equip || item.getPetId() != -1) && item.getQuantity() != 1) return null;
             int limit = whole ? item.getQuantity() : ii.getSlotMax(c, id);
-            Bag bag = bags.computeIfAbsent(type, key -> new Bag(chr.getInventory(key)));
+            Bag bag = bags.computeIfAbsent(type, key -> new Bag(chr.getInventory(key), exchange));
             if (!bag.reserve(item, limit, whole, useAddFromDrop)) return null;
         }
         List<Placement> result = new ArrayList<>();
@@ -89,8 +89,14 @@ public final class DropCapacity {
         private final short[] counts;
         private final short[] initial;
         private int free;
+        private final boolean preserveSerial;
 
         Bag(Inventory inv) {
+            this(inv, false);
+        }
+
+        Bag(Inventory inv, boolean preserveSerial) {
+            this.preserveSerial = preserveSerial;
             inventory = inv;
             int limit = inv.getSlotLimit();
             original = new Item[limit + 1];
@@ -132,6 +138,7 @@ public final class DropCapacity {
                     if (existing == null || existing.getItemId() != incoming.getItemId()
                             || counts[pos] >= limit || existing.getFlag() != incoming.getFlag()
                             || !incoming.getOwner().equals(existing.getOwner())) continue;
+                    if (preserveSerial && existing.getSN() != incoming.getSN()) continue;
                     if (existing.getPetId() != -1 || existing.getExpiration() != incoming.getExpiration()
                             || !Objects.equals(existing.getGiftFrom(), incoming.getGiftFrom())) {
                         // 原 addFromDrop 会合进有效期不同的格，不能仅把它当成空格需求继续放行。

@@ -2,7 +2,9 @@ package org.gms.server;
 
 import org.gms.client.Character;
 import org.gms.client.Client;
+import org.gms.client.inventory.Equip;
 import org.gms.client.inventory.Inventory;
+import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.Pet;
@@ -17,6 +19,7 @@ import java.lang.reflect.Field;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
@@ -133,6 +136,46 @@ class TradeSettlementTest {
     @Test
     void changedOfferAbortsBothSidesAndDoesNotWriteAReceipt() {
         runExchange(true);
+    }
+
+    @Test
+    void equipmentAndFlameChangesInvalidateTheOffer() {
+        Inventory bag = new Inventory(mock(Character.class), InventoryType.EQUIP, (short) 1);
+        Equip equip = new Equip(1000000, (short) 1);
+        bag.addItem(equip);
+        equip.setArc(120);
+        equip.setAut(45);
+        var offer = TradeOffer.create(bag, equip, (short) 1, (byte) 2);
+        assertNotNull(offer);
+        assertEquals(120, ((Equip) offer.item()).getArc());
+        assertEquals(45, ((Equip) offer.item()).getAut());
+        equip.setStr((short) 12);
+        assertFalse(offer.current());
+        equip.setStr((short) 0);
+        assertTrue(offer.current());
+        equip.getNirvanaFlame().setNstr((short) 3);
+        assertFalse(offer.current());
+    }
+
+    @Test
+    void petDeliveryChecksItsPreparedCopyAndDoesNotReloadInsideBagLocks() {
+        try (var pets = mockStatic(Pet.class); var provider = mockStatic(ItemInformationProvider.class)) {
+            provider.when(ItemInformationProvider::getInstance).thenReturn(mock(ItemInformationProvider.class));
+            Pet original = mock(Pet.class), first = mock(Pet.class), changed = mock(Pet.class);
+            for (Pet p : List.of(original, first, changed)) when(p.getUniqueId()).thenReturn(71);
+            when(changed.getName()).thenReturn("changed");
+            pets.when(() -> Pet.loadFromDb(5000000, (short) 1, 71)).thenReturn(original, changed, first);
+            Item item = new Item(5000000, (short) 1, (short) 1, 71);
+            Side side = new Side(1, 3, 0);
+            Inventory bag = new Inventory(side.chr, InventoryType.CASH, (short) 1);
+            when(side.chr.getInventory(InventoryType.CASH)).thenReturn(bag);
+            assertNull(Trade.planDelivery(side.client, List.of(item)));
+            InventoryTransfer delivery = Trade.planDelivery(side.client, List.of(item));
+            assertNotNull(delivery);
+            assertTrue(delivery.apply(() -> true));
+            assertSame(first, bag.getItem((short) 1).getPet());
+            pets.verify(() -> Pet.loadFromDb(5000000, (short) 1, 71), times(3));
+        }
     }
 
     @Test
