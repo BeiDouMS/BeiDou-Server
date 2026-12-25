@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const scripts = process.env.XY083_BOSS_SCRIPT_DIR || fileURLToPath(new URL('../../gms-server/scripts-zh-CN/', import.meta.url));
-const patched = process.env.XY083_BOSS_EXPECT_FIXES === '1';
+const labels = { H04: '阿卡伊勒', H11: '半半', H12: '皮埃尔', H13: '血腥女王', H14: '贝伦' };
 const cases = [
     // code, expedition, NPC name, NPC ID, staging area, battle map, boss ID, chest, HP percentages at changes
     ['H04', 'AKAYRUM', 'akayrumbattle', 1104209, 272030300, 272030400, 8860000],
@@ -28,25 +28,25 @@ function load(relativePath, globals = {}) {
 
 // Keep this double narrow. Any newly used Java method must be checked against its implementation.
 function run([code, key, npc, npcId, lobby, field, bossId], gatePresent = true) {
-    const members = new Set(), registered = new Set(), props = new Map(), monsters = new Map();
+    const members = new Set(), registered = new Set(), props = new Map(), objects = new Map(), monsters = new Map();
     const state = { cleared: false, disposed: false, started: false, timer: 0, joins: 0,
-        effects: 0, victories: 0, clearCalls: 0, gates: [], summons: [], handoffs: [], missing: false };
+        schedules: 0, resets: 0, admitted: false, announced: false,
+        effects: 0, victories: 0, clearCalls: 0, gates: [], summons: [], handoffs: [], missing: false, prompts: [], attempts: 0 };
     const eventName = key + 'Battle', channel = 2;
     const kind = { name: () => key, getMinLevel: () => code === 'H04' ? 140 : 125,
-        getMaxLevel: () => 999, getMinSize: () => 6 };
+        getMaxLevel: () => 999, getMinSize: () => 6, getMaxSize: () => 30,
+        getBattleMap: () => field, getLobbyMap: () => lobby, getFinalMob: () => bossId };
     const expedition = {
         isLeader: p => p === leader, getLeader: () => leader, contains: p => members.has(p),
         isInProgress: () => state.started, isRegistering: () => !state.started,
         getMemberList: () => list([...members]), addMember: p => { members.add(p); return 'ok'; },
     };
     function player(id) {
-        return { id, location: lobby, level: 160, key: true, instance: null,
+        return { id, location: lobby, level: 160, quest: 2, alive: true, instance: null,
+            getMapId() { return this.location; }, isAlive() { return this.alive; },
             getLevel() { return this.level; }, getName: () => 'P' + id,
             getClient: () => ({ getChannel: () => channel }), dropMessage: noop,
-            getAbstractPlayerInteraction: () => ({ gainItem(item, amount) {
-                assert.equal(item, 4033611);
-                assert(amount === 0);
-            } }),
+            getAbstractPlayerInteraction: () => ({ gainItem() { assert.fail('no key transfers'); } }),
             changeMap(dst) { this.location = typeof dst === 'number' ? dst : dst.getId(); },
         };
     }
@@ -68,17 +68,29 @@ function run([code, key, npc, npcId, lobby, field, bossId], gatePresent = true) 
         getMonsterById: id => monsters.get(id),
         getEventInstance: () => eim,
         spawnMonsterOnGroundBelow(m) {
+            if (!state.summons.length && m.getId() === bossId) {
+                assert(state.admitted && state.announced && state.started);
+                assert.equal(eim.getIntProperty('battleReady'), 1);
+                if (state.spawnError === 'silent') return;
+                if (state.spawnError === 'throw') throw Error('ground failure');
+            }
             monsters.set(m.getId(), m);
             state.summons.push(m.getId());
             m.hp -= state.hitOnSpawn || 0;
+            if (state.instantKill && m.getId() === bossId) kill(bossId);
         },
         killMonster(m, killer) { kill(m.getId(), killer != null); },
-        broadcastZakumVictory() { state.victories++; },
+        getWorldServer: () => ({ dropMessage(kind, text) {
+            assert.equal(kind, 6);
+            assert(text.includes(labels[code]));
+            state.victories++;
+        } }),
     };
     function battle(id) { assert.equal(id, field); return map; }
     const eim = {
         setProperty: (k, v) => props.set(k, String(v)), setIntProperty: (k, v) => props.set(k, String(v)),
         getIntProperty: k => Number(props.get(k) ?? 0), getProperty: k => props.get(k),
+        setObjectProperty: (k, v) => objects.set(k, v), getObjectProperty: k => objects.get(k),
         getInstanceMap: battle, getMapInstance: battle, getPlayers: () => list([...registered]),
         registerPlayer(p) {
             if (registered.has(p) || state.disposed) return;
@@ -90,13 +102,22 @@ function run([code, key, npc, npcId, lobby, field, bossId], gatePresent = true) 
         isEventCleared: () => state.cleared, isEventDisposed: () => state.disposed,
         setEventCleared() { state.clearCalls++; state.cleared = true; },
         startEventTimer(ms) { state.timer = ms; }, stopEventTimer() { state.timer = 0; },
-        getTimeLeft: () => state.timer, dispose() { state.disposed = true; },
-        schedule(name, ms) { assert.equal(name, 'checkBossHp'); assert.equal(ms, 500); },
+        restartEventTimer(ms) {
+            assert(state.timer > 0 && state.admitted && state.announced);
+            this.stopEventTimer(); this.startEventTimer(ms); state.resets++;
+        },
+        getTimeLeft: () => state.timer,
+        dispose() { state.disposed = true; state.timer = 0; objects.clear(); },
+        schedule(name, ms) {
+            assert.equal(name, 'checkBossHp'); assert.equal(ms, 500);
+            assert(state.started && state.summons.length > 0);
+            state.schedules++;
+        },
         setEventRewards: noop, setExclusiveItems: noop, setEventClearStageExp: noop, setEventClearStageMeso: noop,
         dropMessage: noop, broadcastDamageRanking: noop, showClearEffect(id) { assert.equal(id, field); state.effects++; },
     };
     const em = {
-        setProperty: noop, getProperty: () => '', completeQuest: noop,
+        setProperty: noop, getProperty: () => '', getName: () => eventName,
         newInstance(name) { assert.equal(name, key + channel); state.name = name; return eim; },
         getInstance: name => !state.missing && name === state.name ? eim : null,
         getChannelServer: () => ({ getMapFactory: () => ({ getMap: () => ({
@@ -104,16 +125,21 @@ function run([code, key, npc, npcId, lobby, field, bossId], gatePresent = true) 
         }) }) }),
         startInstance(exped) {
             assert.equal(exped, expedition);
+            state.attempts++;
             assert.equal(event.setup(channel), eim);
-            state.started = true;
-            for (const p of members) if (p.location === lobby) eim.registerPlayer(p);
-            event.afterSetup(eim);
+            for (const p of members) {
+                if (p.location === lobby) eim.registerPlayer(p);
+                assert.equal(monsters.size, 0);
+                assert.equal(state.schedules, 0);
+            }
+            assert.equal(registered.size, members.size);
+            admit();
             return true;
         },
     };
     const Java = { type: name => {
         if (name === 'org.gms.config.GameConfig') return { getServerBoolean: () => false };
-        if (name === 'org.gms.server.life.LifeFactory') return { getMonster: mob };
+        if (name === 'org.gms.server.life.LifeFactory') return { getMonster: id => state.noTemplate ? null : mob(id) };
         if (name === 'org.gms.server.expeditions.ExpeditionType') return { [key]: kind };
         assert.fail(name);
     } };
@@ -122,16 +148,25 @@ function run([code, key, npc, npcId, lobby, field, bossId], gatePresent = true) 
 
     function talk(p) {
         const cm = {
-            getPlayer: () => p, sendOk: noop, sendSimple: noop, dispose: noop,
+            getPlayer: () => p, dispose: noop,
+            sendOk: text => state.prompts.push(text), sendSimple: text => state.prompts.push(text),
+            isQuestStarted: id => id === 30027 && p.quest === 1,
+            isQuestCompleted: id => id === 30027 && p.quest === 2,
             getEventInstance: () => p.instance,
             getExpedition(type) { assert.equal(type, kind); return members.size ? expedition : null; },
             getEventManager(name) { assert.equal(name, eventName); return em; },
-            haveItem(id) { assert.equal(id, 4033611); return p.key; },
+            haveItem() { assert.fail('a lost key does not revoke the quest'); },
             createExpedition(type) { assert.equal(type, kind); members.add(p); return 0; },
         };
         const dialog = load('npc/' + npc, { cm, Java });
         dialog.start();
         return dialog;
+    }
+    function admit() {
+        state.admitted = true;
+        state.announced = true;
+        state.started = true;
+        event.afterSetup(eim);
     }
     function start() {
         talk(leader).action(1, 0, 1);
@@ -151,17 +186,101 @@ function run([code, key, npc, npcId, lobby, field, bossId], gatePresent = true) 
         target.hp = -1; // Monster.disposeMapObject
         const wasLast = monsters.size === 0; // EIM decides this before calling the script.
         const before = state.cleared;
+        if (playerKill) {
+            const valid = id === bossId && !before && !state.disposed && state.timer > 0 && state.started
+                && eim.getIntProperty('isTransforming') === 0;
+            assert.equal(event.monsterValue(eim, id), valid ? 1 : 0);
+        }
         event.monsterKilled(target, eim, playerKill);
         if (playerKill && id === bossId && !before && state.cleared) {
             state.handoffs.push([...registered].filter(p => p.instance === eim && p.location === field).map(p => p.id));
         }
         if (wasLast) event.allMonstersDead(eim, playerKill);
     }
-    return { state, member, leader, members, party, registered, monsters, event, eim, player, talk, start, kill };
+    return { state, member, leader, members, party, registered, monsters, event, eim, player, talk, start, kill, admit };
 }
 
 for (const spec of cases) {
     const [code, , npc, npcId, lobby, field, bossId, chest, thresholds] = spec;
+    test(code + ' no encounter until whole roster enters and the opening is committed', () => {
+        const x = run(spec);
+        assert.equal(x.event.setup(2), x.eim);
+        const held = x.eim.getObjectProperty('openingBoss');
+        assert.equal(held.getId(), bossId);
+        for (const p of x.party) {
+            x.eim.registerPlayer(p);
+            assert.equal(x.monsters.size, 0);
+            assert.equal(x.state.schedules, 0);
+            assert.equal(x.event.monsterValue(x.eim, bossId), 0);
+        }
+        x.kill(bossId); // unsolicited stale callback in the admission window
+        assert.equal(x.state.clearCalls, 0);
+        assert.deepEqual(x.state.summons, []);
+        x.state.timer -= 12345;
+        x.admit();
+        assert.equal(x.monsters.get(bossId), held);
+        assert.equal(x.eim.getObjectProperty('openingBoss'), null);
+        assert.equal(x.state.timer, 120 * 60000);
+        x.event.afterSetup(x.eim); // an accidental second signal cannot create a duplicate
+        assert.equal(x.state.resets, 1);
+        assert.equal(x.state.schedules, thresholds ? 1 : 0);
+        assert.deepEqual(x.state.summons, [bossId]);
+        x.kill(bossId);
+        assert.deepEqual(x.state.handoffs, [[1, 2, 3, 4, 5, 6]]);
+    });
+
+    test(code + ' instance owns the staged mob, stale start cannot leak across instances', () => {
+        const x = run(spec), y = run(spec);
+        x.event.setup(2);
+        y.event.setup(2);
+        const first = x.eim.getObjectProperty('openingBoss'), second = y.eim.getObjectProperty('openingBoss');
+        assert.notEqual(first, second);
+        x.eim.dispose();
+        x.event.afterSetup(x.eim);
+        assert.equal(x.state.resets, 0);
+        assert.deepEqual(x.state.summons, []);
+        assert.equal(y.eim.getObjectProperty('openingBoss'), second);
+        for (const p of y.party) y.eim.registerPlayer(p);
+        y.state.admitted = y.state.announced = y.state.started = true;
+        x.event.afterSetup(y.eim); // same event script, another instance
+        assert.equal(y.monsters.get(bossId), second);
+        assert.equal(x.monsters.size, 0);
+    });
+
+    test(code + ' missing template fails before admission, spawn failures release all players', () => {
+        const x = run(spec);
+        x.state.noTemplate = true;
+        assert.throws(() => x.event.setup(2), /Missing opening boss/);
+        assert.equal(x.state.timer, 0);
+        assert.equal(x.state.joins, 0);
+        for (const reason of ['silent', 'throw']) {
+            const y = run(spec);
+            y.event.setup(2);
+            for (const p of y.party) y.eim.registerPlayer(p);
+            y.state.spawnError = reason;
+            assert.throws(y.admit, /Boss spawn failed|ground failure/);
+            assert(y.state.disposed);
+            assert.equal(y.state.timer, 0);
+            assert.equal(y.state.schedules, 0);
+            assert.equal(y.registered.size, 0);
+            assert.equal(y.state.clearCalls, 0);
+            assert(y.party.every(p => p.instance === null && p.location !== field));
+        }
+    });
+
+    test(code + ' immediate first hit can clear without reopening the gate', () => {
+        const x = run(spec);
+        x.event.setup(2);
+        for (const p of x.party) x.eim.registerPlayer(p);
+        x.state.instantKill = true;
+        x.admit();
+        assert.deepEqual(x.state.handoffs, [[1, 2, 3, 4, 5, 6]]);
+        assert.equal(x.state.victories, 1);
+        assert.equal(x.state.schedules, 0);
+        assert.equal(x.state.timer, 300000);
+        assert.deepEqual(x.state.gates, [0]);
+    });
+
     test(code + ' portal, creation, cancel and first entry', () => {
         const portal = load(code === 'H04' ? 'portal/in_cygnusAK' : 'portal/rootaNext');
         let target, warp;
@@ -172,7 +291,17 @@ for (const spec of cases) {
         if (code !== 'H04') {
             portal.enter({ ...pi, isQuestCompleted: () => false });
             assert.equal(target, undefined);
-            portal.enter({ ...pi, isQuestActive: id => id === 30009 });
+            const index = (lobby - 105200500) / 100;
+            const story = 30009 + index;
+            const front = load('portal/roota' + ['first', 'second', 'third', 'forth'][index] + 'Door');
+            const noQuest = { ...pi, isQuestCompleted: () => false };
+            assert.equal(front.enter(noQuest), false);
+            assert.equal(front.enter({ ...noQuest, isQuestActive: id => id === story + 1 }), false);
+            assert.equal(front.enter({ ...noQuest, isQuestStarted: id => id === 30027 }), true);
+            assert.equal(front.enter(pi), true);
+            assert.equal(front.enter({ ...noQuest, isQuestActive: id => id === story }), true);
+            assert.equal(warp, lobby);
+            portal.enter({ ...pi, isQuestActive: id => id === story });
             assert.equal(target, undefined);
             assert.equal(warp, field - 1);
         }
@@ -180,15 +309,31 @@ for (const spec of cases) {
         assert.deepEqual(target, [npcId, npc]);
         const x = run(spec);
         x.talk(x.leader).action(0, 0, 1);
+        assert.match(x.state.prompts[0], /6 至 30 人/);
+        assert(x.state.prompts[0].includes(code === 'H04' ? '140' : '125'));
         assert.equal(x.members.size, 0);
         if (code !== 'H04') {
-            x.leader.key = false;
+            x.leader.quest = 0;
             x.talk(x.leader).action(1, 0, 1);
             assert.equal(x.members.size, 0);
-            x.leader.key = true;
+            x.leader.quest = 1;
         }
         x.start();
         assert.deepEqual(x.state.gates, [1]);
+    });
+
+    test(code + ' wrong map, dead, underlevel or no quest before registration', () => {
+        for (const invalid of ['map', 'alive', 'level', 'quest']) {
+            if (code === 'H04' && invalid === 'quest') continue;
+            const x = run(spec);
+            if (invalid === 'map') x.leader.location = field;
+            if (invalid === 'alive') x.leader.alive = false;
+            if (invalid === 'level') x.leader.level = code === 'H04' ? 139 : 124;
+            if (invalid === 'quest') x.leader.quest = 0;
+            x.talk(x.leader).action(1, 0, 1);
+            assert.equal(x.members.size, 0, invalid);
+            assert.equal(x.state.attempts, 0, invalid);
+        }
     });
 
     test(code + ' true clear, remaining participants, duplicate and chest', () => {
@@ -225,6 +370,8 @@ for (const spec of cases) {
         x.start();
         x.kill(bossId, false);
         assert.deepEqual(x.state.handoffs, []);
+        assert.equal(x.state.clearCalls, 0);
+        assert.equal(x.state.victories, 0);
         const y = run(spec);
         y.start();
         y.event.scheduledTimeout(y.eim);
@@ -252,7 +399,7 @@ for (const spec of cases) {
         assert.equal(x.state.clearCalls, 1);
     });
 
-    if (patched && thresholds) {
+    if (thresholds) {
         function atPhase(phase) {
             const x = run(spec);
             x.start();
@@ -317,7 +464,7 @@ for (const spec of cases) {
         });
     }
 
-    test(code + ' reentry across the active, absent and expired instance states', t => {
+    test(code + ' reentry across the active, absent and expired instance states', () => {
         const x = run(spec);
         x.start();
         x.talk(x.player(200));
@@ -325,23 +472,12 @@ for (const spec of cases) {
         for (const p of [x.member, x.leader]) {
             x.event.playerDisconnected(x.eim, p);
             p.location = lobby;
-            if (!patched && p === x.leader) {
-                x.talk(p);
-                t.diagnostic('Original leader reentry: ' + (p.instance ? 'entered' : 'refused'));
-                continue;
-            }
-            if (!patched && code === 'H13' && p === x.member && !x.state.disposed) {
-                // The old dialogue uses the display name instead of the CQ prefix.
-                try { x.talk(p); } catch (err) {
-                    assert.match(err.message, /getIntProperty/);
-                    t.diagnostic('Original CQ reentry used a missing instance');
-                    continue;
-                }
-            } else x.talk(p);
+            x.talk(p);
             assert.equal(p.instance, x.eim);
         }
-        if (!patched) return;
+        assert.equal(x.state.attempts, 1);
         x.event.changedMap(x.eim, x.member, lobby);
+        x.member.location = lobby;
         x.state.missing = true;
         x.talk(x.member);
         assert.equal(x.member.instance, null);
@@ -359,7 +495,7 @@ for (const spec of cases) {
         assert.equal(x.member.instance, null);
     });
 
-    if (patched) test(code + ' no lobby reactor does not break the clear timer', () => {
+    test(code + ' no lobby reactor does not break the clear timer', () => {
         const x = run(spec, false);
         x.start();
         x.kill(bossId);
@@ -368,3 +504,80 @@ for (const spec of cases) {
         assert.equal(x.state.handoffs.length, 1);
     });
 }
+
+test('battle metadata and daily entries cover all five script names', () => {
+    const dir = new URL('../../gms-server/src/main/java/org/gms/server/expeditions/', import.meta.url);
+    const types = readFileSync(new URL('ExpeditionType.java', dir), 'utf8');
+    const limits = readFileSync(new URL('ExpeditionBossLog.java', dir), 'utf8');
+    for (const [code, name, , , lobby, field, mob] of cases) {
+        assert(types.includes(name + '(' + [code === 'H04' ? 140 : 125, lobby, field, mob].join(', ') + ')'));
+        assert(limits.includes(name + '(0, 1, false)'));
+    }
+});
+
+test('HighVersionBoss direct entry and selection require GM permission', () => {
+    let gm = false;
+    const prompts = [], warps = [], spawns = [];
+    const player = { isGM: () => gm, getPosition: () => ({ x: 5, y: -7 }),
+        getMap: () => ({ spawnMonsterOnGroundBelow(...args) { spawns.push(args); } }) };
+    const cm = { getPlayer: () => player, dispose: noop, sendSimple: t => prompts.push(t),
+        sendOk: t => assert(!t.includes('操作失败')), warp: (...args) => warps.push(args) };
+    const ctx = load('npc/HighVersionBoss', { cm, Java: { type: () => ({}) } });
+    const warp = ctx.BOSS.findIndex(b => b.map === 410007024);
+    const spawn = ctx.BOSS.findIndex(b => !b.map);
+    assert(warp >= 0 && spawn >= 0);
+    ctx.start();
+    ctx.showList();
+    ctx.action(1, 0, warp);
+    assert.equal(prompts.length, 0);
+    gm = true;
+    ctx.start();
+    assert.equal(prompts.length, 1);
+    gm = false;
+    ctx.action(1, 0, spawn);
+    ctx.action(1, 0, warp);
+    assert.deepEqual([spawns, warps], [[], []]);
+    gm = true;
+    ctx.start();
+    ctx.action(1, 0, spawn);
+    ctx.action(1, 0, spawn);
+    ctx.start();
+    ctx.action(1, 0, warp);
+    ctx.action(1, 0, warp);
+    assert.deepEqual(spawns, [[ctx.BOSS[spawn].id, 155, -7]]);
+    assert.deepEqual(warps, [[410007024, 'sp']]);
+});
+
+test('court guides and gatekeepers explain permanent access without granting an item', () => {
+    for (const id of [1064002, 1064004, 1064005, 1064006, 1064007, 1064008, 1064016]) {
+        let guide;
+        const cm = { sendOk: text => { guide = text; }, dispose: noop };
+        load('npc/' + id, { cm }).start();
+        assert.match(guide, /125.*30013.*30027.*遗失/);
+        assert.doesNotMatch(guide, /暂未开放/);
+    }
+});
+
+test('Akayrum story instance is separate from the expedition', () => {
+    const portal = load('portal/check_Portal6');
+    let selected;
+    portal.enter({ isQuestActive: id => id === 31178, openNpc: (...args) => { selected = args; } });
+    assert.deepEqual(selected, [2144000, 'AkayrumFS']);
+    const ctx = load('npc/AkayrumFS');
+    assert.equal(ctx.EventName, 'AkayrumFSB');
+    assert.notEqual(ctx.EventName, 'AKAYRUMBattle');
+});
+
+test('quest 30008 uses the S9 quest API and never restarts an active or completed 30029', () => {
+    for (const status of [0, 1, 2]) {
+        const calls = [];
+        const qm = {
+            getQuestStatus: id => { assert.equal(id, 30029); return status; },
+            forceStartQuest: (...args) => calls.push(args), dispose: noop,
+            sendNext: noop, sendNextPrev: noop, sendAcceptDecline: noop, sendOk: noop,
+        };
+        const dialogue = load('quest/30008', { qm });
+        for (let i = 0; i <= 10; i++) dialogue.start(1, 0, 0);
+        assert.deepEqual(calls, status === 0 ? [[], [30029]] : [[]]);
+    }
+});

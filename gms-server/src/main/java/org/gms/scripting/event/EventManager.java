@@ -571,6 +571,9 @@ public class EventManager {
                             }
                         }
 
+                        if (exped.getType().hasDedicatedBattle()) {
+                            return startBattleInstance(lobbyId, exped, leader);
+                        }
                         EventInstanceManager eim;
                         try {
                             eim = createInstance("setup", leader.getClient().getChannel());
@@ -617,6 +620,37 @@ public class EventManager {
         }
 
         return false;
+    }
+
+    /** 五场独立远征的 setup 会先注册实例再加载地图和怪物。后续任一步失败都要撤回本次注册。 */
+    private boolean startBattleInstance(int lobbyId, Expedition exped, Character leader) {
+        String expected = exped.getType().name() + leader.getClient().getChannel();
+        EventInstanceManager previous = getInstance(expected);
+        boolean started = false;
+        try {
+            if (previous != null || !exped.isRegistering() || leader != exped.getLeader()
+                    || !(exped.getType().name() + "Battle").equals(getName())) return false;
+            EventInstanceManager eim = createInstance("setup", leader.getClient().getChannel());
+            if (eim == null || eim != getInstance(expected)) return false;
+            registerEventInstance(expected, lobbyId);
+            eim.setLeader(leader);
+            if (!exped.startBattle(getName(), roster -> eim.registerBattle(exped, roster))) return false;
+            started = true;
+            eim.startEvent();
+            return true;
+        } catch (ScriptException | NoSuchMethodException | RuntimeException ex) {
+            log.error("Event script startInstance（事件脚本startInstance）", ex);
+            return started;
+        } finally {
+            if (!started) {
+                try {
+                    EventInstanceManager pending = getInstance(expected);
+                    if (previous == null && pending != null) pending.rejectBattleStart(exped.getRecruitingMap());
+                } finally {
+                    setLockLobby(lobbyId, false);
+                }
+            }
+        }
     }
 
     /**

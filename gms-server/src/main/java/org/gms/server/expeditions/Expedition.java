@@ -53,6 +53,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Predicate;
 
 import static java.util.concurrent.TimeUnit.MINUTES;
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -97,7 +98,7 @@ public class Expedition {
 
     private final Character leader;
     private final ExpeditionType type;
-    private boolean registering;
+    private volatile boolean registering;
     private final MapleMap startMap;
     private final List<String> bossLogs;
     private ScheduledFuture<?> schedule;
@@ -146,14 +147,15 @@ public class Expedition {
         startTime = System.currentTimeMillis() + MINUTES.toMillis(type.getRegistrationMinutes());
 
         schedule = TimerManager.getInstance().schedule(() -> {
-            if (registering) {
-                exped.removeChannelExpedition(startMap.getChannelServer());
-                if (!silent) {
-                    startMap.broadcastMessage(PacketCreator.serverNotice(6, I18nUtil.getMessage("Expedition.scheduleRegistrationEnd.message1")));
-                }
-
-                dispose(false);
+            synchronized (exped) {
+                if (!registering) return;
+                registering = false;
             }
+            exped.removeChannelExpedition(startMap.getChannelServer());
+            if (!silent) {
+                startMap.broadcastMessage(PacketCreator.serverNotice(6, I18nUtil.getMessage("Expedition.scheduleRegistrationEnd.message1")));
+            }
+            dispose(false);
         }, MINUTES.toMillis(type.getRegistrationMinutes()));
     }
 
@@ -199,8 +201,28 @@ public class Expedition {
     }
 
     public void start() {
+        if (type.hasDedicatedBattle()) return;
         finishRegistration();
         registerExpeditionAttempt();
+        announceStart(getActiveMembers());
+    }
+
+    /** 固定本次开战名单，验证、入场、扣次和审计只用这一份名单。 */
+    public synchronized boolean startBattle(String eventName, Predicate<List<Character>> register) {
+        if (!registering || !type.hasDedicatedBattle()) return false;
+        List<Character> roster = List.copyOf(getActiveMembers());
+        if (!ExpeditionBossLog.admitBattle(this, eventName, roster, () -> register.test(roster))) return false;
+        finishRegistration();
+        try {
+            announceStart(roster);
+        } catch (RuntimeException ex) {
+            // 开战和扣次已成功，发送附加提示失败时不能二次扣次。
+            log.warn(I18nUtil.getLogMessage("Expedition.admission.error", type.name(), ex.getMessage()), ex);
+        }
+        return true;
+    }
+
+    private void announceStart(List<Character> roster) {
         broadcastExped(PacketCreator.removeClock());
         if (!silent) {
             broadcastExped(PacketCreator.serverNotice(6, I18nUtil.getMessage("Expedition.start.message1")));
@@ -214,7 +236,7 @@ public class Expedition {
         int ch = startMap.getChannelServer().getId();
         // CWKPQ 的进入和完成由事件实例按队员统一记账，保留其余旧活动的远征审计。
         boolean isPQ = type != ExpeditionType.CWKPQ && org.gms.service.ExpeditionBossService.isPartyQuest(type.name());
-        for (Character chr : getActiveMembers()) {
+        for (Character chr : roster) {
             ExpeditionEventStore.logEvent(w, ch, type.name(), chr.getId(), chr.getName(),
                     ExpeditionEventStore.EV_JOIN, "expedition start, leader=" + leader.getName());
             // 2026-12-08：借 Expedition 框架的 5 个组队副本(PQ)也写 PQ 进入审计
@@ -225,7 +247,7 @@ public class Expedition {
         Server.getInstance().broadcastGMMessage(startMap.getWorld(), PacketCreator.serverNotice(6, I18nUtil.getMessage("Expedition.start.message2", type.toString(), leader.getName())));
     }
 
-    public String addMember(Character player) {
+    public synchronized String addMember(Character player) {
         if (!registering) {
             return I18nUtil.getMessage("Expedition.addMember.message1");
         }
@@ -249,7 +271,7 @@ public class Expedition {
         return I18nUtil.getMessage("Expedition.addMember.message6");
     }
 
-    public int addMemberInt(Character player) {
+    public synchronized int addMemberInt(Character player) {
         if (!registering) {
             return 1; //"Sorry, this expedition is already underway. Registration is closed!";
         }
@@ -282,7 +304,7 @@ public class Expedition {
         }
     }
 
-    public boolean removeMember(Character chr) {
+    public synchronized boolean removeMember(Character chr) {
         if (members.remove(chr.getId()) != null) {
             chr.sendPacket(PacketCreator.removeClock());
             if (!silent) {
@@ -295,7 +317,8 @@ public class Expedition {
         return false;
     }
 
-    public void ban(Entry<Integer, String> chr) {
+    public synchronized void ban(Entry<Integer, String> chr) {
+        if (type.hasDedicatedBattle() && !registering) return;
         int cid = chr.getKey();
         if (!banned.contains(cid)) {
             banned.add(cid);
@@ -319,6 +342,9 @@ public class Expedition {
     }
 
     public void monsterKilled(Character chr, Monster mob) {
+        // 旧经验回调早于脚本通关，不能让替身、小怪或宝箱抢占本次唯一击杀记录。
+        if (type.hasDedicatedBattle() && (mob.getId() != type.getFinalMob()
+                || mob.getMap() == null || mob.getMap().getId() != type.getBattleMap())) return;
         for (int expeditionBoss : EXPEDITION_BOSSES) {
             if (mob.getId() == expeditionBoss) { //If the monster killed was a boss
                 String timeStamp = new SimpleDateFormat("HH:mm:ss").format(new Date());

@@ -2,9 +2,9 @@
 
 ## 本轮范围
 
-- G1 从原传送口调用原 NPC，核对远征注册、开场图和初始怪号。剧情房、无前置、取消和缺钥匙均不得计入。
+- G1 从原传送口调用原 NPC，核对远征注册、开场图和初始怪号。剧情房、取消、离开大厅和缺少对应任务记录均不得计入。
 - G2 只认可正确实例、战斗图和本体的真实击杀。首次击杀触发事件未通关到已通关的变化，仍在该实例战斗图的成员才进入个人结算。复活、退场、断线、变身、宝箱、重复回调和无人击杀不发。
-- G3 原事件与入口在本机均未被 Git 跟踪。重进、门机关判空和变身阶段修复按增量补丁交付，先在隔离副本验证。
+- G3 原事件与入口在本机均未被 Git 跟踪。本次按本地依赖清单交付，保留原工作区脚本的仓库外备份。
 - G4 单独验收 Java 接口、数据库去重与联机现场。Node 模拟只验证脚本与接口约定，不能证明服务器已发放奖励。
 
 ## 原入口与终局
@@ -13,17 +13,35 @@
 
 |编号|传送口与 NPC|NPC 脚本|事件 / 实例前缀|战场|本体|后续宝箱|
 |---|---|---|---|---|---|---|
-|H04|in_cygnusAK，1104209|akayrumbattle|AKAYRUMBattle / AKAYRUM|272030400|8860000|无|
+|H04|in_cygnusAK，272030300，1104209|akayrumbattle|AKAYRUMBattle / AKAYRUM|272030400|8860000|无|
 |H11|rootaNext，105200500，1064005|bbbattle|VONBONBattle / VONBON|105200111|8910100|无|
 |H12|rootaNext，105200600，1064006|paebattle|PIERREBattle / PIERRE|105200211|8900100|8900103|
 |H13|rootaNext，105200700，1064007|nwbattle|CQBattle / CQ|105200311|8920100|8920106|
 |H14|rootaNext，105200800，1064008|blbattle|VELLUMBattle / VELLUM|105200411|8930100|无|
 
-`portal/rootaNext.js` 优先处理 30009～30012 进行中的剧情。没有该剧情时，30027 已接或完成才打开远征。四王组建时检查队长持有 4033611，原 `playerEntry` 传入数量为 −0，未扣钥匙。阿卡伊勒没有此项检查。原远征类型控制准入，阿卡伊勒 140 级、四王 125 级起，原定 6～30 人，单人远征开关可降低到 1 人。不要按策划表的推荐等级、人数覆盖原条件。
+四王庭院的门与 `portal/rootaNext.js` 优先放行各自的 30009～30012 剧情，带去 `110 / 210 / 310 / 410` 结尾的剧情图。正式远征要求四王全体成员有 30027 已接或已完成记录。125 级且完成 30013 后可接该任务，任务开始时由原有任务系统发放 4033611。永久资格按任务记录认定，不扣除、不补发，物品遗失仍可报名。阿卡伊勒不检查古树钥匙任务。
+
+`ExpeditionType` 统一提供战场、本体、等级和人数。阿卡伊勒 140 级、四王 125 级起，默认 6～30 人，开启 `use_enable_solo_expeditions` 后最低 1 人。30008 只对尚未接取的 30029 调用 S9 的单参数任务接口，避免将字符串作为 NPC 号传入。原 NPC 1064002、1064004～1064008、1064016 会说明任务和报名位置。`HighVersionBoss` 仅 GM 可打开，选择刷怪或传送时再次检查权限。
+
+## 报名、限次与重进
+
+- `EventManager.startBattleInstance` 只接受相符的活动名和本轮实例。脚本初始化失败会归还本次预订的大厅，已存在的同名实例不销毁。
+- `Expedition.startBattle` 锁定报名快照。`ExpeditionBossLog.admitBattle` 逐人核对在线、存活、地图对象、等级、任务和当前事件。`EventInstanceManager.registerBattle` 传送后再核对整队人数、实例身份及战场。有人未进场时回滚整批并将已入场队员送回大厅，保留未过期的招募。
+- `use_enable_daily_expeditions` 是现有总开关。关闭时保留配置、不扣次。开启后 `expedition.daily_limit.<小写类型>` 表示每角色每日开战上限，0 不限，五场没有配置时默认 0。总开关开启时即使不限也记录入场。新增类型使用已有 `bosslog_daily`，沿用服务器零点日界，独立于匠人街奖励周期。管理接口返回已保存的 `dailyLimit`、总开关 `limitEnabled` 和当前执行值 `effectiveDailyLimit`。本轮未改变现场开关或配置。
+- 启用限次时，同一 JVM 的各频道按首领类型串行开战。团队的次数校验、预写和注册共用同一份名单，全队到达才提交。跨进程多服共享同一库的并发保护未验证。开战后即使失败也计次，重进走已有实例，不重复计次。
+- 仅在 120 分钟战斗内且场内仍有成员时允许本队重进。冻结名单后拒绝强制传入，断线召回和入口重进均核对原报名角色与当前频道。最后一人离场会结束原实例，单人断线无法恢复已经销毁的战场。通关后 5 分钟只留给战场内成员退场。
+
+## 开场时序
+
+五场共用同一个约定。`setup` 重置地图，`killAllMonsters` 会关闭出生点并清图。首领模板必须存在、存活且编号正确，随后暂存在当前 EIM 的 `openingBoss` 中。此时地图里没有可打的首领，也没有启动变身轮询。模板缺失会在入场扣次之前失败，报名或传送失败仍沿用 `rejectBattleStart` 清理当前实例和定时任务。
+
+`registerBattle` 完成全员注册和传送，`chargeParty` 提交启用的限次，`announceStart` 发送开场通告，最后由 `startEvent` 置位并调用 `afterSetup`。后者取走本实例的首领，重新计满 120 分钟，在公开怪物之前开放击杀回调。皮埃尔和女王仅在出场后启动 500 毫秒的轮询。重复开场不会再生一只，登场即被击败时也不会重新开门或覆盖退场计时。
+
+若扣次提交后地图引擎在出怪阶段异常或静默拒绝生成，脚本会关入口、提示队员、清场并抛出错误，不发通关奖励。此时已提交的入场次数需通过管理审计核对，脚本不自动补次。
 
 ## 结算检查位置
 
-- `EventManager.startInstance` 以频道号调用 setup，挂接远征、注册招募图成员并调用 startEvent。`MapleMap.killMonster` 在无击杀者时传 false，有击杀者时传 true。`Monster.dispatchMonsterKilled` 转给 `EventInstanceManager.monsterKilled(Monster, boolean)`。同名的角色参数重载只累计击杀值，不作结算点。
+- `EventManager.startInstance` 以频道号调用 setup，挂接远征、注册冻结名单并调用 startEvent。`MapleMap.killMonster` 在无击杀者时传 false，有击杀者时传 true。`Monster.dispatchMonsterKilled` 转给 `EventInstanceManager.monsterKilled(Monster, boolean)`。同名的角色参数重载用于击杀审计。`monsterValue` 过滤变身、替身、小怪、重复回调及宝箱，Java 再核本体和战场。通关广播按首领名发送，不再广播扎昆或完成无关任务。
 - 五场脚本在 `monsterKilled` 先置 defeatedBoss，再调用 `clearPQ` 停表、标记完成、关闭重进、更新门并开五分钟退场计时。`setEventCleared` 已释放事件索引和远征对象，成员仍挂在事件内。检查角色身份、当前实例及地图时应以该事件的成员为准，不从已释放的远征重新查找队伍。
 - 皮埃尔和女王每 500 毫秒检测一次血量。皮埃尔实际阈值为 80%、50%、10%，女王为 80%、65%、45%、10%。变身先生成替身，再移除旧怪，isTransforming 期间跳过通关。回到原形后击杀及开场直接击杀均符合旧规则。两只宝箱仅在 `allMonstersDead` 中首次生成一次。
 
@@ -36,7 +54,7 @@
 
 ## 增量补丁与证据
 
-首次检查时的 5 个 NPC、5 个事件、2 个传送脚本均未跟踪。以下记录基于保存的原文及仓库外隔离副本。补丁仅含有差异的片段，使用前核对现场是否已有相同修复。两个补丁涉及相同首领事件，先处理门机关，再处理变身。
+下列三份补丁是早期修复记录，均已包含在本次恢复包，勿在同一现场再次应用。
 
 |顺序与文件|原件复现|补丁处理|
 |---|---|---|
@@ -46,22 +64,20 @@
 
 `MapleMap.removeKilledMonsterObject` 在通知事件前移除怪物，`Monster.disposeMapObject` 将 HP 设为 −1。原变身代码将继承值最低设为 1。补丁跳过再次移除已死怪物，使用 `applyAndGetHpDamage(delta, true)` 保留至少 1 HP，避免新怪登场瞬间又被攻击导致继承时扣成负数。EIM 在执行脚本前决定是否调用 `allMonstersDead`，恢复本体时尚未置位 defeatedBoss，因此不能提前召唤宝箱。
 
-## 复验
+## 干净检出恢复与复验
 
-在服务端仓库根目录运行。Node 直接读本机脚本，缺少原事件文件的干净检出不能单独运行。可用环境变量 `XY083_BOSS_SCRIPT_DIR` 指向隔离副本中的 `scripts-zh-CN`。
-
-```powershell
-node --test xy_docs/xy083-artisan/boss-hooks.test.mjs
-git apply --check --whitespace=error-all xy_docs/xy083-artisan/boss-reentry.patch xy_docs/xy083-artisan/boss-gate.patch xy_docs/xy083-artisan/boss-phase.patch
-```
-
-上面的补丁检查适用于修复前的脚本。修复后的副本启用严格模式复测。
+在服务端仓库根目录执行。`boss-local.json` 逐项列出本机 81 份未跟踪脚本的相对路径和 SHA-256。包含 5 场事件、5 个入口、庭院与传送、剧情房及相关前置依赖。23 份脚本有本轮增量，另外 58 份按现场原文封存。独立本地恢复包 `S9-boss-scripts.json.gz` 与版本库配套使用。随仓库跟踪的 `HighVersionBoss.js` 和 Java 代码从检出取得。
 
 ```powershell
-$env:XY083_BOSS_EXPECT_FIXES = '1'
+node xy_docs/xy083-artisan/boss-local.mjs
+node xy_docs/xy083-artisan/boss-local.mjs --restore "E:/MXD/玩法汇总/XY083-匠人街养成整合版-v1.3/S9-boss-scripts.json.gz"
 node --test xy_docs/xy083-artisan/boss-hooks.test.mjs
 ```
 
-原件 22 项通过，原有重进问题以诊断输出。隔离副本依次应用三个补丁后严格模式 34 项通过，含五种中间形态、1 HP 回场、真实本体击杀、宝箱、超时与重复回调。Java 参战规则另见 `ArtisanRunTest`。Node 测试没有启动游戏、调用数据库或运行 GraalJS，仍需联机验证脚本绑定、实际地图机关、奖励和断线后角色重登。
+第一条只检查，干净检出尚未恢复时会列出缺失项。第二条只写缺失文件，完整校验包和全部目标后再写入。已有文件内容冲突时全批拒绝，请保留现场并核对差异。隔离复验可给前两条加 `--root <scripts-zh-CN 目录>`，并将测试环境变量 `XY083_BOSS_SCRIPT_DIR` 指向同一目录。
 
-本机复验完成。三个补丁已用于现有五份事件脚本和五份入口脚本，严格模式 34 项通过，git apply --reverse --check 通过。请勿在同一现场重复应用。版本库只保存本次增量，其他环境需要原始脚本作为基线。
+实测全新隔离目录补齐 81 份，第二次补齐 0 份，预放一份冲突文件后拒绝写入。所有 81 份脚本通过 Node 语法解析。工作区与隔离副本均通过 64 项脚本模拟，覆盖分批入场、实例隔离、模板异常、出怪失败、登场即击杀、五种中间形态、1 HP 回场、本体、宝箱、重进、准入、通告与 GM 权限。独立 Java 测试为 `ExpeditionBattleStartTest`、`ExpeditionBattleAdmissionTest`、`ExpeditionBossServiceTest`、`ArtisanRunTest`。
+
+## 验收边界
+
+脚本模拟未启动游戏、连接数据库或运行 GraalJS。仍需验证实际地图传送口绑定、机关、冷启动加载、全队掉线重登与真实数据库扣次。任务 30000～30005 在现有仓库已有新手及其他任务逻辑，本轮未覆盖这些任务，也未打包会直接强制完成 30002/30003 的旧版 `outportalNPC.js`。干净检出恢复的是这里列明的五场及关联脚本，完整剧情从新建角色到 30027 仍需核对任务资源与旧编号冲突。目录不包含客户端资源、数据库或其他本地扩展。

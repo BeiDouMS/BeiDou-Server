@@ -47,6 +47,8 @@ public final class ExpeditionBossQueryStore {
         StringBuilder sql = new StringBuilder("select l.characterid, c.name, l.bosstype, count(*) as used "
                 + "from " + table + " l left join characters c on c.id = l.characterid where 1=1 ");
         List<Object> args = new ArrayList<>();
+        sql.append(" and l.attempttime >= ? ");
+        args.add(new Timestamp(ExpeditionBossLog.getCycleBoundary(w).getTimeInMillis()));
         if (bossType != null && !bossType.isEmpty()) { sql.append(" and l.bosstype=? "); args.add(bossType); }
         if (cid != null && cid > 0) { sql.append(" and l.characterid=? "); args.add(cid); }
         if (name != null && !name.isEmpty()) { sql.append(" and c.name like ? "); args.add("%" + name + "%"); }

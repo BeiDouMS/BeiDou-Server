@@ -121,7 +121,7 @@ public class EventInstanceManager {
     // 状态标志
     private boolean disposed = false; // 是否已销毁
     private boolean eventCleared = false; // 事件是否完成
-    private boolean eventStarted = false; // 事件是否开始
+    private volatile boolean eventStarted = false; // 事件是否开始
 
     // 奖励相关配置
     private final Map<Integer, List<Integer>> collectionSet = new HashMap<>(GameConfig.getServerInt("max_event_levels"));
@@ -286,6 +286,10 @@ public class EventInstanceManager {
         }
         // 家族任务补进、远征后加入和断线重连也必须走同一实例的入场检查。
         if (partyQuest != null && !admitPartyQuest(chr, List.of(chr))) return;
+        if (battleMembers != null && (!battleMembers.contains(chr.getId()) || eventCleared
+                || getIntProperty("canJoin") != 1 || getTimeLeft() <= 0 || !chr.isAlive()
+                || chr.getEventInstance() != null || chr.getClient() == null
+                || chr.getClient().getChannel() != em.getChannelServer().getId())) return;
         artisanRun.capture(chr);
 
         writeLock.lock(); // 获取写锁
@@ -442,6 +446,7 @@ public class EventInstanceManager {
     }
 
     public synchronized boolean admitForcedPlayer(Character player) {
+        if (battleMembers != null) return false; // 专属战场不接收缩地石等强制传入
         if (disposed || player == null || !player.isLoggedInWorld() || getPlayerById(player.getId()) != null) {
             return false;
         }
@@ -485,14 +490,58 @@ public class EventInstanceManager {
         dispose(false);
     }
 
-    public void registerExpedition(Expedition exped) {
+    // 仅专属战场设置。断线召回与脚本重进共用开战时已核验的角色号，通关后仍禁止补进。
+    private Set<Integer> battleMembers;
+
+    /** 只有五场独立战斗使用，名单不能在扣次和传送之间重新从世界服读取。 */
+    synchronized boolean registerBattle(Expedition exped, List<Character> roster) {
+        if (roster.isEmpty() || disposed || eventCleared || eventStarted || expedition != null) return false;
+        battleMembers = new HashSet<>();
+        for (Character member : roster) battleMembers.add(member.getId());
+        if (battleMembers.size() != roster.size()) return false;
+        attachExpedition(exped);
+        try {
+            for (Character chr : roster) {
+                if (!chr.isLoggedInWorld() || !chr.isAlive() || chr.getEventInstance() != null
+                        || chr.getMap() != exped.getRecruitingMap()) return false;
+                registerPlayer(chr, false);
+                if (getPlayerById(chr.getId()) != chr || chr.getEventInstance() != this) return false;
+                invokeScriptFunction("playerEntry", this, chr);
+            }
+        } catch (ScriptException | NoSuchMethodException ex) {
+            log.error(I18nUtil.getLogMessage("Expedition.admission.error", exped.getType().name(), ex.getMessage()), ex);
+            return false;
+        }
+        return !disposed && !eventCleared && getPlayerCount() == roster.size()
+                && roster.stream().allMatch(chr -> chr.isLoggedInWorld() && chr.getEventInstance() == this
+                && getPlayerById(chr.getId()) == chr && chr.getMapId() == exped.getType().getBattleMap()
+                && chr.getMap().getEventInstance() == this);
+    }
+
+    /** 入场失败时保留招募队伍，已传送的队员送回入口。仅销毁本轮空场，不触发正常退场冷却。 */
+    synchronized void rejectBattleStart(MapleMap lobby) {
+        if (eventStarted || disposed) return;
+        List<Character> entered = getPlayers();
+        rejectedStart = true;
+        dispose(false);
+        for (Character chr : entered) {
+            if (chr.isLoggedInWorld() && chr.getEventInstance() == null && chr.getMap() != null
+                    && chr.getMap().getEventInstance() == this) {
+                chr.changeMap(lobby, 0);
+            }
+        }
+    }
+
+    private void attachExpedition(Expedition exped) {
         expedition = exped;
+    }
+
+    public void registerExpedition(Expedition exped) {
+        attachExpedition(exped);
         registerExpeditionTeam(exped, exped.getRecruitingMap().getId());
     }
 
     private void registerExpeditionTeam(Expedition exped, int recruitMap) {
-        expedition = exped;
-
         for (Character chr : exped.getActiveMembers()) {
             if (chr.getMapId() == recruitMap) {
                 registerPlayer(chr);
@@ -1198,6 +1247,11 @@ public class EventInstanceManager {
     }
 
     private void disposeExpedition() {
+        // 开场失败只解除本次实例的关联。保留招募队伍，允许常规清理先撤回入场状态。
+        if (rejectedStart) {
+            expedition = null;
+            return;
+        }
         if (expedition != null) {
             expedition.dispose(eventCleared);
 

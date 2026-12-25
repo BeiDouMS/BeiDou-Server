@@ -19,7 +19,11 @@
 */
 package org.gms.server.expeditions;
 
+import org.gms.client.Character;
 import org.gms.config.GameConfig;
+import org.gms.util.I18nUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.gms.util.DatabaseConnection;
 import org.gms.util.Pair;
 
@@ -31,6 +35,8 @@ import java.sql.Timestamp;
 import java.util.Calendar;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
+import java.util.function.BooleanSupplier;
 
 /**
  * @author Conrad
@@ -38,8 +44,10 @@ import java.util.List;
  */
 public class ExpeditionBossLog {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(ExpeditionBossLog.class);
+
     public enum BossLogEntry {
-        // 2026-12-08 扩到全部 13 种远征（枚举名必须 == ExpeditionType.name()，见 getBossEntryByName）
+        // 与 ExpeditionType 同名。未配置每日上限的新增战场默认不限。
         // 括号内为「默认次数」：0=不限；原 5 种沿用原值，新增 8 种默认不限
         BALROG_EASY(0, 1, false),
         BALROG_NORMAL(0, 1, false),
@@ -55,6 +63,8 @@ public class ExpeditionBossLog {
         PINKBEAN(1, 1, false),
         CWKPQ(0, 1, false),
         SCARLION(2, 1, false), KREXEL(2, 1, false),  // 2026-12-08 新增：梦幻狮王/克雷塞尔远征，默认每日2次
+        AKAYRUM(0, 1, false), VONBON(0, 1, false), PIERRE(0, 1, false),
+        CQ(0, 1, false), VELLUM(0, 1, false),
         PAPULATUS(2, 1, false);  // PAPULATUS 原限制保留（虽不在 ExpeditionType 13 种内）
 
         private final int defaultEntries;
@@ -78,8 +88,9 @@ public class ExpeditionBossLog {
         /** 实际次数：优先 game_config 的 expedition.daily_limit.<TYPE>（可热更），未配置用默认值；<=0=不限。 */
         public int entries() {
             // GameConfig.getValueProp 内部对 key 做 toLowerCase，配置 code 必须全小写才能命中
-            int cfg = GameConfig.getServerInt("expedition.daily_limit." + this.name().toLowerCase(java.util.Locale.ROOT));
-            return cfg > 0 ? cfg : defaultEntries;
+            String key = "expedition.daily_limit." + name().toLowerCase(Locale.ROOT);
+            if (GameConfig.getValueProp("server", key) == null) return defaultEntries;
+            return Math.max(0, GameConfig.getServerInt(key));
         }
 
         private static List<Pair<Timestamp, BossLogEntry>> getBossLogResetTimestamps(Calendar timeNow) {
@@ -110,7 +121,7 @@ public class ExpeditionBossLog {
         Boss logs resets 12am, weekly thursday 12AM - thanks Smitty Werbenjagermanjensen (superadlez) - https://www.reddit.com/r/Maplestory/comments/61tiup/about_reset_time/
         */
 
-        // 周/日清理统一：无条件删 attempttime <= 本周期起点 的记录，保留当前周期内的记录
+        // 周/日清理统一：无条件删 attempttime < 本周期起点 的记录，保留当前周期内的记录
         ExpeditionBossLog.resetBossLogTable(true, getCycleBoundary(true));
         ExpeditionBossLog.resetBossLogTable(false, getCycleBoundary(false));
     }
@@ -119,11 +130,12 @@ public class ExpeditionBossLog {
      * 计算当前周期的起点时间戳（清理阈值）：
      * 日清理为今天0点，周清理为最近一个已过的周四0点（本周四未到则回退到上周四）。
      */
-    private static Calendar getCycleBoundary(boolean week) {
+    static Calendar getCycleBoundary(boolean week) {
         Calendar c = Calendar.getInstance();
         c.set(Calendar.HOUR_OF_DAY, 0);
         c.set(Calendar.MINUTE, 0);
         c.set(Calendar.SECOND, 0);
+        c.set(Calendar.MILLISECOND, 0);
         if (week) {
             c.set(Calendar.DAY_OF_WEEK, Calendar.THURSDAY);   // 本周四0点
             if (c.after(Calendar.getInstance())) {             // 本周四还没到，回退到上周四0点
@@ -138,7 +150,7 @@ public class ExpeditionBossLog {
 
         try (Connection con = DatabaseConnection.getConnection()) {
             for (Pair<Timestamp, BossLogEntry> p : resetTimestamps) {
-                try (PreparedStatement ps = con.prepareStatement("DELETE FROM " + getBossLogTable(week) + " WHERE attempttime <= ? AND bosstype LIKE ?")) {
+                try (PreparedStatement ps = con.prepareStatement("DELETE FROM " + getBossLogTable(week) + " WHERE attempttime < ? AND bosstype = ?")) {
                     ps.setTimestamp(1, p.getLeft());
                     ps.setString(2, p.getRight().name());
                     ps.executeUpdate();
@@ -156,9 +168,10 @@ public class ExpeditionBossLog {
     private static int countPlayerEntries(int cid, BossLogEntry boss) {
         int ret_count = 0;
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT COUNT(*) FROM " + getBossLogTable(boss.week) + " WHERE characterid = ? AND bosstype LIKE ?")) {
+             PreparedStatement ps = con.prepareStatement("SELECT COUNT(*) FROM " + getBossLogTable(boss.week) + " WHERE characterid = ? AND bosstype = ? AND attempttime >= ?")) {
             ps.setInt(1, cid);
             ps.setString(2, boss.name());
+            ps.setTimestamp(3, new Timestamp(getCycleBoundary(boss.week).getTimeInMillis()));
 
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
@@ -185,6 +198,82 @@ public class ExpeditionBossLog {
         }
     }
 
+    /** 注册只是预检。开战时核对全员，名单有人掉线、切线、离开招募图时不扣任何人的次数。 */
+    static boolean admitBattle(Expedition expedition, String eventName, List<Character> team,
+                               BooleanSupplier register) {
+        ExpeditionType type = expedition.getType();
+        if (!type.hasDedicatedBattle() || !(type.name() + "Battle").equals(eventName)) return false;
+        var lobby = expedition.getRecruitingMap();
+        if (lobby == null || lobby.getId() != type.getLobbyMap()) return false;
+        var registered = expedition.getMembers().keySet();
+        if (team.size() < type.getMinSize() || team.size() > type.getMaxSize()
+                || team.size() != registered.size() || !team.contains(expedition.getLeader())) return false;
+        for (Character member : team) {
+            if (!registered.contains(member.getId()) || !member.isLoggedInWorld() || !member.isAlive()
+                    || member.getMap() != lobby || member.getEventInstance() != null
+                    || member.getLevel() < type.getMinLevel() || member.getLevel() > type.getMaxLevel()) return false;
+            // 30027 开始时已发钥匙。任务记录永久有效，遗失道具不补发、不重复扣除。
+            if (type != ExpeditionType.AKAYRUM) {
+                byte status = member.getQuestStatus(30027);
+                if (status != 1 && status != 2) return false;
+            }
+        }
+        if (!GameConfig.getServerBoolean("use_enable_daily_expeditions")) return register.getAsBoolean();
+        var boss = BossLogEntry.valueOf(type.name());
+        // 各频道在同一 JVM。同一类型串行核验和写入，避免跨频道重复入场。
+        synchronized (boss) {
+            try (Connection con = DatabaseConnection.getConnection()) {
+                return chargeParty(con, boss, registered.stream().sorted().toList(), boss.entries(), register);
+            } catch (SQLException ex) {
+                LOGGER.error(I18nUtil.getLogMessage("Expedition.admission.error", type.name(), ex.getMessage()), ex);
+                return false;
+            }
+        }
+    }
+
+    /** 按远征原有零点日界记账。角色重连走 EIM.registerPlayer，不经过开战扣次。 */
+    static boolean chargeParty(Connection con, BossLogEntry boss, List<Integer> ids, int limit,
+                               BooleanSupplier register) throws SQLException {
+        if (ids.isEmpty()) return false;
+        Timestamp cutoff = new Timestamp(getCycleBoundary(false).getTimeInMillis());
+        con.setAutoCommit(false);
+        try {
+            if (limit > 0) {
+                try (var check = con.prepareStatement("SELECT COUNT(*) FROM bosslog_daily "
+                        + "WHERE characterid=? AND bosstype=? AND attempttime>=?")) {
+                    check.setString(2, boss.name());
+                    check.setTimestamp(3, cutoff);
+                    for (int id : ids) {
+                        check.setInt(1, id);
+                        try (var rows = check.executeQuery()) {
+                            if (!rows.next() || rows.getInt(1) >= limit) {
+                                con.rollback();
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+            try (var add = con.prepareStatement("INSERT INTO bosslog_daily (characterid, bosstype) VALUES (?, ?)")) {
+                add.setString(2, boss.name());
+                for (int id : ids) {
+                    add.setInt(1, id);
+                    if (add.executeUpdate() != 1) throw new SQLException("bosslog_daily");
+                }
+            }
+            // 预写次数与实际传送共用一份快照。0 人、部分传送和注册报错都回滚整批。
+            if (!register.getAsBoolean()) {
+                con.rollback();
+                return false;
+            }
+            con.commit();
+            return true;
+        } catch (SQLException | RuntimeException ex) {
+            con.rollback();
+            throw ex;
+        }
+    }
+
     public static boolean attemptBoss(int cid, int channel, Expedition exped, boolean log) {
         if (!GameConfig.getServerBoolean("use_enable_daily_expeditions")) {
             return true;
@@ -200,8 +289,9 @@ public class ExpeditionBossLog {
         }
 
         int limit = boss.entries();
-        if (limit > 0 && countPlayerEntries(cid, boss) >= limit) {
-            return false;
+        if (limit > 0) {
+            int used = countPlayerEntries(cid, boss);
+            if (used < 0 || used >= limit) return false;
         }
 
         if (log) {

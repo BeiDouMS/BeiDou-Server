@@ -2,7 +2,7 @@ package org.gms.service;
 
 import lombok.AllArgsConstructor;
 import org.gms.config.GameConfig;
-import org.gms.model.dto.WildBossOpReqDTO;
+import org.gms.dao.entity.GameConfigDO;
 import org.gms.server.expeditions.ExpeditionBossLog;
 import org.gms.server.expeditions.ExpeditionBossQueryStore;
 import org.gms.server.expeditions.ExpeditionEventStore;
@@ -20,6 +20,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** 远征 Boss 管理服务：类型配置 / 次数重置 / 查询转发。 */
@@ -38,6 +39,8 @@ public class ExpeditionBossService {
             Map.entry("ZAKUM", "扎昆"), Map.entry("HORNTAIL", "暗黑龙王"),
             Map.entry("CHAOS_ZAKUM", "混沌扎昆"), Map.entry("CHAOS_HORNTAIL", "混沌暗黑龙王"),
             Map.entry("PINKBEAN", "品克缤"),
+            Map.entry("AKAYRUM", "阿卡伊勒"), Map.entry("VONBON", "半半"),
+            Map.entry("PIERRE", "皮埃尔"), Map.entry("CQ", "血腥女王"), Map.entry("VELLUM", "贝伦"),
             Map.entry("SCARLION", "心疤狮王(梦幻主题公园)"), Map.entry("KREXEL", "克雷塞尔"),
             // 以下为组队副本，仅保留名称供副本页引用，不在远征页显示
             Map.entry("SHOWA", "昭和村(组队副本)"), Map.entry("CWKPQ", "女神塔(组队副本)"),
@@ -61,6 +64,9 @@ public class ExpeditionBossService {
             Map.entry("SCARLION", new int[]{551010000}), Map.entry("KREXEL", new int[]{541000300})
     );
     private static final Map<String, String> MAP_NAMES = Map.ofEntries(
+            Map.entry("272030400", "黑暗祭坛"), Map.entry("105200111", "时间裂隙"),
+            Map.entry("105200211", "午后茶苑"), Map.entry("105200311", "女王之城"),
+            Map.entry("105200411", "深渊洞穴"),
             Map.entry("105100400", "蝙蝠怪的墓地"), Map.entry("105100300", "蝙蝠怪的墓地"),
             Map.entry("280030000", "扎昆的祭台"), Map.entry("240060000", "试炼之穴Ⅰ"),
             Map.entry("551030200", "阴森世界"), Map.entry("270050100", "PB第五关"),
@@ -74,7 +80,7 @@ public class ExpeditionBossService {
     }
     public static boolean isPartyQuest(String type) { return PQ_TYPES.contains(type); }
 
-    /** 13 种远征类型 + 每日次数配置。 */
+    /** 区分保存的日限和总开关下实际执行的日限。 */
     public List<Map<String, Object>> getTypes() {
         List<Map<String, Object>> out = new ArrayList<>();
         for (ExpeditionType t : ExpeditionType.values()) {
@@ -84,7 +90,11 @@ public class ExpeditionBossService {
             m.put("type", t.name());
             m.put("nameZh", typeName(t.name()));
             m.put("group", isPartyQuest(t.name()) ? "PQ" : "BOSS");
-            int[] mid = TYPE_MAP.get(t.name());
+            int[] mid = t.hasDedicatedBattle() ? new int[]{t.getBattleMap()} : TYPE_MAP.get(t.name());
+            if (t.hasDedicatedBattle()) {
+                m.put("lobbyMapId", t.getLobbyMap());
+                m.put("bossMobId", t.getFinalMob());
+            }
             m.put("mapId", mid == null || mid.length == 0 ? null : mid[0]);
             m.put("mapName", mid == null || mid.length == 0 ? "" : MAP_NAMES.getOrDefault(String.valueOf(mid[0]), ""));
             m.put("minSize", t.getMinSize());
@@ -92,12 +102,11 @@ public class ExpeditionBossService {
             m.put("minLevel", t.getMinLevel());
             m.put("maxLevel", t.getMaxLevel());
             m.put("registrationMinutes", t.getRegistrationMinutes());
-            int limit = 0;
-            try {
-                ExpeditionBossLog.BossLogEntry e = ExpeditionBossLog.BossLogEntry.valueOf(t.name());
-                limit = e.entries();
-            } catch (Exception ignored) { }
+            int limit = ExpeditionBossLog.BossLogEntry.valueOf(t.name()).entries();
+            boolean enabled = GameConfig.getServerBoolean("use_enable_daily_expeditions");
             m.put("dailyLimit", limit);
+            m.put("limitEnabled", enabled);
+            m.put("effectiveDailyLimit", enabled ? limit : 0);
             out.add(m);
         }
         return out;
@@ -122,22 +131,30 @@ public class ExpeditionBossService {
 
     /** 设置每日次数（写 game_config，热更；0=不限）。 */
     public boolean setDailyLimit(String type, int limit, String operator) {
-        if (type == null || limit < 0) return false;
-        int old = GameConfig.getServerInt("expedition.daily_limit." + type.toLowerCase(java.util.Locale.ROOT));
+        if (type == null || limit < 0 || limit > 99 || isPartyQuest(type)) return false;
+        ExpeditionBossLog.BossLogEntry entry;
+        try {
+            ExpeditionType.valueOf(type);
+            entry = ExpeditionBossLog.BossLogEntry.valueOf(type);
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+        int old = entry.entries();
         // GameConfig 读取时 key.toLowerCase，写入 code 必须全小写（历史 key 均小写，大写会读不到）
-        String code = "expedition.daily_limit." + type.toLowerCase(java.util.Locale.ROOT);
+        String code = "expedition.daily_limit." + type.toLowerCase(Locale.ROOT);
         // 走 ConfigService 统一写库 + 内存热重载（addConfig/updateConfig 二者择一）
-        org.gms.dao.entity.GameConfigDO cfg = configService.loadGameConfigs().stream()
+        GameConfigDO cfg = configService.loadGameConfigs().stream()
                 .filter(c -> "server".equals(c.getConfigType()) && code.equals(c.getConfigCode()))
                 .findFirst().orElse(null);
-        org.gms.dao.entity.GameConfigDO target = cfg == null
-                ? org.gms.dao.entity.GameConfigDO.builder()
+        GameConfigDO target = cfg == null
+                ? GameConfigDO.builder()
                     .configType("server").configSubType("Game Mechanics").configCode(code)
                     .configClazz("java.lang.Integer").configDesc("远征每日次数 " + type)
                     .configValue(String.valueOf(limit)).build()
-                : org.gms.dao.entity.GameConfigDO.builder().id(cfg.getId())
+                : GameConfigDO.builder().id(cfg.getId())
                     .configValue(String.valueOf(limit)).configDesc("远征每日次数 " + type).build();
         if (cfg == null) configService.addConfig(target); else configService.updateConfig(target);
+        if (entry.entries() != limit) return false;
         ExpeditionEventStore.logOp(operator, "SET_LIMIT", type, null, old + "->" + limit);
         return true;
     }

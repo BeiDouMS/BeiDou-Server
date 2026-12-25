@@ -94,12 +94,14 @@ var BOSS = [
 ];
 
 function start() {
+    if (!cm.getPlayer().isGM()) { cm.dispose(); return; }
     status = 0;
     selectedIndex = -1;
     showList();
 }
 
 function action(mode, type, selection) {
+    if (!cm.getPlayer().isGM()) { cm.dispose(); return; }
     // 任意取消 → 直接收口，不残留状态
     if (mode === -1 || mode === 0) { cm.dispose(); return; }
     // sendOk 回调(mode=1)：status 已置2，直接收口，绝不重复刷怪/传送
@@ -138,6 +140,7 @@ function action(mode, type, selection) {
 var selectedIndex = -1;
 
 function showList() {
+    if (!cm.getPlayer().isGM()) { cm.dispose(); return; }
     var text = "#e#r高版本 BOSS 测试#k#n\r\n";
     text += "#b真实 Lv/HP 取自服务端 mob 定义；门口未取证的在当前地图直接刷怪#k\r\n\r\n";
     for (var i = 0; i < BOSS.length; i++) {

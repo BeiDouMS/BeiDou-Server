@@ -44,7 +44,13 @@ public enum ExpeditionType {
     CWKPQ(6, 30, 90, 999, 5),   // CWKPQ min-level 90, found thanks to Cato
     // 2026-12-08 用户拍板新增：梦幻主题公园狮王 / 克雷塞尔（连地图移植自 20dalu 资源）
     SCARLION(6, 30, 100, 999, 5),  // 心疤狮王 9420546，地图 551030200 阴森世界
-    KREXEL(6, 30, 100, 999, 5);    // 克雷塞尔 9420520，地图 541000300 神秘通道3
+    KREXEL(6, 30, 100, 999, 5),    // 克雷塞尔 9420520，地图 541000300 神秘通道3
+    // 专属战场与剧情房使用不同图号。准入和审计共用同一组战场、本体及脚本名。
+    VONBON(125, 105200500, 105200111, 8910100),
+    PIERRE(125, 105200600, 105200211, 8900100),
+    CQ(125, 105200700, 105200311, 8920100),
+    VELLUM(125, 105200800, 105200411, 8930100),
+    AKAYRUM(140, 272030300, 272030400, 8860000);
 
     private final int minSize;
     private final int maxSize;
@@ -52,13 +58,34 @@ public enum ExpeditionType {
     private final int maxLevel;
     private final int registrationMinutes;
 
+    private final int lobbyMap;
+    private final int battleMap;
+    private final int finalMob;
+
     ExpeditionType(int minSize, int maxSize, int minLevel, int maxLevel, int minutes) {
+        this(minSize, maxSize, minLevel, maxLevel, minutes, 0, 0, 0);
+    }
+
+    ExpeditionType(int minLevel, int lobbyMap, int battleMap, int finalMob) {
+        this(6, 30, minLevel, 999, 5, lobbyMap, battleMap, finalMob);
+    }
+
+    ExpeditionType(int minSize, int maxSize, int minLevel, int maxLevel, int minutes,
+                   int lobbyMap, int battleMap, int finalMob) {
+        this.lobbyMap = lobbyMap;
+        this.battleMap = battleMap;
+        this.finalMob = finalMob;
         this.minSize = minSize;
         this.maxSize = maxSize;
         this.minLevel = minLevel;
         this.maxLevel = maxLevel;
         this.registrationMinutes = minutes;
     }
+
+    public boolean hasDedicatedBattle() { return battleMap != 0; }
+    public int getLobbyMap() { return lobbyMap; }
+    public int getBattleMap() { return battleMap; }
+    public int getFinalMob() { return finalMob; }
 
     public int getMinSize() {
         return !GameConfig.getServerBoolean("use_enable_solo_expeditions") ? minSize : 1;

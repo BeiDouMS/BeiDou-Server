@@ -8,6 +8,8 @@ import org.gms.model.dto.ResultBody;
 import org.gms.model.dto.SubmitBody;
 import org.gms.server.expeditions.ExpeditionBossQueryStore;
 import org.gms.service.ExpeditionBossService;
+import org.gms.util.I18nUtil;
+import org.gms.util.RequireUtil;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,7 +34,7 @@ public class ExpeditionBossController {
     }
 
     @Tag(name = "/expeditionBoss/" + ApiConstant.LATEST)
-    @Operation(summary = "13种远征类型配置（人数/等级/注册时长/每日次数）")
+    @Operation(summary = "远征类型配置（人数/等级/注册时长/每日次数）")
     @GetMapping("/" + ApiConstant.LATEST + "/getTypes")
     public ResultBody<List<Map<String, Object>>> getTypes() {
         return ResultBody.success(service.getTypes());
@@ -50,9 +52,12 @@ public class ExpeditionBossController {
     @PostMapping("/" + ApiConstant.LATEST + "/setDailyLimit")
     public ResultBody<Boolean> setDailyLimit(@RequestBody SubmitBody<Map<String, Object>> request) {
         Map<String, Object> d = request.getData();
-        String type = d.get("type") == null ? null : String.valueOf(d.get("type"));
-        int limit = d.get("limit") == null ? 0 : ((Number) d.get("limit")).intValue();
-        return ResultBody.success(request, service.setDailyLimit(type, limit, operator()));
+        String error = I18nUtil.getExceptionMessage("ILLEGAL_PARAMETERS");
+        RequireUtil.requireTrue(d != null && d.get("type") instanceof String && d.get("limit") instanceof Number, error);
+        Number limit = (Number) d.get("limit");
+        RequireUtil.requireTrue(limit.doubleValue() == limit.intValue()
+                && service.setDailyLimit((String) d.get("type"), limit.intValue(), operator()), error);
+        return ResultBody.success(request, true);
     }
 
     @Tag(name = "/expeditionBoss/" + ApiConstant.LATEST)
