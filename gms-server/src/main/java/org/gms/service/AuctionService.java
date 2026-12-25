@@ -1,6 +1,9 @@
 package org.gms.service;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.GeneratedId;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.AuctionDataService;
+
 import org.gms.client.Character;
 import org.gms.client.inventory.Equip;
 import org.gms.client.inventory.InventoryType;
@@ -14,10 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -204,10 +204,7 @@ public final class AuctionService {
     // 读取 / 查询
     // ========================================================================
 
-    private static final String SELECT_COLUMNS =
-            JdbcStatements.sql(AuctionService.class, "selectColumns");
-
-    private static AuctionItem readItem(ResultSet rs) throws SQLException {
+    private static AuctionItem readItem(StoreRow rs) throws SQLException {
         AuctionItem a = new AuctionItem();
         a.setInventoryItemId(rs.getLong("inventoryitemid"));
         a.setItemType(rs.getInt("type"));
@@ -241,7 +238,7 @@ public final class AuctionService {
         a.setStatus(rs.getInt("status"));
         // 装备附表由 LEFT JOIN 而来：upgradeslots 为 NULL 表示非装备。
         int upgrades = rs.getInt("upgradeslots");
-        if (!rs.wasNull()) {
+        if (rs.getObject("upgradeslots") != null) {
             EquipSnapshot e = new EquipSnapshot();
             e.upgradeSlots = upgrades;
             e.level = rs.getInt("elevel");
@@ -285,20 +282,18 @@ public final class AuctionService {
         return a;
     }
 
-    private static List<AuctionItem> query(String where, Object... args) {
+    @FunctionalInterface
+    private interface ListingQuery {
+        List<StoreRow> fetch(AuctionDataService store) throws SQLException;
+    }
+
+    private static List<AuctionItem> query(ListingQuery load) {
         List<AuctionItem> result = new ArrayList<>();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(SELECT_COLUMNS + where)) {
-            for (int i = 0; i < args.length; i++) {
-                ps.setObject(i + 1, args[i]);
-            }
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    result.add(readItem(rs));
-                }
-            }
+        try {
+            var store = AuctionDataService.open();
+            for (StoreRow row : load.fetch(store)) result.add(readItem(row));
         } catch (SQLException e) {
-            log.warn("[拍卖] 查询失败 where={}: {}", where, e.toString());
+            log.warn("[拍卖] 查询失败: {}", e.toString());
         }
         return result;
     }
@@ -306,34 +301,32 @@ public final class AuctionService {
     /** 在售列表（197 WorldAuction.getItems()：status=0 且数量>0 且未过期）。 */
     public static List<AuctionItem> loadSelling() {
         refreshExpired();
-        return query(JdbcStatements.sql(AuctionService.class, "loadSellingWhereAStatus"),
-                STATUS_SELLING);
+        return query(store -> store.loadSellingWhereAStatus(STATUS_SELLING));
     }
 
     /** 行情列表（197 getQuotesItems()：已成交的历史）。 */
     public static List<AuctionItem> loadQuotes() {
-        return query(JdbcStatements.sql(AuctionService.class, "loadQuotesWhereABuyer"));
+        return query(store -> store.loadQuotesWhereABuyer());
     }
 
     /** 我的出售窗口（197 getSellItems()）。 */
     public static List<AuctionItem> loadSellingByAccount(int accId) {
-        return query(JdbcStatements.sql(AuctionService.class, "loadSellingByAccountWhereABuyer"),
-                STATUS_SELLING, accId);
+        return query(store -> store.loadSellingByAccountWhereABuyer(STATUS_SELLING, accId));
     }
 
     /** 完成窗口（197 getCompleteItems()）。 */
     public static List<AuctionItem> loadComplete(int accId) {
-        return query(JdbcStatements.sql(AuctionService.class, "loadCompleteWhereAAccountid"), accId, accId);
+        return query(store -> store.loadCompleteWhereAAccountid(accId, accId));
     }
 
     /** 按 invId 查单条（197 findByIid()）。 */
     public static AuctionItem findByInventoryId(long invId) {
-        List<AuctionItem> list = query(JdbcStatements.sql(AuctionService.class, "findByInventoryIdWhereAInventoryitemid"), invId);
+        List<AuctionItem> list = query(store -> store.findByInventoryIdWhereAInventoryitemid(invId));
         if (list.isEmpty()) return null;
         AuctionItem item = list.get(0);
         if (item.getEquipSnapshot() != null) {
-            try (Connection con = DatabaseConnection.getConnection()) {
-                item.heldInstance = ItemMarket.AUCTION.find(con, invId, item.getItemId());
+            try (var store = AuctionDataService.open()) {
+                item.heldInstance = ItemMarket.AUCTION.find(store.connection(), invId, item.getItemId());
             } catch (SQLException invalid) {
                 log.warn("Auction instance unavailable for listing {}", invId);
                 return null;
@@ -344,23 +337,15 @@ public final class AuctionService {
 
     /** 卖家当前占用栏位数（197 getAuctionSolt()）。 */
     public static int countSellerSlots(int accId) {
-        return query(JdbcStatements.sql(AuctionService.class, "countSellerSlotsWhereAAccountid"), accId).size()
-             + query(JdbcStatements.sql(AuctionService.class, "countSellerSlotsWhereABuyeraccid"), accId).size();
+        return query(store -> store.countSellerSlotsWhereAAccountid(accId)).size()
+             + query(store -> store.countSellerSlotsWhereABuyeraccid(accId)).size();
     }
 
     /** 把已过期在售条目批量转为「下架待领回」，对齐 197 getItems() 内的惰性过期。 */
     public static void refreshExpired() {
         long now = System.currentTimeMillis();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(
-                     JdbcStatements.sql(AuctionService.class, "refreshExpiredUpdateAuctionitems"))) {
-            ps.setInt(1, STATUS_TAKEN_DOWN);
-            ps.setLong(2, now);
-            ps.setLong(3, now);
-            ps.setLong(4, now);
-            ps.setInt(5, STATUS_SELLING);
-            ps.setLong(6, now);
-            ps.executeUpdate();
+        try (var store = AuctionDataService.open()) {
+            store.refreshExpiredUpdateAuctionitems(STATUS_TAKEN_DOWN, now, now, now, STATUS_SELLING, now);
         } catch (SQLException e) {
             log.warn("[拍卖] 过期刷新失败: {}", e.toString());
         }
@@ -435,20 +420,8 @@ public final class AuctionService {
             return new BuyResult(false, 109, a); // 不能购买自己账号下的角色
         }
         long now = System.currentTimeMillis();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(
-                     JdbcStatements.sql(AuctionService.class, "buyUpdateAuctionitems"))) {
-            ps.setInt(1, STATUS_SOLD);
-            ps.setLong(2, payMeso);
-            ps.setInt(3, buyer.getId());
-            ps.setInt(4, buyer.getAccountId());
-            ps.setString(5, buyer.getName());
-            ps.setLong(6, now);
-            ps.setLong(7, now);
-            ps.setLong(8, now);
-            ps.setLong(9, invId);
-            ps.setInt(10, STATUS_SELLING);
-            if (ps.executeUpdate() != 1) {
+        try (var store = AuctionDataService.open()) {
+            if (store.buyUpdateAuctionitems(STATUS_SOLD, payMeso, buyer.getId(), buyer.getAccountId(), buyer.getName(), now, now, now, invId, STATUS_SELLING) != 1) {
                 return new BuyResult(false, 102, a); // 并发下已被他人买走
             }
         } catch (SQLException e) {
@@ -481,16 +454,8 @@ public final class AuctionService {
 
             // ① 旧条目复活：4 → 0，清掉领取时间戳，重置 startTime 为当前时刻。
             long now = System.currentTimeMillis();
-            try (PreparedStatement ps = con.prepareStatement(
-                    JdbcStatements.sql(AuctionService.class, "relistUpdateAuctionitems"))) {
-                ps.setInt(1, STATUS_SELLING);
-                ps.setLong(2, now);
-                ps.setLong(3, 0L);
-                ps.setLong(4, 0L);
-                ps.setLong(5, invId);
-                ps.setInt(6, accId);
-                ps.setInt(7, STATUS_TAKEN_DOWN);
-                if (ps.executeUpdate() != 1) {
+            {
+                if (AuctionDataService.using(con).relistUpdateAuctionitems(STATUS_SELLING, now, 0L, 0L, invId, accId, STATUS_TAKEN_DOWN) != 1) {
                     con.rollback(); // 条件未命中：并发下状态已变，整笔回滚
                     log.warn("[拍卖] 重新上架复活失败 invId={}（状态并发变化）", invId);
                     return false;
@@ -548,14 +513,8 @@ public final class AuctionService {
             // ① 条件减量：仅当仍在售且库存 >= count 才命中；减到 0 置 -1 售罄态。
             int remain = a.getQuantity() - count;
             int nextStatus = remain <= 0 ? STATUS_SOLD_OUT_CHILD : STATUS_SELLING;
-            try (PreparedStatement ps = con.prepareStatement(
-                    JdbcStatements.sql(AuctionService.class, "buyCountUpdateAuctionitems"))) {
-                ps.setInt(1, remain <= 0 ? 0 : remain);
-                ps.setInt(2, nextStatus);
-                ps.setLong(3, invId);
-                ps.setInt(4, STATUS_SELLING);
-                ps.setInt(5, count);
-                if (ps.executeUpdate() != 1) {
+            {
+                if (AuctionDataService.using(con).buyCountUpdateAuctionitems(remain <= 0 ? 0 : remain, nextStatus, invId, STATUS_SELLING, count) != 1) {
                     con.rollback(); // 并发下库存已被他人扣减，整笔回滚（防超卖）
                     log.warn("[拍卖] 数量购买减量失败 invId={} count={}（并发超卖）", invId, count);
                     return new BuyResult(false, 102, a);
@@ -587,43 +546,16 @@ public final class AuctionService {
      * 197 用 type 字段区分历史快照）。装备附表一并复制，保证历史可追溯。
      */
     private static void insertRelistHistory(Connection con, AuctionItem a, long now) throws SQLException {
-        String sql = JdbcStatements.sql(AuctionService.class, "insertRelistHistoryInsertAuctionitems");
-        try (PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setInt(1, STATUS_RELIST_HISTORY); // type=9 历史快照
-            ps.setInt(2, a.getCharacterId());
-            ps.setInt(3, a.getAccountId());
-            ps.setInt(4, a.getItemId());
-            ps.setInt(5, a.getInventoryType());
-            ps.setInt(6, a.getPosition());
-            ps.setInt(7, a.getQuantity());
-            ps.setString(8, a.getOwner());
-            ps.setString(9, "");
-            ps.setInt(10, a.getPetId());
-            ps.setInt(11, a.getFlag());
-            ps.setLong(12, a.getExpiration());
-            ps.setString(13, a.getGiftFrom());
-            ps.setInt(14, a.getUniqueId());
-            ps.setInt(15, a.getEquipOnlyId());
-            ps.setInt(16, a.getEspos());
-            ps.setInt(17, a.getExtended());
-            ps.setLong(18, a.getBid());
-            ps.setLong(19, a.getMeso());
-            ps.setLong(20, a.getExpiredDate());
-            ps.setBoolean(21, a.isBargain());
-            ps.setString(22, a.getOwnerName());
-            ps.setInt(23, a.getBuyer());
-            ps.setInt(24, a.getBuyerAccId());
-            ps.setString(25, a.getBuyerName());
-            ps.setLong(26, a.getBuyTime());
-            ps.setLong(27, now);
-            ps.setLong(28, now);
-            ps.setLong(29, now);
-            ps.setInt(30, STATUS_RELIST_HISTORY); // status 也记 9，与 loadComplete 的 IN(2,4,9,...) 对齐
-            ps.executeUpdate();
+        {
+            var generatedPs = new GeneratedId();
+             // type=9 历史快照
+
+             // status 也记 9，与 loadComplete 的 IN(2,4,9,...) 对齐
+            AuctionDataService.using(con).insertRelistHistoryInsertAuctionitems(STATUS_RELIST_HISTORY, a.getCharacterId(), a.getAccountId(), a.getItemId(), a.getInventoryType(), a.getPosition(), a.getQuantity(), a.getOwner(), "", a.getPetId(), a.getFlag(), a.getExpiration(), a.getGiftFrom(), a.getUniqueId(), a.getEquipOnlyId(), a.getEspos(), a.getExtended(), a.getBid(), a.getMeso(), a.getExpiredDate(), a.isBargain(), a.getOwnerName(), a.getBuyer(), a.getBuyerAccId(), a.getBuyerName(), a.getBuyTime(), now, now, now, STATUS_RELIST_HISTORY, generatedPs);
             long generatedId = -1L;
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) {
-                    generatedId = rs.getLong(1);
+            {
+                if (generatedPs.getValue() != null) {
+                    generatedId = generatedPs.required();
                 }
             }
             if (generatedId > 0 && a.getEquipSnapshot() != null) {
@@ -639,43 +571,25 @@ public final class AuctionService {
      */
     private static void insertBuyCountChild(Connection con, AuctionItem a, int count, long payMeso,
                                             Character buyer, long now) throws SQLException {
-        String sql = JdbcStatements.sql(AuctionService.class, "insertRelistHistoryInsertAuctionitems");
-        try (PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setInt(1, STATUS_SOLD); // type=2 已购子条目（197 纠错：不是 -1）
-            ps.setInt(2, a.getCharacterId());
-            ps.setInt(3, a.getAccountId()); // 卖家账号保留在 accountid，便于卖家领报酬
-            ps.setInt(4, a.getItemId());
-            ps.setInt(5, a.getInventoryType());
-            ps.setInt(6, a.getPosition());
-            ps.setInt(7, count); // 本次购买数量
-            ps.setString(8, a.getOwner());
-            ps.setString(9, "");
-            ps.setInt(10, a.getPetId());
-            ps.setInt(11, a.getFlag());
-            ps.setLong(12, a.getExpiration());
-            ps.setString(13, a.getGiftFrom());
-            ps.setInt(14, a.getUniqueId());
-            ps.setInt(15, a.getEquipOnlyId());
-            ps.setInt(16, a.getEspos());
-            ps.setInt(17, a.getExtended());
-            ps.setLong(18, payMeso * count); // bid=成交总额，卖家领报酬按此计算
-            ps.setLong(19, a.getMeso());
-            ps.setLong(20, a.getExpiredDate());
-            ps.setBoolean(21, a.isBargain());
-            ps.setString(22, a.getOwnerName());
-            ps.setInt(23, buyer.getId());       // buyer 记买家角色
-            ps.setInt(24, buyer.getAccountId()); // buyeraccid 记买家账号
-            ps.setString(25, buyer.getName());
-            ps.setLong(26, now);
-            ps.setLong(27, now);
-            ps.setLong(28, now);
-            ps.setLong(29, now);
-            ps.setInt(30, STATUS_SOLD); // status=2 待领取
-            ps.executeUpdate();
+        {
+            var generatedPs = new GeneratedId();
+             // type=2 已购子条目（197 纠错：不是 -1）
+
+             // 卖家账号保留在 accountid，便于卖家领报酬
+
+             // 本次购买数量
+
+             // bid=成交总额，卖家领报酬按此计算
+
+                   // buyer 记买家角色
+             // buyeraccid 记买家账号
+
+             // status=2 待领取
+            AuctionDataService.using(con).insertRelistHistoryInsertAuctionitems(STATUS_SOLD, a.getCharacterId(), a.getAccountId(), a.getItemId(), a.getInventoryType(), a.getPosition(), count, a.getOwner(), "", a.getPetId(), a.getFlag(), a.getExpiration(), a.getGiftFrom(), a.getUniqueId(), a.getEquipOnlyId(), a.getEspos(), a.getExtended(), payMeso * count, a.getMeso(), a.getExpiredDate(), a.isBargain(), a.getOwnerName(), buyer.getId(), buyer.getAccountId(), buyer.getName(), now, now, now, now, STATUS_SOLD, generatedPs);
             long generatedId = -1L;
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) {
-                    generatedId = rs.getLong(1);
+            {
+                if (generatedPs.getValue() != null) {
+                    generatedId = generatedPs.required();
                 }
             }
             if (generatedId > 0 && a.getEquipSnapshot() != null) {
@@ -722,20 +636,8 @@ public final class AuctionService {
     /** 更新状态 + 三个时间戳 + bid，返回是否命中一行。 */
     private static boolean updateStatus(AuctionItem a, int status, long buyTime,
                                         long sellReceiveTime, long buyReceiveTime, long bid) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(
-                     JdbcStatements.sql(AuctionService.class, "updateStatusUpdateAuctionitems"))) {
-            if (buyTime > 0) {
-                ps.setLong(1, buyTime);
-            } else {
-                ps.setLong(1, a.getBuyTime());
-            }
-            ps.setLong(2, sellReceiveTime > 0 ? sellReceiveTime : a.getSellReceiveTime());
-            ps.setLong(3, buyReceiveTime > 0 ? buyReceiveTime : a.getBuyReceiveTime());
-            ps.setLong(4, bid);
-            ps.setInt(5, status);
-            ps.setLong(6, a.getInventoryItemId());
-            return ps.executeUpdate() == 1;
+        try (var store = AuctionDataService.open()) {
+            return store.updateStatusUpdateAuctionitems(buyTime > 0 ? buyTime : a.getBuyTime(), sellReceiveTime > 0 ? sellReceiveTime : a.getSellReceiveTime(), buyReceiveTime > 0 ? buyReceiveTime : a.getBuyReceiveTime(), bid, status, a.getInventoryItemId()) == 1;
         } catch (SQLException e) {
             log.warn("[拍卖] 更新状态失败 invId={}: {}", a.getInventoryItemId(), e.toString());
             return false;
@@ -871,16 +773,16 @@ public final class AuctionService {
     }
 
     private static void insert(AuctionItem a, Item source) {
-        try (Connection con = DatabaseConnection.getConnection()) {
-            con.setAutoCommit(false);
+        try (var store = AuctionDataService.open()) {
+            store.connection().setAutoCommit(false);
             try {
-                insert(con, a);
+                insert(store.connection(), a);
                 if (source instanceof Equip) {
-                    ItemMarket.AUCTION.hold(con, a.getInventoryItemId(), a.getCharacterId(), source);
+                    ItemMarket.AUCTION.hold(store.connection(), a.getInventoryItemId(), a.getCharacterId(), source);
                 }
-                con.commit();
+                store.connection().commit();
             } catch (SQLException | RuntimeException | Error failure) {
-                con.rollback();
+                store.connection().rollback();
                 throw failure;
             }
         } catch (SQLException failure) {
@@ -890,43 +792,14 @@ public final class AuctionService {
     }
 
     private static void insert(Connection con, AuctionItem a) throws SQLException {
-        String sql = JdbcStatements.sql(AuctionService.class, "insertRelistHistoryInsertAuctionitems");
-        try (PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setInt(1, a.getItemType());
-            ps.setInt(2, a.getCharacterId());
-            ps.setInt(3, a.getAccountId());
-            ps.setInt(4, a.getItemId());
-            ps.setInt(5, a.getInventoryType());
-            ps.setInt(6, a.getPosition());
-            ps.setInt(7, a.getQuantity());
-            ps.setString(8, a.getOwner());
-            ps.setString(9, "");
-            ps.setInt(10, a.getPetId());
-            ps.setInt(11, a.getFlag());
-            ps.setLong(12, a.getExpiration());
-            ps.setString(13, a.getGiftFrom());
-            ps.setInt(14, a.getUniqueId());
-            ps.setInt(15, a.getEquipOnlyId());
-            ps.setInt(16, a.getEspos());
-            ps.setInt(17, a.getExtended());
-            ps.setLong(18, a.getBid());
-            ps.setLong(19, a.getMeso());
-            ps.setLong(20, a.getExpiredDate());
-            ps.setBoolean(21, a.isBargain());
-            ps.setString(22, a.getOwnerName());
-            ps.setInt(23, a.getBuyer());
-            ps.setInt(24, a.getBuyerAccId());
-            ps.setString(25, a.getBuyerName());
-            ps.setLong(26, a.getBuyTime());
-            ps.setLong(27, a.getSellReceiveTime());
-            ps.setLong(28, a.getBuyReceiveTime());
-            ps.setLong(29, a.getStartTime());
-            ps.setInt(30, a.getStatus());
-            ps.executeUpdate();
+        {
+            var generatedPs = new GeneratedId();
+
+            AuctionDataService.using(con).insertRelistHistoryInsertAuctionitems(a.getItemType(), a.getCharacterId(), a.getAccountId(), a.getItemId(), a.getInventoryType(), a.getPosition(), a.getQuantity(), a.getOwner(), "", a.getPetId(), a.getFlag(), a.getExpiration(), a.getGiftFrom(), a.getUniqueId(), a.getEquipOnlyId(), a.getEspos(), a.getExtended(), a.getBid(), a.getMeso(), a.getExpiredDate(), a.isBargain(), a.getOwnerName(), a.getBuyer(), a.getBuyerAccId(), a.getBuyerName(), a.getBuyTime(), a.getSellReceiveTime(), a.getBuyReceiveTime(), a.getStartTime(), a.getStatus(), generatedPs);
             long generatedId = -1L;
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) {
-                    generatedId = rs.getLong(1);
+            {
+                if (generatedPs.getValue() != null) {
+                    generatedId = generatedPs.required();
                 }
             }
             a.setInventoryItemId(generatedId);
@@ -937,47 +810,6 @@ public final class AuctionService {
     }
 
     private static void insertEquip(Connection con, long invId, EquipSnapshot e) throws SQLException {
-        String sql = JdbcStatements.sql(AuctionService.class, "insertEquipInsertAuctionequipment");
-        try (PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setLong(1, invId);
-            ps.setInt(2, e.upgradeSlots);
-            ps.setInt(3, e.level);
-            ps.setInt(4, e.str);
-            ps.setInt(5, e.dex);
-            ps.setInt(6, e.inte);
-            ps.setInt(7, e.luk);
-            ps.setInt(8, e.hp);
-            ps.setInt(9, e.mp);
-            ps.setInt(10, e.watk);
-            ps.setInt(11, e.matk);
-            ps.setInt(12, e.wdef);
-            ps.setInt(13, e.mdef);
-            ps.setInt(14, e.acc);
-            ps.setInt(15, e.avoid);
-            ps.setInt(16, e.hands);
-            ps.setInt(17, e.speed);
-            ps.setInt(18, e.jump);
-            ps.setInt(19, e.vicious);
-            ps.setLong(20, e.itemExp);
-            ps.setInt(21, e.itemLevel);
-            ps.setInt(22, e.flag);
-            ps.setInt(23, e.potential1);
-            ps.setInt(24, e.potential2);
-            ps.setInt(25, e.potential3);
-            ps.setInt(26, e.bonusPotential1);
-            ps.setInt(27, e.bonusPotential2);
-            ps.setInt(28, e.bonusPotential3);
-            ps.setInt(29, e.potState);
-            ps.setInt(30, e.addState);
-            ps.setInt(31, e.ringId);
-            ps.setLong(32, e.limitBreak);
-            ps.setLong(33, e.addLimitPoint);
-            ps.setInt(34, e.addLimitNum);
-            ps.setInt(35, e.spark);
-            ps.setInt(36, e.soul);
-            ps.setInt(37, e.starForce);
-            ps.setInt(38, e.anvilItemId);
-            ps.executeUpdate();
-        }
+        AuctionDataService.using(con).insertEquipInsertAuctionequipment(invId, e.upgradeSlots, e.level, e.str, e.dex, e.inte, e.luk, e.hp, e.mp, e.watk, e.matk, e.wdef, e.mdef, e.acc, e.avoid, e.hands, e.speed, e.jump, e.vicious, e.itemExp, e.itemLevel, e.flag, e.potential1, e.potential2, e.potential3, e.bonusPotential1, e.bonusPotential2, e.bonusPotential3, e.potState, e.addState, e.ringId, e.limitBreak, e.addLimitPoint, e.addLimitNum, e.spark, e.soul, e.starForce, e.anvilItemId);
     }
 }
