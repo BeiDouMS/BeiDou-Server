@@ -20,5 +20,18 @@ const backend = createHttpServer((req, res) => {
 backend.listen(0, '127.0.0.1')
 await once(backend, 'listening')
 process.env.GMS_PROXY_TARGET = 'http://127.0.0.1:' + backend.address().port
-const vite = await createViteServer({ server: { port: 18788 } })
+// Keep a running editor and local builds from invalidating an in-flight form test.
+const vite = await createViteServer({
+  cacheDir: 'node_modules/.vite-module-tests',
+  // Auto-imported CSS modules arrive after the initial scan. Serve these as
+  // source so visiting a new form never replaces Vue/Pinia during a test.
+  optimizeDeps: {
+    noDiscovery: true,
+    include: [
+      'vue', 'pinia', 'vue-router', 'vue-i18n', 'axios', '@element-plus/icons-vue',
+      'element-plus', 'element-plus/es', 'element-plus/es/locale/lang/en', 'element-plus/es/locale/lang/zh-cn'
+    ]
+  },
+  server: { port: 18788, hmr: false, watch: null }
+})
 await vite.listen()
