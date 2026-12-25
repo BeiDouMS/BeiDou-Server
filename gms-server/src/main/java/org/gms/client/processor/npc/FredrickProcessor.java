@@ -25,16 +25,16 @@ package org.gms.client.processor.npc;
 
 import org.gms.client.Character;
 import org.gms.client.Client;
-import org.gms.client.inventory.Inventory;
+import org.gms.client.Stat;
+import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ItemFactory;
-import org.gms.client.inventory.manipulator.InventoryManipulator;
+import org.gms.client.inventory.manipulator.DropCapacity;
 import org.gms.net.server.Server;
 import org.gms.net.server.world.World;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.gms.server.ItemInformationProvider;
 import org.gms.server.maps.HiredMerchant;
 import org.gms.service.NoteService;
 import org.gms.util.DatabaseConnection;
@@ -46,6 +46,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
 
@@ -64,32 +65,28 @@ public class FredrickProcessor {
         this.noteService = noteService;
     }
 
-    private static byte canRetrieveFromFredrick(Character chr, List<Pair<Item, InventoryType>> items) {
-        if (!Inventory.checkSpotsAndOwnership(chr, items)) {
-            List<Integer> itemids = new LinkedList<>();
-            for (Pair<Item, InventoryType> it : items) {
-                itemids.add(it.getLeft().getItemId());
-            }
+    static byte checkBalance(long wallet, long net) {
+        if (net > 0 && wallet > Long.MAX_VALUE - net) return 0x1F;
+        if (net == Long.MIN_VALUE || (net < 0 && wallet < -net)) return 0x21;
+        return 0;
+    }
 
-            if (chr.canHoldUniques(itemids)) {
-                return 0x22;
-            } else {
-                return 0x20;
+    static long prorate(long amount, int days) {
+        int percent = 100 - Math.clamp(days, 0, 100);
+        return (amount / 100) * percent + (amount % 100) * percent / 100;
+    }
+
+    public static long netMeso(Connection con, int cid, long amount, boolean lock) throws SQLException {
+        String sql = "SELECT `timestamp` FROM fredstorage WHERE cid = ?" + (lock ? " FOR UPDATE" : "");
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setInt(1, cid);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) return amount;
+                Timestamp since = rs.getTimestamp(1);
+                if (since == null) throw new SQLException();
+                return prorate(amount, timestampElapsedDays(since, System.currentTimeMillis()));
             }
         }
-
-        long netMeso = chr.getMerchantNetMeso();
-        if (netMeso > 0) {
-            if (!chr.canHoldMeso(netMeso)) {
-                return 0x1F;
-            }
-        } else {
-            if (chr.getMeso() < -1 * netMeso) {
-                return 0x21;
-            }
-        }
-
-        return 0x0;
     }
 
     public static int timestampElapsedDays(Timestamp then, long timeNow) {
@@ -258,18 +255,91 @@ public class FredrickProcessor {
         }
     }
 
-    private static boolean deleteFredrickItems(int cid) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("DELETE FROM `inventoryitems` WHERE `type` = ? AND `characterid` = ?")) {
+    // 每次保存货架均重建库存行。用行号和组数验证打开后未被重写/清理，不能只核对总件数。
+    record Row(long id, int bundles, int petId) {
+    }
+
+    static List<Row> manifest(Connection con, int cid, boolean lock) throws SQLException {
+        String sql = "SELECT i.inventoryitemid, m.bundles, i.quantity, i.inventorytype, i.petid FROM inventoryitems i "
+                + "LEFT JOIN inventorymerchant m ON m.inventoryitemid=i.inventoryitemid "
+                + "WHERE i.type=? AND i.characterid=? ORDER BY i.inventoryitemid" + (lock ? " FOR UPDATE" : "");
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setInt(1, ItemFactory.MERCHANT.getValue());
             ps.setInt(2, cid);
-            ps.executeUpdate();
-
-            return true;
-        } catch (SQLException e) {
-            e.printStackTrace();
-            return false;
+            List<Row> result = new ArrayList<>();
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int bundles = rs.getInt(2);
+                    int quantity = rs.getInt(3);
+                    int type = rs.getInt(4);
+                    int petId = rs.getInt(5);
+                    if (rs.wasNull()) petId = -1;
+                    long total = (long) bundles * quantity;
+                    if (bundles <= 0 || quantity <= 0 || total > Short.MAX_VALUE || type < 1 || type > 5
+                            || ((type == 1 || petId != -1) && total != 1)) throw new SQLException();
+                    result.add(new Row(rs.getLong(1), bundles, petId));
+                }
+            }
+            return result;
         }
+    }
+
+    public static final class Claim {
+        private final int cid;
+        private final long gross;
+        private final long net;
+        private final long wallet;
+        private final List<Row> rows;
+        private final InventoryTransfer transfer;
+
+        Claim(Character chr, long net, List<Row> rows, InventoryTransfer transfer) {
+            cid = chr.getId();
+            gross = chr.getMerchantMeso();
+            wallet = chr.getMeso();
+            this.net = net;
+            this.rows = List.copyOf(rows);
+            this.transfer = transfer;
+        }
+
+        public long net() {
+            return net;
+        }
+
+        public InventoryTransfer transfer() {
+            return transfer;
+        }
+
+        public boolean matches(Character chr) {
+            return chr.getId() == cid && chr.getMerchantMeso() == gross && !chr.hasMerchant()
+                    && chr.getHiredMerchant() == null && chr.getMeso() == wallet
+                    && (!rows.isEmpty() || gross != 0) && checkBalance(wallet, net) == 0;
+        }
+
+        public void write(Connection con, Character chr) throws SQLException {
+            if (!matches(chr) || !transfer.valid() || !rows.equals(manifest(con, cid, true))) throw new SQLException();
+            try (PreparedStatement ps = con.prepareStatement(
+                    "SELECT MerchantMesos, HasMerchant FROM characters WHERE id=? FOR UPDATE")) {
+                ps.setInt(1, cid);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next() || rs.getLong(1) != gross || rs.getBoolean(2)) throw new SQLException();
+                }
+            }
+            if (netMeso(con, cid, gross, true) != net) throw new SQLException();
+            try (PreparedStatement ps = con.prepareStatement(
+                    "DELETE FROM inventoryitems WHERE type=? AND characterid=?")) {
+                ps.setInt(1, ItemFactory.MERCHANT.getValue());
+                ps.setInt(2, cid);
+                if (ps.executeUpdate() != rows.size()) throw new SQLException();
+            }
+            try (PreparedStatement ps = con.prepareStatement(
+                    "UPDATE characters SET meso=?, MerchantMesos=0 WHERE id=?")) {
+                ps.setLong(1, Math.addExact(wallet, net));
+                ps.setInt(2, cid);
+                ps.executeUpdate();
+            }
+            removeFredrickLog(con, cid);
+        }
+
     }
 
     public void fredrickRetrieveItems(Client c) {     // thanks Gustav for pointing out the dupe on Fredrick handling
@@ -283,48 +353,61 @@ public class FredrickProcessor {
                 // be claimed twice (via takeItemBack / closeShop saveItems). The disconnect-recovery path
                 // (HiredMerchantRequest) closes the store first and sets hasMerchant=false, so it is unaffected.
                 HiredMerchant active = c.getWorldServer().getHiredMerchant(chr.getId());
-                if (chr.hasMerchant() || (active != null && active.isOwner(chr))) {
+                if (chr.hasMerchant() || chr.getHiredMerchant() != null || (active != null && active.isOwner(chr))) {
                     chr.dropMessage(1, "Please close your hired merchant before retrieving stored items.");
                     chr.sendPacket(PacketCreator.enableActions());
                     return;
                 }
 
-                List<Pair<Item, InventoryType>> items;
                 try {
-                    items = ItemFactory.MERCHANT.loadItems(chr.getId(), false);
-
-                    byte response = canRetrieveFromFredrick(chr, items);
+                    List<Row> rows;
+                    long net;
+                    try (Connection con = DatabaseConnection.getConnection()) {
+                        rows = manifest(con, chr.getId(), false);
+                        net = netMeso(con, chr.getId(), chr.getMerchantMeso(), false);
+                    }
+                    List<Pair<Item, InventoryType>> items = ItemFactory.MERCHANT.loadItems(chr.getId(), false);
+                    if (items.size() != rows.size() || (items.isEmpty() && chr.getMerchantMeso() == 0)) {
+                        chr.sendPacket(PacketCreator.enableActions());
+                        return;
+                    }
+                    List<Item> incoming = items.stream().map(Pair::getLeft).toList();
+                    if (!rows.stream().map(Row::petId).sorted().toList()
+                            .equals(incoming.stream().map(Item::getPetId).sorted().toList())) {
+                        chr.sendPacket(PacketCreator.fredrickMessage((byte) 0x22));
+                        return;
+                    }
+                    List<DropCapacity.Placement> plan = DropCapacity.plan(c, incoming);
+                    if (plan == null) {
+                        boolean unique = chr.canHoldUniques(incoming.stream().map(Item::getItemId).toList());
+                        chr.sendPacket(PacketCreator.fredrickMessage((byte) (unique ? 0x22 : 0x20)));
+                        return;
+                    }
+                    byte response = checkBalance(chr.getMeso(), net);
                     if (response != 0) {
                         chr.sendPacket(PacketCreator.fredrickMessage(response));
                         return;
                     }
-
-                    chr.withdrawMerchantMesos();
-
-                    if (deleteFredrickItems(chr.getId())) {
-                        HiredMerchant merchant = chr.getHiredMerchant();
-
-                        if (merchant != null) {
-                            merchant.clearItems();
-                        }
-
-                        for (Pair<Item, InventoryType> it : items) {
-                            Item item = it.getLeft();
-                            InventoryManipulator.addFromDrop(chr.getClient(), item, false);
-                            String itemName = ItemInformationProvider.getInstance().getName(item.getItemId());
-                            log.debug("Chr {} gained {}x {} ({})", chr.getName(), item.getQuantity(), itemName, item.getItemId());
-                        }
-
-                        chr.sendPacket(PacketCreator.fredrickMessage((byte) 0x1E));
-                        removeFredrickLog(chr.getId());
-                    } else {
-                        chr.message("An unknown error has occured.");
+                    InventoryTransfer transfer = InventoryTransfer.receive(plan);
+                    if (transfer == null) {
+                        chr.sendPacket(PacketCreator.fredrickMessage((byte) 0x22));
+                        return;
                     }
+                    Claim claim = new Claim(chr, net, rows, transfer);
+                    if (!chr.saveCharToDB(true, claim)) {
+                        if (!chr.requiresMerchantReload()) chr.sendPacket(PacketCreator.enableActions());
+                        return;
+                    }
+                    claim.transfer().notifyPlayer(chr);
+                    chr.updateSingleStat(Stat.MESO, chr.getMeso());
+                    chr.sendPacket(PacketCreator.fredrickMessage((byte) 0x1E));
                 } catch (SQLException ex) {
-                    ex.printStackTrace();
+                    chr.sendPacket(PacketCreator.enableActions());
                 }
             } finally {
+                Character current = c.getPlayer();
                 c.releaseClient();
+                if (current != null && current.requiresMerchantReload()) c.closeSession();
             }
         }
     }

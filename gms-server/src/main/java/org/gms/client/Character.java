@@ -3477,6 +3477,7 @@ public class Character extends AbstractCharacterObject {
     private transient Runnable pendingWalletCheck;
 
     private boolean reconcileWallet() {
+        if (merchantReloadRequired) return false;
         if (pendingWalletCheck == null) return true;
         petLock.lock();
         try {
@@ -5401,28 +5402,12 @@ public class Character extends AbstractCharacterObject {
     }
 
     public long getMerchantNetMeso() {
-        int elapsedDays = 0;
-
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT `timestamp` FROM `fredstorage` WHERE `cid` = ?")) {
-            ps.setInt(1, id);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    elapsedDays = FredrickProcessor.timestampElapsedDays(rs.getTimestamp(1), System.currentTimeMillis());
-                }
-            }
-        } catch (SQLException e) {
-            e.printStackTrace();
+        try (Connection con = DatabaseConnection.getConnection()) {
+            return FredrickProcessor.netMeso(con, id, merchantmeso, false);
+        } catch (SQLException ex) {
+            // 查询寄存时间失败时既不能展示原价，也不能按原价结算。
+            throw new IllegalStateException(ex);
         }
-
-        if (elapsedDays > 100) {
-            elapsedDays = 100;
-        }
-
-        long netMeso = merchantmeso; // negative mesos issues found thanks to Flash, Vcoc
-        netMeso = (netMeso * (100 - elapsedDays)) / 100;
-        return netMeso;
     }
 
     public GuildCharacter getMGC() {
@@ -8525,7 +8510,7 @@ public class Character extends AbstractCharacterObject {
 
     /** 与 saveCharToDB 同步。回调只可做内存搬移，不能在钱袋锁内读库、发包或等待背包锁。 */
     public synchronized boolean transferStorage(long delta, BooleanSupplier move) {
-        if (pendingWalletCheck != null || !petLock.tryLock()) return false;
+        if (merchantReloadRequired || pendingWalletCheck != null || !petLock.tryLock()) return false;
         try {
             long balance = meso.get();
             if (delta == Long.MIN_VALUE || balance < 0 || (delta < 0 && balance < -delta)
@@ -8539,17 +8524,28 @@ public class Character extends AbstractCharacterObject {
         }
     }
 
-    //ItemFactory saveItems and monsterbook.saveCards are the most time consuming here.
-    public synchronized void saveCharToDB(boolean notAutosave) {
+    private transient volatile boolean merchantReloadRequired;
+
+    public boolean requiresMerchantReload() {
+        return merchantReloadRequired;
+    }
+
+    public void saveCharToDB(boolean notAutosave) {
+        saveCharToDB(notAutosave, null);
+    }
+
+    // 领取寄存与原角色存档共用事务。背包和钱包锁都不跨 JDBC 调用。
+    public synchronized boolean saveCharToDB(boolean notAutosave, FredrickProcessor.Claim claim) {
         if (!loggedIn) {
             // 如果已经退出登录，取消自动保存当前角色任务
             CharacterSaveService service = getCharacterSaveService();
             service.unregisterSaveCharacter(this.getId());
-            return;
+            return false;
         }
 
         // 无法判定上次入账结果时，不能让旧内存覆盖已提交的钱包。
-        if (!reconcileWallet()) return;
+        if (!reconcileWallet()) return false;
+        if (claim != null && !claim.matches(this)) return false;
         log.info(I18nUtil.getLogMessage(notAutosave ? "Character.saveCharToDB.info1" : "Character.saveCharToDB.info2"), name);
 
         Server.getInstance().updateCharacterEntry(this);
@@ -8763,6 +8759,7 @@ public class Character extends AbstractCharacterObject {
                 }
 
                 // Items
+                if (claim != null && !claim.transfer().project(itemsWithType)) throw new SQLException();
                 ItemFactory.INVENTORY.saveItems(itemsWithType, id, con);
 
                 // Skills
@@ -8928,8 +8925,17 @@ public class Character extends AbstractCharacterObject {
                 boolean savingStorage = storage != null && savedStorageVersion != savingVersion;
                 if (savingStorage) storage.saveToDB(con);
 
+                if (claim != null) {
+                    claim.write(con, this);
+                    // commit 抛错时结果可能未知。未成功同步内存前拒绝后续交易和旧状态回写。
+                    merchantReloadRequired = true;
+                }
                 con.commit();
                 if (savingStorage) savedStorageVersion = savingVersion;
+                if (claim != null) {
+                    if (!completeClaim(claim)) return false;
+                    merchantReloadRequired = false;
+                }
                 if (savedKeys != null) {
                     this.quickSlotLoaded = savedKeys;
                 }
@@ -8942,6 +8948,21 @@ public class Character extends AbstractCharacterObject {
             }
         } catch (Exception e) {
             log.error("Error saving chr {}, level: {}, job: {}", name, level, job.getId(), e);
+            return false;
+        }
+        return true;
+    }
+
+    private boolean completeClaim(FredrickProcessor.Claim claim) {
+        if (!petLock.tryLock()) return false;
+        try {
+            long amount = Math.addExact(meso.get(), claim.net());
+            if (amount < 0 || !claim.transfer().apply(() -> true)) return false;
+            meso.set(amount);
+            merchantmeso = 0;
+            return true;
+        } finally {
+            petLock.unlock();
         }
     }
 

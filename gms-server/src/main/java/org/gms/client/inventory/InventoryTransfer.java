@@ -5,6 +5,7 @@ import org.gms.client.inventory.manipulator.DropCapacity;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.util.PacketCreator;
+import org.gms.util.Pair;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -82,6 +83,20 @@ public final class InventoryTransfer {
         } finally {
             while (held > 0) ordered.get(--held).lock.unlock();
         }
+    }
+
+    /** 把领取结果投影到本次存档的临时列表，提交前不触碰玩家背包。 */
+    public boolean project(List<Pair<Item, InventoryType>> saved) {
+        for (Edit edit : edits) {
+            if (edit.next == null || !edit.valid()) return false;
+            if (edit.old != null && !saved.removeIf(pair -> pair.getLeft() == edit.old)) return false;
+            saved.add(new Pair<>(edit.next, edit.inv.getType()));
+        }
+        return true;
+    }
+
+    public boolean valid() {
+        return edits.stream().allMatch(Edit::valid);
     }
 
     public void notifyPlayer(Character chr) {

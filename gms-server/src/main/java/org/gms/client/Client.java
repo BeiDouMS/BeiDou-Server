@@ -212,6 +212,11 @@ public class Client extends ChannelInboundHandlerAdapter {
 
     @Override
     public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
+        Character current = player;
+        if (current != null && current.requiresMerchantReload()) {
+            closeSession();
+            return;
+        }
         if (!(msg instanceof InPacket packet)) {
             log.warn("收到无效封包: {}", msg);
             return;
