@@ -64,19 +64,21 @@ async function submit() {
 
 <style scoped>
 .sign-in { display: flex; justify-content: flex-end; align-items: center; padding: 44px clamp(40px,12vw,290px) 44px 20px; }
-.login-window { width: min(100%,402px); box-shadow: inset 0 0 0 4px var(--frame),inset 0 0 0 5px var(--rim),0 4px #27364344,0 16px 45px #13324d52; }
-header { padding: 1px 10px 1px 15px; font-size: 16px; }
-form { margin: 4px 0; padding: 18px 32px 24px; border-radius: 4px; border: 1px solid var(--edge); }
-img { display: block; margin: auto; filter: drop-shadow(0 3px 1px #69441547); }
-h1 { text-align: center; font-size: 23px; margin: 7px 0; }
+.login-window { width: min(100%,380px); }
+header { padding: 0 6px 0 12px; }
+form { padding: 20px 28px 24px; }
+img { display: block; width: 62px; height: 62px; margin: auto; }
+h1 { text-align: center; font-size: 18px; font-weight: 600; margin: 6px 0; }
 p { font-size: 13px; text-align: center; color: var(--muted); margin-bottom: 20px; }
-label { display: block; font-size: 14px; margin: 13px 0 6px; font-weight: bold; }
-.el-button { margin-top: 22px; font-size: 17px; width: 100%; }
-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 9px 14px; background: var(--frame); }
-footer a { font-weight: 600; font-size: 13px; }
+label { display: block; font-size: 13px; margin: 12px 0 5px; font-weight: 500; }
+.el-button { margin-top: 20px; font-size: 15px; width: 100%; }
+footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 6px 14px; border-top: 1px solid var(--line); background: var(--frame); }
+footer a { font-size: 13px; }
+footer .maple-button.blue { background: transparent; border-color: transparent; padding: 3px 6px; }
+footer a:hover { text-decoration: underline; }
 @media (max-width: 720px) {
   .sign-in { padding: 90px 14px 30px; justify-content: center; }
   form { padding: 16px 22px 22px; }
-  img { width: 78px; height: 78px; }
+  img { width: 54px; height: 54px; }
 }
 </style>

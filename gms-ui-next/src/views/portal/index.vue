@@ -81,15 +81,18 @@ function openCenter() {
 
 <style scoped>
 .entrance { display: flex; justify-content: flex-end; align-items: center; padding: 24px clamp(32px,10vw,260px) 24px 15px; }
-.guest { width: min(100%,454px); min-width: 0; text-align: center; }
-.parchment { margin: 4px 0; padding: 14px 24px; border: 1px solid var(--edge); border-radius: 4px; }
+.guest { width: min(100%,412px); min-width: 0; text-align: center; }
+.maple-title { padding: 0 6px 0 12px; }
+.parchment { padding: 18px 24px 12px; }
+.brand img { width: 46px; height: 46px; }
 .brand { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 10px; }
 form { display: grid; gap: 9px; }
-h1 { font-size: 22px; }
+h1 { font-size: 18px; font-weight: 600; }
 .wide { width: 100%; margin: 8px 0 4px; }
 p,a { font-size: 13px; line-height: 1.6; }
 p { color: var(--muted); margin-bottom: 10px; }
 p[role="alert"] { color: var(--el-color-danger); overflow-wrap: anywhere; margin-bottom: 0; }
-a { display: block; padding: 7px; background: var(--frame); }
+a { display: block; padding: 8px; border-top: 1px solid var(--line); background: var(--frame); }
+a:hover { text-decoration: underline; }
 @media (max-width: 720px) { .entrance { padding: 36px 12px 24px; justify-content: center; } .parchment { padding: 12px; } }
 </style>

@@ -1,91 +1,158 @@
-/* 083 web surfaces. The artwork supplies scenery only. All text and controls remain native DOM. */
+/* The 083 scene and emblems are illustrations. Controls follow a compact desktop palette. */
 html:root {
-  --frame: #d9e7f6;
-  --canvas: #c6daef;
-  --ink: #173856;
-  --muted: #49627b;
-  --accent: #135b9c;
-  --line: #b7cbe1;
-  --soft: #e7f3ff;
-  --rim: #395878;
-  --edge: #7897b5;
-  --shine: #fffc;
-  --title: linear-gradient(#fff, #f4f9ff 46%, #deebfa 52%, #cddff1);
-  --paper: #f7f3e8;
-  --paper-dot: #8a734016;
-  --el-color-primary: #1767a7;
-  --el-border-radius-base: 4px;
-  --el-color-primary-dark-2: #104d87;
+  --canvas: #eef1f4;
+  --frame: #e9eef3;
+  --paper: #fbfaf7;
+  --ink: #253646;
+  --muted: #596b7b;
+  --line: #d7dfe6;
+  --edge: #b4c1cd;
+  --rim: #899cac;
+  --accent: #235b83;
+  --soft: #e6f0f8;
+  --title: linear-gradient(#f9fbfd, #e5ebf1);
+  --field-edge: #798b9c;
+  --orange-button: #b15415;
+  --orange-hover: #99420e;
+  --blue-button: #3d6584;
+  --glow: none;
+  --speckle: none;
+  --el-color-primary: #2b628b;
+  --el-color-primary-dark-2: #204d6f;
+  --el-color-primary-light-3: #537c9b;
+  --el-color-primary-light-5: #84a4be;
+  --el-color-primary-light-7: #b9cddd;
+  --el-color-primary-light-8: #d2e0ec;
+  --el-color-primary-light-9: #e8f1f8;
   --el-text-color-primary: var(--ink);
   --el-text-color-regular: var(--ink);
-  --blue-button: linear-gradient(#438cc6,#236498 49%,#155286 50%,#3a90c5);
-  --orange-button: linear-gradient(#ffbd51,#f79023 45%,#ec6c09 50%,#f69727 90%,#ffbc4c);
-  --pink: linear-gradient(#f47baf,#dc518a 48%,#ca3771 52%,#dc5689);
-  --speckle: radial-gradient(var(--paper-dot) .8px, transparent .9px) 0 0 / 3px 3px;
-  --glow: inset 0 0 0 1px var(--shine);
+  --el-text-color-secondary: var(--muted);
+  --el-border-radius-base: 3px;
+  --el-border-radius-small: 2px;
+  --el-border-color: var(--edge);
+  --el-border-color-light: var(--line);
 }
 html:root.dark {
-  --frame: #22364d; --canvas: #14263b; --ink: #ebf3fc; --muted: #b2cce2;
-  --line: #425d75; --edge: #537590; --rim: #0d1728; --shine: #b6dcff38;
-  --soft: #193854; --accent: #94cfff; --el-color-primary: #83c6ff;
-  --title: linear-gradient(#385574,#2d4662 46%,#27405a 50%,#24394f);
-  --paper: #283340; --paper-dot: #ebfeff0b; --el-bg-color: #1d2f42;
+  --canvas: #191f26;
+  --frame: #2b3540;
+  --paper: #252c32;
+  --ink: #e3eaf1;
+  --muted: #afbdc9;
+  --line: #3c4956;
+  --edge: #4f6273;
+  --rim: #607283;
+  --field-edge: #7f94a7;
+  --accent: #a6cbe9;
+  --soft: #2b4254;
+  --title: linear-gradient(#354351, #2d3945);
+  --el-bg-color: #222b34;
+  --el-bg-color-overlay: #29333d;
+  --el-color-primary: #99c6e9;
+  --el-color-primary-dark-2: #bfdcf3;
+  --el-color-primary-light-3: #80aacb;
+  --el-color-primary-light-5: #597e99;
+  --el-color-primary-light-7: #425e75;
+  --el-color-primary-light-8: #354d60;
+  --el-color-primary-light-9: var(--soft);
 }
-body { background: var(--speckle),var(--canvas); }
-.app-wrapper .sticky { box-shadow: 0 2px 4px #132b4926; }
-.app-wrapper .sticky header { background: var(--title); box-shadow: var(--glow); }
-.app-wrapper .sticky .tabs { background: var(--frame); border-block: 1px solid var(--edge); }
-.app-wrapper .tabs nav div { border-radius: 4px; border-color: var(--edge); background: var(--title); box-shadow: var(--glow); }
-.app-wrapper .tabs nav div.active { background: var(--pink); border-color: #933361; box-shadow: inset 0 1px #ffbad8; color: white; text-shadow: 0 1px 1px #812244; }
-.app-wrapper .tabs nav div.active::before { background: #fff28a; }
-.app-wrapper .tabs nav div.active button:hover { background: #8f224b; }
-.app-wrapper .app-main { padding: 18px; }
-.app-wrapper .page-panel,.maple-window,body .el-dialog,body .el-drawer {
-  background: var(--el-bg-color); border-radius: 8px; border: 1px solid var(--rim);
-  box-shadow: inset 0 0 0 1px var(--shine),inset 0 0 0 4px var(--frame),inset 0 0 0 5px var(--edge),0 3px 0 #29466535,0 5px 12px #25466b18;
+/* Use dark check marks and radio dots against the light blue selection fill. */
+html.dark .el-checkbox { --el-checkbox-checked-icon-color: var(--canvas); }
+html.dark .el-radio__input.is-checked:not(.is-disabled) .el-radio__inner::after,
+html.dark .el-switch.is-checked:not(.is-disabled) .el-switch__action { background-color: var(--canvas); }
+.app-wrapper .sticky header { background: var(--el-bg-color); }
+.app-wrapper .sticky .tabs { background: var(--frame); }
+.app-wrapper .app-main { padding: 16px 20px 24px; }
+body .el-drawer {
+  background: var(--el-bg-color);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  box-shadow: none;
 }
-.maple-window { padding: 6px; color: var(--ink); }
+.maple-window,body .el-dialog {
+  border: 1px solid var(--rim);
+  border-radius: 4px;
+  background: var(--el-bg-color);
+  box-shadow: 0 5px 16px #172c4026;
+}
+.maple-window { color: var(--ink); padding: 3px; }
 .maple-title,body .el-dialog__header,body .el-drawer__header {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  background: var(--title); border: 1px solid var(--edge); box-shadow: var(--glow);
-  border-radius: 4px; font-size: 15px; font-weight: bold; color: var(--ink); min-height: 37px; padding: 6px 12px;
+  background: var(--title);
+  border-bottom: 1px solid var(--edge);
+  color: var(--ink); font-size: 14px; font-weight: 600;
+  min-height: 32px; padding: 5px 11px;
 }
-body .el-drawer__header { margin: 7px; }
-body .el-dialog__header { margin-bottom: 12px; padding-right: 30px; }
-body .el-dialog__headerbtn { top: 12px; right: 12px; }
-.parchment { background: var(--speckle),var(--paper); }
+body .el-dialog__header {
+  margin: calc(1px - var(--el-dialog-padding-primary, 16px)) calc(1px - var(--el-dialog-padding-primary, 16px)) 14px;
+  padding-right: 38px;
+}
+body .el-dialog__headerbtn { top: 1px; right: 2px; width: 34px; height: 32px; }
+body .el-dialog__title,body .el-drawer__title { font-size: 14px; font-weight: 600; }
+body .el-drawer__header { margin: 0; }
+.parchment { background: var(--paper); }
 .maple-scene { background: #76c8f8 url('./village.webp') center center / cover no-repeat; min-height: 100dvh; }
 .dark .maple-scene { background-color: #637292; background-blend-mode: multiply; }
-html .el-button:not(.is-text,.is-link),.maple-button {
-  font-family: inherit; font-weight: 600; border-radius: 4px;
-  border: 1px solid var(--rim); background: var(--title); color: var(--ink); box-shadow: inset 0 0 0 1px var(--shine),0 1px #25486b45;
+
+/* One border per control. Only the primary action receives warm emphasis. */
+html .el-button:not(.is-text,.is-link,.is-circle),.maple-button {
+  border-radius: 3px; font-family: inherit; font-weight: 500;
 }
-html .el-button.el-button--primary:not(.is-link,.is-text,.is-plain),.maple-button.orange {
-  border-color: #81400e; background: var(--orange-button); color: white; box-shadow: inset 0 0 0 1px #ffdb8b,0 1px #66340e61;
-  text-shadow: 0 1px 1px #813200,1px 0 1px #aa4c00,-1px 0 1px #aa4c00;
+/* Element Plus omits the type class on ordinary buttons. Preserve its semantic variants. */
+html .el-button:not(.is-link,.is-text,.is-circle,.is-disabled,.is-loading,
+  .el-button--primary,.el-button--success,.el-button--info,.el-button--warning,.el-button--danger) {
+  --el-button-bg-color: var(--el-bg-color);
+  --el-button-text-color: var(--ink);
+  --el-button-border-color: var(--edge);
+  --el-button-hover-bg-color: var(--soft);
+  --el-button-hover-text-color: var(--accent);
+  --el-button-hover-border-color: var(--accent);
 }
-html .el-button.is-plain.el-button--primary:not(.is-link),.maple-button.blue {
-  background: var(--blue-button); border-color: #1e3958; color: white; text-shadow: 0 1px #0b4167;
-  box-shadow: inset 0 0 0 1px #9fd6f8,0 1px #123a6766;
+.maple-button {
+  border: 1px solid var(--edge); background: var(--el-bg-color); color: var(--ink);
+  display: inline-flex; gap: 6px; align-items: center; justify-content: center;
+  padding: 6px 12px; min-height: 32px; font-size: 13px;
 }
-.maple-button { display: inline-flex; gap: 6px; align-items: center; justify-content: center; padding: 7px 14px; min-height: 35px; }
-html .el-button:not(.is-disabled,.is-loading,.is-link):hover,.maple-button:hover:not(:disabled) { filter: brightness(1.09); outline: 1px solid #ffcd59; }
-html .el-button:not(.is-disabled,.is-loading,.is-link):active,.maple-button:active:not(:disabled) { transform: translateY(1px); filter: brightness(.92); }
-html .el-button.is-disabled:not(.is-link),.maple-button:disabled { filter: grayscale(1); opacity: .65; cursor: not-allowed; }
-html .el-input__wrapper,html .el-select__wrapper,html .el-date-editor.el-input__wrapper {
-  box-shadow: inset 0 0 0 1px var(--edge),inset 0 3px 4px #30507420; border-radius: 3px;
+html .el-button.el-button--primary:not(.is-link,.is-text,.is-plain,.is-disabled),.maple-button.orange:not(:disabled) {
+  border-color: var(--orange-button); background: var(--orange-button); color: #fff;
 }
-html .el-input__wrapper.is-focus,html .el-select__wrapper.is-focused { box-shadow: inset 0 0 0 2px var(--el-color-primary); }
-html .el-table { --el-table-header-bg-color: var(--frame); --el-table-header-text-color: var(--ink); --el-table-border-color: var(--line); --el-table-row-hover-bg-color: var(--soft); }
-html .el-table th.el-table__cell { background: var(--title); box-shadow: inset 0 1px 0 var(--shine),inset -1px 0 0 var(--line); }
-html .el-tabs__item.is-top { margin: 2px; padding: 0 12px!important; min-height: 32px; height: auto; border-radius: 5px 5px 0 0; background: var(--title); border: 1px solid var(--edge); box-shadow: var(--glow); font-size: 13px; }
-html .el-tabs__item.is-top.is-active,.maple-button.selected {
-  background: var(--pink); border-color: #90315a; text-shadow: 0 1px #992a58; color: white; box-shadow: inset 0 1px #ffabc8;
+html .el-button.el-button--primary:not(.is-link,.is-text,.is-plain,.is-disabled,.is-loading):hover,.maple-button.orange:hover:not(:disabled) {
+  border-color: var(--orange-hover); background: var(--orange-hover);
 }
-html .el-tabs__active-bar { display: none; }
-html .el-tabs__nav-wrap::after { background: var(--edge); height: 1px; }
+html .el-button.el-button--primary.is-plain:not(.is-link,.is-disabled),.maple-button.blue {
+  background: var(--el-bg-color); border-color: var(--edge); color: var(--accent);
+}
+html .el-button.el-button--primary.is-plain:not(.is-link,.is-disabled):hover,
+.maple-button:not(.orange):hover:not(:disabled) {
+  background: var(--soft); border-color: var(--accent); color: var(--accent);
+}
+html .el-button:not(.is-disabled,.is-loading,.is-link):active,.maple-button:active:not(:disabled) { filter: brightness(.94); }
+html .el-button.is-disabled:not(.is-link,.is-text),.maple-button:disabled {
+  background: var(--frame); border-color: var(--line); color: var(--muted); opacity: .9; cursor: not-allowed;
+}
+html .el-input,html .el-textarea,html .el-select,html .el-date-editor {
+  --el-border-color-hover: var(--accent);
+  --el-input-border-color: var(--field-edge);
+  --el-input-focus-border-color: var(--accent);
+}
+html :where(.el-input:not(.is-disabled)) .el-input__wrapper,html .el-select__wrapper:not(.is-disabled),
+html .el-date-editor.el-input__wrapper:not(.is-disabled) {
+  box-shadow: inset 0 0 0 1px var(--field-edge); border-radius: 2px;
+}
+html :where(.el-input:not(.is-disabled)) .el-input__wrapper.is-focus,html .el-select__wrapper.is-focused,
+html .el-date-editor.el-input__wrapper.is-active,html .el-textarea__inner:focus {
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 2px var(--soft);
+}
+html .el-table {
+  --el-table-header-bg-color: var(--frame); --el-table-header-text-color: var(--ink);
+  --el-table-border-color: var(--line); --el-table-row-hover-bg-color: var(--soft);
+}
+html .el-table th.el-table__cell { font-weight: 600; background: var(--frame); }
+html .el-tabs__item.is-top { font-size: 13px; height: 34px; padding-inline: 14px; }
+html .el-tabs__item.is-top.is-active { font-weight: 600; color: var(--accent); }
+html .el-tabs__active-bar { height: 2px; background: var(--accent); }
+html .el-tabs__nav-wrap::after { background: var(--line); height: 1px; }
+.maple-button.selected { color: var(--accent); background: var(--soft); border-color: var(--edge); font-weight: 600; }
 @media(max-width:640px){
   .app-wrapper .app-main { padding: 10px; }
-  .app-wrapper .page-panel { padding: 16px; }
   .maple-scene { background-position: 28% 50%; }
 }
