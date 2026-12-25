@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 只使用本机隔离 MySQL 的随机测试库。合成角色和物品验证驱动返回的键、关联及事务边界。 */
 @EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_PORT", matches = "[1-9][0-9]{3,4}")
 @org.junit.jupiter.api.extension.ExtendWith(org.gms.support.OfflineGameContext.class)
-class CharacterSaveScratchMysqlTest {
+public class CharacterSaveScratchMysqlTest {
     @Test void parentAndChildBatchesShareCallerTransaction() throws Exception {
         String schema = "bd_save_test_" + UUID.randomUUID().toString().replace("-", "");
         String url = "jdbc:mysql://127.0.0.1:" + System.getenv("BD_SCRATCH_MYSQL_PORT") + "/";
@@ -44,7 +44,7 @@ class CharacterSaveScratchMysqlTest {
         }
     }
 
-    static void setup(Connection con) throws SQLException {
+    public static void setup(Connection con) throws SQLException {
         for (String file : List.of("V1.0.6__create_characters", "V1.0.17__create_inventory",
                 "V1.0.22__create_medalmaps", "V1.0.33__create_quest", "V1.11.7__add_inventoryequipment_potential",
                 "V1.11.15__add_inventoryequipment_spark_soul_starforce", "V1.11.25__fusion_anvil",
@@ -57,6 +57,7 @@ class CharacterSaveScratchMysqlTest {
             if (script.exists()) ScriptUtils.executeSqlScript(con, script);
         }
         try (var sql = con.createStatement()) {
+            ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.12.111__item_container_version.sql"));
             sql.execute("ALTER TABLE characters ADD COLUMN limitBreak BIGINT NOT NULL DEFAULT 199999 "
                     + "COMMENT '隔离测试用角色破功值，保存角色主表时写入'");
         }
@@ -127,14 +128,15 @@ class CharacterSaveScratchMysqlTest {
         assertEquals(0, count(con, "SELECT COUNT(*) FROM inventoryitems"));
 
         con.setAutoCommit(true);
-        ItemStoreService.replace(con, 2, true, 11, items);
+        var storageVersion = new ItemContainerVersion();
+        ItemStoreService.replace(con, 2, true, 11, items, storageVersion, null);
         assertTrue(con.getAutoCommit());
         var invalid = items.getFirst();
         invalid.setOwner(null);
-        assertThrows(SQLException.class, () -> ItemStoreService.replace(con, 2, true, 11, List.of(invalid)));
+        assertThrows(SQLException.class, () -> ItemStoreService.replace(con, 2, true, 11, List.of(invalid), storageVersion, null));
         assertTrue(con.getAutoCommit());
         assertEquals(65, count(con, "SELECT COUNT(*) FROM inventoryitems WHERE type = 2 AND accountid = 11"));
-        ItemStoreService.replace(con, 2, true, 11, List.of());
+        ItemStoreService.replace(con, 2, true, 11, List.of(), storageVersion, null);
         assertEquals(0, count(con, "SELECT COUNT(*) FROM inventoryequipment"));
     }
 

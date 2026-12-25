@@ -24,6 +24,7 @@ package org.gms.net.server.channel.handlers;
 import org.gms.dao.model.GeneratedId;
 import org.gms.dao.model.StoreRow;
 import org.gms.service.persistence.MTSDataService;
+import org.gms.service.ItemContainerVersion;
 
 import org.gms.client.Character;
 import org.gms.client.Client;
@@ -80,10 +81,12 @@ public final class MTSHandler extends AbstractPacketHandler {
                 if (transfer == null || !transfer.project(incoming) || incoming.size() != 1) return false;
                 Item target = incoming.getFirst().getLeft();
                 try {
+                    var versions = new ItemContainerVersion.Batch();
                     con.setAutoCommit(false);
                     try {
                         if (MTSDataService.using(con).handlePacketDeleteMtsItems(listing, chr.getId()) != 1) throw new SQLException("Stale market listing");
-                        ItemMarket.MTS.deliver(con, listing, chr.getId(), target);
+                        ItemMarket.MTS.deliver(con, listing, chr.getId(), target,
+                                chr.getInventory(InventoryType.EQUIP).storeVersion(), versions);
                     } catch (SQLException | RuntimeException | Error failure) {
                         con.rollback();
                         throw failure;
@@ -91,6 +94,7 @@ public final class MTSHandler extends AbstractPacketHandler {
                     // 提交响应丢失时不能继续使用旧内存，也不能持锁等待第二条连接。
                     try {
                         con.commit();
+                        versions.committed();
                         if (!transfer.apply(() -> true)) throw new IllegalStateException("Market slot changed under lock");
                     } catch (SQLException | RuntimeException | Error uncertain) {
                         freezeInventory(c);

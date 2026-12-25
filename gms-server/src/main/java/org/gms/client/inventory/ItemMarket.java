@@ -4,6 +4,7 @@ import org.gms.dao.BorrowedMapper;
 import org.gms.dao.entity.ItemStoreRow;
 import org.gms.dao.mapper.ItemStoreMapper;
 import org.gms.service.ItemStoreService;
+import org.gms.service.ItemContainerVersion;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -49,9 +50,10 @@ public enum ItemMarket {
         return row.getClaimKey().equals(claim) || row.getTransferFrom().test(claim);
     }
 
-    public void deliver(Connection connection, long listing, int owner, Item target) throws SQLException {
+    public void deliver(Connection connection, long listing, int owner, Item target,
+                        ItemContainerVersion version, ItemContainerVersion.Batch versions) throws SQLException {
         if (this != MTS || !(target instanceof Equip)) throw new SQLException("Invalid equipment market");
-        ItemStoreService.receiveListing(connection, listing, owner, ItemFactory.snapshot(target, InventoryType.EQUIP));
+        ItemStoreService.receiveListing(connection, listing, owner, ItemFactory.snapshot(target, InventoryType.EQUIP), version, versions);
     }
 
     public boolean delivered(Connection connection, int owner, Item item) throws SQLException {

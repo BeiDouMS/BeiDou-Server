@@ -28,6 +28,7 @@ import org.gms.client.inventory.ItemFactory;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.scripting.event.EventInstanceManager;
 import org.gms.scripting.event.EventManager;
+import org.gms.service.ItemContainerVersion;
 import org.gms.util.DatabaseConnection;
 import org.gms.util.Pair;
 
@@ -59,11 +60,35 @@ public class Marriage extends EventInstanceManager {
         return new LinkedList<>();
     }
 
+    private static final class Gifts extends ArrayList<Item> {
+        ItemContainerVersion version;
+        int owner;
+    }
+
+    // 创建婚礼时双方 ID 尚未赋值。首次实际访问后始终沿用初次完整读取的版本。
+    private static void loadGifts(Gifts gifts, int owner) {
+        if (gifts.version != null) {
+            if (gifts.owner != owner) throw new IllegalStateException("Wedding gift owner changed");
+            return;
+        }
+        if (owner <= 0) return;
+        var version = new ItemContainerVersion();
+        try {
+            for (var entry : ItemFactory.MARRIAGE_GIFTS.loadItems(owner, false, version)) {
+                gifts.add(entry.getLeft());
+            }
+        } catch (SQLException error) {
+            throw new IllegalStateException("Cannot verify wedding gifts", error);
+        }
+        gifts.version = version;
+        gifts.owner = owner;
+    }
+
     public void initializeGiftItems() {
-        List<Item> groomGifts = new ArrayList<>();
+        List<Item> groomGifts = new Gifts();
         this.setObjectProperty("groomGiftlist", groomGifts);
 
-        List<Item> brideGifts = new ArrayList<>();
+        List<Item> brideGifts = new Gifts();
         this.setObjectProperty("brideGiftlist", brideGifts);
     }
 
@@ -75,7 +100,11 @@ public class Marriage extends EventInstanceManager {
     }
 
     private List<Item> getGiftItemsList(boolean groom) {
-        return (List<Item>) this.getObjectProperty(groom ? "groomGiftlist" : "brideGiftlist");
+        var gifts = (Gifts) getObjectProperty(groom ? "groomGiftlist" : "brideGiftlist");
+        synchronized (gifts) {
+            loadGifts(gifts, getIntProperty(groom ? "groomId" : "brideId"));
+            return gifts;
+        }
     }
 
     public Item getGiftItem(Client c, boolean groom, int idx) {
@@ -96,7 +125,7 @@ public class Marriage extends EventInstanceManager {
     public void removeGiftItem(boolean groom, Item item) {
         List<Item> gifts = getGiftItemsList(groom);
         synchronized (gifts) {
-            gifts.remove(item);
+            if (!gifts.remove(item)) throw new IllegalStateException("Wedding gift already removed");
         }
     }
 
@@ -119,9 +148,9 @@ public class Marriage extends EventInstanceManager {
         List<Item> gifts = loadGiftItemsFromDb(c, chr.getId());
         if (Inventory.checkSpot(chr, gifts)) {
             try (Connection con = DatabaseConnection.getConnection()) {
-                ItemFactory.MARRIAGE_GIFTS.saveItems(new LinkedList<>(), chr.getId(), con);
+                ItemFactory.MARRIAGE_GIFTS.saveItems(List.of(), chr.getId(), con, ((Gifts) gifts).version, null);
             } catch (SQLException sqle) {
-                sqle.printStackTrace();
+                return false;
             }
 
             for (Item item : gifts) {
@@ -135,33 +164,32 @@ public class Marriage extends EventInstanceManager {
     }
 
     public static List<Item> loadGiftItemsFromDb(Client c, int cid) {
-        List<Item> items = new LinkedList<>();
-
-        try {
-            for (Pair<Item, InventoryType> it : ItemFactory.MARRIAGE_GIFTS.loadItems(cid, false)) {
-                items.add(it.getLeft());
-            }
-        } catch (SQLException sqle) {
-            sqle.printStackTrace();
-        }
-
+        var items = new Gifts();
+        loadGifts(items, cid);
         return items;
     }
 
     public void saveGiftItemsToDb(Client c, boolean groom, int cid) {
-        Marriage.saveGiftItemsToDb(c, getGiftItems(c, groom), cid);
+        var gifts = getGiftItemsList(groom);
+        synchronized (gifts) {
+            Marriage.saveGiftItemsToDb(c, gifts, cid);
+        }
     }
 
     public static void saveGiftItemsToDb(Client c, List<Item> giftItems, int cid) {
+        if (!(giftItems instanceof Gifts loaded) || loaded.version == null || loaded.owner != cid) {
+            throw new IllegalStateException("Missing wedding gift snapshot");
+        }
+        var expected = loaded.version.snapshot();
         List<Pair<Item, InventoryType>> items = new LinkedList<>();
         for (Item it : giftItems) {
             items.add(new Pair<>(it, it.getInventoryType()));
         }
 
         try (Connection con = DatabaseConnection.getConnection()) {
-            ItemFactory.MARRIAGE_GIFTS.saveItems(items, cid, con);
+            ItemFactory.MARRIAGE_GIFTS.saveItems(items, cid, con, expected, null);
         } catch (SQLException sqle) {
-            sqle.printStackTrace();
+            throw new IllegalStateException("Wedding gift snapshot changed", sqle);
         }
     }
 }

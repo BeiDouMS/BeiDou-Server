@@ -91,15 +91,16 @@ class ItemInstanceScratchMysqlTest {
     private static void verifyTransfers(Connection con, long id) throws SQLException {
         var main = ItemFactory.INVENTORY;
         var bag = ItemFactory.BAG_EQUIP;
-        Item item = main.loadItems(101, false).getFirst().getLeft();
+        var firstVersion = new ItemContainerVersion();
+        Item item = main.loadItems(101, false, firstVersion).getFirst().getLeft();
         assertEquals(id, item.getEquipmentInstanceId());
         item.setPosition((short) -11);
-        save(con, main, 101, item);
+        save(con, main, 101, item, firstVersion);
         assertEquals(21, load(con, main, 101).getInventoryItemId());
         assertEquals(id, main.loadItems(101, true).getFirst().getLeft().getEquipmentInstanceId());
         assertThrows(SQLException.class, () -> save(con, main, 102, item));
         assertThrows(SQLException.class, () -> main.saveItems(List.of(
-                new Pair<>(item, InventoryType.EQUIPPED), new Pair<>(item, InventoryType.EQUIP)), 101, con));
+                new Pair<>(item, InventoryType.EQUIPPED), new Pair<>(item, InventoryType.EQUIP)), 101, con, firstVersion, null));
 
         // 接收方先写，随后外层回滚。物理键、持有凭据和附魔归属一并还原。
         Item incoming = item.copyForTransfer();
@@ -118,27 +119,29 @@ class ItemInstanceScratchMysqlTest {
         save(con, bag, 101, incoming);
         assertTrue(main.loadItems(101, false).isEmpty());
         assertNotEquals(21, load(con, bag, 101).getInventoryItemId());
-        assertThrows(SQLException.class, () -> save(con, main, 101, item));
+        assertThrows(SQLException.class, () -> save(con, main, 101, item, firstVersion));
         Item forgedBranch = item.copyForTransfer();
         main.receive(forgedBranch, 102);
         assertThrows(SQLException.class, () -> save(con, main, 102, forgedBranch));
 
         // 发出方先保存空快照，只有该物件的实际后继可以重新绑定。
-        Item stored = bag.loadItems(101, false).getFirst().getLeft();
-        bag.saveItems(List.of(), 101, con);
-        assertThrows(SQLException.class, () -> save(con, bag, 101, stored));
+        var bagVersion = new ItemContainerVersion();
+        Item stored = bag.loadItems(101, false, bagVersion).getFirst().getLeft();
+        bag.saveItems(List.of(), 101, con, bagVersion, null);
+        assertThrows(SQLException.class, () -> save(con, bag, 101, stored, bagVersion));
         Item received = InventoryTransfer.copy(stored);
         assertNotNull(received);
         main.receive(received, 102);
-        save(con, main, 102, received);
+        var receivedVersion = new ItemContainerVersion();
+        save(con, main, 102, received, receivedVersion);
         assertEquals(id, load(con, main, 102).getInstanceId());
         assertEquals(102, enchantOwner(con, id));
-        assertThrows(SQLException.class, () -> save(con, main, 101, item));
+        assertThrows(SQLException.class, () -> save(con, main, 101, item, firstVersion));
 
         // 已绑定和新装备同批保存，后者使用自增键并获得独立实例。
         Item fresh = new Equip(1302000, (short) 3);
         long key = load(con, main, 102).getInventoryItemId();
-        main.saveItems(List.of(new Pair<>(received, InventoryType.EQUIP), new Pair<>(fresh, InventoryType.EQUIP)), 102, con);
+        main.saveItems(List.of(new Pair<>(received, InventoryType.EQUIP), new Pair<>(fresh, InventoryType.EQUIP)), 102, con, receivedVersion, null);
         assertEquals(key, scalar(con, "SELECT inventory_item_id FROM bd_equipment_instance WHERE instance_id = " + id));
         var result = main.loadItems(102, false);
         assertEquals(2, result.size());
@@ -187,12 +190,17 @@ class ItemInstanceScratchMysqlTest {
         var transfer = new Equip(1302000, (short) 1);
         ItemMarket.MTS.restore(transfer, ItemMarket.MTS.find(con, 34, 1302000));
         main.receive(transfer, 104);
-        ItemMarket.MTS.deliver(con, 34, 104, transfer);
+        var targetVersion = new ItemContainerVersion();
+        ItemMarket.MTS.deliver(con, 34, 104, transfer, targetVersion, new ItemContainerVersion.Batch());
         con.rollback();
+        assertEquals(0, targetVersion.revision());
         assertNotNull(ItemMarket.MTS.find(con, 34, 1302000));
         assertFalse(ItemMarket.MTS.delivered(con, 104, transfer));
-        ItemMarket.MTS.deliver(con, 34, 104, transfer);
+        var receipt = new ItemContainerVersion.Batch();
+        ItemMarket.MTS.deliver(con, 34, 104, transfer, targetVersion, receipt);
         con.commit();
+        receipt.committed();
+        assertEquals(1, targetVersion.revision());
         assertTrue(ItemMarket.MTS.delivered(con, 104, transfer));
         assertEquals(104, enchantOwner(con, id));
         assertNull(ItemMarket.MTS.find(con, 34, 1302000));
@@ -213,8 +221,13 @@ class ItemInstanceScratchMysqlTest {
     }
 
     private static void save(Connection con, ItemFactory type, int owner, Item item) throws SQLException {
+        save(con, type, owner, item, new ItemContainerVersion());
+    }
+
+    private static void save(Connection con, ItemFactory type, int owner, Item item, ItemContainerVersion version)
+            throws SQLException {
         InventoryType tab = item.getPosition() < 0 ? InventoryType.EQUIPPED : InventoryType.EQUIP;
-        type.saveItems(List.of(new Pair<>(item, tab)), owner, con);
+        type.saveItems(List.of(new Pair<>(item, tab)), owner, con, version, new ItemContainerVersion.Batch());
     }
 
     private static ItemStoreRow load(Connection con, ItemFactory type, int owner) throws SQLException {

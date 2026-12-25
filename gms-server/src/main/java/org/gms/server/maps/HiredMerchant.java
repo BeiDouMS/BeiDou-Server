@@ -30,6 +30,7 @@ import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ItemFactory;
+import org.gms.service.ItemContainerVersion;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.client.inventory.manipulator.KarmaManipulator;
 import org.gms.client.processor.npc.FredrickProcessor;
@@ -76,6 +77,7 @@ public class HiredMerchant extends AbstractMapObject {
     private String ownerName = "";
     private String description = "";
     private final List<PlayerShopItem> items = new LinkedList<>();
+    private final ItemContainerVersion storeVersion = new ItemContainerVersion();
     private final List<Pair<String, Byte>> messages = new LinkedList<>();
     private final List<SoldItem> sold = new LinkedList<>();
     private final AtomicBoolean open = new AtomicBoolean();
@@ -95,6 +97,13 @@ public class HiredMerchant extends AbstractMapObject {
         this.setPosition(owner.getPosition());
         this.start = System.currentTimeMillis();
         this.ownerId = owner.getId();
+        try {
+            if (!ItemFactory.MERCHANT.loadItems(ownerId, false, storeVersion).isEmpty()) {
+                throw new IllegalStateException("Existing merchant inventory");
+            }
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Cannot verify merchant inventory", failure);
+        }
         this.channel = owner.getClient().getChannel();
         this.world = owner.getWorld();
         this.itemId = itemId;
@@ -702,6 +711,7 @@ public class HiredMerchant extends AbstractMapObject {
     }
 
     public void saveItems(boolean shutdown) throws SQLException {
+        var expected = storeVersion.snapshot();
         List<Pair<Item, InventoryType>> itemsWithType = new ArrayList<>();
         List<Short> bundles = new ArrayList<>();
 
@@ -721,7 +731,7 @@ public class HiredMerchant extends AbstractMapObject {
         }
 
         try (var store = HiredMerchantDataService.open()) {
-            ItemFactory.MERCHANT.saveItems(itemsWithType, bundles, this.ownerId, store.connection());
+            ItemFactory.MERCHANT.saveItems(itemsWithType, bundles, this.ownerId, store.connection(), expected, null);
         }
 
         FredrickProcessor.insertFredrickLog(this.ownerId);

@@ -28,6 +28,7 @@ import org.gms.constants.inventory.ItemConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.server.ItemInformationProvider;
+import org.gms.service.ItemContainerVersion;
 import org.gms.server.ThreadManager;
 import org.gms.util.Pair;
 
@@ -51,6 +52,13 @@ public class Inventory implements Iterable<Item> {
     protected final Map<Short, Item> inventory;
     protected final InventoryType type;
     protected final Lock lock = new ReentrantLock(true);
+
+    // 整个角色背包共用 EQUIP 栏的版本，不按标签独立提交。
+    private final ItemContainerVersion storeVersion = new ItemContainerVersion();
+
+    public ItemContainerVersion storeVersion() {
+        return storeVersion;
+    }
 
     protected Character owner;
     protected short slotLimit;  // 上限×2：192 超出 byte 有符号上限127，故升 short

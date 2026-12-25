@@ -7,6 +7,16 @@ import java.util.List;
 
 /** 物品、装备属性、雇佣商店捆数均使用同一连接。 */
 public interface ItemStoreMapper {
+    Long containerVersion(@Param("storeType") int storeType, @Param("ownerId") int ownerId);
+
+    int initializeVersion(@Param("storeType") int storeType, @Param("account") boolean account,
+                          @Param("ownerId") int ownerId);
+
+    int advanceVersion(@Param("storeType") int storeType, @Param("ownerId") int ownerId,
+                       @Param("expected") long expected);
+
+    int invalidateVersion(@Param("storeType") int storeType, @Param("ownerId") int ownerId);
+
     List<ItemStoreRow> load(@Param("storeType") int storeType, @Param("account") boolean account,
                             @Param("ownerId") int ownerId, @Param("inventoryType") Integer inventoryType,
                             @Param("merchant") boolean merchant);

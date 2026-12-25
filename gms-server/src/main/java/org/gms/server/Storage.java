@@ -26,6 +26,7 @@ import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ItemFactory;
+import org.gms.service.ItemContainerVersion;
 import org.gms.constants.game.GameConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,6 +59,7 @@ public class Storage {
     private static final Map<Integer, Integer> trunkPutCache = new HashMap<>();
 
     private final int id;
+    private final ItemContainerVersion storeVersion = new ItemContainerVersion();
     private int currentNpcid;
     private long meso;
     private volatile byte slots;
@@ -86,7 +88,7 @@ public class Storage {
                 StoreRow rs = StoreRow.first(store.loadOrCreateFromDBSelectStorages(id, world));
                 if (rs != null) {
                     ret = new Storage(rs.getInt("storageid"), (byte) rs.getInt("slots"), rs.getLong("meso"));
-                    for (Pair<Item, InventoryType> item : ItemFactory.STORAGE.loadItems(ret.id, false)) {
+                    for (Pair<Item, InventoryType> item : ItemFactory.STORAGE.loadItems(ret.id, false, ret.storeVersion)) {
                         ret.items.add(item.getLeft());
                     }
                 } else {
@@ -129,7 +131,8 @@ public class Storage {
         }
     }
 
-    public void saveToDB(Connection con) throws SQLException {
+    public void saveToDB(Connection con, ItemContainerVersion.Batch versions) throws SQLException {
+        var expected = storeVersion.snapshot();
         // 与角色背包共用一个事务。不能在 DELETE 成功、后续 INSERT 失败时吞掉异常。
         List<Pair<Item, InventoryType>> itemsWithType = new ArrayList<>();
         byte capacity;
@@ -143,7 +146,7 @@ public class Storage {
             lock.unlock();
         }
         StorageDataService.using(con).saveToDBUpdateStorages(capacity, amount, id);
-        ItemFactory.STORAGE.saveItems(itemsWithType, id, con);
+        ItemFactory.STORAGE.saveItems(itemsWithType, id, con, expected, versions);
     }
 
     public Item selectedItem(InventoryType type, int index) {

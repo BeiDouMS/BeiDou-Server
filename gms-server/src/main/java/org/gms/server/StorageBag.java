@@ -3,6 +3,7 @@ package org.gms.server;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ItemFactory;
+import org.gms.service.ItemContainerVersion;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.util.Pair;
 import org.gms.util.DatabaseConnection;
@@ -121,6 +122,7 @@ public final class StorageBag {
     private final int kind;
     private final int cacheKey;
     private final ItemFactory factory;
+    private ItemContainerVersion storeVersion = new ItemContainerVersion();
     /**
      * 2026-12-05 稀疏定长存储（SPARSE-STORAGE-PLAN §2）：key=真实 slot，value=Item；
      * 空洞即未放入 key。按 key 有序遍历利于快照（wire 零改，无需定长占位）。
@@ -182,7 +184,8 @@ public final class StorageBag {
             // 数据一致性：先 load 到临时 list，全部成功后整体替换内存，
             // 避免 loadItems 中途异常把共享实例清空（旧数据是调用方回滚的唯一依据）。
             List<Item> loaded = new ArrayList<>();
-            for (Pair<Item, InventoryType> p : bag.factory.loadItems(characterId, false)) {
+            var loadedVersion = new ItemContainerVersion();
+            for (Pair<Item, InventoryType> p : bag.factory.loadItems(characterId, false, loadedVersion)) {
                 Item it = p.getLeft();
                 // 2026-12-04 P0：历史脏数据 quantity=0（V1.0.17 DEFAULT 0 + 入库未赋值），
                 // 快照下发0→客户端上轮"隐藏0"做成-1不显示数量。非装备补1。
@@ -209,6 +212,7 @@ public final class StorageBag {
             }
             bag.slots.clear();
             bag.slots.putAll(rebuilt);
+            bag.storeVersion = loadedVersion;
         } catch (SQLException e) {
             log.error("[StorageBag] load failed char={} kind={}", characterId, kind, e);
             throw new RuntimeException("StorageBag load failed kind=" + kind, e);
@@ -226,6 +230,7 @@ public final class StorageBag {
 
     /** 落库（道具），调用方须已持有共享锁。 */
     public void save() {
+        var expected = storeVersion.snapshot();
         try (Connection con = DatabaseConnection.getConnection()) {
             List<Pair<Item, InventoryType>> rows = new ArrayList<>();
             // 2026-12-05 稀疏化（S3）：按 slot 升序（TreeMap）遍历；保存前把 item.position
@@ -235,7 +240,7 @@ public final class StorageBag {
                 item.setPosition((short) (int) e.getKey());
                 rows.add(new Pair<>(item, item.getInventoryType()));
             }
-            factory.saveItems(rows, characterId, con);
+            factory.saveItems(rows, characterId, con, expected, null);
             log.info("[StorageBag] saved char={} kind={} items={} slotLimit={}",
                     characterId, kind, slots.size(), slotLimit);
         } catch (SQLException e) {

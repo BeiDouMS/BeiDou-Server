@@ -3,6 +3,7 @@ package org.gms.server;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.dao.BorrowedMapper;
+import org.gms.service.ItemContainerVersion;
 import org.gms.dao.mapper.ItemStoreMapper;
 import org.gms.service.persistence.StorageDataService;
 import org.junit.jupiter.api.Test;
@@ -97,7 +98,7 @@ class StorageTransferTest {
              var items = mockStatic(BorrowedMapper.class)) {
             source.when(() -> StorageDataService.using(con)).thenReturn(header);
             items.when(() -> BorrowedMapper.call(same(con), eq(ItemStoreMapper.class), any())).thenThrow(failed);
-            assertSame(failed, assertThrows(SQLException.class, () -> vault.saveToDB(con)));
+            assertSame(failed, assertThrows(SQLException.class, () -> vault.saveToDB(con, new ItemContainerVersion.Batch())));
             verify(header).saveToDBUpdateStorages(4, 0L, 10);
             items.verify(() -> BorrowedMapper.call(same(con), eq(ItemStoreMapper.class), any()));
         }

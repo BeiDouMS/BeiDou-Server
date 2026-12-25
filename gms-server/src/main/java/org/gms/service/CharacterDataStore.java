@@ -24,6 +24,11 @@ public final class CharacterDataStore {
         private final Connection connection;
         private final int previousIsolation;
         private boolean committed;
+        private final ItemContainerVersion.Batch versions = new ItemContainerVersion.Batch();
+
+        public ItemContainerVersion.Batch versions() {
+            return versions;
+        }
 
         public SaveTransaction(Connection connection) throws SQLException {
             this.connection = connection;
@@ -36,6 +41,7 @@ public final class CharacterDataStore {
         public void commit() throws SQLException {
             connection.commit();
             committed = true;
+            versions.committed();
         }
 
         @Override

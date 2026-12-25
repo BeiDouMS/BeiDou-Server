@@ -53,8 +53,6 @@ import org.gms.dao.entity.*;
 import org.gms.dao.mapper.CharacterSaveMapper;
 import org.gms.exception.NotEnabledException;
 import org.gms.manager.ServerManager;
-import org.gms.model.dto.InventorySearchReqDTO;
-import org.gms.model.dto.InventorySearchRtnDTO;
 import org.gms.model.pojo.NewYearCardRecord;
 import org.gms.model.pojo.SkillEntry;
 import org.gms.net.packet.Packet;
@@ -7291,14 +7289,13 @@ public class Character extends AbstractCharacterObject {
         chr.getInventory(InventoryType.SETUP).setSlotLimit(charactersDO.getSetupslots());
         chr.getInventory(InventoryType.ETC).setSlotLimit(charactersDO.getEtcslots());
         short sandboxCheck = 0x0;
-        for (InventoryType inventoryType : InventoryType.values()) {
-            List<InventorySearchRtnDTO> searchRtnDTOList = inventoryService.getInventoryList(InventorySearchReqDTO.builder()
-                    .characterId(charactersDO.getId())
-                    .inventoryType(inventoryType.getType())
-                    .build());
-            for (InventorySearchRtnDTO searchRtnDTO : searchRtnDTOList) {
-                sandboxCheck |= searchRtnDTO.getFlag();
-                Item item = searchRtnDTO.toItem();
+        try {
+            // 同一份完整库存和容器版本。不能用管理员分页/在线投影加载角色存档。
+            for (var entry : ItemFactory.INVENTORY.loadItems(charactersDO.getId(), false,
+                    chr.getInventory(InventoryType.EQUIP).storeVersion())) {
+                InventoryType inventoryType = entry.getRight();
+                Item item = entry.getLeft();
+                sandboxCheck |= item.getFlag();
                 chr.getInventory(inventoryType).addItemFromDB(item);
                 if (item.getPetId() > -1) {
                     Pet pet = item.getPet();
@@ -7309,8 +7306,8 @@ public class Character extends AbstractCharacterObject {
                     }
                     continue;
                 }
-                if (searchRtnDTO.isEquipment() && searchRtnDTO.getInventoryEquipment().getRingId() > -1) {
-                    Ring ring = Ring.loadFromDb(searchRtnDTO.getInventoryEquipment().getRingId());
+                if (item instanceof Equip equip && equip.getRingId() > -1) {
+                    Ring ring = Ring.loadFromDb(equip.getRingId());
                     if (ring == null) {
                         continue;
                     }
@@ -7320,6 +7317,8 @@ public class Character extends AbstractCharacterObject {
                     chr.addPlayerRing(ring);
                 }
             }
+        } catch (SQLException invalidInventory) {
+            throw new IllegalStateException(invalidInventory);
         }
         chr.commitExcludedItems();
         if ((sandboxCheck & ItemConstants.SANDBOX) == ItemConstants.SANDBOX) {
@@ -8382,7 +8381,8 @@ public class Character extends AbstractCharacterObject {
                     }
                 }
 
-                ItemFactory.INVENTORY.saveItems(itemsWithType, id, con);
+                ItemFactory.INVENTORY.saveItems(itemsWithType, id, con,
+                        getInventory(InventoryType.EQUIP).storeVersion(), transaction.versions());
 
                 CharacterDataStore.skills(con, id, snapshotSkillsForSave(), true);
 
@@ -8674,7 +8674,8 @@ public class Character extends AbstractCharacterObject {
 
                 // Items
                 if (claim != null && !claim.transfer().project(itemsWithType)) throw new SQLException();
-                ItemFactory.INVENTORY.saveItems(itemsWithType, id, con);
+                ItemFactory.INVENTORY.saveItems(itemsWithType, id, con,
+                        getInventory(InventoryType.EQUIP).storeVersion(), transaction.versions());
 
                 CharacterDataStore.skills(con, id, snapshotSkillsForSave(), false);
 
@@ -8739,12 +8740,12 @@ public class Character extends AbstractCharacterObject {
                 }
 
                 if (cashShop != null) {
-                    cashShop.save(con);
+                    cashShop.save(con, transaction.versions());
                 }
 
                 long savingVersion = storageVersion.get();
                 boolean savingStorage = storage != null && savedStorageVersion != savingVersion;
-                if (savingStorage) storage.saveToDB(con);
+                if (savingStorage) storage.saveToDB(con, transaction.versions());
 
                 if (claim != null) {
                     claim.write(con, this);

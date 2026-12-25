@@ -47,6 +47,7 @@ import org.gms.provider.wz.WZFiles;
 import org.gms.service.AccountService;
 import org.gms.service.CashShopService;
 import org.gms.service.CharacterService;
+import org.gms.service.ItemContainerVersion;
 import org.gms.util.Pair;
 
 import java.sql.Connection;
@@ -78,6 +79,7 @@ public class CashShop {
     private int nxPrepaid;
     private boolean opened;
     private ItemFactory factory;
+    private final ItemContainerVersion storeVersion = new ItemContainerVersion();
     private final List<Item> inventory = new ArrayList<>();
     private final List<Integer> wishList = new ArrayList<>();
     private int notes = 0;
@@ -111,7 +113,7 @@ public class CashShop {
         this.nxPrepaid = Optional.ofNullable(accountsDO.getNxPrepaid()).orElse(0);
 
         try {
-            for (Pair<Item, InventoryType> item : factory.loadItems(accountId, false)) {
+            for (Pair<Item, InventoryType> item : factory.loadItems(accountId, false, storeVersion)) {
                 inventory.add(item.getLeft());
             }
             trimToSafeInventoryLimit();
@@ -466,7 +468,7 @@ public class CashShop {
         notes--;
     }
 
-    public void save(Connection con) throws SQLException {
+    public void save(Connection con, ItemContainerVersion.Batch versions) throws SQLException {
         CashShopDataService.using(con).saveUpdateAccounts(nxCredit, maplePoint, nxPrepaid, accountId);
 
         List<Pair<Item, InventoryType>> itemsWithType = new ArrayList<>();
@@ -476,7 +478,7 @@ public class CashShop {
             itemsWithType.add(new Pair<>(item, item.getInventoryType()));
         }
 
-        factory.saveItems(itemsWithType, accountId, con);
+        factory.saveItems(itemsWithType, accountId, con, storeVersion, versions);
 
         CashShopDataService.using(con).saveDeleteWishlists(characterId);
 

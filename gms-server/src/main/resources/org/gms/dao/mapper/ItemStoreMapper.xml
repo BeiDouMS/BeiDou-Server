@@ -106,6 +106,28 @@
         </choose>
     </sql>
 
+    <select id="containerVersion" resultType="long">
+        SELECT revision FROM bd_item_container_version WHERE store_type = #{storeType} AND store_owner = #{ownerId}
+    </select>
+
+    <insert id="initializeVersion">
+        INSERT INTO bd_item_container_version (store_type, store_owner, revision)
+        VALUES (#{storeType}, #{ownerId}, IF(EXISTS(SELECT 1 FROM inventoryitems i
+                WHERE <include refid="owner"/>), 1, 0))
+        ON DUPLICATE KEY UPDATE revision = revision
+    </insert>
+
+    <update id="advanceVersion">
+        UPDATE bd_item_container_version SET revision = revision + 1
+        WHERE store_type = #{storeType} AND store_owner = #{ownerId} AND revision = #{expected}
+    </update>
+
+    <insert id="invalidateVersion">
+        INSERT INTO bd_item_container_version (store_type, store_owner, revision)
+        VALUES (#{storeType}, #{ownerId}, 1)
+        ON DUPLICATE KEY UPDATE revision = revision + 1
+    </insert>
+
     <select id="load" resultMap="item">
         SELECT <include refid="columns"/>
         <if test="merchant">, m.bundles</if>

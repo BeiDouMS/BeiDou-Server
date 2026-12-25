@@ -24,6 +24,7 @@ import org.gms.dao.BorrowedMapper;
 import org.gms.dao.entity.ItemStoreRow;
 import org.gms.dao.mapper.ItemStoreMapper;
 import org.gms.service.ItemStoreService;
+import org.gms.service.ItemContainerVersion;
 import org.gms.util.DatabaseConnection;
 import org.gms.util.Pair;
 
@@ -92,12 +93,24 @@ public enum ItemFactory {
      * @throws SQLException 查询异常
      */
     public List<Pair<Item, InventoryType>> loadItems(int id, boolean login) throws SQLException {
-        List<Pair<Item, InventoryType>> items = new ArrayList<>();
-        List<ItemStoreRow> rows;
+        return loadItems(id, login, null);
+    }
+
+    public List<Pair<Item, InventoryType>> loadItems(int id, boolean login, ItemContainerVersion version)
+            throws SQLException {
         try (Connection con = DatabaseConnection.getConnection()) {
-            rows = BorrowedMapper.call(con, ItemStoreMapper.class,
-                    mapper -> ItemStoreService.load(mapper, value, account, id, filter(login), this == MERCHANT));
+            return loadItems(con, id, login, version);
         }
+    }
+
+    public List<Pair<Item, InventoryType>> loadItems(Connection con, int id, boolean login) throws SQLException {
+        return loadItems(con, id, login, null);
+    }
+
+    public List<Pair<Item, InventoryType>> loadItems(Connection con, int id, boolean login, ItemContainerVersion version)
+            throws SQLException {
+        List<Pair<Item, InventoryType>> items = new ArrayList<>();
+        List<ItemStoreRow> rows = ItemStoreService.load(con, this, id, filter(login), version);
         Set<Long> seen = new HashSet<>();
         for (ItemStoreRow row : rows) {
             // 明细表历史上只有普通索引。异常重复关联必须拒绝，避免读取后再保存时复制物品。
@@ -152,7 +165,18 @@ public enum ItemFactory {
     }
 
     public void saveItems(List<Pair<Item, InventoryType>> items, List<Short> bundlesList, int id, Connection con) throws SQLException {
-        Lock lock = locks[id % lockCount];
+        saveItems(items, bundlesList, id, con, new ItemContainerVersion(), new ItemContainerVersion.Batch());
+    }
+
+    public void saveItems(List<Pair<Item, InventoryType>> items, int id, Connection con, ItemContainerVersion version,
+                          ItemContainerVersion.Batch versions) throws SQLException {
+        saveItems(items, null, id, con, version, versions);
+    }
+
+    public void saveItems(List<Pair<Item, InventoryType>> items, List<Short> bundlesList, int id, Connection con,
+                          ItemContainerVersion version, ItemContainerVersion.Batch versions) throws SQLException {
+        var expected = version.snapshot();
+        Lock lock = locks[Math.floorMod(id, lockCount)];
         lock.lock();
         try {
             if (this == MERCHANT && !items.isEmpty() && (bundlesList == null || bundlesList.size() != items.size())) {
@@ -164,7 +188,7 @@ public enum ItemFactory {
                 if (this == MERCHANT) row.setBundles(bundlesList.get(rows.size()));
                 rows.add(row);
             }
-            ItemStoreService.replace(con, value, account, id, rows);
+            ItemStoreService.replace(con, value, account, id, rows, expected, versions);
         } finally {
             lock.unlock();
         }

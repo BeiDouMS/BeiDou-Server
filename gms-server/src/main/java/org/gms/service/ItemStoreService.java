@@ -25,14 +25,28 @@ public final class ItemStoreService {
     /** 单独保存时自管事务；创角、角色存档、商城和仓库传入的现有事务完全交给调用方。 */
     public static void replace(Connection con, int storeType, boolean account, int ownerId,
                                List<ItemStoreRow> rows) throws SQLException {
+        // 未提供版本的入口只允许新容器首次写入，不能借用数据库的当前版本覆盖历史内容。
+        replace(con, storeType, account, ownerId, rows, new ItemContainerVersion(), new ItemContainerVersion.Batch());
+    }
+
+    public static void replace(Connection con, int storeType, boolean account, int ownerId,
+                               List<ItemStoreRow> rows, ItemContainerVersion version,
+                               ItemContainerVersion.Batch versions) throws SQLException {
         boolean own = con.getAutoCommit();
+        if (!own && versions == null) throw new SQLException("Missing parent item transaction");
+        var batch = own ? new ItemContainerVersion.Batch() : versions;
+        var expected = version.snapshot();
         if (own) con.setAutoCommit(false);
         try {
             BorrowedMapper.call(con, ItemStoreMapper.class, mapper -> {
+                batch.advance(con, mapper, storeType, account, ownerId, expected);
                 replaceRows(mapper, storeType, account, ownerId, rows);
                 return null;
             });
-            if (own) con.commit();
+            if (own) {
+                con.commit();
+                batch.committed();
+            }
         } catch (SQLException | RuntimeException | Error failure) {
             if (own) {
                 try {
@@ -43,12 +57,36 @@ public final class ItemStoreService {
                     failure.addSuppressed(rollback);
                 }
             }
+            if (failure instanceof ItemContainerVersion.Conflict) throw ItemContainerVersion.conflict();
             if (failure instanceof InvalidInstanceException) {
                 throw new SQLException("Equipment instance does not match the current owner or snapshot", failure);
             }
             throw failure;
         }
         if (own) con.setAutoCommit(true);
+    }
+
+    /** 两次版本读取包住物品查询，自动提交连接也不会混用前后两份快照。 */
+    public static List<ItemStoreRow> load(Connection con, ItemFactory factory, int owner, Integer filter,
+                                           ItemContainerVersion version) throws SQLException {
+        if (owner <= 0 || version != null && filter != null) throw ItemContainerVersion.conflict();
+        int type = factory.getValue();
+        boolean account = factory.isAccountStore();
+        try {
+            record Loaded(long revision, List<ItemStoreRow> rows) {}
+            Loaded data = BorrowedMapper.call(con, ItemStoreMapper.class, mapper -> {
+                long before = version == null ? 0 : ItemContainerVersion.read(mapper, type, account, owner);
+                var rows = load(mapper, type, account, owner, filter, factory == ItemFactory.MERCHANT);
+                if (version != null && ItemContainerVersion.read(mapper, type, account, owner) != before) {
+                    throw new ItemContainerVersion.Conflict();
+                }
+                return new Loaded(before, rows);
+            });
+            if (version != null) version.loaded(factory, owner, data.revision());
+            return data.rows();
+        } catch (ItemContainerVersion.Conflict stale) {
+            throw ItemContainerVersion.conflict();
+        }
     }
 
     /** 仅对离线工具等新插入、还没有实例的装备补登记。并发冲突时拒绝无身份加载。 */
@@ -149,12 +187,14 @@ public final class ItemStoreService {
     }
 
     /** 市场取件和单件入包共用同一事务。保留未保存的其他背包变化，不覆盖整包。 */
-    public static void receiveListing(Connection con, long listing, int owner, ItemStoreRow row) throws SQLException {
+    public static void receiveListing(Connection con, long listing, int owner, ItemStoreRow row,
+                                      ItemContainerVersion version, ItemContainerVersion.Batch versions) throws SQLException {
         if (con.getAutoCommit() || listing <= 0 || owner <= 0 || row.getPosition() <= 0) {
             throw new SQLException("Invalid market receipt");
         }
         try {
             BorrowedMapper.call(con, ItemStoreMapper.class, mapper -> {
+                versions.advance(con, mapper, 1, false, owner, version.snapshot());
                 var rows = List.of(row);
                 var held = lockInstances(mapper, 1, owner, rows).get(row.getInstanceId());
                 var offered = mapper.findListing(16, listing);
