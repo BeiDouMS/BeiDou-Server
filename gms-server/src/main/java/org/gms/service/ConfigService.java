@@ -36,7 +36,6 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
-import java.text.DecimalFormat;
 import java.util.*;
 import java.util.stream.Collector;
 import java.util.stream.Collectors;
@@ -89,6 +88,7 @@ public class ConfigService {
 
     @Transactional(rollbackFor = Exception.class)
     public void addConfig(GameConfigDO condition) {
+        requireValidValue(condition.getConfigClazz(), condition.getConfigValue());
         RequireUtil.requireNotEmpty(condition.getConfigType(), I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_EMPTY", "configType"));
         RequireUtil.requireNotEmpty(condition.getConfigSubType(), I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_EMPTY", "configSubType"));
         RequireUtil.requireNotEmpty(condition.getConfigCode(), I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_EMPTY", "configCode"));
@@ -119,6 +119,8 @@ public class ConfigService {
         RequireUtil.requireNotNull(condition.getId(), I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_NULL", "id"));
         RequireUtil.requireNotEmpty(condition.getConfigValue(), I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_EMPTY", "configValue"));
         GameConfigDO gameConfigDO = gameConfigMapper.selectOneById(condition.getId());
+        if (gameConfigDO == null) throw new BizException(I18nUtil.getExceptionMessage("adminweb.invalid"));
+        requireValidValue(gameConfigDO.getConfigClazz(), condition.getConfigValue());
         langResourceService.insertOrUpdateI18n(LangResourcesDO.builder()
                 .langBase("game_config")
                 .langCode(gameConfigDO.getConfigCode())
@@ -173,22 +175,29 @@ public class ConfigService {
             JSONArray worlds = gmsProperty.getJSONObject("world").getJSONArray("worlds");
             JSONObject server = gmsProperty.getJSONObject("server");
 
+            var types = new HashMap<String, String>();
+            for (GameConfigDO row : loadGameConfigs()) {
+                String group = "world".equals(row.getConfigType()) ? "world/" + row.getConfigSubType() : row.getConfigType();
+                types.put(group + "/" + row.getConfigCode().toLowerCase(Locale.ROOT), row.getConfigClazz());
+            }
             int matched = 0;
             for (int i = 0; i < worlds.size(); i++) {
                 JSONObject world = worlds.getJSONObject(i);
-                if (world.getFloat("exp_rate") == null) {
-                    continue;
-                }
+                // Empty slots preserve sparse world IDs. A non-empty world must match the target schema.
+                if (world.isEmpty()) continue;
                 for (Map.Entry<String, Object> entry : world.entrySet()) {
-                    String configCode = entry.getKey().toLowerCase();
+                    String configCode = entry.getKey().toLowerCase(Locale.ROOT);
                     configCode = replaceWithEquals(configCode, new String[]{"why_am_i_recommended", "recommend_message"},
                             new String[]{"channels", "channel_size"});
-                    matched += gameConfigMapper.importWorldValue(String.valueOf(i), configCode,
-                            String.valueOf(parseObject(entry.getValue())));
+                    String original = entry.getKey().toLowerCase(Locale.ROOT);
+                    if (types.containsKey("world/" + i + "/" + original)) configCode = original;
+                    var text = String.valueOf(parseObject(entry.getValue()));
+                    requireValidValue(types.get("world/" + i + "/" + configCode), text);
+                    matched += gameConfigMapper.importWorldValue(String.valueOf(i), configCode, text);
                 }
             }
             for (Map.Entry<String, Object> entry : server.entrySet()) {
-                String configCode = entry.getKey().toLowerCase();
+                String configCode = entry.getKey().toLowerCase(Locale.ROOT);
                 configCode = replaceWithEquals(configCode, new String[]{"wldlist_size", "max_world_size"},
                         new String[]{"channel_size", "max_channel_size"}, new String[]{"channel_load", "channel_capacity"},
                         new String[]{"host", "wan_host"}, new String[]{"lanhost", "lan_host"},
@@ -210,6 +219,9 @@ public class ConfigService {
                 if ("npcs_scriptable".equalsIgnoreCase(entry.getKey())) {
                     configValue = JSONObject.toJSONString(entry.getValue());
                 }
+                String original = entry.getKey().toLowerCase(Locale.ROOT);
+                if (types.containsKey("server/" + original)) configCode = original;
+                requireValidValue(types.get("server/" + configCode), String.valueOf(configValue));
                 matched += gameConfigMapper.importServerValue(configCode, String.valueOf(configValue));
             }
             if (matched == 0) throw new IllegalArgumentException();
@@ -227,11 +239,41 @@ public class ConfigService {
         return 1;
     }
 
+    static void requireValidValue(String type, String value) {
+        try {
+            if (type == null || value == null) throw new IllegalArgumentException();
+            switch (type) {
+                case "java.lang.Byte" -> Byte.parseByte(value);
+                case "java.lang.Short" -> Short.parseShort(value);
+                case "java.lang.Integer" -> Integer.parseInt(value);
+                case "java.lang.Long" -> Long.parseLong(value);
+                case "java.lang.Float" -> {
+                    if (!Float.isFinite(Float.parseFloat(value))) throw new IllegalArgumentException();
+                }
+                case "java.lang.Double" -> {
+                    if (!Double.isFinite(Double.parseDouble(value))) throw new IllegalArgumentException();
+                }
+                case "java.lang.Boolean" -> {
+                    if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) throw new IllegalArgumentException();
+                }
+                case "java.util.Map" -> {
+                    var map = JSONObject.parseObject(value);
+                    if (map == null) throw new IllegalArgumentException();
+                    map.keySet().forEach(Integer::parseInt);
+                }
+                case "java.lang.String" -> { }
+                default -> throw new IllegalArgumentException();
+            }
+        } catch (RuntimeException ex) {
+            throw new BizException(I18nUtil.getExceptionMessage("adminweb.invalid"));
+        }
+    }
+
     private Object parseObject(Object obj) {
         String typeName = obj.getClass().getTypeName();
         // 为避免科学计数，进行格式化输出，以double为标准最多精确到16位
         if ("java.lang.Float".equals(typeName) || "java.lang.Double".equals(typeName)) {
-            return new DecimalFormat("#.################").format(obj);
+            return new BigDecimal(obj.toString()).toPlainString();
         }
         return obj;
     }
