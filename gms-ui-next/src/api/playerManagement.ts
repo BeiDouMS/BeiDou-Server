@@ -1,4 +1,4 @@
-import request from '@/utils/request'
+import request, { requestId } from '@/utils/request'
 
 export interface OnlinePlayer {
   id: number
@@ -57,8 +57,43 @@ export async function equipmentDefaults(id: number, signal: AbortSignal) {
   return values
 }
 
-export async function submitGrant(grant: Grant) {
-  // GiveController returns ResultBody.success() without a per-player delivery receipt.
-  const result = await request.post<unknown>('/give/v1/resource', grant)
-  if (result != null) throw new TypeError('Unexpected grant response')
+export type GrantReceipt = {
+  requestId: string
+  state: 'PROCESSING' | 'ACCEPTED' | 'UNKNOWN' | 'CHECKED'
+  grant: Grant
+}
+
+function validateReceipt(receipt: GrantReceipt): GrantReceipt {
+  const g = receipt?.grant
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(receipt?.requestId) ||
+    !['PROCESSING', 'ACCEPTED', 'UNKNOWN', 'CHECKED'].includes(receipt.state) ||
+    !g || !kinds.includes(g.type) || !Number.isInteger(g.playerId) || g.playerId < 0 ||
+    (g.playerId > 0 && (typeof g.player !== 'string' || !g.player.trim()))) {
+    throw new TypeError('Invalid grant receipt')
+  }
+  return receipt
+}
+
+export async function latestGrant() {
+  const data = await request.get<GrantReceipt | null>('/management/v1/grants/latest')
+  return data === null ? null : validateReceipt(data)
+}
+
+export async function submitGrant(grant: Grant, previous: string) {
+  const id = requestId()
+  const receipt = validateReceipt(await request.post<GrantReceipt>(
+    '/management/v1/grants', { previous, grant }, { requestId: id }))
+  const echoed = receipt.grant as Record<string, unknown>
+  // The DTO stores rates as Java floats and may include nulls for unused fields.
+  const same = Object.entries(grant).every(([key, value]) =>
+    key === 'rate' ? typeof value === 'number' && typeof echoed[key] === 'number' && Math.fround(echoed[key]) === Math.fround(value)
+      : echoed[key] === value)
+  if (!same || receipt.requestId !== id || receipt.state === 'CHECKED') throw new TypeError('Unmatched grant receipt')
+  return receipt
+}
+
+export async function checkGrant(requestId: string) {
+  const value = validateReceipt(await request.post<GrantReceipt>('/management/v1/grants/check', { requestId }))
+  if (value.requestId !== requestId || value.state !== 'CHECKED') throw new TypeError('Grant not checked')
+  return value
 }

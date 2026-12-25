@@ -1,59 +1,90 @@
-import { computed, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { sessionRevision } from '@/utils/auth'
-import { submitGrant, type Grant } from '@/api/playerManagement'
+import { checkGrant, latestGrant, submitGrant, type Grant, type GrantReceipt } from '@/api/playerManagement'
 import { useUserStore } from './user'
 
-type Receipt = {
-  adminId: number
-  revision: number
-  state: 'waiting' | 'accepted' | 'unknown'
-  data: Pick<Grant, 'playerId' | 'player' | 'type'> & { id?: number; quantity?: number; rate?: number }
+type Outcome = {
+  state: 'waiting' | 'processing' | 'accepted' | 'unknown'
+  data: Grant
+  requestId?: string
 }
 
-// The page and form are destroyed on navigation. Only the current request summary
-// stays in memory, so reopening a tab cannot bypass a pending or unconfirmed grant.
 export const usePlayerGrantStore = defineStore('playerGrant', () => {
   const user = useUserStore()
-  const outcome = shallowRef<Receipt>()
+  const outcome = shallowRef<Outcome>()
+  // undefined means unread. Only an explicit empty history authorizes a first submission.
+  const previous = ref<string>()
+  const checking = ref(false)
+  const unreadable = ref(false)
   const sending = computed(() => outcome.value?.state === 'waiting')
-  const locked = computed(() => sending.value || outcome.value?.state === 'unknown')
+  const locked = computed(() => checking.value || unreadable.value || previous.value === undefined ||
+    (!!outcome.value && outcome.value.state !== 'accepted'))
 
+  let owner = ''
+  let generation = 0
   function checkSession() {
-    const entry = outcome.value
-    if (entry && (!user.root || user.id !== entry.adminId || sessionRevision() !== entry.revision)) {
-      outcome.value = undefined
-    }
+    const key = user.root && user.id ? user.id + '/' + sessionRevision() : ''
+    if (key === owner) return
+    owner = key
+    generation++
+    outcome.value = undefined
+    previous.value = undefined
+    checking.value = unreadable.value = false
   }
   watch([() => user.root, () => user.id], checkSession, { flush: 'sync' })
 
-  async function send(grant: Grant) {
-    checkSession()
-    if (!user.root || !user.id || locked.value) return
-    const { player, playerId, type } = grant
-    const pending: Receipt = {
-      adminId: user.id, revision: sessionRevision(), state: 'waiting',
-      data: { player, playerId, type,
-        ...('id' in grant && { id: grant.id }),
-        ...('quantity' in grant && { quantity: grant.quantity }),
-        ...('rate' in grant && { rate: grant.rate }) }
+  function apply(receipt: GrantReceipt | null) {
+    previous.value = receipt?.requestId ?? ''
+    if (!receipt || receipt.state === 'CHECKED') {
+      outcome.value = undefined
+      return
     }
-    outcome.value = pending
-    let state: Receipt['state']
-    try {
-      await submitGrant(grant)
-      state = 'accepted'
-    } catch {
-      state = 'unknown'
-    }
-    checkSession()
-    // A late response after logout must never clear or replace a newer session's lock.
-    if (outcome.value === pending) outcome.value = { ...pending, state }
+    const states = { PROCESSING: 'processing', ACCEPTED: 'accepted', UNKNOWN: 'unknown' } as const
+    outcome.value = { state: states[receipt.state], data: receipt.grant, requestId: receipt.requestId }
   }
 
-  function acknowledge() {
+  async function sync(acknowledge = false) {
     checkSession()
-    if (user.root && outcome.value?.state === 'unknown') outcome.value = undefined
+    if (!owner || checking.value || sending.value) return
+    const seq = ++generation
+    const local = outcome.value
+    checking.value = true
+    try {
+      // A failed HTTP request may have reached the game. Never resubmit it to find out.
+      const latest = acknowledge && local?.state === 'unknown' && local.requestId
+        ? await checkGrant(local.requestId) : await latestGrant()
+      checkSession()
+      if (generation !== seq) return
+      if (previous.value && !latest) throw new TypeError('Missing grant history')
+      unreadable.value = false
+      if (!acknowledge && local?.state === 'unknown' && !local.requestId &&
+        (latest?.requestId ?? '') === previous.value) return
+      apply(latest)
+    } catch {
+      checkSession()
+      if (generation === seq) unreadable.value = true
+    } finally {
+      if (generation === seq) checking.value = false
+    }
   }
-  return { outcome, sending, locked, checkSession, send, acknowledge }
+
+  async function send(grant: Grant) {
+    checkSession()
+    if (!owner || locked.value || previous.value === undefined) return
+    const seq = ++generation
+    const before = previous.value
+    outcome.value = { state: 'waiting', data: grant }
+    try {
+      const receipt = await submitGrant(grant, before)
+      checkSession()
+      if (generation === seq) apply(receipt)
+    } catch {
+      checkSession()
+      if (generation === seq) outcome.value = { state: 'unknown', data: grant }
+    }
+  }
+
+  return { outcome, sending, locked, checking, unreadable, send,
+    refresh: () => sync(), acknowledge: () => sync(true) }
 })

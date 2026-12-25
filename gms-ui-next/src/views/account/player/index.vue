@@ -98,7 +98,7 @@ function leave() {
 }
 function enter() {
   if (active) return
-  grants.checkSession()
+  void grants.refresh()
   active = true
   void load()
 }
@@ -130,19 +130,21 @@ onBeforeUnmount(leave)
       <p v-if="invalid" class="error" role="alert">{{ t('badFilters') }}</p>
       <header>
         <h2>{{ t('online') }} <small>{{ t('world', { id: 0 }) }}</small></h2>
-        <el-button :icon="Refresh" :loading="loading" @click="load(1)">{{ t('refresh') }}</el-button>
+        <el-button :icon="Refresh" :loading="loading" @click="grants.refresh(); load(1)">{{ t('refresh') }}</el-button>
         <el-button v-if="user.root" data-testid="grant-all" :disabled="loading || locked || failed"
           @click="open({ scope: 'all' })">{{ t('everyone') }}</el-button>
       </header>
+      <el-alert v-if="user.root && grants.unreadable" type="error" :closable="false" :title="t('receiptFailed')" />
       <el-alert v-if="outcome && user.root" data-testid="grant-status" :closable="false" show-icon
         :type="outcome.state === 'unknown' ? 'warning' : 'info'" :title="t(outcome.state)">
         <span>{{ outcome.data.playerId ? outcome.data.player + ' #' + outcome.data.playerId : t('all') }}
           · {{ t('kind' + outcome.data.type) }}
-          <template v-if="'id' in outcome.data"> #{{ outcome.data.id }}</template>
-          <template v-if="'quantity' in outcome.data"> · {{ outcome.data.quantity }}</template>
-          <template v-if="'rate' in outcome.data"> · ×{{ outcome.data.rate }}</template>
+          <template v-if="'id' in outcome.data && outcome.data.id != null"> #{{ outcome.data.id }}</template>
+          <template v-if="'quantity' in outcome.data && outcome.data.quantity != null"> · {{ outcome.data.quantity }}</template>
+          <template v-if="'rate' in outcome.data && outcome.data.rate != null"> · ×{{ outcome.data.rate }}</template>
         </span>
-        <el-button v-if="outcome.state === 'unknown'" size="small" @click="grants.acknowledge">
+        <span v-if="outcome.requestId" class="receipt-id">{{ t('receipt') }} {{ outcome.requestId }}</span>
+        <el-button v-if="outcome.state === 'unknown'" :loading="grants.checking" size="small" @click="grants.acknowledge">
           {{ t('acknowledgeFailure') }}
         </el-button>
       </el-alert>
@@ -176,6 +178,7 @@ onBeforeUnmount(leave)
 </template>
 
 <style scoped>
+.receipt-id { display: block; overflow-wrap: anywhere; font-size: 12px; }
 .players { container-type: inline-size; }
 .filters { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr) auto;
   align-items: end; gap: 10px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }

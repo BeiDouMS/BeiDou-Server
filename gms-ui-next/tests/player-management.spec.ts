@@ -4,14 +4,29 @@ const path = '/account/player'
 const player = { id: 87, name: 'Oak', world: 0, map: 0, job: 110, jobName: 'Fighter', level: 52, gm: 0 }
 const gear = { str: 6, dex: 4, int: 2, luk: 1, hp: 15, mp: 10, patk: 32, matk: 5, pdef: 2, mdef: 3,
   acc: 1, avoid: 0, hands: 0, speed: 4, jump: 0, upgradeSlot: 7, expire: -1 }
+const grantsPath = '/management/v1/grants'
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+type Receipt = {
+  requestId: string
+  state: 'PROCESSING' | 'ACCEPTED' | 'UNKNOWN' | 'CHECKED'
+  grant: Record<string, unknown>
+}
+const prior: Receipt = {
+  requestId: '2aa175d5-c8ec-47e7-8ba9-096fa444319b', state: 'PROCESSING',
+  grant: { worldId: 0, playerId: 87, player: 'Oak', type: 0, quantity: 321 }
+}
 const testProblems = new WeakMap<Page, string[]>()
 async function open(page: Page, role: 'root' | 'reader' | 'denied' = 'root') {
   const issues: string[] = []
   testProblems.set(page, issues)
   page.on('pageerror', error => issues.push(error.message))
-  await page.addInitScript(() => sessionStorage.setItem('bd.admin.session', 'players-test'))
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('bd.admin.session')) sessionStorage.setItem('bd.admin.session', 'players-test')
+  })
   const state = {
     lists: [] as Record<string, unknown>[], templates: [] as number[], writes: [] as Record<string, unknown>[],
+    receipts: new Map<number, Receipt>(), latestReads: 0, latest: 'ok', checks: [] as string[], check: 'ok',
+    attempts: [] as { requestId: string; previous: string }[], conflicts: 0,
     read: 'ok', write: 'ok', holdWrite: undefined as Promise<void> | undefined
   }
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
@@ -19,16 +34,26 @@ async function open(page: Page, role: 'root' | 'reader' | 'denied' = 'root') {
     const endpoint = req.method() + ' ' + new URL(req.url()).pathname.slice(4)
     const ok = (data: unknown) => route.fulfill({ json: { code: 20000, data } })
     if (endpoint === 'POST /auth/v1/login') return ok({ token: 'players-renewed' })
-    if (!['Bearer players-test', 'Bearer players-renewed'].includes(req.headers().authorization)) issues.push('Unexpected bearer')
+    const bearer = req.headers().authorization
+    if (!['Bearer players-test', 'Bearer players-renewed'].includes(bearer)) issues.push('Unexpected bearer')
+    const adminId = bearer === 'Bearer players-renewed' ? 3 : 2
     if (endpoint === 'DELETE /auth/v1/logout') return ok(null)
     if (endpoint === 'GET /account/v1/info') return ok({
-      id: 2, name: 'agent', webadmin: 1, permissions: role === 'root' ? ['*:*:*'] : role === 'reader' ? ['game:player:list'] : [],
+      id: adminId, name: adminId === 2 ? 'agent' : 'reviewer', webadmin: 1,
+      permissions: role === 'root' ? ['*:*:*'] : role === 'reader' ? ['game:player:list'] : [],
       menus: ['/dashboard/workplace', ...(role === 'reader' ? [path] : [])]
     })
     if (endpoint === 'GET /server/v1/online') return ok(true)
     if (endpoint === 'GET /server/v1/version') return ok('v.083')
+    if (endpoint === 'GET ' + grantsPath + '/latest') {
+      state.latestReads++
+      if (role !== 'root') issues.push('Grant receipt queried without root permission')
+      if (role !== 'root' || state.latest === 'error') return route.fulfill({ json: { code: 403 } })
+      if (state.latest === 'missing') return ok(null)
+      return ok(state.receipts.get(adminId) ?? null)
+    }
     const body = req.postDataJSON()
-    if (!body?.requestId || !body.data) issues.push('Missing request envelope')
+    if (!uuid.test(body?.requestId) || !body?.data) issues.push('Missing request envelope')
     if (endpoint === 'POST /character/v1/online/list' && role !== 'denied') {
       state.lists.push(body.data)
       if (state.read === 'error') return route.fulfill({ json: { code: 403 } })
@@ -42,13 +67,44 @@ async function open(page: Page, role: 'root' | 'reader' | 'denied' = 'root') {
       if (body.data.id === 1000001) return route.fulfill({ json: { code: 40002, message: 'invalid item' } })
       return ok(gear)
     }
-    if (role === 'root' && endpoint === 'POST /give/v1/resource') {
-      state.writes.push(body.data)
+    if (role === 'root' && endpoint === 'POST ' + grantsPath + '/check') {
+      const latest = state.receipts.get(adminId)
+      state.checks.push(body.data.requestId)
+      if (latest?.state !== 'UNKNOWN' || latest.requestId !== body.data.requestId) {
+        issues.push('Attempt to release a non-matching or processing receipt')
+        return route.fulfill({ json: { code: 40002 } })
+      }
+      if (state.check === 'error') return route.fulfill({ json: { code: 403 } })
+      const checked: Receipt = { ...latest, state: 'CHECKED' }
+      state.receipts.set(adminId, checked)
+      return ok(checked)
+    }
+    if (role === 'root' && endpoint === 'POST ' + grantsPath) {
+      const { grant, previous } = body.data
+      const { requestId } = body
+      if (!grant || typeof previous !== 'string' || Object.keys(body.data).length !== 2) issues.push('Invalid grant payload')
+      state.writes.push(grant)
+      state.attempts.push({ requestId, previous })
+      const latest = state.receipts.get(adminId)
+      if (previous !== (latest?.requestId ?? '')) {
+        state.conflicts++
+        return route.fulfill({ json: { code: 40002 } })
+      }
+      if (latest?.state === 'PROCESSING' || latest?.state === 'UNKNOWN') {
+        issues.push('Grant submitted without resolving an earlier receipt')
+        return route.fulfill({ json: { code: 40002 } })
+      }
       const response = state.write
+      const receipt: Receipt = { requestId, grant, state: 'ACCEPTED' }
+      if (response === 'ok') state.receipts.set(adminId, receipt)
+      if (response === 'lost-unknown') state.receipts.set(adminId, { ...receipt, state: 'UNKNOWN' })
       if (state.holdWrite) await state.holdWrite
-      if (response === 'network') return route.abort('timedout')
+      if (response === 'network' || response === 'lost-unknown') return route.abort('timedout')
       if (response === 'denied') return route.fulfill({ json: { code: 403 } })
-      return ok(null)
+      if (response === 'wrong-id') return ok({ ...receipt, requestId: prior.requestId })
+      if (response === 'wrong-quantity') return ok({ ...receipt, grant: { ...grant, quantity: grant.quantity + 1 } })
+      if (response === 'already-checked') return ok({ ...receipt, state: 'CHECKED' })
+      return ok(receipt)
     }
     issues.push(endpoint)
     return route.abort()
@@ -72,6 +128,7 @@ test('online players need a menu and list permission', async ({ page }) => {
   await expect(page).toHaveURL(/dashboard\/workplace$/)
   await expect(page.getByTestId('players')).toHaveCount(0)
   expect(state.lists).toEqual([])
+  expect(state.latestReads).toBe(0)
 })
 
 test('read-only list searches World 0, pages on applied filters, resets and fits a narrow English screen', async ({ page }) => {
@@ -99,6 +156,7 @@ test('read-only list searches World 0, pages on applied filters, resets and fits
   await expect(page.getByRole('heading', { name: /Online characters/ })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   expect(state.writes).toEqual([])
+  expect(state.latestReads).toBe(0)
 })
 
 test('a failed read or a malformed player never becomes the global grant sentinel', async ({ page }) => {
@@ -143,6 +201,8 @@ test('grants require a fresh review, preserve exact recipient and send only one 
   })
   await expect(page.getByTestId('grant-status')).toContainText('请在游戏内核对')
   expect(state.writes).toEqual([{ worldId: 0, playerId: 87, player: 'Oak', type: 7, rate: 1.5 }])
+  expect(state.attempts[0].previous).toBe('')
+  expect(state.receipts.get(2)?.requestId).toBe(state.attempts[0].requestId)
 })
 
 test('bulk grants exclude pets and player-only kinds and require explicit scope confirmation', async ({ page }) => {
@@ -240,6 +300,170 @@ async function grantPoints(page: Page, value: string) {
   await confirm(page).click()
 }
 
+async function reloadWithReceipt(page: Page) {
+  const latest = page.waitForResponse('**/api' + grantsPath + '/latest')
+  await page.reload()
+  await (await latest).finished()
+  await expect(page.getByTestId('grant-87')).toBeVisible()
+}
+async function expectLocked(page: Page) {
+  await expect(page.getByTestId('grant-87')).toBeDisabled()
+  await expect(page.getByTestId('grant-all')).toBeDisabled()
+}
+
+for (const anomaly of ['wrong-id', 'wrong-quantity', 'already-checked']) {
+  test('a successful HTTP response with an invalid grant receipt stays unconfirmed: ' + anomaly, async ({ page }) => {
+    const state = await open(page)
+    state.write = anomaly
+    await grantPoints(page, '737')
+    const banner = page.getByTestId('grant-status')
+    await expect(banner).toContainText('勿直接重复提交')
+    await expect(banner).toContainText('737')
+    await expect(banner).not.toContainText(prior.requestId)
+    await expect(button(page, '已核查结果')).toBeEnabled()
+    await expectLocked(page)
+    expect(state.writes).toEqual([{ ...prior.grant, quantity: 737 }])
+    expect(state.attempts[0].requestId).not.toBe(prior.requestId)
+    expect(state.checks).toEqual([])
+  })
+}
+
+test('reload finds the recorded unknown grant after the response is lost without resubmitting', async ({ page }) => {
+  const state = await open(page)
+  state.write = 'lost-unknown'
+  await grantPoints(page, '856')
+  const banner = page.getByTestId('grant-status')
+  await expect(banner).toContainText('勿直接重复提交')
+  await expectLocked(page)
+  const { requestId } = state.attempts[0]
+  expect(state.receipts.get(2)).toEqual({ requestId, state: 'UNKNOWN', grant: { ...prior.grant, quantity: 856 } })
+  await reloadWithReceipt(page)
+  await expect(banner).toContainText(requestId)
+  await expect(banner).toContainText('856')
+  await expectLocked(page)
+  expect(state.checks).toEqual([])
+  await button(page, '已核查结果').click()
+  await expect(page.getByTestId('grant-87')).toBeEnabled()
+  expect(state.checks).toEqual([requestId])
+  expect(state.receipts.get(2)?.state).toBe('CHECKED')
+  expect(state.writes).toHaveLength(1)
+})
+
+test('an empty refresh cannot erase an already verified grant receipt', async ({ page }) => {
+  const state = await open(page)
+  await expect(page.getByTestId('grant-87')).toBeEnabled()
+  state.receipts.set(2, { ...prior, state: 'ACCEPTED' })
+  await reloadWithReceipt(page)
+  await expect(page.getByTestId('grant-status')).toContainText(prior.requestId)
+  await expect(page.getByTestId('grant-87')).toBeEnabled()
+  state.latest = 'missing'
+  await button(page, '刷新').click()
+  await expect(page.getByText(/无法读取发放记录/)).toBeVisible()
+  await expectLocked(page)
+  expect(state.writes).toEqual([])
+  expect(state.checks).toEqual([])
+})
+
+test('reload restores processing, manual refresh and review unlock the next grant with the checked receipt', async ({ page }) => {
+  const state = await open(page)
+  await expect(page.getByTestId('grant-87')).toBeEnabled()
+  state.receipts.set(2, prior)
+  await reloadWithReceipt(page)
+  const banner = page.getByTestId('grant-status')
+  const acknowledge = button(page, '已核查结果')
+  await expect(banner).toContainText('321')
+  await expect(banner).toContainText(prior.requestId)
+  await expect(banner).toContainText('仍在处理中')
+  await expectLocked(page)
+  await expect(acknowledge.and(page.locator(':enabled'))).toHaveCount(0)
+  expect(state.writes).toEqual([])
+  expect(state.checks).toEqual([])
+
+  state.receipts.set(2, { ...prior, state: 'UNKNOWN' })
+  const before = state.latestReads
+  await button(page, '刷新').click()
+  await expect(acknowledge).toBeEnabled()
+  expect(state.latestReads).toBeGreaterThan(before)
+  await expectLocked(page)
+  await acknowledge.click()
+  await expect(page.getByTestId('grant-87')).toBeEnabled()
+  expect(state.checks).toEqual([prior.requestId])
+  expect(state.receipts.get(2)?.state).toBe('CHECKED')
+  await reloadWithReceipt(page)
+  await expect(page.getByTestId('grant-all')).toBeEnabled()
+  await grantPoints(page, '650')
+  await expect(banner).toContainText('服务端已处理请求')
+  await expect(banner).toContainText('650')
+  expect(state.attempts).toHaveLength(1)
+  const next = state.attempts[0].requestId
+  expect(state.attempts[0].previous).toBe(prior.requestId)
+  expect(next).not.toBe(prior.requestId)
+  expect(state.receipts.get(2)).toEqual({ requestId: next, state: 'ACCEPTED', grant: { ...prior.grant, quantity: 650 } })
+
+  await reloadWithReceipt(page)
+  await expect(banner).toContainText('服务端已处理请求')
+  await expect(banner).toContainText('650')
+  await expect(page.getByTestId('grant-all')).toBeEnabled()
+  await grantPoints(page, '651')
+  await expect(banner).toContainText('651')
+  await expect(banner).toContainText('服务端已处理请求')
+  expect(state.attempts[1].previous).toBe(next)
+  expect(state.attempts[1].requestId).not.toBe(next)
+  expect(state.conflicts).toBe(0)
+})
+
+test('a stale window cannot overwrite a newer receipt or resend automatically', async ({ page }) => {
+  const state = await open(page)
+  await page.getByTestId('grant-87').click()
+  await page.locator('#grant-value').fill('789')
+  await review(page).click()
+  // Another window submitted a grant after this window reviewed its data.
+  state.receipts.set(2, { ...prior, state: 'UNKNOWN' })
+  await confirm(page).click()
+  await expect.poll(() => state.conflicts).toBe(1)
+  await expect(dialog(page)).toHaveCount(0)
+  await expectLocked(page)
+  await button(page, '刷新').click()
+  await expect(page.getByTestId('grant-status')).toContainText('321')
+  await expectLocked(page)
+  expect(state.writes).toEqual([{ ...prior.grant, quantity: 789 }])
+  expect(state.attempts[0].previous).toBe('')
+  expect(state.receipts.get(2)).toEqual({ ...prior, state: 'UNKNOWN' })
+  await button(page, '已核查结果').click()
+  await expect(page.getByTestId('grant-87')).toBeEnabled()
+  expect(state.checks).toEqual([prior.requestId])
+  expect(state.writes).toHaveLength(1)
+})
+
+test('receipt read and manual check failures both keep grants disabled', async ({ page }) => {
+  const state = await open(page)
+  await expect(page.getByTestId('grant-87')).toBeEnabled()
+  state.latest = 'error'
+  await reloadWithReceipt(page)
+  const failure = page.getByText(/无法读取发放记录/)
+  await expect(failure).toBeVisible()
+  await expect(button(page, '刷新')).toBeEnabled()
+  await expectLocked(page)
+  state.latest = 'ok'
+  state.receipts.set(2, { ...prior, state: 'UNKNOWN' })
+  await button(page, '刷新').click()
+  await expect(page.getByTestId('grant-status')).toContainText('321')
+  await expect(failure).toHaveCount(0)
+  const acknowledge = button(page, '已核查结果')
+  state.check = 'error'
+  await acknowledge.click()
+  await expect.poll(() => state.checks).toEqual([prior.requestId])
+  await expect(failure).toBeVisible()
+  await expect(acknowledge).toBeEnabled()
+  await expectLocked(page)
+  expect(state.receipts.get(2)?.state).toBe('UNKNOWN')
+  state.check = 'ok'
+  await acknowledge.click()
+  await expect(page.getByTestId('grant-all')).toBeEnabled()
+  expect(state.checks).toEqual([prior.requestId, prior.requestId])
+  expect(state.writes).toEqual([])
+})
+
 test('closing the player tab destroys its draft but preserves a pending or unconfirmed grant', async ({ page }) => {
   const state = await open(page)
   await page.getByTestId('grant-87').click()
@@ -284,7 +508,7 @@ test('a delayed grant from a previous login cannot replace the new session recei
     await leavePlayers(page)
     await button(page, 'agent').hover()
     await page.getByText('退出登录', { exact: true }).click()
-    await page.locator('#username').fill('agent')
+    await page.locator('#username').fill('reviewer')
     await page.locator('#password').fill('mock-player-pass')
     await button(page, '登录').click()
     await returnToPlayers(page)
@@ -294,7 +518,7 @@ test('a delayed grant from a previous login cannot replace the new session recei
     await grantPoints(page, '444')
     await expect(page.getByTestId('grant-status')).toContainText('444')
     await expect(button(page, '已核查结果')).toBeVisible()
-    const old = page.waitForResponse('**/api/give/v1/resource')
+    const old = page.waitForResponse('**/api' + grantsPath)
     release()
     await (await old).finished()
     await leavePlayers(page)
@@ -303,5 +527,10 @@ test('a delayed grant from a previous login cannot replace the new session recei
     await expect(page.getByTestId('grant-status')).not.toContainText('333')
     await expect(page.getByTestId('grant-all')).toBeDisabled()
     expect(state.writes).toHaveLength(2)
+    expect(state.receipts.get(2)?.grant.quantity).toBe(333)
+    expect(state.receipts.has(3)).toBe(false)
+    await button(page, '已核查结果').click()
+    await expect(page.getByTestId('grant-87')).toBeEnabled()
+    expect(state.checks).toEqual([])
   } finally { release() }
 })

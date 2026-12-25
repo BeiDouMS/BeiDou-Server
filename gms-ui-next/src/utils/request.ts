@@ -8,7 +8,7 @@ const client = axios.create({
   timeout: 15000
 })
 type Envelope<T> = { code: number, data: T, message?: string, responseId?: string }
-type Options = Pick<AxiosRequestConfig, 'params' | 'signal'> & { candidate?: string }
+type Options = Pick<AxiosRequestConfig, 'params' | 'signal'> & { candidate?: string; requestId?: string }
 let expire = () => {}
 export function onExpired(callback: () => void) { expire = callback }
 let onPlayerSite = false
@@ -20,7 +20,7 @@ function fail(message: string): never {
   throw new Error(message)
 }
 
-function requestId() {
+export function requestId() {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
   bytes[6] = (bytes[6] & 15) | 64
   bytes[8] = (bytes[8] & 63) | 128
@@ -40,7 +40,7 @@ async function send<T>(method: string, url: string, data?: unknown, options?: Op
     if (token) expire()
     return fail(translate(token ? 'expired' : 'forbidden'))
   }
-  const body = data == null || data instanceof FormData ? data : { requestId: requestId(), data }
+  const body = data == null || data instanceof FormData ? data : { requestId: options?.requestId ?? requestId(), data }
   const response = await client.request<Envelope<T> | Blob>({
     params: options?.params, signal: options?.signal, url, method, data: body, responseType: binary ? 'blob' : 'json',
     headers: { 'Accept-Language': i18n.global.locale.value, ...(bearer && { Authorization: 'Bearer ' + bearer }) }
