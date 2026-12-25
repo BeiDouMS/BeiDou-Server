@@ -53,8 +53,8 @@ watch(() => route.path, async () => {
 nav { flex: 1; overflow-x: auto; gap: 3px; padding-top: 4px; scrollbar-width: thin; }
 nav div { white-space: nowrap; border: 1px solid transparent; border-bottom: 0; border-radius: 3px 3px 0 0; font-size: 13px; color: var(--muted); }
 nav div:hover { color: var(--accent); }
-nav div.active { background: var(--el-bg-color); border-color: var(--line); color: var(--accent); font-weight: 600; }
 a { padding: 7px 12px; line-height: 17px; color: inherit; }
 nav button { margin-right: 5px; padding: 3px; border-radius: 50%; }
 nav button:hover { background: var(--line); }
+nav .active button:hover { background: var(--tab-highlight); }
 </style>

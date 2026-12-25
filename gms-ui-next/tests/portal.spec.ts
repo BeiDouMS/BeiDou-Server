@@ -137,6 +137,30 @@ test('cancel and confirm mock actions, reject duplicates, isolate and reset reco
   await expect(id('reward-record')).toHaveCount(0)
 })
 
+test('skill tabs retain selection on hover, keyboard navigation and theme changes', async ({ page }) => {
+  await page.goto('/#/portal')
+  const rose = 'rgb(238, 102, 136)'
+  const notice = page.getByRole('tab', { name: '公告' })
+  const play = page.getByRole('tab', { name: '玩法' })
+  await play.hover()
+  await expect(notice).toHaveCSS('background-color', rose)
+  await expect(play).not.toHaveCSS('background-color', rose)
+  await notice.press('ArrowRight')
+  await expect(play).toHaveAttribute('aria-selected', 'true')
+  await expect(play).toHaveCSS('color', 'rgb(44, 16, 32)')
+  await expect(play).toHaveCSS('outline-style', 'solid')
+  await expect(play).toHaveCSS('background-color', rose)
+  await byName(page, '切换主题').click()
+  await expect(play).toHaveCSS('background-color', rose)
+  await expect(notice).not.toHaveCSS('background-color', rose)
+  await byName(page, '使用示例角色进入').click()
+  const inventory = page.getByTestId('nav-inventory')
+  await inventory.click()
+  await expect(inventory).toHaveCSS('box-shadow', /rgb\(238, 102, 136\)/)
+  await expect(page.getByTestId('nav-profile')).toHaveCSS('box-shadow', 'none')
+  await expect(page.locator('.slots .picked')).toHaveCSS('border-top-color', rose)
+})
+
 test('small screens keep controls inside the layout in both languages', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await center(page)

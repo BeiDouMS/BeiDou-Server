@@ -56,7 +56,7 @@ nav { flex: 1; overflow-y: auto; padding: 8px 0; scrollbar-width: thin; }
 :deep(.el-sub-menu__title) { padding-left: 16px!important; gap: 9px; font-weight: 500; }
 :deep(.el-menu-item) { padding: 0 !important; height: auto; white-space: normal; }
 :deep(.el-sub-menu__title:hover), :deep(.el-menu-item:hover) { background: var(--frame); }
-:deep(.el-menu-item:has(.router-link-active)) { color: var(--accent); background: var(--soft); box-shadow: inset 3px 0 var(--accent); }
+:deep(.el-menu-item:has(.router-link-active)) { color: var(--selection-text); background: var(--selection-bg); box-shadow: inset 3px 0 var(--tab-rose); }
 :deep(.el-menu-item:not(:has(.router-link-active))) { color: var(--ink); }
 .menu-link { width: 100%; min-height: 38px; padding: 6px 16px; font-weight: 500; gap: 9px; }
 .el-sub-menu .menu-link { padding: 6px 16px 6px 44px; font-size: 13px; min-height: 32px; font-weight: 400; }

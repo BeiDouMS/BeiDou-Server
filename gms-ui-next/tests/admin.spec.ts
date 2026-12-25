@@ -127,7 +127,14 @@ test('authenticated menu, old links, search, tags, translation and logout', asyn
 test('nine business groups, roadmap and independent identities in one site', async ({ page }) => {
   await login(page)
   await expect(page.locator('aside .el-sub-menu')).toHaveCount(9)
+  const rose = 'rgb(238, 102, 136)'
+  const previous = page.getByRole('tab', { name: '全部', exact: true })
+  await expect(page.locator('.tabs nav .active')).toHaveCSS('background-color', rose)
+  await expect(page.locator('aside .el-menu-item:has(.router-link-active)')).toHaveCSS('box-shadow', /rgb\(238, 102, 136\)/)
+  await expect(previous).toHaveCSS('background-color', rose)
   await page.getByRole('tab', { name: '活动与福利' }).click()
+  await expect(page.getByRole('tab', { name: '活动与福利', selected: true })).toHaveCSS('background-color', rose)
+  await expect(previous).not.toHaveCSS('background-color', rose)
   await expect(page.locator('.entries a')).toHaveCount(6)
   await expect(page.locator('.entries a[href$="/game/cdk"]')).toHaveCount(1)
   await button(page, '功能规划').click()

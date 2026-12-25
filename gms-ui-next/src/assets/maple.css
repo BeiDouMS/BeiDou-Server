@@ -12,6 +12,14 @@ html:root {
   --soft: #e6f0f8;
   --title: linear-gradient(#f9fbfd, #e5ebf1);
   --field-edge: #798b9c;
+  /* 083 skill book uses the same selected tab plates as the inventory. */
+  --tab-rose: #ee6688;
+  --tab-ink: #2c1020;
+  --tab-outline: #963450;
+  --tab-highlight: #ffbbcc;
+  --selection-edge: var(--tab-outline);
+  --selection-bg: #ffeff3;
+  --selection-text: #852744;
   --orange-button: #b15415;
   --orange-hover: #99420e;
   --el-color-primary: #2b628b;
@@ -30,6 +38,9 @@ html:root {
   --el-border-color-light: var(--line);
 }
 html:root.dark {
+  --selection-edge: var(--tab-rose);
+  --selection-bg: #482f40;
+  --selection-text: #ffbbcc;
   --canvas: #191f26;
   --frame: #2b3540;
   --paper: #252c32;
@@ -119,7 +130,7 @@ html .el-button.el-button--primary.is-plain:not(.is-link,.is-disabled),.maple-bu
   background: var(--el-bg-color); border-color: var(--edge); color: var(--accent);
 }
 html .el-button.el-button--primary.is-plain:not(.is-link,.is-disabled):hover,
-.maple-button:not(.orange):hover:not(:disabled) {
+.maple-button:not(.orange,.selected):hover:not(:disabled) {
   background: var(--soft); border-color: var(--accent); color: var(--accent);
 }
 html .el-button:not(.is-disabled,.is-loading,.is-link):active,.maple-button:active:not(:disabled) { filter: brightness(.94); }
@@ -144,11 +155,25 @@ html .el-table {
   --el-table-border-color: var(--line); --el-table-row-hover-bg-color: var(--soft);
 }
 html .el-table th.el-table__cell { font-weight: 600; background: var(--frame); }
-html .el-tabs__item.is-top { font-size: 13px; height: 34px; padding-inline: 14px; }
-html .el-tabs__item.is-top.is-active { font-weight: 600; color: var(--accent); }
-html .el-tabs__active-bar { height: 2px; background: var(--accent); }
+/* Keep the full tab clickable, including the first and last label in a scrollable bar. */
+html .el-tabs--top > .el-tabs__header .el-tabs__item.is-top {
+  height: 34px; padding-inline: 12px; font-size: 13px;
+  border: 1px solid transparent; border-radius: 4px 4px 0 0;
+}
+html .el-tabs__item.is-top.is-active:not(.is-disabled),.app-wrapper .tabs nav div.active {
+  background: var(--tab-rose); color: var(--tab-ink); border-color: var(--tab-outline);
+  box-shadow: inset 0 1px var(--tab-highlight); font-weight: 600;
+}
+html .el-tabs__item.is-top.is-active:focus-visible,
+.app-wrapper .tabs nav div.active :focus-visible {
+  outline: 2px solid var(--tab-ink); outline-offset: -4px;
+}
+html .el-tabs--top > .el-tabs__header .el-tabs__active-bar { display: none; }
 html .el-tabs__nav-wrap::after { background: var(--line); height: 1px; }
-.maple-button.selected { color: var(--accent); background: var(--soft); border-color: var(--edge); font-weight: 600; }
+.maple-button.selected {
+  color: var(--selection-text); background: var(--selection-bg); border-color: var(--line);
+  box-shadow: inset 3px 0 var(--tab-rose); font-weight: 600;
+}
 @media(max-width:640px){
   .app-wrapper .app-main { padding: 10px; }
   .maple-scene { background-position: 28% 50%; }

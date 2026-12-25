@@ -57,7 +57,10 @@ dt { color: var(--ink); background: var(--frame); font-weight: 500; border-right
   position: absolute; bottom: 1px; right: 2px; padding: 0 2px;
   color: var(--ink); background: inherit; font-size: 11px; line-height: 1.25;
 }
-.slots button:hover, .slots .picked { border-color: var(--accent); background: var(--soft); }
+.slots button:hover { border-color: var(--accent); background: var(--soft); }
+.slots button.picked {
+  border-color: var(--selection-edge); background: var(--selection-bg); box-shadow: inset 0 0 0 1px var(--tab-rose);
+}
 .detail { background: var(--frame); padding: 7px 10px; }
 .detail p { margin-top: 2px; }
 .detail .game-icon { flex-shrink: 0; width: 36px; }
@@ -69,6 +72,7 @@ dt { color: var(--ink); background: var(--frame); font-weight: 500; border-right
   nav section:first-child { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   nav h2.maple-title { display: none; }
   nav .maple-button { justify-content: center; border: 0; gap: 4px; padding: 5px; min-height: 38px; text-align: center; }
+  nav .maple-button.selected { box-shadow: inset 0 -3px var(--tab-rose); }
   .bar { padding: 6px 8px; gap: 5px; }
   .panel { padding: 8px; }
   .identity { padding: 7px 8px; gap: 5px; }
