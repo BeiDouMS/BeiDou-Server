@@ -32,7 +32,14 @@ async function fixture(page: Page, mode?: WorldCase, hiddenLogs = false) {
     children: [{ name: 'MapleOpsElemental', path: 'elemental', component: 'maple/index', hidden: mode === 'hidden-page',
       meta: { title: '元素系统热配置', noCache: true } }]
   }
-  const gameTree = mode ? { ...maple, children: [...maple.children, world] } : maple
+  // 切换栏目用例沿用实际迁移后的 ParentView，其他用例同时覆盖未分组的旧菜单数据。
+  const base = hiddenLogs ? [
+    { name: 'MapleGroupDesk', path: 'dashboard', component: 'ParentView', meta: { title: '工作与查询' },
+      children: [{ ...maple.children[0], path: 'workplace' }] },
+    { name: 'MapleGroupPlayers', path: 'account', component: 'ParentView', meta: { title: '玩家与风控' },
+      children: [{ ...maple.children[1], path: 'inventory' }] }
+  ] : maple.children
+  const gameTree = mode ? { ...maple, children: [...base, world] } : maple
   const hostPermissions = ['maple:workplace:open', 'maple:inventory:open', 'system:menu:list']
   const systemTree = hiddenLogs ? { ...system, children: [...system.children, {
     name: 'Log', path: 'log', component: 'ParentView', hidden: true, meta: { title: '日志管理' },
