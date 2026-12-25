@@ -213,6 +213,19 @@ class ItemInstanceScratchMysqlTest {
         assertEquals(104, enchantOwner(con, id));
         assertNull(ItemMarket.MTS.find(con, 34, 1302000));
         con.setAutoCommit(true);
+
+        // 领取后尚未发生整包存档就再次转手，应推进领取人的真实会话，拒绝独立旧快照。
+        var stale = new ItemContainerVersion();
+        main.loadItems(con, 104, false, stale);
+        var onward = transfer.copyForTransfer();
+        main.receive(onward, 105);
+        save(con, main, 105, onward);
+        assertEquals(2, targetVersion.revision());
+        assertEquals(105, enchantOwner(con, id));
+        assertThrows(SQLException.class, () -> main.saveItems(List.of(), 104, con, stale, null));
+        main.saveItems(List.of(), 104, con, targetVersion, null);
+        assertEquals(3, targetVersion.revision());
+        assertEquals(id, load(con, main, 105).getInstanceId());
     }
 
     private static long enchantOwner(Connection con, long id) throws SQLException {

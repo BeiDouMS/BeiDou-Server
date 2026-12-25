@@ -53,7 +53,10 @@ public enum ItemMarket {
     public void deliver(Connection connection, long listing, int owner, Item target,
                         ItemContainerVersion version, ItemContainerVersion.Batch versions) throws SQLException {
         if (this != MTS || !(target instanceof Equip)) throw new SQLException("Invalid equipment market");
-        ItemStoreService.receiveListing(connection, listing, owner, ItemFactory.snapshot(target, InventoryType.EQUIP), version, versions);
+        // 刚领取就转出时也要更新领取人的版本，不能依赖下一次整包存档补绑。
+        ItemStoreRow row = ItemFactory.snapshot(target, InventoryType.EQUIP);
+        versions.track(row.getInstanceId(), target.containerLink(), version);
+        ItemStoreService.receiveListing(connection, listing, owner, row, version, versions);
     }
 
     public boolean delivered(Connection connection, int owner, Item item) throws SQLException {
