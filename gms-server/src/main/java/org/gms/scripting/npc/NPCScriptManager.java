@@ -238,6 +238,12 @@ public class NPCScriptManager extends AbstractScriptManager {
                     }
                     case NextLevelType.SEND_LAST_NEXT, NextLevelType.SEND_NEXT, NextLevelType.SEND_LAST,
                          NextLevelType.SEND_OK, NextLevelType.SEND_ACCEPT_DECLINE, NextLevelType.SEND_YES_NO -> {
+                        // A last page has a previous level only. OK ends the conversation.
+                        if (mode == 1 && nextLevelContext.getLevelType() == NextLevelType.SEND_LAST
+                                && nextLevelContext.getNextLevel() == null) {
+                            dispose(c, true);
+                            return;
+                        }
                         if (mode == -1) {
                             dispose(c, true);
                             return;
