@@ -56,7 +56,7 @@ public class RateLimitUtil {
             }
             return true;
         } catch (Exception e) {
-            log.error("Rate limit check error", e);
+            log.error("Rate limit check error: {}", e.getClass().getName());
         }
         return false;
     }
