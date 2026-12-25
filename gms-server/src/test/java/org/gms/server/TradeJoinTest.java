@@ -73,7 +73,7 @@ class TradeJoinTest {
             when(host.getInventory(InventoryType.USE)).thenReturn(bag);
             when(guest.getInventory(InventoryType.USE)).thenReturn(bag);
             assertFalse(b.canAddItem(bag, (short) 1, (byte) 1));
-            assertTrue(a.canAddItem(bag, (short) 1, (byte) 1));
+            assertFalse(a.canAddItem(bag, (short) 1, (byte) 1));
             verify(host, never()).setTrade(null);
         } finally {
             InviteCoordinator.removeInvite(TRADE, guest.getId());

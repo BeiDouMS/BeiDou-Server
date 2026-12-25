@@ -108,7 +108,17 @@ public class Trade {
         return meso / 1000 * rate + meso % 1000 * rate / 1000;
     }
 
+    /** 报价、回执和确认均由角色 ID 较小一侧的 Trade 串行化，与取消使用同一把锁。 */
+    private Trade roomLock() {
+        Trade other = partner;
+        return other != null && other.chr.getId() < chr.getId() ? other : this;
+    }
+
     private boolean canOffer() {
+        return canConfirm() && !partner.isLocked();
+    }
+
+    private boolean canConfirm() {
         Trade other = partner;
         return fullTrade && !locked.get() && other != null && other.fullTrade && other.partner == this
                 && chr.getTrade() == this && other.chr.getTrade() == other;
@@ -116,7 +126,7 @@ public class Trade {
 
     private boolean lockTrade() {
         synchronized (items) {
-            if (!canOffer()) return false;
+            if (!canConfirm()) return false;
             locked.set(true);
         }
         partner.getChr().sendPacket(PacketCreator.getTradeConfirmation());
@@ -178,7 +188,7 @@ public class Trade {
 
     public void setMeso(long amount) {
         // 报价只记录承诺，钱包直到双方确认才实际变化。取消无需再次加钱。
-        synchronized (items) {
+        synchronized (roomLock()) {
             if (!canOffer() || amount <= 0) {
                 chr.sendPacket(PacketCreator.enableActions());
                 return;
@@ -208,9 +218,16 @@ public class Trade {
 
     public boolean addItem(TradeOffer offer) {
         if (offer == null) return false;
-        synchronized (items) {
+        synchronized (roomLock()) {
             if (!canAddItem(offer.inventory(), offer.slot(), (byte) offer.item().getPosition())) return false;
-            items.add(offer);
+            var localItem = PacketCreator.getTradeItemAdd((byte) 0, offer.item());
+            var peerItem = PacketCreator.getTradeItemAdd((byte) 1, offer.item());
+            synchronized (items) {
+                items.add(offer);
+            }
+            // 首次确认不能插在写入与双方报价通知之间。
+            chr.sendPacket(localItem);
+            partner.chr.sendPacket(peerItem);
             return true;
         }
     }
@@ -376,31 +393,14 @@ public class Trade {
         return chr.canHoldUniques(exchangeItemids);
     }
 
-    private synchronized boolean checkTradeCompleteHandshake(boolean updateSelf) {
-        Trade self, other;
-
-        if (updateSelf) {
-            self = this;
-            other = this.getPartner();
-        } else {
-            self = this.getPartner();
-            other = this;
-        }
-
-        return self != null && other != null && self.lockTrade() && other.isLocked();
-    }
-
-    private boolean checkCompleteHandshake() {  // handshake checkout thanks to Ronan   //感谢Ronan的握手结账
-        if (this.getChr().getId() < this.getPartner().getChr().getId()) {
-            return this.checkTradeCompleteHandshake(true);
-        } else {
-            return this.getPartner().checkTradeCompleteHandshake(false);
+    private boolean checkCompleteHandshake() {
+        synchronized (roomLock()) {
+            // 首次确认冻结双方报价，只有尚未确认的一方还能完成握手。
+            return lockTrade() && partner.isLocked();
         }
     }
-    /**
-     * checkCompleteHandshake 成功后双方 locked=true，如果后续检查失败必须先用此方法解锁再取消，
-     * 否则 cancel() 看到 bothLocked=true 会跳过退还导致物品永久丢失。
-     */
+
+    /** 双方确认后若终检失败，先撤销确认再清空未扣款的报价。 */
     private static void unlockAndCancel(Trade local, TradeResult result) {
         Trade partner = local.partner;
         if (partner == null) return;
@@ -418,7 +418,7 @@ public class Trade {
     //完成交易处理
     public static void completeTrade(Character chr) {
         Trade local = chr.getTrade();
-        if (local == null || !local.canOffer()) return;
+        if (local == null || !local.canConfirm()) return;
         Trade partner = local.getPartner();
         if (local.checkCompleteHandshake()) {
             if (!local.inTradingRange()) {

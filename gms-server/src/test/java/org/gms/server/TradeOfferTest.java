@@ -6,6 +6,7 @@ import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.TradeOffer;
 import org.gms.client.inventory.Item;
+import org.gms.net.packet.Packet;
 import org.junit.jupiter.api.Test;
 
 import org.gms.util.PacketCreator;
@@ -84,17 +85,60 @@ class TradeOfferTest {
         assertFalse(offer.current());
     }
 
-    @Test
-    void confirmationFreezesOnlyTheConfirmingPlayer() {
+    private void verifyFrozenOffers(Character first) {
         sender.setFullTrade(true);
         receiver.setFullTrade(true);
-        Trade.completeTrade(left);
-        sender.setMeso(1);
-        verify(left, never()).settleShop(anyLong(), any());
-        assertFalse(sender.addItem(item(1)));
-        assertTrue(receiver.addItem(offer(right, 1, 1)));
-        Trade.completeTrade(left);
-        assertEquals(1, receiver.getItems().size());
+        when(left.getMeso()).thenReturn(50L);
+        when(right.getMeso()).thenReturn(50L);
+        try (var packets = mockStatic(PacketCreator.class)) {
+            Trade.completeTrade(first);
+            Trade.completeTrade(first);
+            assertFalse(sender.addItem(item(1)));
+            assertFalse(receiver.addItem(offer(right, 18, 18)));
+            sender.setMeso(1);
+            receiver.setMeso(1);
+            packets.verify(PacketCreator::getTradeConfirmation, times(1));
+            packets.verify(() -> PacketCreator.getTradeMesoSet(anyByte(), anyLong()), never());
+            packets.verify(() -> PacketCreator.getTradeItemAdd(anyByte(), any()), never());
+            verify(left, never()).settleTrade(anyLong(), anyLong(), any());
+            verify(right, never()).settleTrade(anyLong(), anyLong(), any());
+            assertTrue(sender.getItems().isEmpty());
+            assertTrue(receiver.getItems().isEmpty());
+        }
+    }
+
+    @Test
+    void firstConfirmationFreezesBothSidesAndDuplicateCannotSettle() {
+        verifyFrozenOffers(left);
+    }
+
+    @Test
+    void guestConfirmationAlsoFreezesBothSides() {
+        verifyFrozenOffers(right);
+    }
+
+    @Test
+    void itemAndMoneyNotificationsAreSerializedWithTheFirstConfirmation() {
+        sender.setFullTrade(true);
+        receiver.setFullTrade(true);
+        when(right.getMeso()).thenReturn(10L);
+        Packet packet = mock(Packet.class);
+        try (var packets = mockStatic(PacketCreator.class)) {
+            packets.when(() -> PacketCreator.getTradeItemAdd(anyByte(), any())).thenReturn(packet);
+            packets.when(() -> PacketCreator.getTradeMesoSet(anyByte(), anyLong())).thenReturn(packet);
+            packets.when(PacketCreator::getTradeConfirmation).thenReturn(packet);
+            for (Character side : new Character[]{left, right}) {
+                doAnswer(call -> {
+                    assertTrue(Thread.holdsLock(sender));
+                    return null;
+                }).when(side).sendPacket(packet);
+            }
+            assertTrue(receiver.addItem(offer(right, 1, 18)));
+            receiver.setMeso(10);
+            Trade.completeTrade(right);
+            verify(left, times(3)).sendPacket(packet);
+            verify(right, times(2)).sendPacket(packet);
+        }
     }
 
     @Test

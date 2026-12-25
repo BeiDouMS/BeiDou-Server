@@ -553,8 +553,6 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                                 c.sendPacket(PacketCreator.enableActions());
                                 return;
                             }
-                            chr.sendPacket(PacketCreator.getTradeItemAdd((byte) 0, offer.item()));
-                            trade.getPartner().getChr().sendPacket(PacketCreator.getTradeItemAdd((byte) 1, offer.item()));
                         } catch (Exception e) {
                             log.warn(I18nUtil.getLogMessage("PlayerInteractionHandler.warn4"), chr, ii.getName(item.getItemId()), item.getQuantity(), targetSlot, e);
                         } finally {
