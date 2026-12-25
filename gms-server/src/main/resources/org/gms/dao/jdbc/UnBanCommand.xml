@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.UnBanCommand">
+    <sql id="lockAccount">
+        SELECT a.id FROM accounts a JOIN characters c ON c.accountid = a.id
+        WHERE c.name = ? LIMIT 1 FOR UPDATE
+    </sql>
+    <sql id="clearBan">UPDATE accounts SET banned = 0 WHERE id = ?</sql>
+    <sql id="clearIp">DELETE FROM ipbans WHERE aid = ?</sql>
+    <sql id="clearMac">DELETE FROM macbans WHERE aid = ?</sql>
+</mapper>
