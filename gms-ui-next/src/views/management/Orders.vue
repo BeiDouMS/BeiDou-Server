@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, reactive, ref, onBeforeUnmount } from 'vue'
+import { useNativeAction } from '@maple/utils/operation'
 import request from '@maple/utils/request'
 import { useOperations, commerce, states, amountText, type Page } from './operations'
+const native = useNativeAction('orders')
 defineOptions({ name: 'Orders' })
 
 interface Order {
@@ -30,6 +32,7 @@ const reconciling = ref(false)
 let totals: AbortController | undefined
 onBeforeUnmount(() => totals?.abort())
 async function reconcile() {
+  if (!native('reconcile', 'game:order:reconcile')) return
   totals?.abort()
   const task = totals = new AbortController()
   reconciling.value = true
@@ -53,7 +56,10 @@ function close() {
   selected.value = undefined
   events.value = undefined
 }
+const permitted = (step: Action) => step === 'audit'
+  ? native('list', 'game:order:list') : native(step, 'game:order:' + step)
 async function open(row: Order, step: Action) {
+  if (!permitted(step)) return
   close()
   selected.value = row
   action.value = step
@@ -66,7 +72,7 @@ async function open(row: Order, step: Action) {
 }
 const valid = computed(() => {
   const row = selected.value
-  if (!row || !events.value || pending.value || !form.reason.trim()) return false
+  if (!permitted(action.value) || !row || !events.value || pending.value || !form.reason.trim()) return false
   if (action.value === 'receive') return row.accountId !== user.id && form.price === row.price && /^[a-z0-9][a-z0-9._:/-]{3,95}$/i.test(form.paymentRef)
   if (action.value === 'review') return row.accountId !== user.id && row.receivedBy !== user.id && form.approve !== undefined
   return action.value === 'deliver'
@@ -86,7 +92,7 @@ const date = (value: string) => value ? new Date(value).toLocaleString() : '—'
   <section class="page-panel ops">
     <div class="ops-heading">
       <h2>{{ t('ordersReconciliation') }}</h2>
-      <el-button v-if="user.can('game:order:reconcile')" :loading="reconciling" @click="summary ? summary = undefined : reconcile()">
+      <el-button v-if="native('reconcile', 'game:order:reconcile')" :loading="reconciling" @click="summary ? summary = undefined : reconcile()">
         {{ summary ? t('hideTotals') : t('topUpTotals') }}
       </el-button>
     </div>
@@ -120,9 +126,9 @@ const date = (value: string) => value ? new Date(value).toLocaleString() : '—'
       <el-table-column :label="t('actions')" min-width="178">
         <template #default="{ row }">
           <el-button link @click="open(row as Order,'audit')">{{ t('history') }}</el-button>
-          <el-button v-if="row.status === 'AWAITING_PAYMENT' && user.can('game:order:receive')" link type="primary" :disabled="row.accountId === user.id" @click="open(row as Order,'receive')">{{ t('receive') }}</el-button>
-          <el-button v-if="row.status === 'REVIEW' && user.can('game:order:review')" link type="primary" :disabled="row.receivedBy === user.id || row.accountId === user.id" @click="open(row as Order,'review')">{{ t('review') }}</el-button>
-          <el-button v-if="row.status === 'PENDING_DELIVERY' && user.can('game:order:deliver')" link type="primary" @click="open(row as Order,'deliver')">{{ t('deliverLabel') }}</el-button>
+          <el-button v-if="row.status === 'AWAITING_PAYMENT' && native('receive', 'game:order:receive')" link type="primary" :disabled="row.accountId === user.id" @click="open(row as Order,'receive')">{{ t('receive') }}</el-button>
+          <el-button v-if="row.status === 'REVIEW' && native('review', 'game:order:review')" link type="primary" :disabled="row.receivedBy === user.id || row.accountId === user.id" @click="open(row as Order,'review')">{{ t('review') }}</el-button>
+          <el-button v-if="row.status === 'PENDING_DELIVERY' && native('deliver', 'game:order:deliver')" link type="primary" @click="open(row as Order,'deliver')">{{ t('deliverLabel') }}</el-button>
         </template>
       </el-table-column>
     </el-table>

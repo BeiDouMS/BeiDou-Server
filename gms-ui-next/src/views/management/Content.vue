@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
+import { useNativeAction } from '@maple/utils/operation'
 import request from '@maple/utils/request'
 import { useOperations, type Page } from './operations'
 
+const native = useNativeAction('content')
 defineOptions({ name: 'Content' })
 interface Article {
   id?: number; version?: number; category: string; locale: string; sortOrder: number
@@ -19,15 +21,18 @@ const { user, t, label, loading, failed, pending, refresh, submit } = useOperati
   list.value = await request.get<Page<Article>>(base + 'list', { params: { ...filter }, signal })
 }, () => draft.value = undefined)
 function open(row?: Article, readOnly = false) {
+  if (!readOnly && !native('edit', 'game:content:edit')) return
   reading.value = readOnly
   draft.value = row ? { ...row } : { title: '', body: '', enabled: false, sortOrder: 0,
     category: filter.category || 'notice', locale: filter.locale || 'zh-CN' }
 }
 function save(row: Article) {
+  if (reading.value || !native('edit', 'game:content:edit')) return
   const { id, version, category, locale, title, body, sortOrder } = row
   void submit(base + 'save', { id, version, category, locale, title, body, sortOrder })
 }
 function change(row: Article, remove = false) {
+  if (remove ? !native('remove', 'game:content:remove') : !native('publish', 'game:content:publish')) return
   const action = remove ? t('archive') : row.enabled ? t('withdraw') : t('publish')
   void submit(base + (remove ? 'delete' : 'publish'), { id: row.id, version: row.version,
     enabled: remove ? undefined : !row.enabled }, action + ' «' + row.title + '» ?')
@@ -38,7 +43,7 @@ function search() { filter.page = 1; void refresh() }
   <section class="page-panel ops">
     <div class="ops-heading">
       <h2>{{ t('content') }}</h2>
-      <el-button v-if="user.can('game:content:edit')" type="primary" @click="open()">{{ t('newDraft') }}</el-button>
+      <el-button v-if="native('edit', 'game:content:edit')" type="primary" @click="open()">{{ t('newDraft') }}</el-button>
     </div>
     <p class="muted">{{ t('publishEachLanguageSeparatelyASecond') }}</p>
     <div class="filters">
@@ -67,11 +72,11 @@ function search() { filter.page = 1; void refresh() }
       <el-table-column :label="t('actions')" min-width="190">
         <template #default="{ row }">
           <el-button link @click="open(row as Article, true)">{{ t('read') }}</el-button>
-          <template v-if="!row.enabled && user.can('game:content:edit')">
-            <el-button link type="primary" @click="open(row as Article)">{{ t('edit') }}</el-button>
-            <el-button link type="danger" :disabled="pending" @click="change(row as Article,true)">{{ t('archive') }}</el-button>
+          <template v-if="!row.enabled">
+            <el-button v-if="native('edit', 'game:content:edit')" link type="primary" @click="open(row as Article)">{{ t('edit') }}</el-button>
+            <el-button v-if="native('remove', 'game:content:remove')" link type="danger" :disabled="pending" @click="change(row as Article,true)">{{ t('archive') }}</el-button>
           </template>
-          <el-button v-if="user.can('game:content:publish')" link type="primary"
+          <el-button v-if="native('publish', 'game:content:publish')" link type="primary"
             :disabled="pending || (!row.enabled && [row.createdBy,row.updatedBy].includes(user.name))" @click="change(row as Article)">
             {{ row.enabled ? t('withdraw') : t('publish') }}
           </el-button>

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useNativeAction } from '@maple/utils/operation'
 import request from '@maple/utils/request'
 import { commerce, kinds, amountText, useOperations } from './operations'
+const native = useNativeAction('products')
 defineOptions({ name: 'Products' })
 
 interface Product {
@@ -10,12 +12,17 @@ interface Product {
 }
 const products = ref<Product[]>([])
 const draft = ref<Product>()
+const wasLive = ref(false)
+const canPublish = computed(() => native('publish', 'game:product:publish'))
 const filter = ref('')
 const visible = computed(() => products.value.filter(row => !filter.value || filter.value === row.kind))
-const { user, t, label, loading, pending, failed, refresh, submit } = useOperations(async signal => {
+const { t, label, loading, pending, failed, refresh, submit } = useOperations(async signal => {
   products.value = await request.get<Product[]>(commerce + 'products', { signal })
 }, () => draft.value = undefined)
 function open(row?: Product) {
+  if (!native('edit', 'game:product:edit')) return
+  if (row?.enabled && !canPublish.value) return
+  wasLive.value = !!row?.enabled
   draft.value = row ? { ...row } : { title: '', description: '', price: 0, amount: 0, durationDays: 0,
     giftBagId: null, enabled: false, version: 0, kind: filter.value || 'GIFT' }
 }
@@ -27,18 +34,20 @@ const valid = computed(() => {
   return p.kind === 'MEMBER' ? p.durationDays > 0 : p.amount > 0
 })
 function save(row: Product) {
-  if (!valid.value) return
+  if (!valid.value || !native('edit', 'game:product:edit')) return
+  const publish = row.enabled || wasLive.value
+  if (publish && !canPublish.value) return
   const data = { ...row, giftBagId: bag(row.kind) ? row.giftBagId : null, price: row.kind === 'GIFT' ? 0 : row.price,
     durationDays: row.kind === 'MEMBER' ? row.durationDays : 0, amount: row.kind === 'TOPUP' ? row.amount : 0 }
   const change = row.enabled ? t('saveAndPublish') : t('saveAsUnpublished')
   const price = row.kind === 'TOPUP' ? amountText(data.price) : data.price + t('pointsLabel')
-  void submit(commerce + 'products', data, change + ' · ' + row.title + ' · ' + price + '?')
+  void submit(commerce + (publish ? 'products/publish' : 'products'), data, change + ' · ' + row.title + ' · ' + price + '?')
 }
 </script>
 <template>
   <section class="page-panel ops">
     <div class="ops-heading"><h2>{{ t('products') }}</h2>
-      <el-button v-if="user.can('game:product:edit')" type="primary" @click="open()">{{ t('newProduct') }}</el-button>
+      <el-button v-if="native('edit', 'game:product:edit')" type="primary" @click="open()">{{ t('newProduct') }}</el-button>
     </div>
     <p class="muted">{{ t('linkGiftsToEnabledGameBundles') }}</p>
     <div class="filters">
@@ -61,8 +70,8 @@ function save(row: Product) {
       <el-table-column :label="t('status')" width="120"><template #default="{ row }">
         <el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? t('liveLabel') : t('offline') }}</el-tag>
       </template></el-table-column>
-      <el-table-column v-if="user.can('game:product:edit')" :label="t('actions')" width="90"><template #default="{ row }">
-        <el-button link type="primary" @click="open(row as Product)">{{ t('edit') }}</el-button>
+      <el-table-column v-if="native('edit', 'game:product:edit')" :label="t('actions')" width="90"><template #default="{ row }">
+        <el-button v-if="!row.enabled || canPublish" link type="primary" @click="open(row as Product)">{{ t('edit') }}</el-button>
       </template></el-table-column>
     </el-table>
     <el-dialog class="ops-dialog" :model-value="!!draft" :title="t('productSettings')" :close-on-click-modal="false" @close="draft = undefined">
@@ -82,7 +91,7 @@ function save(row: Product) {
           <el-form-item v-if="draft.kind === 'MEMBER'" :label="t('membershipDays')"><el-input-number v-model="draft.durationDays" :min="1" :max="3660" :precision="0" /></el-form-item>
           <el-form-item v-if="draft.kind === 'TOPUP'" :label="t('pointsCredited')"><el-input-number v-model="draft.amount" :min="1" :max="2147483647" :precision="0" /></el-form-item>
         </div>
-        <el-form-item><el-switch v-model="draft.enabled" :active-text="t('publishInPlayerCenter')" /></el-form-item>
+        <el-form-item v-if="canPublish"><el-switch v-model="draft.enabled" :active-text="t('publishInPlayerCenter')" /></el-form-item>
         <el-button type="primary" :loading="pending" :disabled="!valid" @click="save(draft)">{{ t('saveProduct') }}</el-button>
       </el-form>
     </el-dialog>

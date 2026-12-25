@@ -93,7 +93,7 @@ async function fixture(page: Page) {
           (!data.enabled || ![article.createdBy, article.updatedBy].includes(name))) {
         return ok(Object.assign(article, { enabled: data.enabled, version: article.version + 1 }))
       }
-      if (path === '/commerce/products' && data.version === product.version) {
+      if (path === '/commerce/products/publish' && data.version === product.version) {
         return ok(Object.assign(product, data, { version: product.version + 1 }))
       }
     }
@@ -219,7 +219,7 @@ test('publishing a top-up keeps price in cents and sends the prior product versi
   await button(modal, '保存商品').click()
   await confirm(page, '¥12.50')
   await expect(main).toContainText('已上架')
-  expect(state.writes).toEqual([{ actor: 1, path: '/commerce/products', data: {
+  expect(state.writes).toEqual([{ actor: 1, path: '/commerce/products/publish', data: {
     id: 13, version: 8, kind: 'TOPUP', title: '测试商品', description: '充值说明',
     price: 1250, amount: 125, durationDays: 0, giftBagId: null, enabled: true
   } }])

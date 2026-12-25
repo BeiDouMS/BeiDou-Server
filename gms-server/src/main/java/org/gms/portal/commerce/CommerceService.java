@@ -63,12 +63,24 @@ public class CommerceService {
         return orders.products(true);
     }
 
+    public Product saveDraft(Product p) {
+        return save(p, false);
+    }
+
     public Product save(Product p) {
+        return save(p, true);
+    }
+
+    private Product save(Product p, boolean publish) {
         int operator = admin();
         validate(p);
+        check(publish || !p.isEnabled(), "invalid");
+        boolean wasLive = false;
         if (p.getId() != null && p.getId() != 0) {
             Product current = orders.lockProduct(p.getId());
             check(current != null && current.getVersion() == p.getVersion(), "version");
+            wasLive = current.isEnabled();
+            check(publish || !wasLive, "invalid");
         }
         // 草稿也引用礼包，保存与后台删除需串行检查同一行。
         GiftBagDO bag = p.getGiftBagId() == null ? null : game.lockBag(p.getGiftBagId());
@@ -91,7 +103,7 @@ public class CommerceService {
             check(p.getId() > 0 && p.getVersion() > 0 && orders.editProduct(p) == 1, "version");
         }
         Product result = orders.lockProduct(p.getId());
-        audit("product:" + result.getId(), "PUBLISH", staff(operator),
+        audit("product:" + result.getId(), result.isEnabled() ? "PUBLISH" : wasLive ? "WITHDRAW" : "DRAFT", staff(operator),
                 result.getKind() + "/" + result.getVersion() + "/" + result.isEnabled() + "/" + result.getPrice()
                         + "/" + result.getAmount() + "/" + result.getDurationDays() + "/" + result.getGiftBagId());
         return result;
