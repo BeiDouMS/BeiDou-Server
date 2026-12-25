@@ -330,7 +330,8 @@ public class Character extends AbstractCharacterObject {
     @Getter
     @Setter
     private boolean finishedDojoTutorial;
-    private boolean usedStorage = false;
+    private final AtomicLong storageVersion = new AtomicLong();
+    private long savedStorageVersion;
     @Getter
     @Setter
     private String name;
@@ -5159,7 +5160,7 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void setUsedStorage() {
-        usedStorage = true;
+        storageVersion.incrementAndGet();
     }
 
     public List<Ring> getFriendshipRings() {
@@ -8522,6 +8523,22 @@ public class Character extends AbstractCharacterObject {
         return (CharacterSaveService) getWorldServer().getServiceAccess(WorldServices.SAVE_CHARACTER);
     }
 
+    /** 与 saveCharToDB 同步。回调只可做内存搬移，不能在钱袋锁内读库、发包或等待背包锁。 */
+    public synchronized boolean transferStorage(long delta, BooleanSupplier move) {
+        if (pendingWalletCheck != null || !petLock.tryLock()) return false;
+        try {
+            long balance = meso.get();
+            if (delta == Long.MIN_VALUE || balance < 0 || (delta < 0 && balance < -delta)
+                    || (delta > 0 && balance > Long.MAX_VALUE - delta)) return false;
+            if (!move.getAsBoolean()) return false;
+            meso.set(balance + delta);
+            setUsedStorage();
+            return true;
+        } finally {
+            petLock.unlock();
+        }
+    }
+
     //ItemFactory saveItems and monsterbook.saveCards are the most time consuming here.
     public synchronized void saveCharToDB(boolean notAutosave) {
         if (!loggedIn) {
@@ -8907,12 +8924,12 @@ public class Character extends AbstractCharacterObject {
                     cashShop.save(con);
                 }
 
-                if (storage != null && usedStorage) {
-                    storage.saveToDB(con);
-                    usedStorage = false;
-                }
+                long savingVersion = storageVersion.get();
+                boolean savingStorage = storage != null && savedStorageVersion != savingVersion;
+                if (savingStorage) storage.saveToDB(con);
 
                 con.commit();
+                if (savingStorage) savedStorageVersion = savingVersion;
                 if (savedKeys != null) {
                     this.quickSlotLoaded = savedKeys;
                 }

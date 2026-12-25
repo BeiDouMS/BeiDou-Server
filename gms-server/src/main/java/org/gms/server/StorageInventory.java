@@ -68,8 +68,10 @@ public class StorageInventory {
         return type == 1 || type == 5;
     }
 
-    private static boolean isSameOwner(Item source, Item target) {
-        return source.getOwner().equals(target.getOwner());
+    static boolean sameStack(Item source, Item target) {
+        return Objects.equals(source.getOwner(), target.getOwner()) && source.getFlag() == target.getFlag()
+                && source.getExpiration() == target.getExpiration()
+                && Objects.equals(source.getGiftFrom(), target.getGiftFrom());
     }
 
     private void move(short sSlot, short dSlot, short slotMax) {
@@ -82,7 +84,7 @@ public class StorageInventory {
             source.setPosition(dSlot);
             inventory.put(dSlot, source);
             inventory.remove(sSlot);
-        } else if (target.getItemId() == source.getItemId() && !ItemConstants.isRechargeable(source.getItemId()) && !ItemInformationProvider.getInstance().isPickupRestricted(source.getItemId()) && isSameOwner(source, target)) {
+        } else if (target.getItemId() == source.getItemId() && !ItemConstants.isRechargeable(source.getItemId()) && !ItemInformationProvider.getInstance().isPickupRestricted(source.getItemId()) && sameStack(source, target)) {
             if (isEquipOrCash(source)) {
                 swap(target, source);
             } else if (source.getQuantity() + target.getQuantity() > slotMax) {
@@ -210,7 +212,7 @@ public class StorageInventory {
         for (short i = 1; i <= this.getSlotLimit(); i++) {
             Item item = this.getItem(i);
             if (item != null) {
-                itemarray.add(item.copy());
+                itemarray.add(item); // Storage.arrangeItems 传入已校验宠物 ID 的独立副本
             }
         }
 

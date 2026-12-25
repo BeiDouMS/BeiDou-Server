@@ -24,10 +24,12 @@ package org.gms.client.processor.npc;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.autoban.AutobanFactory;
+import org.gms.client.Stat;
 import org.gms.client.inventory.Inventory;
+import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
-import org.gms.client.inventory.manipulator.InventoryManipulator;
+import org.gms.client.inventory.manipulator.DropCapacity;
 import org.gms.client.inventory.manipulator.KarmaManipulator;
 import org.gms.config.GameConfig;
 import org.gms.constants.id.ItemId;
@@ -38,6 +40,8 @@ import org.slf4j.LoggerFactory;
 import org.gms.server.ItemInformationProvider;
 import org.gms.server.Storage;
 import org.gms.util.PacketCreator;
+
+import java.util.List;
 
 /**
  * @author Matze
@@ -73,8 +77,12 @@ public class StorageProcessor {
                         return;
                     }
 
-                    slot = storage.getSlot(InventoryType.getByType(type), slot);
-                    Item item = storage.getItem(slot);
+                    InventoryType category = InventoryType.getByType(type);
+                    Item item = storage.selectedItem(category, slot);
+                    if (item == null) {
+                        c.sendPacket(PacketCreator.getStorageError((byte) 0x0A));
+                        return;
+                    }
 
                     if (hasGMRestrictions(chr)) {
                         chr.dropMessage(1, gmBlockedStorageMessage);
@@ -83,38 +91,35 @@ public class StorageProcessor {
                         return;
                     }
 
-                    if (item != null) {
-                        if (ii.isPickupRestricted(item.getItemId()) && chr.haveItemWithId(item.getItemId(), true)) {
-                            c.sendPacket(PacketCreator.getStorageError((byte) 0x0C));
-                            return;
-                        }
-
-                        int takeoutFee = storage.getTakeOutFee();
-                        if (chr.getMeso() < takeoutFee) {
-                            c.sendPacket(PacketCreator.getStorageError((byte) 0x0B));
-                            return;
-                        }
-
-                        if (InventoryManipulator.checkSpace(c, item.getItemId(), item.getQuantity(), item.getOwner())) {
-                            if (storage.takeOut(item)) {
-                                chr.setUsedStorage();
-
-                                KarmaManipulator.toggleKarmaFlagToUntradeable(item);
-                                InventoryManipulator.addFromDrop(c, item, false);
-                                chr.gainMeso(-takeoutFee, false);
-
-                                String itemName = ii.getName(item.getItemId());
-                                log.debug("Chr {} took out {}x {} ({})", c.getPlayer().getName(), item.getQuantity(), itemName, item.getItemId());
-
-                                storage.sendTakenOut(c, item.getInventoryType());
-                            } else {
-                                c.sendPacket(PacketCreator.enableActions());
-                                return;
-                            }
-                        } else {
-                            c.sendPacket(PacketCreator.getStorageError((byte) 0x0A));
-                        }
+                    if (ii.isPickupRestricted(item.getItemId()) && chr.haveItemWithId(item.getItemId(), true)) {
+                        c.sendPacket(PacketCreator.getStorageError((byte) 0x0C));
+                        return;
                     }
+                    int fee = storage.getTakeOutFee();
+                    if (fee < 0 || chr.getMeso() < fee) {
+                        c.sendPacket(PacketCreator.getStorageError((byte) 0x0B));
+                        return;
+                    }
+                    Item received = InventoryTransfer.copy(item);
+                    if (received == null) {
+                        c.sendPacket(PacketCreator.getStorageError((byte) 0x0A));
+                        return;
+                    }
+                    KarmaManipulator.toggleKarmaFlagToUntradeable(received);
+                    List<DropCapacity.Placement> plan = DropCapacity.plan(c, List.of(received));
+                    if (plan == null) {
+                        c.sendPacket(PacketCreator.getStorageError((byte) 0x0A));
+                        return;
+                    }
+                    InventoryTransfer transfer = InventoryTransfer.receive(plan);
+                    if (transfer == null || !chr.transferStorage(-fee, () -> storage.whileOpen(() ->
+                            storage.selectedItem(category, slot) == item && transfer.apply(() -> storage.takeOut(item))))) {
+                        c.sendPacket(PacketCreator.getStorageError((byte) 0x0A));
+                        return;
+                    }
+                    transfer.notifyPlayer(chr);
+                    if (fee != 0) chr.updateSingleStat(Stat.MESO, chr.getMeso());
+                    storage.sendTakenOut(c, category);
                     break;
                 }
                 case 5: { // Store
@@ -122,6 +127,10 @@ public class StorageProcessor {
                     int itemId = p.readInt();
                     short quantity = p.readShort();
                     InventoryType invType = ItemConstants.getInventoryType(itemId);
+                    if (invType.getType() < 1 || invType.getType() > 5) {
+                        c.sendPacket(PacketCreator.enableActions());
+                        return;
+                    }
                     Inventory inv = chr.getInventory(invType);
                     if (slot < 1 || slot > inv.getSlotLimit()) { // player inv starts at one
                         AutobanFactory.PACKET_EDIT.alert(c.getPlayer(),
@@ -146,61 +155,53 @@ public class StorageProcessor {
                         c.sendPacket(PacketCreator.getStorageError((byte) 0x11));
                         return;
                     }
-                    int storeFee = storage.getStoreFee();
-                    if (chr.getMeso() < storeFee) {
+                    int fee = storage.getStoreFee();
+                    if (fee < 0 || chr.getMeso() < fee) {
                         c.sendPacket(PacketCreator.getStorageError((byte) 0x0B));
-                    } else {
-                        Item item;
-
-                        inv.lockInventory(); // thanks imbee for pointing a dupe within storage
-                        try {
-                            item = inv.getItem(slot);
-                            if (item != null && item.getItemId() == itemId
-                                    && (item.getQuantity() >= quantity || ItemConstants.isRechargeable(itemId))) {
-                                if (ItemId.isWeddingRing(itemId) || ItemId.isWeddingToken(itemId)) {
-                                    c.sendPacket(PacketCreator.enableActions());
-                                    return;
-                                }
-
-                                if (ItemConstants.isRechargeable(itemId)) {
-                                    quantity = item.getQuantity();
-                                }
-
-                                InventoryManipulator.removeFromSlot(c, invType, slot, quantity, false);
-                            } else {
-                                c.sendPacket(PacketCreator.enableActions());
-                                return;
-                            }
-
-                            item = item.copy(); // thanks Robin Schulz & BHB88 for noticing a inventory glitch when storing items
-                        } finally {
-                            inv.unlockInventory();
-                        }
-
-                        chr.gainMeso(-storeFee, false, true, false);
-
-                        KarmaManipulator.toggleKarmaFlagToUntradeable(item);
-                        item.setQuantity(quantity);
-
-                        storage.store(item); // inside a critical section, "!(storage.isFull())" is still in effect...
-                        chr.setUsedStorage();
-
-                        String itemName = ii.getName(item.getItemId());
-                        log.debug("Chr {} stored {}x {} ({})", c.getPlayer().getName(), item.getQuantity(), itemName, item.getItemId());
-                        storage.sendStored(c, ItemConstants.getInventoryType(itemId));
+                        return;
                     }
+                    Item source = inv.getItem(slot);
+                    if (source == null || source.getItemId() != itemId || ItemId.isWeddingRing(itemId)
+                            || ItemId.isWeddingToken(itemId)) {
+                        c.sendPacket(PacketCreator.enableActions());
+                        return;
+                    }
+                    if (ItemConstants.isRechargeable(itemId)) quantity = source.getQuantity();
+                    if (quantity < 1 || source.getQuantity() < quantity) {
+                        c.sendPacket(PacketCreator.enableActions());
+                        return;
+                    }
+                    // 宠物复制和解除召唤可能访问数据库，必须在资金、仓库及背包临界区外完成。
+                    if (source.getPetId() != -1) {
+                        byte index = chr.getPetIndex(source.getPetId());
+                        if (index >= 0) chr.unEquipPet(chr.getPet(index), true);
+                    }
+                    Item stored = InventoryTransfer.copy(source);
+                    if (stored == null) {
+                        c.sendPacket(PacketCreator.enableActions());
+                        return;
+                    }
+                    stored.setQuantity(quantity);
+                    KarmaManipulator.toggleKarmaFlagToUntradeable(stored);
+                    InventoryTransfer transfer = InventoryTransfer.remove(inv, source, quantity);
+                    if (transfer == null || !chr.transferStorage(-fee, () -> storage.whileOpen(() ->
+                            transfer.apply(() -> storage.store(stored))))) {
+                        c.sendPacket(PacketCreator.getStorageError((byte) 0x11));
+                        return;
+                    }
+                    transfer.notifyPlayer(chr);
+                    if (fee != 0) chr.updateSingleStat(Stat.MESO, chr.getMeso());
+                    storage.sendStored(c, invType);
                     break;
                 }
                 case 6: // Arrange items
-                    if (GameConfig.getServerBoolean("use_storage_item_sort")) {
-                        storage.arrangeItems(c);
+                    if (GameConfig.getServerBoolean("use_storage_item_sort") && !storage.arrangeItems(c)) {
+                        c.sendPacket(PacketCreator.getStorageError((byte) 0x0A));
                     }
                     c.sendPacket(PacketCreator.enableActions());
                     break;
                 case 7: { // Mesos
                     long meso = p.readLong();
-                    long storageMesos = storage.getMeso();
-                    long playerMesos = chr.getMeso();
 
                     if (hasGMRestrictions(chr)) {
                         chr.dropMessage(1, gmBlockedStorageMessage);
@@ -209,11 +210,8 @@ public class StorageProcessor {
                         return;
                     }
 
-                    if ((meso > 0 && storageMesos >= meso) || (meso < 0 && playerMesos >= -meso)) {
-                        storage.setMeso(storageMesos - meso);
-                        chr.gainMeso(meso, false, true, false);
-                        chr.setUsedStorage();
-                        log.debug("Chr {} {} {} mesos", c.getPlayer().getName(), meso > 0 ? "took out" : "stored", Math.abs(meso));
+                    if (chr.transferStorage(meso, () -> storage.whileOpen(() -> storage.moveMeso(meso)))) {
+                        chr.updateSingleStat(Stat.MESO, chr.getMeso());
                         storage.sendMeso(c);
                     } else {
                         c.sendPacket(PacketCreator.enableActions());

@@ -20,6 +20,7 @@ package org.gms.server;
 
 import org.gms.client.Client;
 import org.gms.client.inventory.InventoryType;
+import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ItemFactory;
 import org.gms.constants.game.GameConstants;
@@ -45,6 +46,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.locks.Lock;
+import java.util.function.BooleanSupplier;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -129,25 +131,54 @@ public class Storage {
         }
     }
 
-    public void saveToDB(Connection con) {
+    public void saveToDB(Connection con) throws SQLException {
+        // 与角色背包共用一个事务。不能在 DELETE 成功、后续 INSERT 失败时吞掉异常。
+        List<Pair<Item, InventoryType>> itemsWithType = new ArrayList<>();
+        byte capacity;
+        long amount;
+        lock.lock();
         try {
-            try (PreparedStatement ps = con.prepareStatement("UPDATE storages SET slots = ?, meso = ? WHERE storageid = ?")) {
-                ps.setInt(1, slots);
-                ps.setLong(2, meso);
-                ps.setInt(3, id);
-                ps.executeUpdate();
-            }
-            List<Pair<Item, InventoryType>> itemsWithType = new ArrayList<>();
-
-            List<Item> list = getItems();
-            for (Item item : list) {
-                itemsWithType.add(new Pair<>(item, item.getInventoryType()));
-            }
-
-            ItemFactory.STORAGE.saveItems(itemsWithType, id, con);
-        } catch (SQLException ex) {
-            ex.printStackTrace();
+            capacity = slots;
+            amount = meso;
+            for (Item item : items) itemsWithType.add(new Pair<>(item, item.getInventoryType()));
+        } finally {
+            lock.unlock();
         }
+        try (PreparedStatement ps = con.prepareStatement("UPDATE storages SET slots = ?, meso = ? WHERE storageid = ?")) {
+            ps.setInt(1, capacity);
+            ps.setLong(2, amount);
+            ps.setInt(3, id);
+            ps.executeUpdate();
+        }
+        ItemFactory.STORAGE.saveItems(itemsWithType, id, con);
+    }
+
+    public Item selectedItem(InventoryType type, int index) {
+        lock.lock();
+        try {
+            List<Item> view = typeItems.get(type);
+            if (view == null || index < 0 || index >= view.size() || index >= slots) return null;
+            Item selected = view.get(index);
+            return selected.getInventoryType() == type && items.contains(selected) ? selected : null;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public boolean whileOpen(BooleanSupplier action) {
+        if (!lock.tryLock()) return false;
+        try {
+            return !typeItems.isEmpty() && action.getAsBoolean();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public boolean moveMeso(long withdrawal) {
+        if (withdrawal == 0 || withdrawal == Long.MIN_VALUE || withdrawal > meso
+                || (withdrawal < 0 && meso > Long.MAX_VALUE + withdrawal)) return false;
+        meso -= withdrawal;
+        return true;
     }
 
     public Item getItem(byte slot) {
@@ -277,21 +308,39 @@ public class Storage {
         }
     }
 
-    public void arrangeItems(Client c) {
+    static List<Item> copyItems(List<Item> source) {
+        List<Item> copies = new ArrayList<>(source.size());
+        for (Item item : source) {
+            Item next = InventoryTransfer.copy(item);
+            if (next == null) return null;
+            copies.add(next);
+        }
+        return copies;
+    }
+
+    public boolean arrangeItems(Client c) {
+        List<Item> snapshot;
         lock.lock();
         try {
-            StorageInventory msi = new StorageInventory(c, items);
-            msi.mergeItems();
-            items = msi.sortItems();
-
-            for (InventoryType type : InventoryType.values()) {
-                typeItems.put(type, new ArrayList<>(items));
-            }
-
-            c.sendPacket(PacketCreator.arrangeStorage(slots, items));
+            if (typeItems.isEmpty()) return false;
+            snapshot = List.copyOf(items);
         } finally {
             lock.unlock();
         }
+        // 排序会直接改数量和位置。只处理副本，原清单可供存档读取，宠物复制不持锁。
+        List<Item> copies = copyItems(snapshot);
+        if (copies == null) return false;
+        StorageInventory msi = new StorageInventory(c, copies);
+        msi.mergeItems();
+        List<Item> sorted = msi.sortItems();
+        boolean success = c.getPlayer().transferStorage(0, () -> whileOpen(() -> {
+            if (!items.equals(snapshot)) return false;
+            items = sorted;
+            for (InventoryType type : InventoryType.values()) typeItems.put(type, new ArrayList<>(items));
+            return true;
+        }));
+        if (success) c.sendPacket(PacketCreator.arrangeStorage(slots, sorted));
+        return success;
     }
 
     public long getMeso() {

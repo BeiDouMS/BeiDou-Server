@@ -1,0 +1,98 @@
+package org.gms.client.inventory;
+
+import org.gms.client.Character;
+import org.gms.client.inventory.manipulator.DropCapacity;
+import org.gms.client.inventory.manipulator.InventoryManipulator;
+import org.gms.constants.inventory.ItemConstants;
+import org.gms.util.PacketCreator;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.function.BooleanSupplier;
+
+/** 暂存最终格快照。预检不修改背包，落位时重新确认来源，失败不发变更包。 */
+public final class InventoryTransfer {
+    private record Edit(Inventory inv, short slot, Item old, short count, Item next) {
+        boolean valid() {
+            return slot > 0 && slot <= inv.getSlotLimit() && inv.getItem(slot) == old
+                    && (old == null || old.getQuantity() == count);
+        }
+    }
+
+    private final List<Edit> edits = new ArrayList<>();
+
+    public static Item copy(Item source) {
+        Item next = source.copy();
+        if (next == null || next.getPetId() != source.getPetId()) return null;
+        next.setGiftFrom(source.getGiftFrom());
+        next.setSN(source.getSN());
+        return next;
+    }
+
+    public static InventoryTransfer receive(List<DropCapacity.Placement> placements) {
+        InventoryTransfer transfer = new InventoryTransfer();
+        for (DropCapacity.Placement part : placements) {
+            Item next = copy(part.source());
+            if (next == null) return null;
+            next.setQuantity(part.quantity());
+            next.setPosition(part.slot());
+            Item old = part.previous();
+            short count = part.initial();
+            transfer.edits.add(new Edit(part.inventory(), part.slot(), old, count, next));
+        }
+        return transfer;
+    }
+
+    public static InventoryTransfer remove(Inventory inv, Item source, short quantity) {
+        short count = source.getQuantity();
+        if (quantity <= 0 || count < quantity) return null;
+        Item remaining = null;
+        if (quantity < count) {
+            remaining = copy(source);
+            if (remaining == null) return null;
+            remaining.setQuantity((short) (count - quantity));
+        }
+        InventoryTransfer transfer = new InventoryTransfer();
+        transfer.edits.add(new Edit(inv, source.getPosition(), source, count, remaining));
+        return transfer;
+    }
+
+    /** 只在同一同步区内做内存操作。背包若正忙则放弃本次操作，不等待反序锁。 */
+    public boolean apply(BooleanSupplier accept) {
+        List<Inventory> ordered = edits.stream().map(Edit::inv).distinct()
+                .sorted(Comparator.comparingInt(inv -> inv.getType().ordinal())).toList();
+        int held = 0;
+        try {
+            for (Inventory inv : ordered) {
+                if (!inv.lock.tryLock()) return false;
+                held++;
+            }
+            if (!edits.stream().allMatch(Edit::valid) || !accept.getAsBoolean()) return false;
+            for (Edit edit : edits) {
+                if (edit.next == null) {
+                    edit.inv.inventory.remove(edit.slot);
+                } else if (edit.old == null) {
+                    edit.inv.inventory.put(edit.slot, edit.next);
+                } else {
+                    edit.old.setQuantity(edit.next.getQuantity());
+                }
+            }
+            return true;
+        } finally {
+            while (held > 0) ordered.get(--held).lock.unlock();
+        }
+    }
+
+    public void notifyPlayer(Character chr) {
+        boolean coupons = false;
+        for (Edit edit : edits) {
+            Item item = edit.next == null ? edit.old : edit.next;
+            int mode = edit.next == null ? 3 : edit.old == null ? 0 : 1;
+            if (mode == 0 && InventoryManipulator.isSandboxItem(item)) chr.setHasSandboxItem();
+            coupons |= ItemConstants.isRateCoupon(item.getItemId());
+            chr.sendPacket(PacketCreator.modifyInventory(true, List.of(new ModifyInventory(mode, item))));
+        }
+        if (coupons) chr.updateCouponRates();
+    }
+}
