@@ -27,6 +27,8 @@ import org.gms.config.GameConfig;
 import org.gms.constants.game.GameConstants;
 import org.gms.constants.id.MapId;
 import org.gms.constants.string.ExtendType;
+import org.gms.dao.BorrowedMapper;
+import org.gms.dao.mapper.GameLoginMapper;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.handler.timeout.IdleStateEvent;
@@ -78,8 +80,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
@@ -90,8 +90,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
-import java.util.LinkedList;
+import java.util.function.Function;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -353,8 +352,8 @@ public class Client extends ChannelInboundHandlerAdapter {
     public List<Character> loadCharacters(int serverId) {
         List<Character> chars = new ArrayList<>(15);
         try {
-            for (CharNameAndId cni : loadCharactersInternal(serverId)) {
-                chars.add(Character.loadCharFromDB(cni.id, this, false));
+            for (var cni : loadCharactersInternal(serverId)) {
+                chars.add(Character.loadCharFromDB(cni.id(), this, false));
             }
         } catch (Exception e) {
             e.printStackTrace();
@@ -364,28 +363,24 @@ public class Client extends ChannelInboundHandlerAdapter {
 
     public List<String> loadCharacterNames(int worldId) {
         List<String> chars = new ArrayList<>(15);
-        for (CharNameAndId cni : loadCharactersInternal(worldId)) {
-            chars.add(cni.name);
+        for (var cni : loadCharactersInternal(worldId)) {
+            chars.add(cni.name());
         }
         return chars;
     }
 
-    private List<CharNameAndId> loadCharactersInternal(int worldId) {
-        List<CharNameAndId> chars = new ArrayList<>(15);
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT id, name FROM characters WHERE accountid = ? AND world = ?")) {
-            ps.setInt(1, this.getAccID());
-            ps.setInt(2, worldId);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    chars.add(new CharNameAndId(rs.getString("name"), rs.getInt("id")));
-                }
-            }
+    // 独立读写沿用原有短连接边界。首次登录和换线的复合操作显式传入同一连接。
+    private static <T> T accountData(String operation, Function<GameLoginMapper, T> action, T onFailure) {
+        try (Connection con = DatabaseConnection.getConnection()) {
+            return BorrowedMapper.call(con, GameLoginMapper.class, action);
         } catch (SQLException e) {
-            e.printStackTrace();
+            log.warn(I18nUtil.getLogMessage("GameStore.failure"), operation, e.getSQLState());
+            return onFailure;
         }
-        return chars;
+    }
+
+    private List<GameLoginMapper.CharacterRow> loadCharactersInternal(int worldId) {
+        return accountData("characters", mapper -> mapper.characters(getAccID(), worldId), List.of());
     }
 
     public boolean isLoggedIn() {
@@ -393,39 +388,13 @@ public class Client extends ChannelInboundHandlerAdapter {
     }
 
     public boolean hasBannedIP() {
-        boolean ret = false;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT COUNT(*) FROM ipbans WHERE ? LIKE CONCAT(ip, '%')")) {
-            ps.setString(1, remoteAddress);
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                if (rs.getInt(1) > 0) {
-                    ret = true;
-                }
-            }
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
-        return ret;
+        return accountData("bannedIp", mapper -> mapper.bannedIp(remoteAddress), false);
     }
 
     public int getVoteTime() {
-        if (voteTime != -1) {
-            return voteTime;
-        }
-
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT date FROM bit_votingrecords WHERE UPPER(account) = UPPER(?)")) {
-            ps.setString(1, accountName);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return -1;
-                }
-                voteTime = rs.getInt("date");
-            }
-        } catch (SQLException e) {
-            log.error("获取投票时间时出错");
-            return -1;
+        if (voteTime == -1) {
+            Integer value = accountData("voteTime", mapper -> mapper.voteTime(accountName), null);
+            if (value != null) voteTime = value;
         }
         return voteTime;
     }
@@ -442,144 +411,37 @@ public class Client extends ChannelInboundHandlerAdapter {
     }
 
     public boolean hasBannedHWID() {
-        if (hwid == null) {
-            return false;
-        }
-
-        boolean ret = false;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT COUNT(*) FROM hwidbans WHERE hwid LIKE ?")) {
-            ps.setString(1, hwid.hwid());
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs != null && rs.next()) {
-                    if (rs.getInt(1) > 0) {
-                        ret = true;
-                    }
-                }
-            }
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
-
-        return ret;
+        return hwid != null && accountData("bannedHwid", mapper -> mapper.bannedHwid(hwid.hwid()), false);
     }
 
     public boolean hasBannedMac() {
-        if (macs.isEmpty()) {
-            return false;
-        }
-        boolean ret = false;
-        int i;
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM macbans WHERE mac IN (");
-        for (i = 0; i < macs.size(); i++) {
-            sql.append("?");
-            if (i != macs.size() - 1) {
-                sql.append(", ");
-            }
-        }
-        sql.append(")");
-
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql.toString())) {
-            i = 0;
-            for (String mac : macs) {
-                ps.setString(++i, mac);
-            }
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                if (rs.getInt(1) > 0) {
-                    ret = true;
-                }
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-        return ret;
-    }
-
-    private void loadHWIDIfNescessary() throws SQLException {
-        if (hwid == null) {
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement("SELECT hwid FROM accounts WHERE id = ?")) {
-                ps.setInt(1, accId);
-
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        hwid = new Hwid(rs.getString("hwid"));
-                    }
-                }
-            }
-        }
-    }
-
-    // TODO: Recode to close statements...
-    private void loadMacsIfNescessary() throws SQLException {
-        if (macs.isEmpty()) {
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement("SELECT macs FROM accounts WHERE id = ?")) {
-                ps.setInt(1, accId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        for (String mac : rs.getString("macs").split(", ")) {
-                            if (!mac.equals("")) {
-                                macs.add(mac);
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        return !macs.isEmpty() && accountData("bannedMac", mapper -> mapper.bannedMac(macs), false);
     }
 
     public void banHWID() {
-        try {
-            loadHWIDIfNescessary();
-
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement("INSERT INTO hwidbans (hwid) VALUES (?)")) {
-                ps.setString(1, hwid.hwid());
-                ps.executeUpdate();
+        accountData("banHwid", mapper -> {
+            if (hwid == null) {
+                String stored = mapper.hwid(accId);
+                if (stored == null || stored.isBlank()) return 0;
+                hwid = new Hwid(stored);
             }
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
+            return mapper.banHwid(hwid.hwid());
+        }, 0);
     }
 
     public void banMacs() {
-        try {
-            loadMacsIfNescessary();
-
-            List<String> filtered = new LinkedList<>();
-            try (Connection con = DatabaseConnection.getConnection()) {
-                try (PreparedStatement ps = con.prepareStatement("SELECT filter FROM macfilters");
-                     ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        filtered.add(rs.getString("filter"));
-                    }
-                }
-
-                try (PreparedStatement ps = con.prepareStatement("INSERT INTO macbans (mac, aid) VALUES (?, ?)")) {
-                    for (String mac : macs) {
-                        boolean matched = false;
-                        for (String filter : filtered) {
-                            if (mac.matches(filter)) {
-                                matched = true;
-                                break;
-                            }
-                        }
-                        if (!matched) {
-                            ps.setString(1, mac);
-                            ps.setString(2, String.valueOf(getAccID()));
-                            ps.executeUpdate();
-                        }
-                    }
+        accountData("banMacs", mapper -> {
+            if (macs.isEmpty()) {
+                String stored = mapper.macs(accId);
+                if (stored == null || stored.isBlank()) return 0;
+                for (String mac : stored.split(", ")) {
+                    if (!mac.isEmpty()) macs.add(mac);
                 }
             }
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
+            var filters = mapper.macFilters();
+            var denied = macs.stream().filter(mac -> filters.stream().noneMatch(mac::matches)).toList();
+            return denied.isEmpty() ? 0 : mapper.banMacs(String.valueOf(getAccID()), denied);
+        }, 0);
     }
 
     public int finishLogin() {
@@ -626,14 +488,7 @@ public class Client extends ChannelInboundHandlerAdapter {
 
     public void setPin(String pin) {
         this.pin = pin;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("UPDATE accounts SET pin = ? WHERE id = ?")) {
-            ps.setString(1, pin);
-            ps.setInt(2, accId);
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
+        accountData("changePin", mapper -> mapper.changePin(accId, pin), 0);
     }
 
     public String getPin() {
@@ -659,14 +514,7 @@ public class Client extends ChannelInboundHandlerAdapter {
 
     public void setPic(String pic) {
         this.pic = pic;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("UPDATE accounts SET pic = ? WHERE id = ?")) {
-            ps.setString(1, pic);
-            ps.setInt(2, accId);
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
+        accountData("changePic", mapper -> mapper.changePic(accId, pic), 0);
     }
 
     public String getPic() {
@@ -702,80 +550,64 @@ public class Client extends ChannelInboundHandlerAdapter {
             return 6;   // thanks Survival_Project for finding out an issue with AUTOMATIC_REGISTER here
         }
 
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(InitialLogin.LOOKUP)) {
-            ps.setString(1, login);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                accId = -2;
-                if (rs.next()) {
-                    accId = rs.getInt("id");
-                    if (accId <= 0) {
-                        log.warn("尝试使用accId登录 {}", accId);
-                        return 15;
-                    }
-
-                    boolean banned = (rs.getByte("banned") == 1);
-                    gmlevel = 0;
-                    pin = rs.getString("pin");
-                    pic = rs.getString("pic");
-                    gender = rs.getByte("gender");
-                    characterSlots = rs.getByte("characterslots");
-                    lang = rs.getInt("language");
-                    String passhash = rs.getString("password");
-                    byte tos = rs.getByte("tos");
-
-                    if (banned) {
-                        return 3;
-                    }
-
-                    // 首次登录不调用换线用的 getLoginState()，不能消费其他客户端正在使用的过渡状态。
-                    birthday = Calendar.getInstance();
-                    try {
-                        var birthDate = rs.getDate("birthday");
-                        if (birthDate != null) birthday.setTime(birthDate);
-                    } catch (SQLException invalidDate) {
-                        // 与换线的 getLoginState 一致，保留旧账号零日期兼容。
-                        if (!"S1009".equals(invalidDate.getSQLState()) && !"22007".equals(invalidDate.getSQLState())) {
-                            throw invalidDate;
-                        }
-                    }
-                    int priorState = rs.getInt("loggedin");
-                    if (priorState != LOGIN_NOTLOGGEDIN
-                            && !SessionCoordinator.getInstance().isAccountOnline(accId)
-                            && !Server.getInstance().hasActiveLogin(accId)
-                            && InitialLogin.releaseStale(con, accId, priorState, rs.getTimestamp("lastlogin"),
-                                    Server.getInstance().getCurrentTime())) {
-                        priorState = LOGIN_NOTLOGGEDIN;
-                    }
-                    if (priorState > LOGIN_NOTLOGGEDIN) { // already loggedin
-                        loggedIn = false;
-                        loginok = 7;
-                    } else if (passhash == null || passhash.isEmpty()) {
-                        return 4;
-                    } else if (GameConfig.getServerBoolean("use_debug") && GameConfig.getServerBoolean("no_password")) {
-                        initialLogin = new InitialLogin(accId, passhash, rs.getString("profile_version"));
-                        return 0;
-                    } else if (passhash.startsWith("$2") && BCrypt.checkpw(pwd, passhash)) {
-                        loginok = (tos == 0) ? 23 : 0;
-                    } else if (pwd.equals(passhash) || checkHash(passhash, "SHA-1", pwd) || checkHash(passhash, "SHA-512", pwd)) {
-                        // thanks GabrielSin for detecting some no-bcrypt inconsistencies here
-                        loginok = (tos == 0) ? (!GameConfig.getServerBoolean("bcrypt_migration") ? 23 : -23) : (!GameConfig.getServerBoolean("bcrypt_migration") ? 0 : -10); // migrate to bcrypt
-                    } else {
-                        loggedIn = false;
-                        loginok = 4;
-                    }
-                    if (loginok == 0 || loginok == 23 || loginok == -10 || loginok == -23) {
-                        verified = new InitialLogin(accId, passhash, rs.getString("profile_version"));
-                    }
-                } else {
-                    accId = -3;
+        GameLoginMapper.Login row;
+        accId = -2;
+        try (Connection con = DatabaseConnection.getConnection()) {
+            row = BorrowedMapper.call(con, GameLoginMapper.class, mapper -> mapper.lookup(login));
+            if (row != null) {
+                accId = row.getId();
+                if (accId <= 0) return 15;
+                if (row.getBanned() == 1) return 3;
+                // 首次登录不调用换线用的 getLoginState，不能消费其他客户端正在使用的过渡状态。
+                int state = row.getState();
+                if (state != LOGIN_NOTLOGGEDIN
+                        && !SessionCoordinator.getInstance().isAccountOnline(accId)
+                        && !Server.getInstance().hasActiveLogin(accId)
+                        && InitialLogin.releaseStale(con, accId, state, row.getLastLogin(),
+                                Server.getInstance().getCurrentTime())) {
+                    row.setState(LOGIN_NOTLOGGEDIN);
                 }
             }
         } catch (SQLException e) {
-            initialLogin = null;
-            log.warn("读取首次登录账号失败，SQLState={}", e.getSQLState());
+            log.warn(I18nUtil.getLogMessage("GameStore.failure"), "lookup", e.getSQLState());
             return 8;
+        }
+
+        // 口令校验不占用连接，后续认领以初始快照再次校验账号状态、口令和资料版本。
+        if (row == null) {
+            accId = -3;
+        } else {
+            gmlevel = 0;
+            pin = row.getPin();
+            pic = row.getPic();
+            gender = row.getGender();
+            characterSlots = row.getSlots();
+            lang = row.getLanguage();
+            String passhash = row.getPassword();
+            byte tos = row.getTos();
+            birthday = Calendar.getInstance();
+            if (row.getBirthday() != null) birthday.setTime(row.getBirthday());
+            int priorState = row.getState();
+            if (priorState > LOGIN_NOTLOGGEDIN) { // already loggedin
+                loggedIn = false;
+                loginok = 7;
+            } else if (passhash == null || passhash.isEmpty()) {
+                return 4;
+            } else if (GameConfig.getServerBoolean("use_debug") && GameConfig.getServerBoolean("no_password")) {
+                initialLogin = new InitialLogin(accId, passhash, row.getProfileVersion());
+                return 0;
+            } else if (passhash.startsWith("$2") && BCrypt.checkpw(pwd, passhash)) {
+                loginok = (tos == 0) ? 23 : 0;
+            } else if (pwd.equals(passhash) || checkHash(passhash, "SHA-1", pwd) || checkHash(passhash, "SHA-512", pwd)) {
+                // thanks GabrielSin for detecting some no-bcrypt inconsistencies here
+                loginok = (tos == 0) ? (!GameConfig.getServerBoolean("bcrypt_migration") ? 23 : -23) : (!GameConfig.getServerBoolean("bcrypt_migration") ? 0 : -10); // migrate to bcrypt
+            } else {
+                loggedIn = false;
+                loginok = 4;
+            }
+            if (loginok == 0 || loginok == 23 || loginok == -10 || loginok == -23) {
+                verified = new InitialLogin(accId, passhash, row.getProfileVersion());
+            }
         }
 
         if (loginok == 0 || loginok == 4) {
@@ -804,30 +636,11 @@ public class Client extends ChannelInboundHandlerAdapter {
     public Calendar getTempBanCalendarFromDB() {
         final Calendar lTempban = Calendar.getInstance();
 
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT `tempban` FROM accounts WHERE id = ?")) {
-            ps.setInt(1, getAccID());
-
-            final Timestamp tempban;
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return null;
-                }
-
-                tempban = rs.getTimestamp("tempban");
-                if (tempban == null || tempban.toLocalDateTime().equals(DefaultDates.getTempban())) {
-                    return null;
-                }
-            }
-
-            lTempban.setTimeInMillis(tempban.getTime());
-            tempBanCalendar = lTempban;
-            return lTempban;
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
-
-        return null;//why oh why!?!
+        Timestamp tempban = accountData("tempBan", mapper -> mapper.tempBan(getAccID()), null);
+        if (tempban == null || tempban.toLocalDateTime().equals(DefaultDates.getTempban())) return null;
+        lTempban.setTimeInMillis(tempban.getTime());
+        tempBanCalendar = lTempban;
+        return lTempban;
     }
 
     public Calendar getTempBanCalendar() {
@@ -854,36 +667,12 @@ public class Client extends ChannelInboundHandlerAdapter {
     public void updateHwid(Hwid hwid) {
         this.hwid = hwid;
 
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("UPDATE accounts SET hwid = ? WHERE id = ?")) {
-            ps.setString(1, hwid.hwid());
-            ps.setInt(2, accId);
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
+        accountData("changeHwid", mapper -> mapper.changeHwid(accId, hwid.hwid()), 0);
     }
 
     public void updateMacs(String macData) {
         macs.addAll(Arrays.asList(macData.split(", ")));
-        StringBuilder newMacData = new StringBuilder();
-        Iterator<String> iter = macs.iterator();
-        while (iter.hasNext()) {
-            String cur = iter.next();
-            newMacData.append(cur);
-            if (iter.hasNext()) {
-                newMacData.append(", ");
-            }
-        }
-
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("UPDATE accounts SET macs = ? WHERE id = ?")) {
-            ps.setString(1, newMacData.toString());
-            ps.setInt(2, accId);
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
+        accountData("changeMacs", mapper -> mapper.changeMacs(accId, String.join(", ", macs)), 0);
     }
 
     public void setAccID(int id) {
@@ -902,19 +691,9 @@ public class Client extends ChannelInboundHandlerAdapter {
 
         // 登录/频道断开可能先收到 Netty 回调，再异步落盘。旧连接无权清掉新连接已取得的登录态。
         boolean orphan = newState == LOGIN_NOTLOGGEDIN && !SessionCoordinator.getInstance().ownsOnlineClient(this);
-        String update = "UPDATE accounts SET loggedin = ?, lastlogin = ? WHERE id = ?";
-        if (orphan) update += " AND loggedin = 1"; // 换线过期仍可清理，但不能改写已完成的新登录。
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(update)) {
-            // using sql currenttime here could potentially break the login, thanks Arnah for pointing this out
-
-            ps.setInt(1, newState);
-            ps.setTimestamp(2, new java.sql.Timestamp(Server.getInstance().getCurrentTime()));
-            ps.setInt(3, getAccID());
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
+        // 保留游戏时钟，以免数据库时间与客户端换线超时判定不一致。
+        accountData("changeState", mapper -> mapper.changeState(getAccID(), newState,
+                new Timestamp(Server.getInstance().getCurrentTime()), orphan), 0);
 
         if (newState == LOGIN_NOTLOGGEDIN) {
             loggedIn = false;
@@ -929,48 +708,35 @@ public class Client extends ChannelInboundHandlerAdapter {
 
     public int getLoginState() {  // 0 = LOGIN_NOTLOGGEDIN, 1= LOGIN_SERVER_TRANSITION, 2 = LOGIN_LOGGEDIN
         try (Connection con = DatabaseConnection.getConnection()) {
-            int state;
-            try (PreparedStatement ps = con.prepareStatement("SELECT loggedin, lastlogin, birthday FROM accounts WHERE id = ?")) {
-                ps.setInt(1, getAccID());
+            int id = getAccID();
+            var row = BorrowedMapper.call(con, GameLoginMapper.class, mapper -> mapper.session(id));
+            if (row == null) throw new RuntimeException("获取登录状态-客户端账号：" + id);
+            birthday = Calendar.getInstance();
+            if (row.getBirthday() != null) birthday.setTime(row.getBirthday());
 
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
-                        throw new RuntimeException("获取登录状态-客户端账号：" + getAccID());
+            int state = row.getState();
+            if (state == LOGIN_SERVER_TRANSITION) {
+                Timestamp observed = row.getLastLogin();
+                long now = Server.getInstance().getCurrentTime();
+                if (observed == null || observed.getTime() + 30_000 < now) {
+                    if (InitialLogin.releaseStale(con, id, state, observed, now)) {
+                        serverTransition = false;
+                        SessionCoordinator.getInstance().releaseOnlineClient(this);
                     }
-
-                    birthday = Calendar.getInstance();
-                    try {
-                        birthday.setTime(rs.getDate("birthday"));
-                    } catch (SQLException e) {
-                    }
-
-                    state = rs.getInt("loggedin");
-                    if (state == LOGIN_SERVER_TRANSITION) {
-                        Timestamp lastlogin = rs.getTimestamp("lastlogin");
-                        // 兼容历史已经创建的账号，和自动注册但未登录的账号
-                        if (lastlogin == null || lastlogin.getTime() + 30000 < Server.getInstance().getCurrentTime()) {
-                            int accountId = accId;
-                            state = LOGIN_NOTLOGGEDIN;
-                            updateLoginState(Client.LOGIN_NOTLOGGEDIN);   // ACCID = 0, issue found thanks to Tochi & K u ssss o & Thora & Omo Oppa
-                            this.setAccID(accountId);
-                        }
-                    }
+                    state = LOGIN_NOTLOGGEDIN;
+                } else {
+                    // 只消费读取到的那次换线。直接占用在线态，避免先置 0 留出并发登录窗口。
+                    int claimed = BorrowedMapper.call(con, GameLoginMapper.class,
+                            mapper -> mapper.claimTransition(id, observed, new Timestamp(now)));
+                    if (claimed != 1) state = LOGIN_NOTLOGGEDIN;
                 }
             }
-            if (state == LOGIN_LOGGEDIN) {
-                loggedIn = true;
-            } else if (state == LOGIN_SERVER_TRANSITION) {
-                try (PreparedStatement ps2 = con.prepareStatement("UPDATE accounts SET loggedin = 0 WHERE id = ?")) {
-                    ps2.setInt(1, getAccID());
-                    ps2.executeUpdate();
-                }
-            } else {
-                loggedIn = false;
-            }
+            // 仍由频道握手调用 updateLoginState 完成本客户端的内存注册。
+            loggedIn = state == LOGIN_LOGGEDIN;
             return state;
         } catch (SQLException e) {
             loggedIn = false;
-            e.printStackTrace();
+            log.warn(I18nUtil.getLogMessage("GameStore.failure"), "session", e.getSQLState());
             throw new RuntimeException("登录状态");
         }
     }
@@ -1381,20 +1147,8 @@ public class Client extends ChannelInboundHandlerAdapter {
     }
 
     public int getVotePoints() {
-        int points = 0;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT `votepoints` FROM accounts WHERE id = ?")) {
-            ps.setInt(1, accId);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    points = rs.getInt("votepoints");
-                }
-            }
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
-        votePoints = points;
+        Integer points = accountData("votePoints", mapper -> mapper.votePoints(accId), null);
+        votePoints = points == null ? 0 : points;
         return votePoints;
     }
 
@@ -1414,14 +1168,7 @@ public class Client extends ChannelInboundHandlerAdapter {
     }
 
     private void saveVotePoints() {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("UPDATE accounts SET votepoints = ? WHERE id = ?")) {
-            ps.setInt(1, votePoints);
-            ps.setInt(2, accId);
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
+        accountData("changeVotePoints", mapper -> mapper.changeVotePoints(accId, votePoints), 0);
     }
 
     public void lockClient() {
@@ -1460,18 +1207,6 @@ public class Client extends ChannelInboundHandlerAdapter {
         actionsSemaphore.release();
     }
 
-    private static class CharNameAndId {
-
-        public String name;
-        public int id;
-
-        public CharNameAndId(String name, int id) {
-            super();
-            this.name = name;
-            this.id = id;
-        }
-    }
-
     private static boolean checkHash(String hash, String type, String password) {
         try {
             MessageDigest digester = MessageDigest.getInstance(type);
@@ -1508,34 +1243,16 @@ public class Client extends ChannelInboundHandlerAdapter {
 
     public synchronized boolean gainCharacterSlot() {
         if (canGainCharacterSlot()) {
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement("UPDATE accounts SET characterslots = ? WHERE id = ?")) {
-                ps.setInt(1, this.characterSlots += 1);
-                ps.setInt(2, accId);
-                ps.executeUpdate();
-
-            } catch (SQLException e) {
-                e.printStackTrace();
-            }
+            characterSlots++;
+            accountData("changeSlots", mapper -> mapper.changeSlots(accId, characterSlots), 0);
             return true;
         }
         return false;
     }
 
     public final byte getGReason() {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT `greason` FROM `accounts` WHERE id = ?")) {
-            ps.setInt(1, accId);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getByte("greason");
-                }
-            }
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
-        return 0;
+        Byte reason = accountData("banReason", mapper -> mapper.banReason(accId), null);
+        return reason == null ? 0 : reason;
     }
 
     public byte getGender() {
@@ -1545,14 +1262,7 @@ public class Client extends ChannelInboundHandlerAdapter {
     public void setGender(byte m) {
         this.gender = m;
 
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("UPDATE accounts SET gender = ? WHERE id = ?")) {
-            ps.setByte(1, gender);
-            ps.setInt(2, accId);
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
+        accountData("changeGender", mapper -> mapper.changeGender(accId, gender), 0);
     }
 
     private void announceDisableServerMessage() {

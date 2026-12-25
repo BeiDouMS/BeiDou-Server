@@ -24,6 +24,8 @@ package org.gms.net.server.handlers.login;
 import org.gms.client.Client;
 import org.gms.client.DefaultDates;
 import org.gms.config.GameConfig;
+import org.gms.dao.BorrowedMapper;
+import org.gms.dao.mapper.GameLoginMapper;
 import org.gms.net.PacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.net.server.Server;
@@ -31,10 +33,15 @@ import org.gms.net.server.coordinator.session.Hwid;
 import org.gms.util.BCrypt;
 import org.gms.util.DatabaseConnection;
 import org.gms.util.HexTool;
+import org.gms.util.I18nUtil;
 import org.gms.util.PacketCreator;
+import org.slf4j.LoggerFactory;
 
 import java.security.NoSuchAlgorithmException;
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.util.Calendar;
 
 public final class LoginPasswordHandler implements PacketHandler {
@@ -62,21 +69,20 @@ public final class LoginPasswordHandler implements PacketHandler {
         int loginok = c.login(login, pwd, hwid);
 
         if (GameConfig.getServerBoolean("automatic_register") && loginok == 5) {
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement("INSERT INTO accounts (name, password, birthday, tempban) VALUES (?, ?, ?, ?);", Statement.RETURN_GENERATED_KEYS)) { //Jayd: Added birthday, tempban
-                ps.setString(1, login);
-                ps.setString(2, GameConfig.getServerBoolean("bcrypt_migration") ? BCrypt.hashpw(pwd, BCrypt.gensalt(12)) : BCrypt.hashpwSHA512(pwd));
-                ps.setDate(3, Date.valueOf(DefaultDates.getBirthday()));
-                ps.setTimestamp(4, Timestamp.valueOf(DefaultDates.getTempban()));
-                ps.executeUpdate();
-
-                try (ResultSet rs = ps.getGeneratedKeys()) {
-                    rs.next();
-                    c.setAccID(rs.getInt(1));
+            try {
+                // 在获取连接前完成耗时的口令处理。并发注册同名账号后仍须重新走正常登录验证。
+                String hash = GameConfig.getServerBoolean("bcrypt_migration")
+                        ? BCrypt.hashpw(pwd, BCrypt.gensalt(12)) : BCrypt.hashpwSHA512(pwd);
+                var account = new GameLoginMapper.NewAccount(login, hash, Date.valueOf(DefaultDates.getBirthday()),
+                        Timestamp.valueOf(DefaultDates.getTempban()));
+                try (Connection con = DatabaseConnection.getConnection()) {
+                    int rows = BorrowedMapper.call(con, GameLoginMapper.class, mapper -> mapper.register(account));
+                    c.setAccID(rows == 1 && account.getId() != null ? account.getId() : -1);
                 }
             } catch (SQLException | NoSuchAlgorithmException e) {
                 c.setAccID(-1);
-                e.printStackTrace();
+                LoggerFactory.getLogger(LoginPasswordHandler.class).warn(I18nUtil.getLogMessage("GameStore.failure"),
+                        "register", e instanceof SQLException sql ? sql.getSQLState() : e.getClass().getSimpleName());
             } finally {
                 loginok = c.login(login, pwd, hwid);
             }

@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.GameLoginMapper">
+
+    <select id="characters" resultType="org.gms.dao.mapper.GameLoginMapper$CharacterRow">
+        SELECT id, name FROM characters WHERE accountid = #{id} AND world = #{world}
+    </select>
+
+    <select id="deletion" resultType="org.gms.dao.mapper.GameLoginMapper$DeleteCheck">
+        SELECT c.world, c.guildid AS guildId, c.guildrank AS guildRank, c.familyId,
+               EXISTS (SELECT 1 FROM worldtransfers w
+                        WHERE w.characterid = c.id AND w.completionTime IS NULL) AS pendingTransfer
+          FROM characters c WHERE c.id = #{characterId} AND c.accountid = #{id}
+    </select>
+
+    <insert id="register" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO accounts (name, password, birthday, tempban)
+        VALUES (#{name}, #{password}, #{birthday}, #{tempBan})
+    </insert>
+
+    <!-- 旧账号可能存在零日期。只在返回给 Java 的日期列兼容，版本校验始终按原值计算。 -->
+    <sql id="sessionColumns">
+        loggedin AS state, lastlogin AS lastLogin,
+        CASE WHEN MONTH(birthday) > 0 AND DAYOFMONTH(birthday) > 0 THEN birthday END AS birthday
+    </sql>
+    <sql id="profileDigest">
+        SHA2(JSON_ARRAY(name, pin, pic, birthday, gender, characterslots, language), 256)
+    </sql>
+    <select id="lookup" resultType="org.gms.dao.mapper.GameLoginMapper$Login">
+        SELECT id, password, gender, banned, pin, pic, characterslots AS slots, tos, language,
+               <include refid="sessionColumns"/>, <include refid="profileDigest"/> AS profileVersion
+          FROM accounts WHERE name = #{name}
+    </select>
+    <select id="session" resultType="org.gms.dao.mapper.GameLoginMapper$Session">
+        SELECT <include refid="sessionColumns"/> FROM accounts WHERE id = #{id}
+    </select>
+
+    <!-- 三个操作验证同一份登录快照，防止检查和提交之间的封禁、改密或资料变更。 -->
+    <sql id="verifiedAccount">
+        WHERE id = #{id} AND loggedin = 0 AND banned = 0
+          AND (tempban IS NULL OR tempban &lt;= CURRENT_TIMESTAMP)
+          AND SHA2(CONVERT(password USING utf8mb4), 256) = #{passwordVersion}
+          AND <include refid="profileDigest"/> = #{profileVersion}
+    </sql>
+    <update id="claim">
+        UPDATE accounts SET loggedin = 2, lastlogin = #{now}
+        <include refid="verifiedAccount"/>
+    </update>
+    <update id="migrate">
+        UPDATE accounts SET password = #{newHash}
+        <include refid="verifiedAccount"/>
+    </update>
+    <update id="acceptTerms">
+        UPDATE accounts SET tos = 1
+        <include refid="verifiedAccount"/> AND tos = 0
+    </update>
+    <update id="releaseStale">
+        UPDATE accounts SET loggedin = 0, lastlogin = #{now}
+         WHERE id = #{id} AND loggedin = #{state} AND lastlogin &lt;=> #{observed,jdbcType=TIMESTAMP}
+    </update>
+    <update id="claimTransition">
+        UPDATE accounts SET loggedin = 2, lastlogin = #{now}
+         WHERE id = #{id} AND loggedin = 1 AND lastlogin &lt;=> #{observed,jdbcType=TIMESTAMP}
+    </update>
+    <update id="changeState">
+        UPDATE accounts SET loggedin = #{state}, lastlogin = #{now} WHERE id = #{id}
+        <if test="orphan">AND loggedin = 1</if>
+    </update>
+
+    <select id="bannedIp" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM ipbans WHERE #{address} LIKE CONCAT(ip, '%'))
+    </select>
+    <select id="bannedHwid" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM hwidbans WHERE hwid LIKE #{hwid})
+    </select>
+    <select id="bannedMac" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM macbans WHERE
+        <choose>
+            <when test="macs != null and !macs.isEmpty()">
+                mac IN <foreach collection="macs" item="mac" open="(" separator="," close=")">#{mac}</foreach>
+            </when>
+            <otherwise>1 = 0</otherwise>
+        </choose>)
+    </select>
+    <select id="hwid" resultType="string">
+        SELECT hwid FROM accounts WHERE id = #{id}
+    </select>
+    <select id="macs" resultType="string">
+        SELECT macs FROM accounts WHERE id = #{id}
+    </select>
+    <insert id="banHwid">
+        INSERT INTO hwidbans (hwid) VALUES (#{hwid})
+    </insert>
+    <select id="macFilters" resultType="string">
+        SELECT filter FROM macfilters
+    </select>
+    <insert id="banMacs">
+        INSERT INTO macbans (mac, aid) VALUES
+        <foreach collection="macs" item="mac" separator=",">(#{mac}, #{account})</foreach>
+    </insert>
+    <select id="tempBan" resultType="java.sql.Timestamp">
+        SELECT tempban FROM accounts WHERE id = #{id}
+    </select>
+    <select id="banReason" resultType="java.lang.Byte">
+        SELECT greason FROM accounts WHERE id = #{id}
+    </select>
+    <select id="voteTime" resultType="java.lang.Integer">
+        SELECT date FROM bit_votingrecords WHERE UPPER(account) = UPPER(#{name}) LIMIT 1
+    </select>
+    <select id="votePoints" resultType="java.lang.Integer">
+        SELECT votepoints FROM accounts WHERE id = #{id}
+    </select>
+
+    <update id="changePin">
+        UPDATE accounts SET pin = #{pin} WHERE id = #{id}
+    </update>
+    <update id="changePic">
+        UPDATE accounts SET pic = #{pic} WHERE id = #{id}
+    </update>
+    <update id="changeHwid">
+        UPDATE accounts SET hwid = #{hwid} WHERE id = #{id}
+    </update>
+    <update id="changeMacs">
+        UPDATE accounts SET macs = #{macs} WHERE id = #{id}
+    </update>
+    <update id="changeVotePoints">
+        UPDATE accounts SET votepoints = #{points} WHERE id = #{id}
+    </update>
+    <update id="changeSlots">
+        UPDATE accounts SET characterslots = #{slots} WHERE id = #{id}
+    </update>
+    <update id="changeGender">
+        UPDATE accounts SET gender = #{gender} WHERE id = #{id}
+    </update>
+</mapper>

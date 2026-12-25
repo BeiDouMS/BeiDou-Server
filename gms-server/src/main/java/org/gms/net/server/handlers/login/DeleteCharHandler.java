@@ -23,6 +23,8 @@ package org.gms.net.server.handlers.login;
 
 import org.gms.client.Client;
 import org.gms.client.Family;
+import org.gms.dao.BorrowedMapper;
+import org.gms.dao.mapper.GameLoginMapper;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.net.server.Server;
@@ -32,8 +34,6 @@ import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 
 public final class DeleteCharHandler extends AbstractPacketHandler {
@@ -44,46 +44,35 @@ public final class DeleteCharHandler extends AbstractPacketHandler {
         String pic = p.readString();
         int cid = p.readInt();
         if (c.checkPic(pic)) {
-            //check for family, guild leader, pending marriage, world transfer
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement("SELECT `world`, `guildid`, `guildrank`, `familyId` FROM characters WHERE id = ?");
-                 PreparedStatement ps2 = con.prepareStatement("SELECT COUNT(*) as rowcount FROM worldtransfers WHERE `characterid` = ? AND completionTime IS NULL")) {
-                ps.setInt(1, cid);
-
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
-                        throw new SQLException("Character record does not exist.");
-                    }
-                    int world = rs.getInt("world");
-                    int guildId = rs.getInt("guildid");
-                    int guildRank = rs.getInt("guildrank");
-                    int familyId = rs.getInt("familyId");
-                    if (guildId != 0 && guildRank <= 1) {
-                        c.sendPacket(PacketCreator.deleteCharResponse(cid, 0x16));
+            // 仅查询当前账号的角色，在同一快照中完成家族、公会和转区资格检查。
+            int accountId = c.getAccID();
+            try (Connection con = DatabaseConnection.getConnection()) {
+                var row = BorrowedMapper.call(con, GameLoginMapper.class, mapper -> mapper.deletion(accountId, cid));
+                if (row == null) {
+                    c.sendPacket(PacketCreator.deleteCharResponse(cid, 0x09));
+                    return;
+                }
+                if (row.guildId() != 0 && row.guildRank() <= 1) {
+                    c.sendPacket(PacketCreator.deleteCharResponse(cid, 0x16));
+                    return;
+                }
+                if (row.familyId() != -1) {
+                    Family family = Server.getInstance().getWorld(row.world()).getFamily(row.familyId());
+                    if (family != null && family.getTotalMembers() > 1) {
+                        c.sendPacket(PacketCreator.deleteCharResponse(cid, 0x1D));
                         return;
-                    } else if (familyId != -1) {
-                        Family family = Server.getInstance().getWorld(world).getFamily(familyId);
-                        if (family != null && family.getTotalMembers() > 1) {
-                            c.sendPacket(PacketCreator.deleteCharResponse(cid, 0x1D));
-                            return;
-                        }
                     }
                 }
-
-                ps2.setInt(1, cid);
-                try (ResultSet rs = ps2.executeQuery()) {
-                    rs.next();
-                    if (rs.getInt("rowcount") > 0) {
-                        c.sendPacket(PacketCreator.deleteCharResponse(cid, 0x1A));
-                        return;
-                    }
+                if (row.pendingTransfer()) {
+                    c.sendPacket(PacketCreator.deleteCharResponse(cid, 0x1A));
+                    return;
                 }
             } catch (SQLException e) {
                 log.error("Failed to delete chrId {}", cid, e);
                 c.sendPacket(PacketCreator.deleteCharResponse(cid, 0x09));
                 return;
             }
-            if (c.deleteCharacter(cid, c.getAccID())) {
+            if (c.getAccID() == accountId && c.deleteCharacter(cid, accountId)) {
                 log.info("Account {} deleted chrId {}", c.getAccountName(), cid);
                 c.sendPacket(PacketCreator.deleteCharResponse(cid, 0));
             } else {
