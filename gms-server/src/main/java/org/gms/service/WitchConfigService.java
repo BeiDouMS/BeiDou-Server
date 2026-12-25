@@ -1,5 +1,6 @@
 package org.gms.service;
 
+import org.gms.dao.RequiredFilter;
 import com.mybatisflex.core.query.QueryWrapper;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -62,7 +63,7 @@ public class WitchConfigService {
         // upsert by item_id（web 保存可能不带主键）
         if (dto.getId() == null) {
             BreakthroughTierDO ex = tierMapper.selectOneByQuery(
-                    QueryWrapper.create().where("item_id = ?", dto.getItemId()));
+                    QueryWrapper.create().where(RequiredFilter.eq("item_id", dto.getItemId())));
             if (ex != null) dto.setId(ex.getId());
         }
         dto.setUpdateTime(new Date());

@@ -1,5 +1,6 @@
 package org.gms.controller;
 
+import org.gms.dao.RequiredFilter;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.AllArgsConstructor;
@@ -57,7 +58,7 @@ public class BattlePassController {
     public ResultBody<List<BattlePassLevelDO>> listLevels(@PathVariable Integer seasonId) {
         return ResultBody.success(levelMapper.selectListByQuery(
                 com.mybatisflex.core.query.QueryWrapper.create()
-                        .where("season_id = ?", seasonId).orderBy("level", true)));
+                        .where(RequiredFilter.eq("season_id", seasonId)).orderBy("level", true)));
     }
 
     @Tag(name = "/battlepass/" + ApiConstant.LATEST)

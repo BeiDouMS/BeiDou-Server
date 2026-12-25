@@ -1,5 +1,7 @@
 package org.gms.service;
 
+import org.gms.dao.RequiredFilter;
+import com.mybatisflex.core.query.QueryColumn;
 import com.mybatisflex.core.paginate.Page;
 import com.mybatisflex.core.query.QueryWrapper;
 import lombok.extern.slf4j.Slf4j;
@@ -72,7 +74,7 @@ public class GachaponService {
         wLock.lock();
         try {
             gachaponRewardPoolMapper.deleteById(id);
-            gachaponRewardMapper.deleteByQuery(QueryWrapper.create().where("pool_id=?", id));
+            gachaponRewardMapper.deleteByQuery(QueryWrapper.create().where(RequiredFilter.eq("pool_id", id)));
             poolRewardsCache.remove(id);
         } finally {
             wLock.unlock();
@@ -85,7 +87,7 @@ public class GachaponService {
             // 数据查询
             QueryWrapper qw = new QueryWrapper().orderBy(GachaponRewardPoolDO::getIsPublic, false);
             if (condition.getGachaponId() != null) {
-                qw.eq("gachapon_id", condition.getGachaponId()).or("is_public=1");
+                qw.eq("gachapon_id", condition.getGachaponId()).or(RequiredFilter.eq("is_public", 1));
             }
             Page<GachaponRewardPoolDO> paginate = gachaponRewardPoolMapper.paginate(
                     condition.getPageNo(),
@@ -188,9 +190,9 @@ public class GachaponService {
             Timestamp now = new Timestamp(System.currentTimeMillis());
 
             return gachaponRewardPoolMapper.selectListByQuery(QueryWrapper.create()
-                    .where("(gachapon_id=? or is_public=1)", gachaponId)
-                    .where("(start_time is null or start_time<=?)", now)
-                    .where("(end_time is null or end_time>=?)", now)
+                    .where(RequiredFilter.eq("gachapon_id", gachaponId).or(RequiredFilter.eq("is_public", 1)))
+                    .where(new QueryColumn("start_time").isNull().or(RequiredFilter.le("start_time", now)))
+                    .where(new QueryColumn("end_time").isNull().or(RequiredFilter.ge("end_time", now)))
                     .orderBy("id")
             );
         } finally {
@@ -277,7 +279,7 @@ public class GachaponService {
         if (poolRewardsCache.containsKey(poolId)) {
             return poolRewardsCache.get(poolId);
         } else {
-            List<GachaponRewardDO> poolRewards = gachaponRewardMapper.selectListByQuery(QueryWrapper.create().where("pool_id=?", poolId));
+            List<GachaponRewardDO> poolRewards = gachaponRewardMapper.selectListByQuery(QueryWrapper.create().where(RequiredFilter.eq("pool_id", poolId)));
             poolRewardsCache.put(poolId, poolRewards);
             return poolRewards;
         }

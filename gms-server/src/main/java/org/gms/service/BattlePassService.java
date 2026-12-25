@@ -1,5 +1,6 @@
 package org.gms.service;
 
+import org.gms.dao.RequiredFilter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mybatisflex.core.query.QueryWrapper;
@@ -33,15 +34,15 @@ public class BattlePassService {
     public BattlePassSeasonDO currentSeason() {
         Date now = new Date();
         List<BattlePassSeasonDO> list = seasonMapper.selectListByQuery(
-                QueryWrapper.create().where("enabled = ?", 1)
-                        .and("start_time <= ?", now).and("end_time >= ?", now)
+                QueryWrapper.create().where(RequiredFilter.eq("enabled", 1))
+                        .and(RequiredFilter.le("start_time", now)).and(RequiredFilter.ge("end_time", now))
                         .orderBy("id", false));
         return list.isEmpty() ? null : list.get(0);
     }
 
     private BattlePassProgressDO getOrCreate(Integer seasonId, int charId) {
         BattlePassProgressDO p = progressMapper.selectOneByQuery(
-                QueryWrapper.create().where("season_id = ?", seasonId).and("character_id = ?", charId));
+                QueryWrapper.create().where(RequiredFilter.eq("season_id", seasonId)).and(RequiredFilter.eq("character_id", charId)));
         if (p == null) {
             p = BattlePassProgressDO.builder().seasonId(seasonId).characterId(charId)
                     .exp(0).level(1).premium(0).createTime(new Date()).updateTime(new Date()).build();
@@ -66,7 +67,7 @@ public class BattlePassService {
 
     private int calcLevel(Integer seasonId, int exp) {
         List<BattlePassLevelDO> levels = levelMapper.selectListByQuery(
-                QueryWrapper.create().where("season_id = ?", seasonId).orderBy("level", false));
+                QueryWrapper.create().where(RequiredFilter.eq("season_id", seasonId)).orderBy("level", false));
         int lv = 1;
         for (BattlePassLevelDO l : levels) {
             if (exp >= (l.getExpRequired() == null ? 0 : l.getExpRequired())) lv = l.getLevel();
@@ -108,7 +109,7 @@ public class BattlePassService {
         if (s == null) return out;
         BattlePassProgressDO p = getOrCreate(s.getId(), charId);
         List<BattlePassLevelDO> levels = levelMapper.selectListByQuery(
-                QueryWrapper.create().where("season_id = ?", s.getId()).orderBy("level", true));
+                QueryWrapper.create().where(RequiredFilter.eq("season_id", s.getId())).orderBy("level", true));
         for (BattlePassLevelDO l : levels) {
             Map<String, Object> m = new HashMap<>();
             m.put("level", l.getLevel());
@@ -123,8 +124,8 @@ public class BattlePassService {
 
     private boolean claimed(Integer seasonId, int charId, int level, String track) {
         return claimMapper.selectOneByQuery(QueryWrapper.create()
-                .where("season_id = ?", seasonId).and("character_id = ?", charId)
-                .and("level = ?", level).and("track = ?", track)) != null;
+                .where(RequiredFilter.eq("season_id", seasonId)).and(RequiredFilter.eq("character_id", charId))
+                .and(RequiredFilter.eq("level", level)).and(RequiredFilter.eq("track", track))) != null;
     }
 
     /** 领取某级某轨奖励 */
@@ -134,7 +135,7 @@ public class BattlePassService {
         if (s == null) throw new IllegalStateException("当前无进行中的赛季");
         BattlePassProgressDO p = getOrCreate(s.getId(), charId);
         BattlePassLevelDO l = levelMapper.selectOneByQuery(QueryWrapper.create()
-                .where("season_id = ?", s.getId()).and("level = ?", level));
+                .where(RequiredFilter.eq("season_id", s.getId())).and(RequiredFilter.eq("level", level)));
         if (l == null) throw new IllegalArgumentException("等级不存在");
         if ((p.getExp() == null ? 0 : p.getExp()) < (l.getExpRequired() == null ? 0 : l.getExpRequired())) {
             throw new IllegalArgumentException("等级未达标");

@@ -1,5 +1,6 @@
 package org.gms.service;
 
+import org.gms.dao.RequiredFilter;
 import com.mybatisflex.core.query.QueryWrapper;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,7 +37,7 @@ public class DailyGiftConfigService {
         if (dto == null || dto.getDay() == null || dto.getDay() < 1 || dto.getDay() > 28)
             throw new IllegalArgumentException("day must be 1..28");
         DailyGiftRewardDO ex = mapper.selectOneByQuery(
-                QueryWrapper.create().where("day = ?", dto.getDay()));
+                QueryWrapper.create().where(RequiredFilter.eq("day", dto.getDay())));
         if (ex != null) dto.setId(ex.getId());
         dto.setUpdateTime(new Date());
         if (dto.getId() == null) {
@@ -55,7 +56,7 @@ public class DailyGiftConfigService {
             if (dto == null || dto.getDay() == null || dto.getDay() < 1 || dto.getDay() > 28)
                 throw new IllegalArgumentException("day must be 1..28");
             DailyGiftRewardDO ex = mapper.selectOneByQuery(
-                    QueryWrapper.create().where("day = ?", dto.getDay()));
+                    QueryWrapper.create().where(RequiredFilter.eq("day", dto.getDay())));
             if (ex != null) dto.setId(ex.getId());
             dto.setUpdateTime(new Date());
             if (dto.getId() == null) { dto.setCreateTime(new Date()); mapper.insert(dto); }
