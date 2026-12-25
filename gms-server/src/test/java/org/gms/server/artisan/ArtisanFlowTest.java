@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationContext;
 
 import java.time.Instant;
+import java.nio.file.Path;
+import org.junit.jupiter.api.io.TempDir;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -19,8 +21,19 @@ import static org.mockito.Mockito.*;
 /** 用内存存储替换数据库边界，验证动作、保存、换目标、消耗和重登共用同一套业务代码。 */
 class ArtisanFlowTest {
     static final class MemoryStore extends ArtisanStore {
+        MemoryStore() { super(null,null); }
         String account, role;
         boolean fail;
+        @Override public ArtisanPayouts.Receipt settle(ArtisanPayouts.Ticket t,int op,String reason) {
+            var h=Hunt.valueOf(t.boss());
+            var outcome=new ArtisanPayouts.Receipt[1];
+            change(t.accountId(),t.characterId(),Instant.parse(t.createdAt()),book->{
+                int before=book.miss(h);
+                var got=book.clear(h,t::roll,t.locked());
+                outcome[0]=new ArtisanPayouts.Receipt(got.name(),op,reason,before,book.miss(h));
+            });
+            return outcome[0];
+        }
         @Override public ArtisanLedger load(int aid,int id,Instant time) {
             return ArtisanLedger.read(account,role,time);
         }
@@ -34,7 +47,7 @@ class ArtisanFlowTest {
         }
     }
 
-    @Test void actualOperationsCarryThroughLogoutAndDoNotSpendTwice() {
+    @Test void actualOperationsCarryThroughLogoutAndDoNotSpendTwice(@TempDir Path root) {
         var chr=mock(Character.class);
         var inv=mock(Inventory.class);
         var weapon=mock(Equip.class);
@@ -52,6 +65,7 @@ class ArtisanFlowTest {
         var store=new MemoryStore();
         var context=mock(ApplicationContext.class);
         when(context.getBean(ArtisanStore.class)).thenReturn(store);
+        when(context.getBean(ArtisanPayouts.class)).thenReturn(new ArtisanPayouts(store,root));
         try (var app=mockStatic(ServerManager.class)) {
             app.when(ServerManager::getApplicationContext).thenReturn(context);
             assertEquals("OK",ArtisanWorkshop.act(chr,1,-1));

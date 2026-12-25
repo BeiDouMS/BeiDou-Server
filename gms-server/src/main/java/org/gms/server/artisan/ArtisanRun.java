@@ -7,6 +7,7 @@ import org.gms.server.life.Monster;
 
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -113,9 +114,13 @@ public final class ArtisanRun {
         Instant at=Instant.now();
         var ids=close(mob.getMap().getId(),mob.getId(),true,true,now);
         if (ids.isEmpty()) return;
+        // 先冻结整队资格，后续队员不因前一位的数据库延迟而被判离场。
+        var team=new ArrayList<ArtisanWorkshop.Winner>();
         for (var chr:event.getPlayers()) {
-            if (ids.contains(chr.getId()) && chr.isLoggedInWorld() && chr.getEventInstance()==event
-                    && chr.getMap()==mob.getMap()) ArtisanWorkshop.clear(chr,hunt,at,lockedFor(chr.getId()));
+            if (ids.remove(chr.getId()) && chr.isLoggedInWorld() && chr.getEventInstance()==event
+                    && chr.getMap()==mob.getMap())
+                team.add(new ArtisanWorkshop.Winner(chr,lockedFor(chr.getId())));
         }
+        if (!team.isEmpty()) ArtisanWorkshop.clearTeam(team,hunt,at);
     }
 }

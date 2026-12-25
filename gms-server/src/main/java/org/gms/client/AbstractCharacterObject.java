@@ -526,6 +526,27 @@ public abstract class AbstractCharacterObject extends AbstractAnimatedMapObject 
         }
     }
 
+    /** 工坊药丸只影响目标属性，使用穿戴后的上限和完整整数。 */
+    public boolean recoverArtisanPill(boolean health) {
+        effLock.lock();
+        statWlock.lock();
+        try {
+            int value=health?hp:mp;
+            int limit=health?localMaxHp:localMaxMp;
+            if (hp<=0 || value>=limit) return false;
+            int target=value+Math.min(limit-value,2000);
+            statUpdates.clear();
+            if (health) setHp(target);
+            else setMp(target);
+            statUpdates.put(health?Stat.HP:Stat.MP,health?hp:mp);
+            dispatchStatPoolUpdateAnnounced();
+            return true;
+        } finally {
+            statWlock.unlock();
+            effLock.unlock();
+        }
+    }
+
     public void addHP(int delta) {
         effLock.lock();
         statWlock.lock();

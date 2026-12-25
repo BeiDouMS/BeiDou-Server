@@ -11,7 +11,12 @@ import org.gms.util.I18nUtil;
 
 import java.time.Instant;
 import java.util.concurrent.ThreadLocalRandom;
+import org.gms.server.artisan.ArtisanCraft.Recipe;
+import org.gms.server.artisan.ArtisanCraft.Outcome;
+
 import java.util.function.Consumer;
+import java.util.LinkedHashMap;
+import java.util.List;
 
 import static org.gms.server.artisan.ArtisanLedger.*;
 
@@ -23,7 +28,12 @@ public final class ArtisanWorkshop {
 
     private ArtisanWorkshop() {}
 
-    private static Object lock(Character chr) { return LOCKS[chr.getAccountId() & 255]; }
+    static Object lock(int account) { return LOCKS[account & 255]; }
+    private static Object lock(Character chr) { return lock(chr.getAccountId()); }
+
+    private static ArtisanPayouts payouts() {
+        return ServerManager.getApplicationContext().getBean(ArtisanPayouts.class);
+    }
     private static ArtisanStore store() {
         return ServerManager.getApplicationContext().getBean(ArtisanStore.class);
     }
@@ -37,6 +47,8 @@ public final class ArtisanWorkshop {
         if (!enabled() || chr==null || chr.getId()<=0 || chr.getAccountId()<=0) return;
         try {
             synchronized (lock(chr)) {
+                try { payouts().recover(chr.getAccountId()); }
+                catch (RuntimeException ex) { failure(chr,ex); }
                 chr.getArtisan().load(store().load(chr.getAccountId(),chr.getId(),Instant.now()));
             }
         } catch (RuntimeException ex) {
@@ -45,6 +57,7 @@ public final class ArtisanWorkshop {
     }
 
     private static ArtisanLedger update(Character chr,Instant now,Consumer<ArtisanLedger> change) {
+        payouts().recover(chr.getAccountId());
         return store().change(chr.getAccountId(),chr.getId(),now,change);
     }
 
@@ -60,17 +73,28 @@ public final class ArtisanWorkshop {
     }
 
     static void clear(Character chr,Hunt h,Instant at,boolean locked) {
+        clearTeam(List.of(new Winner(chr,locked)),h,at);
+    }
+
+    record Winner(Character player, boolean locked) {}
+
+    static void clearTeam(List<Winner> team,Hunt h,Instant at) {
         if (!enabled()) return;
-        try {
-            Result[] result=new Result[1];
-            synchronized (lock(chr)) {
-                update(chr,at,state->result[0]=state.clear(h,()->ThreadLocalRandom.current().nextInt(100),locked));
-            }
-            if (result[0]!=Result.LIMIT)
-                chr.dropMessage(5,I18nUtil.getMessage("Artisan."+result[0], h.name()));
-        } catch (RuntimeException ex) {
-            failure(chr,ex);
+        var tickets=new LinkedHashMap<ArtisanPayouts.Ticket,Character>();
+        for (var winner:team) {
+            var chr=winner.player();
+            try {
+                var ticket=payouts().prepare(chr.getAccountId(),chr.getId(),h,at,winner.locked());
+                tickets.put(ticket,chr);
+            } catch (RuntimeException ex) { failure(chr,ex); }
         }
+        tickets.forEach((ticket,chr)->{
+            try {
+                Result result=payouts().deliver(ticket);
+                if (result!=Result.LIMIT && chr.isLoggedInWorld())
+                    chr.dropMessage(5,I18nUtil.getMessage("Artisan."+result, h.name()));
+            } catch (RuntimeException ex) { failure(chr,ex); }
+        });
     }
 
     private static boolean available(Character chr) {
@@ -117,6 +141,81 @@ public final class ArtisanWorkshop {
             catch (RuntimeException ex) { failure(chr,ex); return "REFRESH"; }
         }
         return result[0].name();
+    }
+
+    /** 工种菜单共用一个服务端配方表。版本号来自预览，只允许在相同库存版本上提交。 */
+    public static String produce(Character chr,String name,int expected,int hunt) {
+        if (!available(chr) || name==null) return Outcome.WRONG.name();
+        Recipe recipe;
+        try { recipe=Recipe.valueOf(name); }
+        catch (IllegalArgumentException ex) { return Outcome.WRONG.name(); }
+        Outcome[] result={Outcome.WRONG};
+        try {
+            synchronized (lock(chr)) {
+                if (!available(chr) || !inStreet(chr)) return Outcome.WRONG.name();
+                if (recipe==Recipe.DRINK_HP && chr.getHp()>=chr.getCurrentMaxHp()
+                        || recipe==Recipe.DRINK_MP && chr.getMp()>=chr.getCurrentMaxMp()) return Outcome.WRONG.name();
+                boolean weapon=chr.getInventory(InventoryType.EQUIPPED).getItem((short)-11) instanceof Equip;
+                var ledger=update(chr,Instant.now(),book->result[0]=book.craft().make(book,recipe,expected,
+                        hunt,weapon,()->ThreadLocalRandom.current().nextInt(100)));
+                if (result[0]!=Outcome.OK) return result[0].name();
+                chr.getArtisan().load(ledger);
+            }
+        } catch (RuntimeException ex) {
+            failure(chr,ex);
+            return Outcome.ERROR.name();
+        }
+        try {
+            switch (recipe) {
+                case DRINK_HP, DRINK_MP -> {
+                    if (!chr.recoverArtisanPill(recipe==Recipe.DRINK_HP)) {
+                        synchronized (lock(chr)) {
+                            update(chr,Instant.now(),book->book.craft().add(
+                                    recipe==Recipe.DRINK_HP?ArtisanCraft.HP:ArtisanCraft.MP,1));
+                        }
+                        return Outcome.WRONG.name();
+                    }
+                }
+                case STAR_UP, SOCKET_UP, PENDANT, MASTER_RING -> chr.equipChanged();
+                default -> { }
+            }
+        } catch (RuntimeException ex) {
+            failure(chr,ex);
+            return Outcome.REFRESH.name();
+        }
+        return Outcome.OK.name();
+    }
+
+    /** 只从非活动城镇出发。来源仅记当前在线会话，重登后返回射手村。 */
+    public static boolean depart(Character chr) {
+        if (!available(chr) || inStreet(chr) || chr.getMap()==null || !chr.getMap().isTown()
+                || chr.getMap().isEventMap() || chr.getMap().getEventInstance()!=null) return false;
+        int source=chr.getMapId();
+        if (source<100000000 || source>=900000000) return false;
+        chr.getArtisan().rememberTown(source);
+        return true;
+    }
+
+    private static boolean inStreet(Character chr) {
+        return chr.getMapId()==910001000;
+    }
+
+    public static int[] productionView(Character chr) {
+        if (!available(chr) || !inStreet(chr)) return new int[0];
+        try {
+            synchronized (lock(chr)) {
+                var s=store().load(chr.getAccountId(),chr.getId(),Instant.now());
+                var c=s.craft();
+                int[] out=new int[34];
+                System.arraycopy(c.bag,0,out,0,c.bag.length);
+                System.arraycopy(c.personal,0,out,18,c.personal.length);
+                int star=c.personal[ArtisanCraft.STAR_LEVEL];
+                if (star<10) System.arraycopy(ArtisanCraft.STARS[star],0,out,23,4);
+                out[27]=s.get(ENERGY); out[28]=s.get(CREDIT); out[29]=s.get(STAR);
+                out[30]=s.get(SEAL); out[31]=s.tier(); out[32]=s.step();
+                return out;
+            }
+        } catch (RuntimeException ex) { failure(chr,ex); return new int[0]; }
     }
 
     /** 只读 NPC 快照。主手、追货与合成使用独立动作编号。 */

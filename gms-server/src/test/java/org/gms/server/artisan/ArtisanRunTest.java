@@ -207,8 +207,9 @@ class ArtisanRunTest {
             when(event.isEventCleared()).thenReturn(true);
             run.settle(event, mob, true, true);
             run.settle(event, mob, true, true);
-            workshop.verify(() -> ArtisanWorkshop.clear(same(team.get(0)), eq(Hunt.H04), any(Instant.class), eq(false)));
-            workshop.verify(() -> ArtisanWorkshop.clear(same(team.get(1)), eq(Hunt.H04), any(Instant.class), eq(false)));
+            var expected=List.of(new ArtisanWorkshop.Winner(team.get(0),false),
+                    new ArtisanWorkshop.Winner(team.get(1),false));
+            workshop.verify(() -> ArtisanWorkshop.clearTeam(eq(expected),eq(Hunt.H04),any(Instant.class)));
             workshop.verifyNoMoreInteractions();
         }
     }

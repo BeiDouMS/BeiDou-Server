@@ -129,6 +129,7 @@ class ArtisanLedgerTest {
         assertEquals(OK, ledger.select(null));
         assertEquals(DUTY, ledger.clear(H12, NO_ROLL));
         assertFalse(ledger.locked(H12));
+        assertEquals(LIMIT,ledger.select(H12));
         ledger.select(H11);
         assertEquals(MATERIAL, ledger.clear(H11, () -> 99));
         ledger = reload(ledger, MONDAY.plus(14, ChronoUnit.DAYS));

@@ -55,7 +55,8 @@ function action(mode, type, selection) {
 		text += "#L3#传送自由#l \t #L69#快速转职#l \t #L70#学习技能#l\r\n";
 		text += "#L71#超级传送#l \t #L4#爆率一览#l \t #L2#在线奖励#l\r\n";
         text += "#L0#新人福利#l \t #L1#每日签到#l  \t #L72#转世重生#l\r\n";
-		text += "#L5#野外BOSS刷新#l \t #L6#高版本BOSS#l\r\n";
+		text += "#L5#野外BOSS刷新#l \t #L76#匠人街与首领追货#l\r\n";
+        if (cm.getPlayer().isGM()) text += "#L6#高版本首领测试#l\r\n";
 		text += "#L73#宠物购买#l \t #L74#坐骑购买#l\r\n"; // 2026-12-02 新增
 		// text += "#L999#测试脚本>>>未上线#l \t \r\n";
         if (cm.getPlayer().isGM()) {
@@ -110,7 +111,12 @@ function doSelect(selection) {
         case 5:
             openNpc("AreaBossRefresh");
             break;
+        case 76:
+            cm.dispose();
+            cm.openNpc(9031000);
+            break;
         case 6:
+            if (!cm.getPlayer().isGM()) { cm.dispose(); break; }
             openNpc("HighVersionBoss");
             break;
         // 2026-12-02 新增：宠物/坐骑购买（显示道具图标）

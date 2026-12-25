@@ -93,6 +93,7 @@ public class ArtisanWorkshopTest {
         String line;
         int closed;
         public Character getPlayer() { return player; }
+        public int getNpc() { return 9031012; }
         public void sendSimple(String text) { line=text; }
         public void sendOk(String text) { line=text; }
         public void sendYesNo(String text) { line=text; }

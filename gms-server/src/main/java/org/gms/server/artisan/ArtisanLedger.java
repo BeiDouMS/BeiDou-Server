@@ -55,6 +55,36 @@ public final class ArtisanLedger {
             ENERGY=14, CRAFTS=15, SCOUT=16, DAILY_BOSSES=17, OFFSET=18;
     // 每个目标依次为连续未中、专材、图纸。各列不随周切清空。
     private final int[] data;
+    private ArtisanCraft craft=new ArtisanCraft(null,null);
+
+    ArtisanCraft craft() { return craft; }
+    void restoreCraft(String account,String role) { craft=new ArtisanCraft(account,role); }
+
+    boolean canSpend(int energy,int credit,int stars,int seals) {
+        return energy>=0 && credit>=0 && stars>=0 && seals>=0 && data[ENERGY]>=energy
+                && data[CREDIT]>=credit && data[STAR]>=stars && data[SEAL]>=seals;
+    }
+
+    void spend(int energy,int credit,int stars,int seals) {
+        if (!canSpend(energy,credit,stars,seals)) throw new IllegalArgumentException();
+        data[ENERGY]-=energy;
+        data[CREDIT]-=credit;
+        data[STAR]-=stars;
+        data[SEAL]-=seals;
+        if (energy>0) {
+            craft.add(ArtisanCraft.XP,energy);
+            production();
+        }
+    }
+
+    // 只回收已学或有余量的图纸，专材始终留一份。不会回流周限石材或远征印。
+    boolean recycle(Hunt h,boolean paper) {
+        int k=OFFSET+h.ordinal()*3+(paper?2:1);
+        if (data[k]<=(paper && learned(h)?0:1) || data[CREDIT]>CAP-(paper?50:10)) return false;
+        data[k]--;
+        give(CREDIT,paper?50:10);
+        return true;
+    }
     private int d, w, marks;
     private static final int CONTRACTS=OFFSET+15, SIZE=CONTRACTS+1, CAP=1_000_000;
 
@@ -87,6 +117,10 @@ public final class ArtisanLedger {
         }
     }
 
+    static boolean alreadyAdvanced(String account,Instant at) {
+        return parse(account,SIZE)[DAY]>at.atZone(ZONE).minusHours(4).toLocalDate().toEpochDay();
+    }
+
     private static int[] parse(String text,int size) {
         if (text==null) return new int[size];
         int[] values=JSON.parseObject(text,int[].class);
@@ -114,19 +148,21 @@ public final class ArtisanLedger {
     int activity() { return Math.min(100, data[DAILY]*30+data[SCOUT]*15+data[CRAFTS]*15); }
 
     Result select(Hunt h) {
-        if (h!=null && locked(h)) return Result.LIMIT;
+        if (h!=null && (locked(h) || (data[DAILY_BOSSES] & (1<<h.ordinal()))!=0)) return Result.LIMIT;
         data[TARGET]=h==null ? 0 : h.ordinal()+1;
         return Result.OK;
     }
     private void box(int before) {
         if (before<60 && activity()>=60 && data[BOXES]<5) {
             data[BOXES]++;
+            craft.add(ArtisanCraft.XP,10);
             give(UPGRADE,4); give(FORGE,2); give(TICKETS,4); give(LEAVES,40); give(CREDIT,30);
         }
     }
     private boolean duty() {
         if (data[DAILY]>=2 || data[WEEKLY]>=10) return false;
         data[DAILY]++; data[WEEKLY]++;
+        craft.add(ArtisanCraft.GATHER,2);
         give(UPGRADE,2); give(FORGE,1); give(TICKETS,2); give(LEAVES,35); give(CREDIT,12);
         if (data[WEEKLY]%3==0) give(STAR,1);
         return true;
@@ -200,6 +236,7 @@ public final class ArtisanLedger {
         if (level<c[0] || data[UPGRADE]<c[1] || data[FORGE]<c[2] || data[SEAL]<c[3]
                 || data[CREDIT]<c[4] || data[ENERGY]<c[5]) return Result.SHORT;
         data[UPGRADE]-=c[1]; data[FORGE]-=c[2]; data[SEAL]-=c[3]; data[CREDIT]-=c[4]; data[ENERGY]-=c[5];
+        craft.add(ArtisanCraft.XP,c[5]);
         w++;
         production();
         return Result.ATTUNED;
@@ -210,6 +247,7 @@ public final class ArtisanLedger {
         if (data[k+1]==0 || data[k+2]==0 || data[ENERGY]<50) return Result.SHORT;
         data[k+1]--; data[k+2]--; data[ENERGY]-=50;
         marks|=1<<h.ordinal();
+        craft.add(ArtisanCraft.XP,50);
         production();
         return Result.LEARNED;
     }

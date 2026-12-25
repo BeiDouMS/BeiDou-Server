@@ -1238,6 +1238,7 @@ public class Character extends AbstractCharacterObject {
         for (Integer skillId : skills) {
             if (skillId != 0) {
                 Skill skill = SkillFactory.getSkill(skillId);
+                if (skill == null) continue;
                 final int skilllevel = getSkillLevel(skill);
                 if (skilllevel > 0) {
                     continue;
@@ -7808,13 +7809,14 @@ public class Character extends AbstractCharacterObject {
             equipmagic = 0;
             equipwatk = 0;
             ArtisanProgress.Bonus totalCrafted = ArtisanProgress.NONE;
+            var artisanSlots = new ArtisanProgress.Worn();
             //equipspeed = 0;
             //equipjump = 0;
 
             for (Item item : getInventory(InventoryType.EQUIPPED)) {
                 Equip equip = (Equip) item;
                 // 只加当前已穿部位的工坊值。换装重新计算，不写进可交易物品。
-                var crafted = artisan.bonus(equip);
+                var crafted = artisan.bonus(equip, artisanSlots);
                 totalCrafted = totalCrafted.plus(crafted);
                 equipstr += crafted.all();
                 equipdex += crafted.all();
