@@ -94,6 +94,10 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
 
         long timeNow = currentServerTime();
         if (timeNow - player.getLastUsedCashItem() < 3000) {
+            if (p.available() >= Short.BYTES + Integer.BYTES) {
+                p.readShort();
+                if (p.readInt() / 10000 == 557) c.sendPacket(PacketCreator.sendHammerMessage());
+            }
             player.dropMessage(1, I18nUtil.getMessage("UseCashItemHandler.handlePacket.message9"));
             c.enableActions();
             return;
@@ -114,6 +118,20 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
         }
 
         Inventory cashInv = player.getInventory(InventoryType.CASH);
+        if (itemType == 557) {
+            // 金锤必须使用确认窗口提交的原槽，不允许下面的同 ID 跨槽回退。
+            ViciousHammer result = ViciousHammer.apply(p, position, itemId, cashInv,
+                    player.getInventory(InventoryType.EQUIP), ii, timeNow);
+            if (result != null) {
+                result.payment().notifyPlayer(player);
+                c.sendPacket(PacketCreator.sendHammerData(result.used()));
+                player.forceUpdateItem(result.target());
+            } else {
+                c.sendPacket(PacketCreator.sendHammerMessage());
+            }
+            c.enableActions();
+            return;
+        }
         Item toUse = cashInv.getItem(position);
         if (toUse == null || toUse.getItemId() != itemId) {
             toUse = cashInv.findById(itemId);
@@ -648,21 +666,6 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
             c.enableActions();
         } else if (itemType == 552) { //DS EGG THING    //宿命剪刀
             c.enableActions();
-        } else if (itemType == 557) {//金锤子
-            p.readInt(); // 读取一个整数，但未使用
-            int itemSlot = p.readInt(); // 读取装备所在的槽位
-            p.readInt(); // 读取一个整数，但未使用
-            final Equip equip = (Equip) player.getInventory(InventoryType.EQUIP).getItem((short) itemSlot); // 获取指定槽位的装备
-            if (equip.getVicious() >= 2 || player.getInventory(InventoryType.CASH).findById(ItemId.VICIOUS_HAMMER) == null) {
-                c.enableActions(); // 发送启用操作的封包，修复金锤子失败后客户端假死。
-                return; // 如果装备的金锤子使用次数大于等于2或玩家没有金锤子，则返回
-            }
-            equip.setVicious(equip.getVicious() + 1); // 增加装备的金锤子已使用次数
-            equip.setUpgradeSlots(equip.getUpgradeSlots() + 1); // 增加装备的升级插槽数量
-            remove(c, position, itemId); // 移除指定位置的物品
-            c.enableActions(); // 发送启用操作的封包
-            c.sendPacket(PacketCreator.sendHammerData(equip.getVicious())); // 发送锤子数据封包
-            player.forceUpdateItem(equip); // 强制更新装备信息
         } else if (itemType == 590) { // 融合外观（Anvil）cash item 5900000
             handleAnvil(c, player, position, p);
         } else if (itemType == 561) { //VEGA'S SPELL
