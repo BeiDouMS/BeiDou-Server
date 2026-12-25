@@ -1,0 +1,136 @@
+package org.gms.service;
+
+import org.apache.ibatis.session.Configuration;
+import org.gms.dao.entity.CharacterSaveData;
+import org.gms.dao.entity.CharacterSaveRows;
+import org.gms.dao.mapper.CharacterSaveMapper;
+import org.junit.jupiter.api.Test;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class CharacterDataStoreTest {
+    private final CharacterSaveMapper mapper = mock(CharacterSaveMapper.class);
+
+    @Test void rollbackFailureOnErrorNeverEnablesImplicitCommit() throws Exception {
+        var con = mock(Connection.class);
+        when(con.getAutoCommit()).thenReturn(true);
+        when(con.getTransactionIsolation()).thenReturn(Connection.TRANSACTION_REPEATABLE_READ);
+        doThrow(new SQLException()).when(con).rollback();
+        var failure = assertThrows(AssertionError.class, () -> {
+            try (var ignored = new CharacterDataStore.SaveTransaction(con)) {
+                throw new AssertionError();
+            }
+        });
+        assertEquals(1, failure.getSuppressed().length);
+        verify(con).rollback();
+        verify(con, never()).setAutoCommit(true);
+        verify(con, never()).setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+        verify(con, never()).commit();
+    }
+
+    @Test void successfulCommitRestoresIsolationAndDoesNotRollbackPostCommitFailure() throws Exception {
+        var con = mock(Connection.class);
+        when(con.getAutoCommit()).thenReturn(true);
+        when(con.getTransactionIsolation()).thenReturn(Connection.TRANSACTION_READ_COMMITTED);
+        assertThrows(IllegalStateException.class, () -> {
+            try (var transaction = new CharacterDataStore.SaveTransaction(con)) {
+                transaction.commit();
+                throw new IllegalStateException();
+            }
+        });
+        var order = inOrder(con);
+        order.verify(con).commit();
+        order.verify(con).setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+        order.verify(con).setAutoCommit(true);
+        verify(con, never()).rollback();
+    }
+
+    private static CharacterSaveRows.Quest quest(int id) {
+        return new CharacterSaveRows.Quest(id, 1, 10, 0, 0, 1, Map.of(id, "001"), List.of(id));
+    }
+
+    @Test void namedStatementsBindTheFullCharacterSnapshotAndChildren() throws Exception {
+        var config = new Configuration();
+        config.addMapper(CharacterSaveMapper.class);
+        var sample = new CharacterSaveData();
+        sample.setIntelligence(41);
+        sample.setLastExpGainTime(new Timestamp(1000));
+        sample.setLimitBreak(3100000000L);
+        sample.setId(42);
+        for (var method : CharacterSaveMapper.class.getDeclaredMethods()) {
+            String name = method.getName();
+            var mapped = config.getMappedStatement(CharacterSaveMapper.class.getName() + "." + name);
+            var params = new HashMap<String, Object>();
+            params.put("row", sample);
+            params.put("id", 42);
+            params.put("rows", List.of(quest(100)));
+            if (name.equals("insertCharacter") || name.equals("updateCharacter")) {
+                var sql = mapped.getBoundSql(params);
+                assertEquals(name.equals("insertCharacter") ? 23 : 57, sql.getParameterMappings().size());
+                var ps = mock(PreparedStatement.class);
+                config.newParameterHandler(mapped, params, sql).setParameters(ps);
+                if (name.equals("updateCharacter")) {
+                    verify(ps).setInt(6, 41);
+                    verify(ps).setLong(56, 3100000000L);
+                    verify(ps).setInt(57, 42);
+                } else {
+                    assertArrayEquals(new String[]{"row.id"}, mapped.getKeyProperties());
+                }
+            }
+            if (name.equals("insertQuests")) assertArrayEquals(new String[]{"rows.statusId"}, mapped.getKeyProperties());
+            if (name.equals("deleteBuddies")) assertTrue(mapped.getBoundSql(params).getSql().contains("pending = 0"));
+        }
+    }
+
+    @Test void questKeysAreBoundAcrossBatchesWithoutAssumingContiguousIds() {
+        var quests = new ArrayList<CharacterSaveRows.Quest>();
+        for (int i = 1; i <= 129; i++) quests.add(quest(i));
+        var keys = new AtomicLong(3000000000L);
+        when(mapper.insertQuests(eq(41), anyList())).thenAnswer(call -> {
+            List<CharacterSaveRows.Quest> batch = call.getArgument(1);
+            batch.forEach(q -> q.setStatusId(keys.addAndGet(3)));
+            return batch.size();
+        });
+        when(mapper.insertProgress(eq(41), anyList())).thenAnswer(call -> {
+            List<CharacterSaveRows.Progress> rows = call.getArgument(1);
+            for (var row : rows) assertEquals(3000000000L + 3L * row.progressId(), row.statusId());
+            return rows.size();
+        });
+        when(mapper.insertMedals(eq(41), anyList())).thenAnswer(call -> {
+            List<CharacterSaveRows.Medal> rows = call.getArgument(1);
+            for (var row : rows) assertEquals(3000000000L + 3L * row.mapId(), row.statusId());
+            return rows.size();
+        });
+        CharacterDataStore.replaceQuests(mapper, 41, quests);
+        var order = inOrder(mapper);
+        order.verify(mapper).deleteMedals(41);
+        order.verify(mapper).deleteProgress(41);
+        order.verify(mapper).deleteQuests(41);
+        verify(mapper, times(2)).insertQuests(eq(41), anyList());
+        verify(mapper, times(2)).insertProgress(eq(41), anyList());
+        verify(mapper, times(2)).insertMedals(eq(41), anyList());
+    }
+
+    @Test void missingGeneratedKeysStopAllDependentWrites() {
+        var rows = List.of(quest(1), quest(2));
+        rows.getLast().setStatusId(99);
+        when(mapper.insertQuests(41, rows)).thenAnswer(call -> {
+            rows.getFirst().setStatusId(12);
+            return 2;
+        });
+        assertThrows(IllegalStateException.class, () -> CharacterDataStore.replaceQuests(mapper, 41, rows));
+        verify(mapper, never()).insertProgress(anyInt(), anyList());
+        verify(mapper, never()).insertMedals(anyInt(), anyList());
+    }
+}

@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.CharacterSaveMapper">
+    <select id="accountId" resultType="int">
+        SELECT accountid FROM characters WHERE name = #{name} LIMIT 1
+    </select>
+    <select id="characterId" resultType="int">
+        SELECT id FROM characters WHERE name = #{name} LIMIT 1
+    </select>
+    <select id="characterName" resultType="string">
+        SELECT name FROM characters WHERE id = #{id}
+    </select>
+    <insert id="insertFame">
+        INSERT INTO famelog (characterid, characterid_to) VALUES (#{id}, #{targetId})
+    </insert>
+    <update id="updateGuild">
+        UPDATE characters SET guildid = #{guildId}, guildrank = #{guildRank}, allianceRank = #{allianceRank}
+        WHERE id = #{id}
+    </update>
+    <insert id="saveQuickSlots">
+        INSERT INTO quickslotkeymapped (accountid, keymap) VALUES (#{accountId}, #{keymap})
+        ON DUPLICATE KEY UPDATE keymap = #{keymap}
+    </insert>
+
+    <insert id="insertCharacter" useGeneratedKeys="true" keyProperty="row.id">
+        INSERT INTO characters (
+            `str`, `dex`, `luk`, `int`, `gm`, `skincolor`, `gender`,
+            `job`, `hair`, `face`, `map`, `meso`, `spawnpoint`, `accountid`,
+            `name`, `world`, `hp`, `mp`, `maxhp`, `maxmp`, `level`,
+            `ap`, `sp`
+        ) VALUES (
+            #{row.str}, #{row.dex}, #{row.luk}, #{row.intelligence}, #{row.gm},
+            #{row.skinColor}, #{row.gender}, #{row.job}, #{row.hair}, #{row.face},
+            #{row.map}, #{row.meso}, #{row.spawnPoint}, #{row.accountId}, #{row.name},
+            #{row.world}, #{row.hp}, #{row.mp}, #{row.maxHp}, #{row.maxMp},
+            #{row.level}, #{row.ap}, #{row.sp}
+        )
+    </insert>
+    <update id="updateCharacter">
+        UPDATE characters SET
+            `level` = #{row.level}, `fame` = #{row.fame}, `str` = #{row.str},
+            `dex` = #{row.dex}, `luk` = #{row.luk}, `int` = #{row.intelligence},
+            `exp` = #{row.exp}, `gachaexp` = #{row.gachaExp}, `hp` = #{row.hp},
+            `mp` = #{row.mp}, `maxhp` = #{row.maxHp}, `maxmp` = #{row.maxMp},
+            `sp` = #{row.sp}, `ap` = #{row.ap}, `gm` = #{row.gm},
+            `skincolor` = #{row.skinColor}, `gender` = #{row.gender}, `job` = #{row.job},
+            `hair` = #{row.hair}, `face` = #{row.face}, `map` = #{row.map},
+            `meso` = #{row.meso}, `hpMpUsed` = #{row.hpMpUsed}, `spawnpoint` = #{row.spawnPoint},
+            `party` = #{row.party}, `buddyCapacity` = #{row.buddyCapacity}, `messengerid` = #{row.messengerId},
+            `messengerposition` = #{row.messengerPosition}, `mountlevel` = #{row.mountLevel}, `mountexp` = #{row.mountExp},
+            `mounttiredness` = #{row.mountTiredness}, `equipslots` = #{row.equipSlots}, `useslots` = #{row.useSlots},
+            `setupslots` = #{row.setupSlots}, `etcslots` = #{row.etcSlots}, `monsterbookcover` = #{row.monsterBookCover},
+            `vanquisherStage` = #{row.vanquisherStage}, `dojoPoints` = #{row.dojoPoints}, `lastDojoStage` = #{row.lastDojoStage},
+            `finishedDojoTutorial` = #{row.finishedDojoTutorial}, `vanquisherKills` = #{row.vanquisherKills}, `matchcardwins` = #{row.matchCardWins},
+            `matchcardlosses` = #{row.matchCardLosses}, `matchcardties` = #{row.matchCardTies}, `omokwins` = #{row.omokWins},
+            `omoklosses` = #{row.omokLosses}, `omokties` = #{row.omokTies}, `dataString` = #{row.dataString},
+            `fquest` = #{row.fquest}, `jailexpire` = #{row.jailExpire}, `partnerId` = #{row.partnerId},
+            `marriageItemId` = #{row.marriageItemId}, `lastExpGainTime` = #{row.lastExpGainTime}, `ariantPoints` = #{row.ariantPoints},
+            `partySearch` = #{row.partySearch}, `limitBreak` = #{row.limitBreak}
+        WHERE id = #{row.id}
+    </update>
+
+    <delete id="deleteCooldowns">
+        DELETE FROM cooldowns WHERE charid = #{id}
+    </delete>
+    <insert id="insertCooldowns">
+        INSERT INTO cooldowns (`charid`, `SkillID`, `StartTime`, `length`) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{id}, #{row.skillId}, #{row.startTime}, #{row.length})
+        </foreach>
+    </insert>
+
+    <delete id="deleteDiseases">
+        DELETE FROM playerdiseases WHERE charid = #{id}
+    </delete>
+    <insert id="insertDiseases">
+        INSERT INTO playerdiseases (`charid`, `disease`, `mobskillid`, `mobskilllv`, `length`) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{id}, #{row.disease}, #{row.mobSkillId}, #{row.mobSkillLevel}, #{row.length})
+        </foreach>
+    </insert>
+
+    <delete id="deleteKeys">
+        DELETE FROM keymap WHERE characterid = #{id}
+    </delete>
+    <insert id="insertKeys">
+        INSERT INTO keymap (`characterid`, `key`, `type`, `action`) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{id}, #{row.key}, #{row.type}, #{row.action})
+        </foreach>
+    </insert>
+    <insert id="insertSkills">
+        INSERT INTO skills (`characterid`, `skillid`, `skilllevel`, `masterlevel`, `expiration`) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{id}, #{row.skillId}, #{row.skillLevel}, #{row.masterLevel}, #{row.expiration})
+        </foreach>
+    </insert>
+    <insert id="replaceSkills">
+        REPLACE INTO skills (`characterid`, `skillid`, `skilllevel`, `masterlevel`, `expiration`) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{id}, #{row.skillId}, #{row.skillLevel}, #{row.masterLevel}, #{row.expiration})
+        </foreach>
+    </insert>
+
+    <delete id="deleteMacros">
+        DELETE FROM skillmacros WHERE characterid = #{id}
+    </delete>
+    <insert id="insertMacros">
+        INSERT INTO skillmacros (`characterid`, `skill1`, `skill2`, `skill3`, `name`, `shout`, `position`) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{id}, #{row.skill1}, #{row.skill2}, #{row.skill3}, #{row.name}, #{row.shout}, #{row.position})
+        </foreach>
+    </insert>
+
+    <delete id="deleteLocations">
+        DELETE FROM savedlocations WHERE characterid = #{id}
+    </delete>
+    <insert id="insertLocations">
+        INSERT INTO savedlocations (`characterid`, `locationtype`, `map`, `portal`) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{id}, #{row.locationType}, #{row.mapId}, #{row.portal})
+        </foreach>
+    </insert>
+
+    <delete id="deleteRocks">
+        DELETE FROM trocklocations WHERE characterid = #{id}
+    </delete>
+    <insert id="insertRocks">
+        INSERT INTO trocklocations (`characterid`, `mapid`, `vip`) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{id}, #{row.mapId}, #{row.vip})
+        </foreach>
+    </insert>
+
+    <delete id="deleteBuddies">
+        DELETE FROM buddies WHERE characterid = #{id} AND pending = 0
+    </delete>
+    <insert id="insertBuddies">
+        INSERT INTO buddies (`characterid`, `buddyid`, `pending`, `group`) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{id}, #{row.buddyId}, 0, #{row.group})
+        </foreach>
+    </insert>
+
+    <delete id="deleteAreas">
+        DELETE FROM area_info WHERE charid = #{id}
+    </delete>
+    <insert id="insertAreas">
+        INSERT INTO area_info (`charid`, `area`, `info`) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{id}, #{row.area}, #{row.info})
+        </foreach>
+    </insert>
+
+    <delete id="deleteEvents">
+        DELETE FROM eventstats WHERE characterid = #{id}
+    </delete>
+    <insert id="insertEvents">
+        INSERT INTO eventstats (`characterid`, `name`, `info`) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{id}, #{row.name}, #{row.info})
+        </foreach>
+    </insert>
+
+    <delete id="deleteQuests">
+        DELETE FROM queststatus WHERE characterid = #{id}
+    </delete>
+    <insert id="insertQuests" useGeneratedKeys="true" keyProperty="rows.statusId">
+        INSERT INTO queststatus (`characterid`, `quest`, `status`, `time`, `expires`, `forfeited`, `completed`) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{id}, #{row.quest}, #{row.status}, #{row.time}, #{row.expires}, #{row.forfeited}, #{row.completed})
+        </foreach>
+    </insert>
+
+    <delete id="deleteProgress">
+        DELETE FROM questprogress WHERE characterid = #{id}
+    </delete>
+    <insert id="insertProgress">
+        INSERT INTO questprogress (`characterid`, `queststatusid`, `progressid`, `progress`) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{id}, #{row.statusId}, #{row.progressId}, #{row.progress})
+        </foreach>
+    </insert>
+
+    <delete id="deleteMedals">
+        DELETE FROM medalmaps WHERE characterid = #{id}
+    </delete>
+    <insert id="insertMedals">
+        INSERT INTO medalmaps (`characterid`, `queststatusid`, `mapid`) VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{id}, #{row.statusId}, #{row.mapId})
+        </foreach>
+    </insert>
+</mapper>

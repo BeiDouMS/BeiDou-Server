@@ -1,0 +1,144 @@
+package org.gms.service;
+
+import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
+import org.gms.dao.BorrowedMapper;
+import org.gms.dao.entity.CharacterSaveData;
+import org.gms.dao.entity.CharacterSaveRows;
+import org.gms.dao.entity.ItemStoreRow;
+import org.gms.dao.mapper.CharacterSaveMapper;
+import org.gms.dao.mapper.ItemStoreMapper;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 只使用本机隔离 MySQL 的随机测试库。合成角色和物品验证驱动返回的键、关联及事务边界。 */
+@EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_PORT", matches = "[1-9][0-9]{3,4}")
+class CharacterSaveScratchMysqlTest {
+    @Test void parentAndChildBatchesShareCallerTransaction() throws Exception {
+        String schema = "bd_save_test_" + UUID.randomUUID().toString().replace("-", "");
+        String url = "jdbc:mysql://127.0.0.1:" + System.getenv("BD_SCRATCH_MYSQL_PORT") + "/";
+        var ds = new UnpooledDataSource("com.mysql.cj.jdbc.Driver", url, "root", System.getenv("BD_SCRATCH_MYSQL_PASSWORD"));
+        try (var root = ds.getConnection(); var sql = root.createStatement()) {
+            sql.execute("CREATE DATABASE " + schema + " CHARACTER SET utf8mb4");
+            ds.setUrl(url + schema);
+            try (var con = ds.getConnection()) {
+                setup(con);
+                verifySnapshots(con);
+            } finally {
+                sql.execute("DROP DATABASE " + schema);
+            }
+        }
+    }
+
+    private static void setup(Connection con) throws SQLException {
+        for (String file : List.of("V1.0.6__create_characters", "V1.0.17__create_inventory",
+                "V1.0.22__create_medalmaps", "V1.0.33__create_quest", "V1.11.7__add_inventoryequipment_potential",
+                "V1.11.15__add_inventoryequipment_spark_soul_starforce", "V1.11.25__fusion_anvil",
+                "V1.11.28__add_bonus_potential3", "V1.11.29__auction", "V1.11.30__add_equip_limitbreak",
+                "V1.11.35__nirvana_flame", "V1.11.42__arcane_force_equip_columns")) {
+            ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/" + file + ".sql"));
+        }
+        for (String extension : List.of("V1.11.83__enhance_starforce_potential_meta", "V1.11.85__soul_weapon_columns")) {
+            var script = new ClassPathResource("db/migration/" + extension + ".sql");
+            if (script.exists()) ScriptUtils.executeSqlScript(con, script);
+        }
+        try (var sql = con.createStatement()) {
+            sql.execute("ALTER TABLE characters ADD COLUMN limitBreak BIGINT NOT NULL DEFAULT 199999 "
+                    + "COMMENT '隔离测试用角色破功值，保存角色主表时写入'");
+        }
+    }
+
+    private static void verifySnapshots(Connection con) throws SQLException {
+        var character = new CharacterSaveData();
+        character.setName("fixture");
+        character.setAccountId(11);
+        character.setSp("1,2");
+        character.setLevel(20);
+        character.setIntelligence(41);
+        character.setDataString("sample");
+        character.setLastExpGainTime(new Timestamp(1700000000000L));
+        character.setLimitBreak(300000L);
+        con.setAutoCommit(false);
+        BorrowedMapper.call(con, CharacterSaveMapper.class, mapper -> {
+            assertEquals(1, mapper.insertCharacter(character));
+            assertTrue(character.getId() > 0);
+            assertEquals(1, mapper.updateCharacter(character));
+            assertEquals(character.getId(), mapper.characterId("fixture"));
+            assertEquals(11, mapper.accountId("fixture"));
+            assertEquals("fixture", mapper.characterName(character.getId()));
+            return null;
+        });
+        int id = character.getId();
+        var quests = new ArrayList<CharacterSaveRows.Quest>();
+        for (int n = 1; n <= 129; n++) {
+            quests.add(new CharacterSaveRows.Quest(n, 1, 100, 0, 0, 1, Map.of(n, "002"), List.of(n)));
+        }
+        BorrowedMapper.call(con, CharacterSaveMapper.class, mapper -> {
+            CharacterDataStore.replaceQuests(mapper, id, quests);
+            return null;
+        });
+        var items = new ArrayList<ItemStoreRow>();
+        for (int n = 1; n <= 65; n++) {
+            var row = new ItemStoreRow();
+            row.setInventoryType(n % 2 == 0 ? 2 : 1);
+            row.setItemId(1000000 + n);
+            row.setQuantity(1);
+            row.setPosition(n);
+            row.setIntelligence(n);
+            row.setLimitBreak(3100000000L + n);
+            row.setPetId(-1);
+            row.setOwner("");
+            row.setGiftFrom("");
+            row.setBundles(n);
+            items.add(row);
+        }
+        ItemStoreService.replace(con, 6, false, id, items);
+        assertFalse(con.getAutoCommit());
+        assertEquals(129, count(con, "SELECT COUNT(*) FROM queststatus s JOIN questprogress p USING(queststatusid) "
+                + "JOIN medalmaps m USING(queststatusid) WHERE s.quest = p.progressid AND s.quest = m.mapid"));
+        List<ItemStoreRow> loaded = BorrowedMapper.call(con, ItemStoreMapper.class,
+                mapper -> mapper.load(6, false, id, null, true));
+        assertEquals(65, loaded.size());
+        for (var row : loaded) {
+            assertEquals(row.getPosition(), row.getBundles());
+            assertEquals(1000000 + row.getPosition(), row.getItemId());
+            if (row.getInventoryType() == 1) {
+                assertEquals(row.getPosition(), row.getIntelligence());
+                assertEquals(3100000000L + row.getPosition(), row.getLimitBreak());
+            }
+        }
+        con.rollback();
+        assertEquals(0, count(con, "SELECT COUNT(*) FROM characters"));
+        assertEquals(0, count(con, "SELECT COUNT(*) FROM queststatus"));
+        assertEquals(0, count(con, "SELECT COUNT(*) FROM inventoryitems"));
+
+        con.setAutoCommit(true);
+        ItemStoreService.replace(con, 2, true, 11, items);
+        assertTrue(con.getAutoCommit());
+        var invalid = items.getFirst();
+        invalid.setOwner(null);
+        assertThrows(SQLException.class, () -> ItemStoreService.replace(con, 2, true, 11, List.of(invalid)));
+        assertTrue(con.getAutoCommit());
+        assertEquals(65, count(con, "SELECT COUNT(*) FROM inventoryitems WHERE type = 2 AND accountid = 11"));
+        ItemStoreService.replace(con, 2, true, 11, List.of());
+        assertEquals(0, count(con, "SELECT COUNT(*) FROM inventoryequipment"));
+    }
+
+    private static int count(Connection con, String query) throws SQLException {
+        try (var stmt = con.createStatement(); var rs = stmt.executeQuery(query)) {
+            assertTrue(rs.next());
+            return rs.getInt(1);
+        }
+    }
+}

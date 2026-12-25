@@ -48,7 +48,9 @@ import org.gms.constants.net.ServerConstants;
 import org.gms.constants.skills.*;
 import org.gms.constants.string.ExtendKey;
 import org.gms.constants.string.ExtendType;
+import org.gms.dao.BorrowedMapper;
 import org.gms.dao.entity.*;
+import org.gms.dao.mapper.CharacterSaveMapper;
 import org.gms.exception.NotEnabledException;
 import org.gms.manager.ServerManager;
 import org.gms.model.dto.InventorySearchReqDTO;
@@ -2425,30 +2427,6 @@ public class Character extends AbstractCharacterObject {
             log.error(I18nUtil.getLogMessage("Character.deleteCharFromDB.error1"), e);
         }
         return false;
-    }
-
-    private static void deleteQuestProgressWhereCharacterId(Connection con, int cid) throws SQLException {
-        try (PreparedStatement ps = con.prepareStatement("DELETE FROM medalmaps WHERE characterid = ?")) {
-            ps.setInt(1, cid);
-            ps.executeUpdate();
-        }
-
-        try (PreparedStatement ps = con.prepareStatement("DELETE FROM questprogress WHERE characterid = ?")) {
-            ps.setInt(1, cid);
-            ps.executeUpdate();
-        }
-
-        try (PreparedStatement ps = con.prepareStatement("DELETE FROM queststatus WHERE characterid = ?")) {
-            ps.setInt(1, cid);
-            ps.executeUpdate();
-        }
-    }
-
-    private void deleteWhereCharacterId(Connection con, String sql) throws SQLException {
-        try (PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setInt(1, id);
-            ps.executeUpdate();
-        }
     }
 
     private void stopChairTask() {
@@ -5199,17 +5177,9 @@ public class Character extends AbstractCharacterObject {
 
 
     public static int getAccountIdByName(String name) {
-        final int id;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT accountid FROM characters WHERE name = ?")) {
-            ps.setString(1, name);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return -1;
-                }
-                id = rs.getInt("accountid");
-            }
-            return id;
+        try (Connection con = DatabaseConnection.getConnection()) {
+            Integer id = BorrowedMapper.call(con, CharacterSaveMapper.class, mapper -> mapper.accountId(name));
+            return id == null ? -1 : id;
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -5217,17 +5187,9 @@ public class Character extends AbstractCharacterObject {
     }
 
     public static int getIdByName(String name) {
-        final int id;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT id FROM characters WHERE name = ?")) {
-            ps.setString(1, name);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return -1;
-                }
-                id = rs.getInt("id");
-            }
-            return id;
+        try (Connection con = DatabaseConnection.getConnection()) {
+            Integer id = BorrowedMapper.call(con, CharacterSaveMapper.class, mapper -> mapper.characterId(name));
+            return id == null ? -1 : id;
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -5235,17 +5197,8 @@ public class Character extends AbstractCharacterObject {
     }
 
     public static String getNameById(int id) {
-        final String name;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT name FROM characters WHERE id = ?")) {
-            ps.setInt(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return null;
-                }
-                name = rs.getString("name");
-            }
-            return name;
+        try (Connection con = DatabaseConnection.getConnection()) {
+            return BorrowedMapper.call(con, CharacterSaveMapper.class, mapper -> mapper.characterName(id));
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -6472,11 +6425,8 @@ public class Character extends AbstractCharacterObject {
     public void hasGivenFame(Character to) {
         lastfametime = System.currentTimeMillis();
         lastmonthfameids.add(to.getId());
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("INSERT INTO famelog (characterid, characterid_to) VALUES (?, ?)")) {
-            ps.setInt(1, getId());
-            ps.setInt(2, to.getId());
-            ps.executeUpdate();
+        try (Connection con = DatabaseConnection.getConnection()) {
+            BorrowedMapper.call(con, CharacterSaveMapper.class, mapper -> mapper.insertFame(getId(), to.getId()));
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -8253,60 +8203,39 @@ public class Character extends AbstractCharacterObject {
     }
 
     public synchronized void saveCooldowns() {
-        List<PlayerCoolDownValueHolder> listcd = getAllCooldowns();
-
-        if (!listcd.isEmpty()) {
-            try (Connection con = DatabaseConnection.getConnection()) {
-                deleteWhereCharacterId(con, "DELETE FROM cooldowns WHERE charid = ?");
-                try (PreparedStatement ps = con.prepareStatement("INSERT INTO cooldowns (charid, SkillID, StartTime, length) VALUES (?, ?, ?, ?)")) {
-                    ps.setInt(1, getId());
-                    for (PlayerCoolDownValueHolder cooling : listcd) {
-                        ps.setInt(2, cooling.skillId);
-                        ps.setLong(3, cooling.startTime);
-                        ps.setLong(4, cooling.length);
-                        ps.addBatch();
-                    }
-                    ps.executeBatch();
-                }
-            } catch (SQLException se) {
-                se.printStackTrace();
-            }
+        List<CharacterSaveRows.Cooldown> cooldowns = new ArrayList<>();
+        for (var cooling : getAllCooldowns()) {
+            cooldowns.add(new CharacterSaveRows.Cooldown(cooling.skillId, cooling.startTime, cooling.length));
         }
-
-        Map<Disease, Pair<Long, MobSkill>> listds = getAllDiseases();
-        if (!listds.isEmpty()) {
-            try (Connection con = DatabaseConnection.getConnection()) {
-                deleteWhereCharacterId(con, "DELETE FROM playerdiseases WHERE charid = ?");
-                try (PreparedStatement ps = con.prepareStatement("INSERT INTO playerdiseases (charid, disease, mobskillid, mobskilllv, length) VALUES (?, ?, ?, ?, ?)")) {
-                    ps.setInt(1, getId());
-
-                    for (Entry<Disease, Pair<Long, MobSkill>> e : listds.entrySet()) {
-                        ps.setInt(2, e.getKey().ordinal());
-
-                        MobSkill ms = e.getValue().getRight();
-                        MobSkillId msId = ms.getId();
-                        ps.setInt(3, msId.type().getId());
-                        ps.setInt(4, msId.level());
-                        ps.setInt(5, e.getValue().getLeft().intValue());
-                        ps.addBatch();
-                    }
-
-                    ps.executeBatch();
+        List<CharacterSaveRows.Disease> diseases = new ArrayList<>();
+        for (var entry : getAllDiseases().entrySet()) {
+            MobSkillId skill = entry.getValue().getRight().getId();
+            diseases.add(new CharacterSaveRows.Disease(entry.getKey().ordinal(), skill.type().getId(),
+                    skill.level(), entry.getValue().getLeft().intValue()));
+        }
+        if (cooldowns.isEmpty() && diseases.isEmpty()) return;
+        try (Connection con = DatabaseConnection.getConnection()) {
+            con.setAutoCommit(false);
+            try {
+                CharacterDataStore.effects(con, id, cooldowns, diseases);
+                con.commit();
+            } catch (SQLException | RuntimeException | Error failure) {
+                try {
+                    con.rollback();
+                } catch (SQLException rollback) {
+                    failure.addSuppressed(rollback);
                 }
-            } catch (SQLException se) {
-                se.printStackTrace();
+                throw failure;
             }
+        } catch (SQLException se) {
+            se.printStackTrace();
         }
     }
 
     public void saveGuildStatus() {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("UPDATE characters SET guildid = ?, guildrank = ?, allianceRank = ? WHERE id = ?")) {
-            ps.setInt(1, guildId);
-            ps.setInt(2, guildRank);
-            ps.setInt(3, allianceRank);
-            ps.setInt(4, id);
-            ps.executeUpdate();
+        try (Connection con = DatabaseConnection.getConnection()) {
+            BorrowedMapper.call(con, CharacterSaveMapper.class,
+                    mapper -> mapper.updateGuild(id, guildId, guildRank, allianceRank));
         } catch (SQLException se) {
             se.printStackTrace();
         }
@@ -8326,6 +8255,27 @@ public class Character extends AbstractCharacterObject {
     public void saveLocation(String type) {
         Portal closest = map.findClosestPortal(getPosition());
         savedLocations[SavedLocationType.fromString(type).ordinal()] = new SavedLocation(getMapId(), closest != null ? closest.getId() : 0);
+    }
+
+    private List<CharacterSaveRows.Skill> snapshotSkillsForSave() {
+        var rows = new ArrayList<CharacterSaveRows.Skill>(skills.size());
+        for (Entry<Skill, SkillEntry> entry : skills.entrySet()) {
+            SkillEntry skill = entry.getValue();
+            rows.add(new CharacterSaveRows.Skill(entry.getKey().getId(), skill.skillLevel,
+                    skill.masterLevel, skill.expiration));
+        }
+        return rows;
+    }
+
+    private byte[] saveQuickSlots(Connection con) throws SQLException {
+        // 同一份八键快照用于比较、写库和提交后更新内存，避免保存期间重映射导致不一致。
+        final QuickslotBinding binding = quickSlotKeyMapped;
+        final byte[] saved = binding == null ? null : binding.GetKeybindings().clone();
+        if (saved != null && !Arrays.equals(saved, quickSlotLoaded)) {
+            long packed = NumberTool.BytesToLong(saved);
+            BorrowedMapper.call(con, CharacterSaveMapper.class, mapper -> mapper.saveQuickSlots(getAccountId(), packed));
+        }
+        return saved;
     }
 
     public final boolean insertNewChar(CharacterFactoryRecipe recipe) {
@@ -8358,58 +8308,43 @@ public class Character extends AbstractCharacterObject {
 
 
         try (Connection con = DatabaseConnection.getConnection()) {
-            con.setAutoCommit(false);
-            con.setTransactionIsolation(Connection.TRANSACTION_READ_UNCOMMITTED);
-
-            try {
+            try (var transaction = new CharacterDataStore.SaveTransaction(con)) {
                 // Character info
-                try (PreparedStatement ps = con.prepareStatement("INSERT INTO characters (str, dex, luk, `int`, gm, skincolor, gender, job, hair, face, map, meso, spawnpoint, accountid, name, world, hp, mp, maxhp, maxmp, level, ap, sp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS)) {
-                    ps.setInt(1, attrStr);
-                    ps.setInt(2, attrDex);
-                    ps.setInt(3, attrLuk);
-                    ps.setInt(4, attrInt);
-                    ps.setInt(5, gmLevel);
-                    ps.setInt(6, skinColor.getId());
-                    ps.setInt(7, gender);
-                    ps.setInt(8, getJob().getId());
-                    ps.setInt(9, hair);
-                    ps.setInt(10, face);
-                    ps.setInt(11, mapId);
-                    ps.setLong(12, Math.abs(meso.get()));
-                    ps.setInt(13, 0);
-                    ps.setInt(14, accountId);
-                    ps.setString(15, name);
-                    ps.setInt(16, world);
-                    ps.setInt(17, hp);
-                    ps.setInt(18, mp);
-                    ps.setInt(19, maxHp);
-                    ps.setInt(20, maxMp);
-                    ps.setInt(21, level);
-                    ps.setInt(22, remainingAp);
+                CharacterSaveData row = new CharacterSaveData();
+                row.setStr(attrStr);
+                row.setDex(attrDex);
+                row.setLuk(attrLuk);
+                row.setIntelligence(attrInt);
+                row.setGm(gmLevel);
+                row.setSkinColor(skinColor.getId());
+                row.setGender(gender);
+                row.setJob(getJob().getId());
+                row.setHair(hair);
+                row.setFace(face);
+                row.setMap(mapId);
+                row.setMeso(Math.abs(meso.get()));
+                row.setSpawnPoint(0);
+                row.setAccountId(accountId);
+                row.setName(name);
+                row.setWorld(world);
+                row.setHp(hp);
+                row.setMp(mp);
+                row.setMaxHp(maxHp);
+                row.setMaxMp(maxMp);
+                row.setLevel(level);
+                row.setAp(remainingAp);
 
-                    StringBuilder sps = new StringBuilder();
-                    for (int j : remainingSp) {
-                        sps.append(j);
-                        sps.append(",");
-                    }
-                    String sp = sps.toString();
-                    ps.setString(23, sp.substring(0, sp.length() - 1));
-
-                    int updateRows = ps.executeUpdate();
-                    if (updateRows < 1) {
-                        log.error("Error trying to insert chr {}", name);
-                        return false;
-                    }
-
-                    try (ResultSet rs = ps.getGeneratedKeys()) {
-                        if (rs.next()) {
-                            this.id = rs.getInt(1);
-                        } else {
-                            log.error("Inserting chr {} failed", name);
-                            return false;
-                        }
-                    }
+                StringBuilder sps = new StringBuilder();
+                for (int j : remainingSp) {
+                    sps.append(j);
+                    sps.append(",");
                 }
+                String sp = sps.toString();
+                row.setSp(sp.substring(0, sp.length() - 1));
+
+                int inserted = BorrowedMapper.call(con, CharacterSaveMapper.class, mapper -> mapper.insertCharacter(row));
+                if (inserted != 1 || row.getId() <= 0) throw new SQLException();
+                this.id = row.getId();
 
                 // Select a keybinding method
                 int[] selectedKey;
@@ -8426,31 +8361,12 @@ public class Character extends AbstractCharacterObject {
                     selectedAction = GameConstants.getCustomAction(false);
                 }
 
-                // Key config
-                try (PreparedStatement ps = con.prepareStatement("INSERT INTO keymap (characterid, `key`, `type`, `action`) VALUES (?, ?, ?, ?)")) {
-                    ps.setInt(1, id);
-                    for (int i = 0; i < selectedKey.length; i++) {
-                        ps.setInt(2, selectedKey[i]);
-                        ps.setInt(3, selectedType[i]);
-                        ps.setInt(4, selectedAction[i]);
-                        ps.executeUpdate();
-                    }
+                var keys = new ArrayList<CharacterSaveRows.Key>(selectedKey.length);
+                for (int i = 0; i < selectedKey.length; i++) {
+                    keys.add(new CharacterSaveRows.Key(selectedKey[i], selectedType[i], selectedAction[i]));
                 }
-
-                // Compare and persist the same eight-key snapshot, even if the player edits again during this save.
-                final QuickslotBinding bindingToSave = this.quickSlotKeyMapped;
-                final byte[] savedKeys = bindingToSave == null ? null : bindingToSave.GetKeybindings().clone();
-                if (savedKeys != null && !Arrays.equals(savedKeys, this.quickSlotLoaded)) {
-                    long nQuickslotKeymapped = NumberTool.BytesToLong(savedKeys);
-
-                    // Quickslot key config
-                    try (PreparedStatement ps = con.prepareStatement("INSERT INTO quickslotkeymapped (accountid, keymap) VALUES (?, ?) ON DUPLICATE KEY UPDATE keymap = ?;")) {
-                        ps.setInt(1, this.getAccountId());
-                        ps.setLong(2, nQuickslotKeymapped);
-                        ps.setLong(3, nQuickslotKeymapped);
-                        ps.executeUpdate();
-                    }
-                }
+                CharacterDataStore.initialKeys(con, id, keys);
+                final byte[] savedKeys = saveQuickSlots(con);
 
                 itemsWithType = new ArrayList<>();
                 for (Inventory iv : inventory) {
@@ -8461,32 +8377,13 @@ public class Character extends AbstractCharacterObject {
 
                 ItemFactory.INVENTORY.saveItems(itemsWithType, id, con);
 
-                if (!skills.isEmpty()) {
-                    // Skills
-                    try (PreparedStatement ps = con.prepareStatement("INSERT INTO skills (characterid, skillid, skilllevel, masterlevel, expiration) VALUES (?, ?, ?, ?, ?)")) {
-                        ps.setInt(1, id);
-                        for (Entry<Skill, SkillEntry> skill : skills.entrySet()) {
-                            ps.setInt(2, skill.getKey().getId());
-                            ps.setInt(3, skill.getValue().skillLevel);
-                            ps.setInt(4, skill.getValue().masterLevel);
-                            ps.setLong(5, skill.getValue().expiration);
-                            ps.addBatch();
-                        }
-                        ps.executeBatch();
-                    }
-                }
+                CharacterDataStore.skills(con, id, snapshotSkillsForSave(), true);
 
-                con.commit();
+                transaction.commit();
                 if (savedKeys != null) {
                     this.quickSlotLoaded = savedKeys;
                 }
                 return true;
-            } catch (Exception e) {
-                con.rollback();
-                throw e;
-            } finally {
-                con.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
-                con.setAutoCommit(true);
             }
         } catch (Throwable t) {
             log.error("Error creating chr {}, level: {}, job: {}", name, level, job.getId(), t);
@@ -8590,132 +8487,127 @@ public class Character extends AbstractCharacterObject {
         }
 
         try (Connection con = DatabaseConnection.getConnection()) {
-            con.setAutoCommit(false);
-            con.setTransactionIsolation(Connection.TRANSACTION_READ_UNCOMMITTED);
+            try (var transaction = new CharacterDataStore.SaveTransaction(con)) {
+                CharacterSaveData row = new CharacterSaveData();
+                row.setLevel(level);    // thanks CanIGetaPR for noticing an unnecessary "level" limitation when persisting DB data
+                row.setFame(fame);
 
-            try {
-                try (PreparedStatement ps = con.prepareStatement("UPDATE characters SET level = ?, fame = ?, str = ?, dex = ?, luk = ?, `int` = ?, exp = ?, gachaexp = ?, hp = ?, mp = ?, maxhp = ?, maxmp = ?, sp = ?, ap = ?, gm = ?, skincolor = ?, gender = ?, job = ?, hair = ?, face = ?, map = ?, meso = ?, hpMpUsed = ?, spawnpoint = ?, party = ?, buddyCapacity = ?, messengerid = ?, messengerposition = ?, mountlevel = ?, mountexp = ?, mounttiredness= ?, equipslots = ?, useslots = ?, setupslots = ?, etcslots = ?,  monsterbookcover = ?, vanquisherStage = ?, dojoPoints = ?, lastDojoStage = ?, finishedDojoTutorial = ?, vanquisherKills = ?, matchcardwins = ?, matchcardlosses = ?, matchcardties = ?, omokwins = ?, omoklosses = ?, omokties = ?, dataString = ?, fquest = ?, jailexpire = ?, partnerId = ?, marriageItemId = ?, lastExpGainTime = ?, ariantPoints = ?, partySearch = ?, limitBreak = ? WHERE id = ?", Statement.RETURN_GENERATED_KEYS)) {
-                    ps.setInt(1, level);    // thanks CanIGetaPR for noticing an unnecessary "level" limitation when persisting DB data
-                    ps.setInt(2, fame);
+                effLock.lock();
+                statWlock.lock();
+                try {
+                    row.setStr(attrStr);
+                    row.setDex(attrDex);
+                    row.setLuk(attrLuk);
+                    row.setIntelligence(attrInt);
+                    row.setExp(Math.abs(exp.get()));
+                    row.setGachaExp(Math.abs(gachaExp.get()));
+                    row.setHp(hp);
+                    row.setMp(mp);
+                    row.setMaxHp(maxHp);
+                    row.setMaxMp(maxMp);
 
-                    effLock.lock();
-                    statWlock.lock();
-                    try {
-                        ps.setInt(3, attrStr);
-                        ps.setInt(4, attrDex);
-                        ps.setInt(5, attrLuk);
-                        ps.setInt(6, attrInt);
-                        ps.setLong(7, Math.abs(exp.get()));
-                        ps.setLong(8, Math.abs(gachaExp.get()));
-                        ps.setInt(9, hp);
-                        ps.setInt(10, mp);
-                        ps.setInt(11, maxHp);
-                        ps.setInt(12, maxMp);
-
-                        StringBuilder sps = new StringBuilder();
-                        for (int j : remainingSp) {
-                            sps.append(j);
-                            sps.append(",");
-                        }
-                        String sp = sps.toString();
-                        ps.setString(13, sp.substring(0, sp.length() - 1));
-
-                        ps.setInt(14, remainingAp);
-                    } finally {
-                        statWlock.unlock();
-                        effLock.unlock();
+                    StringBuilder sps = new StringBuilder();
+                    for (int j : remainingSp) {
+                        sps.append(j);
+                        sps.append(",");
                     }
+                    String sp = sps.toString();
+                    row.setSp(sp.substring(0, sp.length() - 1));
 
-                    ps.setInt(15, gmLevel);
-                    ps.setInt(16, skinColor.getId());
-                    ps.setInt(17, gender);
-                    ps.setInt(18, job.getId());
-                    ps.setInt(19, hair);
-                    ps.setInt(20, face);
-                    if (map == null || (cashShop != null && cashShop.isOpened())) {
-                        ps.setInt(21, mapId);
+                    row.setAp(remainingAp);
+                } finally {
+                    statWlock.unlock();
+                    effLock.unlock();
+                }
+
+                row.setGm(gmLevel);
+                row.setSkinColor(skinColor.getId());
+                row.setGender(gender);
+                row.setJob(job.getId());
+                row.setHair(hair);
+                row.setFace(face);
+                if (map == null || (cashShop != null && cashShop.isOpened())) {
+                    row.setMap(mapId);
+                } else {
+                    if (map.getForcedReturnId() != MapId.NONE) {
+                        row.setMap(map.getForcedReturnId());
                     } else {
-                        if (map.getForcedReturnId() != MapId.NONE) {
-                            ps.setInt(21, map.getForcedReturnId());
-                        } else {
-                            ps.setInt(21, getHp() < 1 ? map.getReturnMapId() : map.getId());
-                        }
-                    }
-                    ps.setLong(22, meso.get());
-                    ps.setInt(23, hpMpApUsed);
-                    if (map == null || map.getId() == MapId.CRIMSONWOOD_VALLEY_1 || map.getId() == MapId.CRIMSONWOOD_VALLEY_2) {  // reset to first spawnpoint on those maps
-                        ps.setInt(24, 0);
-                    } else {
-                        Portal closest = map.findClosestPlayerSpawnpoint(getPosition());
-                        if (closest != null) {
-                            ps.setInt(24, closest.getId());
-                        } else {
-                            ps.setInt(24, 0);
-                        }
-                    }
-
-                    prtLock.lock();
-                    try {
-                        if (party != null) {
-                            ps.setInt(25, party.getId());
-                        } else {
-                            ps.setInt(25, -1);
-                        }
-                    } finally {
-                        prtLock.unlock();
-                    }
-
-                    ps.setInt(26, buddylist.getCapacity());
-                    if (messenger != null) {
-                        ps.setInt(27, messenger.getId());
-                        ps.setInt(28, messengerPosition);
-                    } else {
-                        ps.setInt(27, 0);
-                        ps.setInt(28, 4);
-                    }
-                    if (mapleMount != null) {
-                        ps.setInt(29, mapleMount.getLevel());
-                        ps.setInt(30, mapleMount.getExp());
-                        ps.setInt(31, mapleMount.getTiredness());
-                    } else {
-                        ps.setInt(29, 1);
-                        ps.setInt(30, 0);
-                        ps.setInt(31, 0);
-                    }
-                    for (int i = 1; i < 5; i++) {
-                        ps.setInt(i + 31, getSlots(i));
-                    }
-
-                    monsterBook.saveCards(con, id);
-
-                    ps.setInt(36, bookCover);
-                    ps.setInt(37, vanquisherStage);
-                    ps.setInt(38, dojoPoints);
-                    ps.setInt(39, dojoStage);
-                    ps.setInt(40, finishedDojoTutorial ? 1 : 0);
-                    ps.setInt(41, vanquisherKills);
-                    ps.setInt(42, matchcardwins);
-                    ps.setInt(43, matchcardlosses);
-                    ps.setInt(44, matchcardties);
-                    ps.setInt(45, omokwins);
-                    ps.setInt(46, omoklosses);
-                    ps.setInt(47, omokties);
-                    ps.setString(48, dataString);
-                    ps.setInt(49, questFame);
-                    ps.setLong(50, jailExpiration);
-                    ps.setInt(51, partnerId);
-                    ps.setInt(52, marriageItemId);
-                    ps.setTimestamp(53, new Timestamp(lastExpGainTime));
-                    ps.setInt(54, ariantPoints);
-                    ps.setBoolean(55, canRecvPartySearchInvite);
-                    ps.setLong(56, limitBreak);   // 破功值持久化（角色属性，非全局 cap）
-                    ps.setInt(57, id);
-
-                    int updateRows = ps.executeUpdate();
-                    if (updateRows < 1) {
-                        throw new RuntimeException("Character not in database (" + id + ")");
+                        row.setMap(getHp() < 1 ? map.getReturnMapId() : map.getId());
                     }
                 }
+                row.setMeso(meso.get());
+                row.setHpMpUsed(hpMpApUsed);
+                if (map == null || map.getId() == MapId.CRIMSONWOOD_VALLEY_1 || map.getId() == MapId.CRIMSONWOOD_VALLEY_2) {  // reset to first spawnpoint on those maps
+                    row.setSpawnPoint(0);
+                } else {
+                    Portal closest = map.findClosestPlayerSpawnpoint(getPosition());
+                    if (closest != null) {
+                        row.setSpawnPoint(closest.getId());
+                    } else {
+                        row.setSpawnPoint(0);
+                    }
+                }
+
+                prtLock.lock();
+                try {
+                    if (party != null) {
+                        row.setParty(party.getId());
+                    } else {
+                        row.setParty(-1);
+                    }
+                } finally {
+                    prtLock.unlock();
+                }
+
+                row.setBuddyCapacity(buddylist.getCapacity());
+                if (messenger != null) {
+                    row.setMessengerId(messenger.getId());
+                    row.setMessengerPosition(messengerPosition);
+                } else {
+                    row.setMessengerId(0);
+                    row.setMessengerPosition(4);
+                }
+                if (mapleMount != null) {
+                    row.setMountLevel(mapleMount.getLevel());
+                    row.setMountExp(mapleMount.getExp());
+                    row.setMountTiredness(mapleMount.getTiredness());
+                } else {
+                    row.setMountLevel(1);
+                    row.setMountExp(0);
+                    row.setMountTiredness(0);
+                }
+                row.setEquipSlots(getSlots(1));
+                row.setUseSlots(getSlots(2));
+                row.setSetupSlots(getSlots(3));
+                row.setEtcSlots(getSlots(4));
+
+                monsterBook.saveCards(con, id);
+
+                row.setMonsterBookCover(bookCover);
+                row.setVanquisherStage(vanquisherStage);
+                row.setDojoPoints(dojoPoints);
+                row.setLastDojoStage(dojoStage);
+                row.setFinishedDojoTutorial(finishedDojoTutorial ? 1 : 0);
+                row.setVanquisherKills(vanquisherKills);
+                row.setMatchCardWins(matchcardwins);
+                row.setMatchCardLosses(matchcardlosses);
+                row.setMatchCardTies(matchcardties);
+                row.setOmokWins(omokwins);
+                row.setOmokLosses(omoklosses);
+                row.setOmokTies(omokties);
+                row.setDataString(dataString);
+                row.setFquest(questFame);
+                row.setJailExpire(jailExpiration);
+                row.setPartnerId(partnerId);
+                row.setMarriageItemId(marriageItemId);
+                row.setLastExpGainTime(new Timestamp(lastExpGainTime));
+                row.setAriantPoints(ariantPoints);
+                row.setPartySearch(canRecvPartySearchInvite);
+                row.setLimitBreak(limitBreak);   // 破功值持久化（角色属性，非全局 cap）
+                row.setId(id);
+
+                int updated = BorrowedMapper.call(con, CharacterSaveMapper.class, mapper -> mapper.updateCharacter(row));
+                if (updated != 1) throw new SQLException();
 
                 List<Pet> petList = new LinkedList<>();
                 petLock.lock();
@@ -8733,54 +8625,22 @@ public class Character extends AbstractCharacterObject {
                     pet.saveToDb();
                 }
 
-                // Key config
-                deleteWhereCharacterId(con, "DELETE FROM keymap WHERE characterid = ?");
-                try (PreparedStatement psKey = con.prepareStatement("INSERT INTO keymap (characterid, `key`, `type`, `action`) VALUES (?, ?, ?, ?)")) {
-                    psKey.setInt(1, id);
-
-                    Set<Entry<Integer, KeyBinding>> keybindingItems = Collections.unmodifiableSet(keymap.entrySet());
-                    for (Entry<Integer, KeyBinding> keybinding : keybindingItems) {
-                        psKey.setInt(2, keybinding.getKey());
-                        psKey.setInt(3, keybinding.getValue().getType());
-                        psKey.setInt(4, keybinding.getValue().getAction());
-                        psKey.addBatch();
-                    }
-                    psKey.executeBatch();
+                var keys = new ArrayList<CharacterSaveRows.Key>(keymap.size());
+                for (Entry<Integer, KeyBinding> entry : keymap.entrySet()) {
+                    keys.add(new CharacterSaveRows.Key(entry.getKey(), entry.getValue().getType(), entry.getValue().getAction()));
                 }
-
-                // Compare and persist the same eight-key snapshot, even if the player edits again during this save.
-                final QuickslotBinding bindingToSave = this.quickSlotKeyMapped;
-                final byte[] savedKeys = bindingToSave == null ? null : bindingToSave.GetKeybindings().clone();
-                if (savedKeys != null && !Arrays.equals(savedKeys, this.quickSlotLoaded)) {
-                    long nQuickslotKeymapped = NumberTool.BytesToLong(savedKeys);
-
-                    try (final PreparedStatement psQuick = con.prepareStatement("INSERT INTO quickslotkeymapped (accountid, keymap) VALUES (?, ?) ON DUPLICATE KEY UPDATE keymap = ?;")) {
-                        psQuick.setInt(1, this.getAccountId());
-                        psQuick.setLong(2, nQuickslotKeymapped);
-                        psQuick.setLong(3, nQuickslotKeymapped);
-                        psQuick.executeUpdate();
-                    }
-                }
-
-                // Snapshot all positions before JDBC work. A packet replaces the whole macro table.
+                final byte[] savedKeys = saveQuickSlots(con);
+                // 宏按位置保留空洞，整组快照在同一事务中替换。
                 final SkillMacro[] savedMacros = snapshotMacros();
-                deleteWhereCharacterId(con, "DELETE FROM skillmacros WHERE characterid = ?");
-                try (PreparedStatement psMacro = con.prepareStatement("INSERT INTO skillmacros (characterid, skill1, skill2, skill3, name, shout, position) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
-                    psMacro.setInt(1, getId());
-                    for (int i = 0; i < savedMacros.length; i++) {
-                        SkillMacro macro = savedMacros[i];
-                        if (macro != null) {
-                            psMacro.setInt(2, macro.getSkill1());
-                            psMacro.setInt(3, macro.getSkill2());
-                            psMacro.setInt(4, macro.getSkill3());
-                            psMacro.setString(5, macro.getName());
-                            psMacro.setInt(6, macro.getShout());
-                            psMacro.setInt(7, i);
-                            psMacro.addBatch();
-                        }
+                var macros = new ArrayList<CharacterSaveRows.Macro>(savedMacros.length);
+                for (int i = 0; i < savedMacros.length; i++) {
+                    SkillMacro macro = savedMacros[i];
+                    if (macro != null) {
+                        macros.add(new CharacterSaveRows.Macro(macro.getSkill1(), macro.getSkill2(), macro.getSkill3(),
+                                macro.getName(), macro.getShout(), i));
                     }
-                    psMacro.executeBatch();
                 }
+                CharacterDataStore.replaceActions(con, id, keys, macros);
 
                 List<Pair<Item, InventoryType>> itemsWithType = new ArrayList<>();
                 for (Inventory iv : inventory) {
@@ -8793,140 +8653,47 @@ public class Character extends AbstractCharacterObject {
                 if (claim != null && !claim.transfer().project(itemsWithType)) throw new SQLException();
                 ItemFactory.INVENTORY.saveItems(itemsWithType, id, con);
 
-                // Skills
-                try (PreparedStatement psSkill = con.prepareStatement("REPLACE INTO skills (characterid, skillid, skilllevel, masterlevel, expiration) VALUES (?, ?, ?, ?, ?)")) {
-                    psSkill.setInt(1, id);
-                    for (Entry<Skill, SkillEntry> skill : skills.entrySet()) {
-                        psSkill.setInt(2, skill.getKey().getId());
-                        psSkill.setInt(3, skill.getValue().skillLevel);
-                        psSkill.setInt(4, skill.getValue().masterLevel);
-                        psSkill.setLong(5, skill.getValue().expiration);
-                        psSkill.addBatch();
+                CharacterDataStore.skills(con, id, snapshotSkillsForSave(), false);
+
+                var locations = new ArrayList<CharacterSaveRows.Location>();
+                for (SavedLocationType type : SavedLocationType.values()) {
+                    var location = savedLocations[type.ordinal()];
+                    if (location != null) {
+                        locations.add(new CharacterSaveRows.Location(type.name(), location.getMapId(), location.getPortal()));
                     }
-                    psSkill.executeBatch();
+                }
+                var rocks = new ArrayList<CharacterSaveRows.Rock>();
+                for (int i = 0; i < getTrockSize(); i++) {
+                    int mapId = trockmaps.get(i);
+                    if (mapId != MapId.NONE) rocks.add(new CharacterSaveRows.Rock(mapId, 0));
+                }
+                for (int i = 0; i < getVipTrockSize(); i++) {
+                    int mapId = viptrockmaps.get(i);
+                    if (mapId != MapId.NONE) rocks.add(new CharacterSaveRows.Rock(mapId, 1));
+                }
+                var buddies = new ArrayList<CharacterSaveRows.Buddy>();
+                for (BuddylistEntry buddy : buddylist.getBuddies()) {
+                    if (buddy.isVisible()) buddies.add(new CharacterSaveRows.Buddy(buddy.getCharacterId(), buddy.getGroup()));
+                }
+                var areas = new ArrayList<CharacterSaveRows.Area>();
+                for (var area : area_info.entrySet()) {
+                    areas.add(new CharacterSaveRows.Area(area.getKey(), area.getValue()));
                 }
 
-                // Saved locations
-                deleteWhereCharacterId(con, "DELETE FROM savedlocations WHERE characterid = ?");
-                try (PreparedStatement psLoc = con.prepareStatement("INSERT INTO savedlocations (characterid, `locationtype`, `map`, `portal`) VALUES (?, ?, ?, ?)")) {
-                    psLoc.setInt(1, id);
-                    for (SavedLocationType savedLocationType : SavedLocationType.values()) {
-                        if (savedLocations[savedLocationType.ordinal()] != null) {
-                            psLoc.setString(2, savedLocationType.name());
-                            psLoc.setInt(3, savedLocations[savedLocationType.ordinal()].getMapId());
-                            psLoc.setInt(4, savedLocations[savedLocationType.ordinal()].getPortal());
-                            psLoc.addBatch();
-                        }
-                    }
-                    psLoc.executeBatch();
-                }
-
-                deleteWhereCharacterId(con, "DELETE FROM trocklocations WHERE characterid = ?");
-
-                // Vip teleport rocks
-                try (PreparedStatement psVip = con.prepareStatement("INSERT INTO trocklocations(characterid, mapid, vip) VALUES (?, ?, 0)")) {
-                    for (int i = 0; i < getTrockSize(); i++) {
-                        if (trockmaps.get(i) != MapId.NONE) {
-                            psVip.setInt(1, getId());
-                            psVip.setInt(2, trockmaps.get(i));
-                            psVip.addBatch();
-                        }
-                    }
-                    psVip.executeBatch();
-                }
-
-                // Regular teleport rocks
-                try (PreparedStatement psReg = con.prepareStatement("INSERT INTO trocklocations(characterid, mapid, vip) VALUES (?, ?, 1)")) {
-                    for (int i = 0; i < getVipTrockSize(); i++) {
-                        if (viptrockmaps.get(i) != MapId.NONE) {
-                            psReg.setInt(1, getId());
-                            psReg.setInt(2, viptrockmaps.get(i));
-                            psReg.addBatch();
-                        }
-                    }
-                    psReg.executeBatch();
-                }
-
-                // Buddy
-                deleteWhereCharacterId(con, "DELETE FROM buddies WHERE characterid = ? AND pending = 0");
-                try (PreparedStatement psBuddy = con.prepareStatement("INSERT INTO buddies (characterid, `buddyid`, `pending`, `group`) VALUES (?, ?, 0, ?)")) {
-                    psBuddy.setInt(1, id);
-
-                    for (BuddylistEntry entry : buddylist.getBuddies()) {
-                        if (entry.isVisible()) {
-                            psBuddy.setInt(2, entry.getCharacterId());
-                            psBuddy.setString(3, entry.getGroup());
-                            psBuddy.addBatch();
-                        }
-                    }
-                    psBuddy.executeBatch();
-                }
-
-                // Area info
-                deleteWhereCharacterId(con, "DELETE FROM area_info WHERE charid = ?");
-                try (PreparedStatement psArea = con.prepareStatement("INSERT INTO area_info (id, charid, area, info) VALUES (DEFAULT, ?, ?, ?)")) {
-                    psArea.setInt(1, id);
-
-                    for (Entry<Short, String> area : area_info.entrySet()) {
-                        psArea.setInt(2, area.getKey());
-                        psArea.setString(3, area.getValue());
-                        psArea.addBatch();
-                    }
-                    psArea.executeBatch();
-                }
-
-                // Event stats
+                List<CharacterSaveRows.Event> eventRows = null;
                 if (events != null) {
-                    deleteWhereCharacterId(con, "DELETE FROM eventstats WHERE characterid = ?");
-                    try (PreparedStatement psEvent = con.prepareStatement("INSERT INTO eventstats (characterid, name, info) VALUES (?, ?, ?)")) {
-                        psEvent.setInt(1, id);
-                        for (Map.Entry<String, Events> entry : events.entrySet()) {
-                            psEvent.setString(2, entry.getKey());
-                            psEvent.setInt(3, entry.getValue().getInfo());
-                            psEvent.addBatch();
-                        }
-                        psEvent.executeBatch();
+                    eventRows = new ArrayList<>();
+                    for (var entry : events.entrySet()) {
+                        eventRows.add(new CharacterSaveRows.Event(entry.getKey(), entry.getValue().getInfo()));
                     }
                 }
-
-                deleteQuestProgressWhereCharacterId(con, id);
-
-                // Quests and medals
-                try (PreparedStatement psStatus = con.prepareStatement("INSERT INTO queststatus (`queststatusid`, `characterid`, `quest`, `status`, `time`, `expires`, `forfeited`, `completed`) VALUES (DEFAULT, ?, ?, ?, ?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
-                     PreparedStatement psProgress = con.prepareStatement("INSERT INTO questprogress VALUES (DEFAULT, ?, ?, ?, ?)");
-                     PreparedStatement psMedal = con.prepareStatement("INSERT INTO medalmaps VALUES (DEFAULT, ?, ?, ?)")) {
-                    psStatus.setInt(1, id);
-
-                    for (QuestStatus qs : getQuestValues()) {
-                        psStatus.setInt(2, qs.getQuest().getId());
-                        psStatus.setInt(3, qs.getStatus().getId());
-                        psStatus.setInt(4, (int) (qs.getCompletionTime() / 1000));
-                        psStatus.setLong(5, qs.getExpirationTime());
-                        psStatus.setInt(6, qs.getForfeited());
-                        psStatus.setInt(7, qs.getCompleted());
-                        psStatus.executeUpdate();
-
-                        try (ResultSet rs = psStatus.getGeneratedKeys()) {
-                            rs.next();
-                            for (int mob : qs.getProgress().keySet()) {
-                                psProgress.setInt(1, id);
-                                psProgress.setInt(2, rs.getInt(1));
-                                psProgress.setInt(3, mob);
-                                psProgress.setString(4, qs.getProgress(mob));
-                                psProgress.addBatch();
-                            }
-                            psProgress.executeBatch();
-
-                            for (int i = 0; i < qs.getMedalMaps().size(); i++) {
-                                psMedal.setInt(1, id);
-                                psMedal.setInt(2, rs.getInt(1));
-                                psMedal.setInt(3, qs.getMedalMaps().get(i));
-                                psMedal.addBatch();
-                            }
-                            psMedal.executeBatch();
-                        }
-                    }
+                var questRows = new ArrayList<CharacterSaveRows.Quest>();
+                for (QuestStatus quest : getQuestValues()) {
+                    questRows.add(new CharacterSaveRows.Quest(quest.getQuest().getId(), quest.getStatus().getId(),
+                            (int) (quest.getCompletionTime() / 1000), quest.getExpirationTime(), quest.getForfeited(),
+                            quest.getCompleted(), new LinkedHashMap<>(quest.getProgress()), new ArrayList<>(quest.getMedalMaps())));
                 }
+                CharacterDataStore.replaceDetails(con, id, locations, rocks, buddies, areas, eventRows, questRows);
 
                 FamilyEntry familyEntry = getFamilyEntry(); //save family rep
                 if (familyEntry != null) {
@@ -8961,7 +8728,7 @@ public class Character extends AbstractCharacterObject {
                     // commit 抛错时结果可能未知。未成功同步内存前拒绝后续交易和旧状态回写。
                     merchantReloadRequired = true;
                 }
-                con.commit();
+                transaction.commit();
                 if (savingStorage) savedStorageVersion = savingVersion;
                 if (claim != null) {
                     if (!completeClaim(claim)) return false;
@@ -8970,12 +8737,6 @@ public class Character extends AbstractCharacterObject {
                 if (savedKeys != null) {
                     this.quickSlotLoaded = savedKeys;
                 }
-            } catch (Exception e) {
-                con.rollback();
-                throw e;
-            } finally {
-                con.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
-                con.setAutoCommit(true);
             }
         } catch (Exception e) {
             log.error("Error saving chr {}, level: {}, job: {}", name, level, job.getId(), e);
