@@ -3,6 +3,7 @@ package org.gms.dao;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.executor.keygen.Jdbc3KeyGenerator;
 import org.apache.ibatis.session.Configuration;
+import org.gms.dao.mapper.persistence.MTSDataMapper;
 import org.gms.dao.model.GeneratedId;
 import org.junit.jupiter.api.Test;
 
@@ -51,8 +52,17 @@ class NativeServiceMapperTest {
                                 sql.getParameterMappings().size(), statement.getId());
                         for (var binding : sql.getParameterMappings()) {
                             String key = binding.getProperty();
-                            assertTrue(parameters.containsKey(key) || sql.hasAdditionalParameter(key),
-                                    () -> statement.getId() + " " + key);
+                            int dot = key.indexOf('.');
+                            if (dot > 0 && !sql.hasAdditionalParameter(key)) {
+                                Object argument = parameters.get(key.substring(0, dot));
+                                assertNotNull(argument, () -> statement.getId() + " " + key);
+                                var meta = config.newMetaObject(argument);
+                                assertTrue(meta.hasGetter(key.substring(dot + 1)), () -> statement.getId() + " " + key);
+                                meta.getValue(key.substring(dot + 1));
+                            } else {
+                                assertTrue(parameters.containsKey(key) || sql.hasAdditionalParameter(key),
+                                        () -> statement.getId() + " " + key);
+                            }
                         }
                         if (statement.getKeyGenerator() instanceof Jdbc3KeyGenerator) {
                             assertArrayEquals(new String[] {"generated.value"}, statement.getKeyProperties());
@@ -75,6 +85,10 @@ class NativeServiceMapperTest {
     }
 
     private static Object sample(Class<?> type, boolean full) {
+        if (type == MTSDataMapper.Listing.class) {
+            return new MTSDataMapper.Listing(2, 2000000, 1, -1, full ? "giver" : "", 1,
+                    200, full ? "owner" : "", "seller", "2026-12-31", 0);
+        }
         if (type == List.class) return List.of(1L, 2L);
         if (type == GeneratedId.class) return new GeneratedId();
         if (type == String.class) return full ? "sample" : "";
