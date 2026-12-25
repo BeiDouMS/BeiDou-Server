@@ -48,10 +48,12 @@ watch([active, locale, revision], async ([section, lang], _, clean) => {
   </section>
 </template>
 <style scoped>
-.articles { text-align: left; min-width: 0; }
-.posts { min-height: 70px; max-height: min(30vh, 300px); overflow: auto; overflow-wrap: anywhere; }
-details + details { border-top: 1px dashed var(--edge); }
-summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
-summary small { display: inline-block; font-weight: normal; font-size: 12px; color: var(--muted); }
-p { margin: 2px 0 10px; color: var(--muted); line-height: 1.6; white-space: pre-wrap; }
+.articles { min-width: 0; text-align: left; font-size: 13px; }
+.articles :deep(.el-tabs__header) { margin-bottom: 6px; }
+.posts { min-height: 62px; max-height: min(30vh, 300px); overflow: auto; overflow-wrap: anywhere; }
+details + details { border-top: 1px solid var(--line); }
+summary { cursor: pointer; font-weight: 600; padding: 5px 2px; }
+summary .game-icon { width: 19px; vertical-align: middle; }
+summary small { display: inline-block; margin-left: 4px; font-weight: normal; font-size: 12px; color: var(--muted); }
+p { margin: 1px 2px 7px; color: var(--muted); line-height: 1.6; white-space: pre-wrap; }
 </style>

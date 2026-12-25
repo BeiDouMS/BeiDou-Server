@@ -133,9 +133,12 @@ onBeforeUnmount(() => {
 </template>
 <style scoped src="./center.css"></style>
 <style scoped>
-.waiting { margin-top: 14px; padding: 44px 18px; text-align: center; display: grid; gap: 12px; justify-items: center; }
-.content, h1, .waiting { min-width: 0; overflow-wrap: anywhere; }
-h1 small { background: var(--blue-button); }
+.waiting {
+  display: grid; justify-items: center; text-align: center; gap: 8px; margin-top: 8px;
+  padding: 28px 12px; background: var(--paper); min-width: 0; overflow-wrap: anywhere;
+}
 .el-select { width: 246px; }
-nav button { overflow-wrap: anywhere; }
+@media (max-width: 540px) {
+  .el-select { width: min(100%, 192px); }
+}
 </style>

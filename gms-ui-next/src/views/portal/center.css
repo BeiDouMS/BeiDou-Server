@@ -1,59 +1,86 @@
-.center { padding: clamp(12px,4vh,56px) 20px; background-attachment: fixed; }
-.wrap { max-width: 1100px; margin: auto; }
-.bar,.actions,.identity,.detail,.quest { display: flex; gap: 10px; align-items: center; }
-.bar { background: var(--title); padding: 10px 18px; }
-h1 { font-size: 21px; }
-h1 small { display: inline-block; margin-left: 10px; border-radius: 3px; font-size: 12px; background: #a33961; color: #fff; padding: 3px 6px; vertical-align: 3px; }
-.actions { margin-left: auto; flex-wrap: wrap; gap: 6px; }
-.body { margin-top: 14px; display: grid; grid-template-columns: 210px minmax(0,1fr); gap: 14px; }
-nav { background: var(--frame); }
-nav section { display: grid; gap: 4px; margin-bottom: 6px; }
-nav button { justify-content: flex-start; padding: 8px 14px; gap: 10px; min-height: 42px; text-align: left; }
-h2,.maple-title { font-size: 16px; }
-.maple-title { flex-wrap: wrap; }
-.el-select { width: 198px; max-width: 100%; }
-.identity { margin-top: 5px; padding: 12px 18px; border: 1px solid var(--edge); border-radius: 4px; flex-wrap: wrap; }
-h3 { margin-bottom: 4px; font-size: 18px; }
-.identity small { margin-left: auto; font-size: 13px; }
-.identity span,small,p { color: var(--muted); }
-.panel { padding: 18px; }
-dl { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px 18px; margin: 0; }
-dl div,.meter { display: flex; align-items: center; gap: 10px; }
-dl div { background: var(--soft); border: 1px solid var(--line); border-radius: 4px; }
-dt { text-align: center; min-width: 32%; padding: 8px; background: var(--frame); color: var(--ink); font-weight: bold; }
-dd { margin: 0; }
-.meter { margin: 18px 0 28px; }
-.meter .el-progress,.quest div { flex: 1; }
-.quest { margin-bottom: 12px; padding: 16px; background: var(--soft); border-bottom: 1px solid var(--line); }
-.quest .el-progress { margin-top: 7px; }
-.slots { display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 5px; background: var(--frame); padding: 10px; margin-block: 14px; border: 1px solid var(--edge); border-radius: 5px; }
-.slots button,.slots span { min-height: 56px; position: relative; background: var(--title); border: 1px solid var(--edge); border-radius: 4px; box-shadow: inset 0 2px 4px #47638633; }
-.slots b { position: absolute; bottom: 2px; right: 4px; color: var(--ink); }
-.slots .picked,.slots button:hover { outline: 2px solid #ff9d17; background: var(--paper); }
-.detail { background: var(--paper); padding: 10px; }
-.detail p { margin-top: 6px; }
-@media(max-width:800px) {
-  .body { grid-template-columns: 1fr; gap: 9px; margin-top: 9px; }
-  nav { min-width: 0; }
-  nav section { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 3px; margin: 0; }
-  nav section + section { margin-top: 3px; }
-  nav h2 { display: none; }
-  nav button { font-size: 13px; justify-content: center; padding: 5px; gap: 3px; }
-  .bar { flex-wrap: wrap; gap: 4px; padding: 10px 12px; }
-  .actions { margin: auto; }
-  .center { padding: 10px; }
-  .panel { padding: 12px 8px; }
-  .identity { padding: 9px; gap: 5px; }
-  .identity small { margin: 0; }
-  .slots { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.center { padding: clamp(14px, 4vh, 46px) 20px; background-attachment: fixed; }
+.wrap { max-width: 1024px; margin: auto; font-size: 13px; line-height: 1.5; }
+.wrap :deep(.game-icon) { filter: none; }
+.bar, .actions, .identity, .detail, .quest { display: flex; align-items: center; gap: 8px; }
+.bar { background: var(--title); padding: 5px 10px; flex-wrap: wrap; }
+.bar img { width: 36px; }
+h1, .content, .identity > div, .detail > div { min-width: 0; overflow-wrap: anywhere; }
+h1 { font-size: 16px; font-weight: 600; }
+h1 small {
+  display: inline-block; max-width: calc(100% - 8px); margin-left: 8px; padding-left: 8px;
+  border-left: 1px solid var(--edge); font-size: 12px; font-weight: 500; color: var(--accent);
 }
-@media(max-width:540px) {
-  .body { grid-template-columns: minmax(0,1fr); }
-  nav section:first-child { grid-template-columns: repeat(4,minmax(0,1fr)); }
-  nav button { flex-direction: column; font-size: 12px; text-align: center; }
-  .actions { width: 100%; justify-content: center; gap: 1px; }
-  .actions .maple-button { padding: 6px 9px; }
+.actions { margin-left: auto; flex-wrap: wrap; gap: 4px; }
+.actions .maple-button { min-height: 28px; padding: 3px 10px; }
+.body { display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: 8px; margin-top: 8px; align-items: start; }
+nav.maple-window, .content.maple-window { padding: 0; background: var(--paper); }
+nav section { display: grid; grid-template-columns: minmax(0, 1fr); }
+nav section + section { border-top: 1px solid var(--edge); }
+nav .maple-button {
+  justify-content: flex-start; gap: 8px; min-width: 0; min-height: 34px; padding: 5px 12px;
+  border-radius: 0; border-width: 0 0 1px; text-align: left; font-weight: 400; overflow-wrap: anywhere;
+}
+nav .maple-button:not(.selected):not(:hover) { border-color: var(--line); background: var(--paper); }
+nav .maple-button:last-child { border-bottom-width: 0; }
+nav .maple-button.selected { font-weight: 600; }
+nav .game-icon { flex-shrink: 0; width: 18px; }
+h2, .maple-title { font-size: 14px; }
+nav .maple-title, .content > .maple-title {
+  flex-wrap: wrap; min-height: 29px; padding: 4px 10px;
+  border-radius: 0; border-width: 0 0 1px; gap: 4px 8px;
+}
+.el-select { width: 198px; max-width: 100%; }
+.identity { padding: 7px 12px; flex-wrap: wrap; border-bottom: 1px solid var(--line); background: var(--paper); }
+.identity .game-icon { width: 38px; }
+h3 { font-size: 15px; font-weight: 600; }
+.identity small { margin-left: auto; font-size: 12px; }
+.identity span, small, p { color: var(--muted); }
+.panel { padding: 10px 12px 12px; font-variant-numeric: tabular-nums; }
+dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; gap: 1px; padding: 1px; background: var(--line); }
+dl div { display: grid; grid-template-columns: 32% minmax(0, 1fr); overflow-wrap: anywhere; background: var(--paper); }
+dt, dd { display: flex; align-items: center; margin: 0; padding: 5px 9px; }
+dt { color: var(--ink); background: var(--frame); font-weight: 500; border-right: 1px solid var(--line); }
+.meter { display: flex; gap: 8px; align-items: center; margin: 10px 0 14px; }
+.meter .el-progress, .quest div { flex: 1; min-width: 0; }
+.quest { padding: 7px 8px; border-bottom: 1px solid var(--line); }
+.quest .game-icon { width: 28px; }
+.quest .el-progress { margin-top: 4px; }
+.quest b { color: var(--accent); }
+.panel :deep(.el-progress-bar__outer), .quest :deep(.el-progress-bar__outer) { border-radius: 1px; background: var(--frame); }
+.panel :deep(.el-progress-bar__inner), .quest :deep(.el-progress-bar__inner) { border-radius: 1px; filter: saturate(.65); }
+.slots { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; margin-block: 8px; }
+.slots button, .slots span {
+  display: grid; position: relative; place-items: center; min-height: 50px;
+  background: var(--el-bg-color); border: 1px solid var(--line);
+}
+.slots b {
+  position: absolute; bottom: 1px; right: 2px; padding: 0 2px;
+  color: var(--ink); background: inherit; font-size: 11px; line-height: 1.25;
+}
+.slots button:hover, .slots .picked { border-color: var(--accent); background: var(--soft); }
+.detail { background: var(--frame); padding: 7px 10px; }
+.detail p { margin-top: 2px; }
+.detail .game-icon { flex-shrink: 0; width: 36px; }
+@media (max-width: 800px) {
+  .center { padding: 10px; }
+  .body { grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 6px; }
+  nav { min-width: 0; }
+  nav section { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); }
+  nav section:first-child { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  nav h2.maple-title { display: none; }
+  nav .maple-button { justify-content: center; border: 0; gap: 4px; padding: 5px; min-height: 38px; text-align: center; }
+  .bar { padding: 6px 8px; gap: 5px; }
+  .panel { padding: 8px; }
+  .identity { padding: 7px 8px; gap: 5px; }
+  .identity small { margin: 0; }
+  .slots { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 540px) {
+  nav .maple-button { flex-direction: column; gap: 1px; font-size: 12px; padding: 4px 2px; }
+  .actions { width: 100%; justify-content: center; gap: 2px; }
+  .actions .maple-button { padding: 5px 8px; min-height: 34px; }
   .bar { justify-content: center; }
   dl { grid-template-columns: 1fr; }
   .el-select { width: 163px; }
+  .identity small { flex-basis: 100%; }
 }

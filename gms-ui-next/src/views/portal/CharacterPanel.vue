@@ -140,15 +140,13 @@ watch([group, revision], async ([view], _, cleanup) => {
 
 <style scoped src="./center.css"></style>
 <style scoped>
-.tools, .stats { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
-.tools, dl, .el-pagination { margin: 0 0 12px; }
+.tools, .stats { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; }
+.tools, dl, .el-pagination { margin: 0 0 8px; }
 .tools .el-button { margin-left: auto; }
 .tools .el-input { flex: 1 1 190px; }
 .tools .el-select { width: 122px; }
-.empty, .stats { margin-top: 8px; font-size: 13px; }
+.empty, .stats { margin-top: 5px; font-size: 12px; }
 .stats { color: var(--accent); }
-.slots b { font-size: 11px; text-shadow: 0 0 3px var(--el-bg-color); }
-dl div, .detail { min-width: 0; overflow-wrap: anywhere; }
-dd { padding-right: 5px; }
-.el-pagination { overflow: auto; }
+.tools span, .detail { min-width: 0; overflow-wrap: anywhere; }
+.el-pagination { overflow-x: auto; }
 </style>

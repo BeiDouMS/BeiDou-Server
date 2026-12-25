@@ -19,7 +19,9 @@ const active = ref(tabs[0])
 const { t } = useI18n({ useScope: 'local', messages })
 </script>
 <style scoped>
-article { display: flex; align-items: flex-start; gap: 14px; padding: 4px 6px 8px; min-height: 120px; }
-h3 { margin-bottom: 6px; font-size: 16px; }
-p { font-size: 14px; line-height: 1.65; color: var(--muted); }
+.journal :deep(.el-tabs__header) { margin-bottom: 6px; }
+article { display: flex; align-items: flex-start; gap: 8px; padding: 4px 6px 8px; min-height: 85px; overflow-wrap: anywhere; }
+article .game-icon { flex-shrink: 0; width: 30px; }
+h3 { margin-bottom: 3px; font-size: 14px; }
+p { font-size: 13px; line-height: 1.6; color: var(--muted); }
 </style>

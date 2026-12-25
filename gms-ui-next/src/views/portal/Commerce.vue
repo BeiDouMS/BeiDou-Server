@@ -247,26 +247,26 @@ async function confirm() {
 </template>
 
 <style scoped>
-.commerce, .review { font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; container-type: inline-size; }
-article, .voucher, .tools {
-  padding: 12px; border: 1px solid var(--edge); border-radius: 5px;
-  box-shadow: var(--glow); background-color: var(--paper); margin-bottom: 10px;
-}
-.tools, .item { display: flex; align-items: center; gap: 12px; }
-.tools { justify-content: space-between; background: var(--soft); padding-block: 6px; }
-.terms { display: grid; text-align: right; gap: 5px; margin-left: auto; min-width: max-content; }
-.voucher { display: grid; gap: 12px; justify-items: center; text-align: center; padding: 24px 10px; }
+.commerce, .review { font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; container-type: inline-size; }
+article, .voucher { background: var(--paper); padding: 8px; border-bottom: 1px solid var(--line); }
+article:first-of-type { border-top: 1px solid var(--line); }
+.tools, .item { display: flex; align-items: center; gap: 8px; }
+.item > div { min-width: 0; }
+.item .game-icon { flex-shrink: 0; width: 32px; }
+.tools { justify-content: space-between; flex-wrap: wrap; background: var(--frame); padding: 4px 8px; margin-bottom: 8px; }
+.item .terms { display: grid; text-align: right; gap: 4px; margin-left: auto; min-width: max-content; }
+.voucher { display: grid; gap: 8px; justify-items: center; text-align: center; padding: 12px 8px; margin-bottom: 8px; }
 .voucher .el-input { max-width: 290px; }
 .voucher :deep(input) { text-align: center; font-family: Consolas, monospace; letter-spacing: .04em; }
 p, small { color: var(--muted); font-size: 13px; white-space: pre-line; }
-article p, .review p { margin-top: 5px; }
-.commerce > p, .member { margin-bottom: 12px; }
+article p, .review p { margin-top: 3px; }
+.commerce > p, .member { margin-bottom: 8px; }
 b { color: var(--accent); }
 [role="alert"] { color: var(--el-color-danger); }
-.history { margin-top: 12px; }
-.el-pagination { overflow-x: auto; }
+.history { margin-top: 8px; }
+.el-pagination { overflow-x: auto; margin-top: 8px; }
 @container (max-width: 470px) {
-  .item { display: grid; grid-template-columns: 38px minmax(0, 1fr); }
-  .terms { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; min-width: 0; margin-left: 0; }
+  .item { display: grid; grid-template-columns: 32px minmax(0, 1fr); }
+  .item .terms { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; min-width: 0; margin-left: 0; }
 }
 </style>
