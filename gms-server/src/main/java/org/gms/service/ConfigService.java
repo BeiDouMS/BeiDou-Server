@@ -16,7 +16,6 @@ import org.gms.model.dto.ConfigTypeDTO;
 import org.gms.model.dto.GameConfigReqDTO;
 import org.gms.net.server.Server;
 import org.gms.property.ServiceProperty;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.I18nUtil;
 import org.gms.util.RequireUtil;
 import org.springframework.core.io.ByteArrayResource;
@@ -33,8 +32,10 @@ import org.yaml.snakeyaml.Yaml;
 import java.io.StringWriter;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 import java.text.DecimalFormat;
 import java.util.*;
 import java.util.stream.Collector;
@@ -153,18 +154,26 @@ public class ConfigService {
         ids.forEach(this::deleteConfig);
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public int importYml(MultipartFile file) {
         String filename = file.getOriginalFilename();
         RequireUtil.requireNotEmpty(filename, I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_EMPTY", "file"));
         RequireUtil.requireTrue(filename.endsWith(".yml") || filename.endsWith(".yaml"), I18nUtil.getExceptionMessage("UNSUPPORTED_TYPE") + ": " + filename);
-        try {
-            Yaml yaml = new Yaml();
-            LinkedHashMap<String, Object> property = yaml.load(file.getInputStream());
+        if (file.isEmpty() || file.getSize() > 2 * 1024 * 1024) {
+            throw new BizException(I18nUtil.getExceptionMessage("FILE_PARSE_ERROR"));
+        }
+        try (var input = file.getInputStream()) {
+            var options = new LoaderOptions();
+            options.setAllowDuplicateKeys(false);
+            options.setMaxAliasesForCollections(0);
+            options.setCodePointLimit(2 * 1024 * 1024);
+            Yaml yaml = new Yaml(new SafeConstructor(options));
+            Map<String, Object> property = yaml.load(input);
             JSONObject gmsProperty = JSONObject.parse(JSONObject.toJSONString(property.get("gms")));
             JSONArray worlds = gmsProperty.getJSONObject("world").getJSONArray("worlds");
             JSONObject server = gmsProperty.getJSONObject("server");
 
-            StringBuilder updateSql = new StringBuilder();
+            int matched = 0;
             for (int i = 0; i < worlds.size(); i++) {
                 JSONObject world = worlds.getJSONObject(i);
                 if (world.getFloat("exp_rate") == null) {
@@ -174,9 +183,8 @@ public class ConfigService {
                     String configCode = entry.getKey().toLowerCase();
                     configCode = replaceWithEquals(configCode, new String[]{"why_am_i_recommended", "recommend_message"},
                             new String[]{"channels", "channel_size"});
-                    updateSql.append("update game_config set config_value = '").append(parseObject(entry.getValue()))
-                            .append("' where config_type = 'world' and config_sub_type = '").append(i)
-                            .append("' and config_code = '").append(configCode).append("';\n");
+                    matched += gameConfigMapper.importWorldValue(String.valueOf(i), configCode,
+                            String.valueOf(parseObject(entry.getValue())));
                 }
             }
             for (Map.Entry<String, Object> entry : server.entrySet()) {
@@ -202,24 +210,19 @@ public class ConfigService {
                 if ("npcs_scriptable".equalsIgnoreCase(entry.getKey())) {
                     configValue = JSONObject.toJSONString(entry.getValue());
                 }
-                updateSql.append("update game_config set config_value = '").append(configValue)
-                        .append("' where config_type = 'server' and config_code = '").append(configCode).append("';\n");
+                matched += gameConfigMapper.importServerValue(configCode, String.valueOf(configValue));
             }
-            String[] updateArr = updateSql.toString().split("\n");
-            for (String str : updateArr) {
-                try (Connection connection = DatabaseConnection.getConnection();
-                     PreparedStatement statement = connection.prepareStatement(str)) {
-                    statement.executeUpdate();
-                }
-            }
-
+            if (matched == 0) throw new IllegalArgumentException();
         } catch (Exception e) {
-            String msg = I18nUtil.getExceptionMessage("FILE_PARSE_ERROR");
-            log.error(msg, e);
-            throw new BizException(msg);
+            // YAML parser and SQL exception messages can contain private configuration values.
+            log.warn("Game configuration import rejected ({})", e.getClass().getSimpleName());
+            throw new BizException(I18nUtil.getExceptionMessage("FILE_PARSE_ERROR"));
         }
-        // 异步重启，这里千万不要用ThreadManager，因为停止服务会注销所有线程
-        Thread.startVirtualThread(Server.getInstance().shutdown(true));
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() {
+                Thread.startVirtualThread(Server.getInstance().shutdown(true));
+            }
+        });
         // 返回成功的数量
         return 1;
     }
@@ -259,7 +262,11 @@ public class ConfigService {
                 .collect(Collectors.groupingBy(GameConfigDO::getConfigSubType));
         List<Map<String, Object>> worldList = new ArrayList<>();
         for (Map.Entry<String, List<GameConfigDO>> entry : worldCollect.entrySet()) {
-            worldList.add(entry.getValue().stream().collect(toMap()));
+            // importYml uses list indexes as world IDs. Keep gaps when a world has been removed.
+            int worldId = Integer.parseInt(entry.getKey());
+            if (worldId < 0 || worldId > 255) throw new BizException(I18nUtil.getExceptionMessage("FILE_CREATE_ERROR"));
+            while (worldList.size() <= worldId) worldList.add(new LinkedHashMap<>());
+            worldList.set(worldId, entry.getValue().stream().collect(toMap()));
         }
         Map<String, Object> worlds = new HashMap<>();
         worlds.put("worlds", worldList);
@@ -296,7 +303,7 @@ public class ConfigService {
             return new ResponseEntity<>(resource, headers, HttpStatus.OK);
         } catch (Exception e) {
             String msg = I18nUtil.getExceptionMessage("FILE_CREATE_ERROR");
-            log.error(msg, e);
+            log.warn("Game configuration export rejected ({})", e.getClass().getSimpleName());
             throw new BizException(msg);
         }
 
@@ -312,7 +319,17 @@ public class ConfigService {
                 return new BigDecimal(config.getConfigValue());
             } else {
                 try {
-                    return JSONObject.parseObject(config.getConfigValue(), Class.forName(config.getConfigClazz()));
+                    // Only parse scalar types supported by the settings editor.
+                    Class<?> type = switch (config.getConfigClazz()) {
+                        case "java.lang.Boolean" -> Boolean.class;
+                        case "java.lang.Integer" -> Integer.class;
+                        case "java.lang.Long" -> Long.class;
+                        case "java.lang.Short" -> Short.class;
+                        case "java.lang.Byte" -> Byte.class;
+                        default -> String.class;
+                    };
+                    if (type == String.class) return config.getConfigValue();
+                    return JSONObject.parseObject(config.getConfigValue(), type);
                 } catch (Exception e) {
                     return config.getConfigValue();
                 }
