@@ -513,14 +513,13 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                 Trade trade = chr.getTrade();
                 if (trade != null) {
                     if ((quantity <= item.getQuantity() && quantity >= 0) || ItemConstants.isRechargeable(item.getItemId())) {
-                        //此处判断不可交易/不可丢弃物品是否允许交易
-                        if (!GameConfig.getServerBoolean("trade_limit_item_nodrop") && ii.isDropRestricted(item.getItemId())) { // ensure that undroppable items do not make it to the trade window    //确保不可丢弃的物品不会进入交易窗口
-                            if (!KarmaManipulator.hasKarmaFlag(item)) {
-                                log.warn(I18nUtil.getLogMessage("PlayerInteractionHandler.warn3"), chr.getName(),item.getInventoryType().getName(),item.getItemId());
-                                c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("PlayerInteractionHandler.message6")));
-                                c.sendPacket(PacketCreator.enableActions());
-                                return;
-                            }
+                        // 模板的不可丢弃限制可以配置，实例绑定（包括已用掉的剪刀）不能放行。
+                        if (item.hasUntradeableFlag() || (!GameConfig.getServerBoolean("trade_limit_item_nodrop")
+                                && ii.isDropRestricted(item.getItemId()) && !KarmaManipulator.hasKarmaFlag(item))) {
+                            log.warn(I18nUtil.getLogMessage("PlayerInteractionHandler.warn3"), chr.getName(), item.getInventoryType().getName(), item.getItemId());
+                            c.sendPacket(PacketCreator.serverNotice(1, I18nUtil.getMessage("PlayerInteractionHandler.message6")));
+                            c.sendPacket(PacketCreator.enableActions());
+                            return;
                         }
 
                         Inventory inv = chr.getInventory(ivType);

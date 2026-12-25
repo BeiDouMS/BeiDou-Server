@@ -192,7 +192,12 @@ public class Item implements Comparable<Item> {
         return pet;
     }
 
+    public boolean hasUntradeableFlag() {
+        return (getFlag() & ItemConstants.UNTRADEABLE) != 0;
+    }
+
     public boolean isUntradeable() {
-        return ((this.getFlag() & ItemConstants.UNTRADEABLE) == ItemConstants.UNTRADEABLE) || (ItemInformationProvider.getInstance().isDropRestricted(this.getItemId()) && !KarmaManipulator.hasKarmaFlag(this));
+        return hasUntradeableFlag() || (ItemInformationProvider.getInstance().isDropRestricted(getItemId())
+                && !KarmaManipulator.hasKarmaFlag(this));
     }
 }
