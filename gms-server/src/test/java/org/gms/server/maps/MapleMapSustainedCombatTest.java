@@ -113,7 +113,7 @@ class MapleMapSustainedCombatTest {
                     sockets.open(scene, monster);
                     var result = exercise(sockets, monster, pool, schema);
                     assertEquals(HP - (long) ROUNDS * PLAYERS * (PLAYERS + 1) / 2, monster.getHp());
-                    verifySaved(db);
+                    verifySaved(db, false);
                     result.print(sockets, monster.getHp());
                 } finally {
                     pool.forceCloseAll();
@@ -123,7 +123,7 @@ class MapleMapSustainedCombatTest {
         }
     }
 
-    private static void assign(Character player, String field, Object value) throws Exception {
+    static void assign(Character player, String field, Object value) throws Exception {
         var member = Character.class.getDeclaredField(field);
         member.setAccessible(true);
         member.set(player, value);
@@ -136,7 +136,7 @@ class MapleMapSustainedCombatTest {
         return (Map<K,V>) member.get(owner);
     }
 
-    private static void populate(Connection db, MapleMapBroadcastFixture scene) throws Exception {
+    static void populate(Connection db, MapleMapBroadcastFixture scene) throws Exception {
         CharacterSaveScratchMysqlTest.setup(db);
         for (String script : List.of("V1.0.0__create_accounts", "V1.11.38__hexa", "V1.12.109__equipment_instance", "V1.12.110__equipment_listing",
                 "V1.0.2__create_area_info", "V1.0.5__create_buddies", "V1.0.10__create_eventstats",
@@ -218,17 +218,18 @@ class MapleMapSustainedCombatTest {
         }
     }
 
-    private static void verifySaved(Connection db) throws Exception {
+    static void verifySaved(Connection db, boolean extended) throws Exception {
         try (var sql = db.createStatement()) {
             for (String check : List.of(
                     "hexaskills WHERE skillid=1141500 AND slv=" + (SAVES + 1) + " GROUP BY charid HAVING COUNT(*)=1",
                     "characters WHERE dataString = 'cycle2'",
-                    "inventoryitems WHERE type=1 GROUP BY characterid HAVING COUNT(*)=8",
-                    "bd_equipment_instance WHERE inventory_item_id IS NOT NULL GROUP BY store_owner HAVING COUNT(*)=4",
+                    "inventoryitems WHERE type=1 GROUP BY characterid HAVING COUNT(*)=" + (extended ? 10 : 8),
+                    "bd_equipment_instance WHERE inventory_item_id IS NOT NULL GROUP BY store_owner HAVING COUNT(*)=" + (extended ? 5 : 4),
                     "bd_item_container_version WHERE store_type=1 AND revision=2",
-                    "inventoryequipment e JOIN inventoryitems i USING(inventoryitemid) GROUP BY i.characterid HAVING COUNT(*)=4",
+                    "inventoryequipment e JOIN inventoryitems i USING(inventoryitemid) GROUP BY i.characterid HAVING COUNT(*)=" + (extended ? 5 : 4),
                     "trocklocations WHERE mapid=100000000 AND vip=0",
-                    "keymap GROUP BY characterid HAVING COUNT(*)=8", "skills", "monsterbook",
+                    "keymap GROUP BY characterid HAVING COUNT(*)=8",
+                    extended ? "skills GROUP BY characterid HAVING COUNT(*)=2" : "skills", "monsterbook",
                     "area_info WHERE area=25", "queststatus s JOIN questprogress p USING(queststatusid)"
                             + " JOIN medalmaps m USING(queststatusid) WHERE s.quest=1001 AND p.progressid=10")) {
                 try (var rows = sql.executeQuery("SELECT COUNT(*) FROM (SELECT 1 FROM " + check + ") verified")) {
@@ -404,7 +405,7 @@ class MapleMapSustainedCombatTest {
         }
     }
 
-    private static void waitFor(long target) throws InterruptedException {
+    static void waitFor(long target) throws InterruptedException {
         long delay = target - System.nanoTime();
         if (delay > 0) TimeUnit.NANOSECONDS.sleep(delay);
     }
@@ -514,7 +515,7 @@ class MapleMapSustainedCombatTest {
         }
     }
 
-    private static final class Metrics {
+    static final class Metrics {
         final int count = PLAYERS * ROUNDS;
         final long window = TimeUnit.SECONDS.toNanos(SECONDS);
         final AtomicLongArray sent = new AtomicLongArray(count);
@@ -557,7 +558,7 @@ class MapleMapSustainedCombatTest {
                     percentiles("ack", ack), percentiles("save", save));
         }
 
-        private static String percentiles(String key, long[] values) {
+        static String percentiles(String key, long[] values) {
             if (values.length == 0) return key + "Samples=0";
             Arrays.sort(values);
             assertTrue(values[0] > 0);

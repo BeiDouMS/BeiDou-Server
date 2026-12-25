@@ -4,6 +4,7 @@ import org.gms.client.Character;
 import org.gms.client.inventory.InventoryType;
 import org.gms.config.GameConfig;
 import org.gms.config.I18nConfig;
+import org.gms.service.CharacterService;
 import org.gms.service.ConfigService;
 import org.gms.manager.ServerManager;
 import org.gms.property.ServiceProperty;
@@ -25,6 +26,10 @@ public final class OfflineGameContext implements BeforeAllCallback {
         var settingsSource = mock(ConfigService.class);
         when(settingsSource.loadGameConfigs()).thenReturn(java.util.List.of());
         when(context.getBean(ConfigService.class)).thenReturn(settingsSource);
+        // 商城构造时从角色服务读取初始心愿单，离线角色从空列表开始。
+        var characters = mock(CharacterService.class);
+        when(characters.getWishlistsByCharacter(anyInt())).thenReturn(java.util.List.of());
+        when(context.getBean(CharacterService.class)).thenReturn(characters);
         var messages = new I18nConfig();
         when(context.getBean(ServiceProperty.class)).thenReturn(settings);
         when(context.getBean("messageSource", MessageSource.class)).thenReturn(messages.messageSource());
