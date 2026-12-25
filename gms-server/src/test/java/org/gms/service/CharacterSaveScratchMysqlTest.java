@@ -12,6 +12,8 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -23,6 +25,8 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** 只使用本机隔离 MySQL 的随机测试库。合成角色和物品验证驱动返回的键、关联及事务边界。 */
+@EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_DATADIR", matches = ".+")
+@EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_PASSWORD", matches = ".+")
 @EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_PORT", matches = "[1-9][0-9]{3,4}")
 @org.junit.jupiter.api.extension.ExtendWith(org.gms.support.OfflineGameContext.class)
 public class CharacterSaveScratchMysqlTest {
@@ -31,6 +35,17 @@ public class CharacterSaveScratchMysqlTest {
         String url = "jdbc:mysql://127.0.0.1:" + System.getenv("BD_SCRATCH_MYSQL_PORT") + "/";
         var ds = new UnpooledDataSource("com.mysql.cj.jdbc.Driver", url, "root", System.getenv("BD_SCRATCH_MYSQL_PASSWORD"));
         try (var root = ds.getConnection(); var sql = root.createStatement()) {
+            var directory = Path.of(System.getenv("BD_SCRATCH_MYSQL_DATADIR")).toRealPath();
+            var temp = Path.of(System.getProperty("java.io.tmpdir")).toRealPath();
+            boolean scratch = !directory.equals(temp) && directory.startsWith(temp);
+            for (Path part : directory) scratch |= "_xy_test_temp".equalsIgnoreCase(part.toString());
+            assertTrue(scratch);
+            try (var rows = sql.executeQuery("SELECT @@datadir,@@port,@@bind_address")) {
+                assertTrue(rows.next());
+                assertTrue(Files.isSameFile(directory, Path.of(rows.getString(1))));
+                assertEquals(Integer.parseInt(System.getenv("BD_SCRATCH_MYSQL_PORT")), rows.getInt(2));
+                assertEquals("127.0.0.1", rows.getString(3));
+            }
             sql.execute("CREATE DATABASE " + schema + " CHARACTER SET utf8mb4");
             ds.setUrl(url + schema);
             try (var con = ds.getConnection()) {
@@ -56,11 +71,8 @@ public class CharacterSaveScratchMysqlTest {
             var script = new ClassPathResource("db/migration/" + extension + ".sql");
             if (script.exists()) ScriptUtils.executeSqlScript(con, script);
         }
-        try (var sql = con.createStatement()) {
-            ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.12.111__item_container_version.sql"));
-            sql.execute("ALTER TABLE characters ADD COLUMN limitBreak BIGINT NOT NULL DEFAULT 199999 "
-                    + "COMMENT '隔离测试用角色破功值，保存角色主表时写入'");
-        }
+        ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.12.111__item_container_version.sql"));
+        ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.12.113__character_limit_break.sql"));
     }
 
     private static void verifySnapshots(Connection con) throws SQLException {
