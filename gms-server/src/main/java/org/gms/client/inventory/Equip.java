@@ -94,6 +94,10 @@ public class Equip extends Item {
     private NirvanaFlame nirvanaFlame = new NirvanaFlame();
     @Getter
     private byte starForce;
+    @Getter
+    private int soulEnchanter, soulOption, soulSkill;
+    @Getter
+    private byte sfBonusStreak, sfTrace, potOptionLevel, addOptionLevel;
     // 197 TMS280 武器级突破上限（方案 C 混合，2026-11-25）：对齐 197 Equip.java:68-71。
     // limitBreak = 突破上限卷累计值；addLimitPoint = 极限突破石一次性加成；addLimitNum = 0/1 防重复标记。
     // 三者都是数值加数（非 flag），经 Character.computeEffectiveDamageCap 汇总后由 0x3730 下发。
@@ -173,6 +177,13 @@ public class Equip extends Item {
         // 197 火花容器用 copy 构造复制，避免 copy() 后与原装备共享同一容器实例。
         ret.nirvanaFlame = new NirvanaFlame(nirvanaFlame);
         ret.starForce = starForce;
+        ret.soulEnchanter = soulEnchanter;
+        ret.soulOption = soulOption;
+        ret.soulSkill = soulSkill;
+        ret.sfBonusStreak = sfBonusStreak;
+        ret.sfTrace = sfTrace;
+        ret.potOptionLevel = potOptionLevel;
+        ret.addOptionLevel = addOptionLevel;
         // 197 武器突破值：copy() 必须拷贝，避免分裂/镜像路径丢失突破属性（研究 R7 同类问题）。
         ret.limitBreak = limitBreak;
         ret.addLimitPoint = addLimitPoint;
@@ -367,6 +378,11 @@ public class Equip extends Item {
         this.itemExp = src.itemExp;                 // 197 itemEXP
         this.vicious = src.vicious;                 // 197 vicioushammer
         this.starForce = src.starForce;             // 197 enhance（星数）
+        this.soulEnchanter = src.soulEnchanter;
+        this.soulOption = src.soulOption;
+        this.soulSkill = src.soulSkill;
+        this.potOptionLevel = src.potOptionLevel;
+        this.addOptionLevel = src.addOptionLevel;
         // 197 durability/addvicioushammer/platinumHammer/charmExp/pvpDamage/incSkill：s9 无对应字段，跳过。
 
         // ---- 197 Equip.java:359-362：武器突破值（s9 无 addLimitInfo） ----
@@ -1189,4 +1205,11 @@ public class Equip extends Item {
         wear = yes;
     }
 
+    public void setSoulEnchanter(int v) { this.soulEnchanter = v; }
+    public void setSoulOption(int v) { this.soulOption = v; }
+    public void setSoulSkill(int v) { this.soulSkill = v; }
+    public void setSfBonusStreak(int v) { this.sfBonusStreak = (byte) v; }
+    public void setSfTrace(int v) { this.sfTrace = (byte) v; }
+    public void setPotOptionLevel(int v) { this.potOptionLevel = (byte) v; }
+    public void setAddOptionLevel(int v) { this.addOptionLevel = (byte) v; }
 }
