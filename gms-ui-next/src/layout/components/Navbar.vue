@@ -44,7 +44,6 @@ import { useI18n } from 'vue-i18n'
 import { ArrowDown, FullScreen, Search, SwitchButton } from '@element-plus/icons-vue'
 import { ElMessage, type InputInstance } from 'element-plus'
 import { home } from '@/router/catalog'
-import { legacyUrl } from '@/utils/legacy'
 import { useUserStore } from '@/store/modules/user'
 import { usePermissionStore } from '@/store/modules/permission'
 import Hamburger from '@/components/Hamburger/index.vue'
@@ -71,8 +70,7 @@ function selectFirst(event: Event) {
   if (!first || !query.value.trim() || (event instanceof KeyboardEvent && event.isComposing)) return
   event.preventDefault()
   open.value = false
-  if (first.view) void router.push(first.path)
-  else window.open(legacyUrl(first.path), '_blank', 'noopener,noreferrer')
+  void router.push(first.path)
 }
 function shortcut(event: KeyboardEvent) {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {

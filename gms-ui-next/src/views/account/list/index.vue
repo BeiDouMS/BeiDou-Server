@@ -4,8 +4,7 @@ const user = useUserStore()
 import { onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { Link, Plus, Refresh, RefreshRight, Search, View } from '@element-plus/icons-vue'
-import { legacyUrl } from '@/utils/legacy'
+import { Plus, Refresh, RefreshRight, Search, View } from '@element-plus/icons-vue'
 import { listAccounts, type Account, type AccountQuery } from './api'
 import AccountDetails from './AccountDetails.vue'
 import CreateAccount from './CreateAccount.vue'
@@ -13,7 +12,6 @@ import messages from './messages'
 
 defineOptions({ name: 'AccountList' })
 const { t } = useI18n({ useScope: 'local', messages })
-const legacy = legacyUrl('/account/list')
 const ranges = [
   { label: 'lastlogin', from: 'lastLoginStart', to: 'lastLoginEnd' },
   { label: 'createdat', from: 'createdAtStart', to: 'createdAtEnd' }
@@ -129,8 +127,6 @@ onDeactivated(() => {
 
     <div class="toolbar">
       <el-button v-if="user.can('game:account:add')" type="primary" plain :icon="Plus" @click="creating = true">{{ t('create') }}</el-button>
-      <el-link v-if="user.root" :href="legacy" target="_blank" rel="noopener noreferrer" :icon="Link"
-        :title="t('legacyHint')" type="primary">{{ t('legacy') }}</el-link>
       <el-button class="refresh" circle :loading="loading" :icon="RefreshRight"
         :title="t('refresh')" :aria-label="t('refresh')" @click="load" />
     </div>

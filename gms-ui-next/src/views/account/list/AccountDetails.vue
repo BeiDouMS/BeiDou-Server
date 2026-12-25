@@ -1,10 +1,6 @@
 <script setup lang="ts">
-import { useUserStore } from '@/store/modules/user'
-const user = useUserStore()
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Link } from '@element-plus/icons-vue'
-import { legacyUrl } from '@/utils/legacy'
 import { listCharacters, type Account, type Character } from './api'
 import messages from './messages'
 
@@ -75,12 +71,6 @@ onBeforeUnmount(() => pending.abort())
       <el-table-column prop="fame" :label="t('fame')" width="82" />
       <el-table-column prop="createdate" :label="t('created')" width="175" />
     </el-table>
-    <template #footer>
-      <p v-if="user.root">{{ t('legacyHint') }}</p>
-      <el-link v-if="user.root" :href="legacyUrl('/account/list')" target="_blank" rel="noopener noreferrer" :icon="Link" type="primary">
-        {{ t('legacy') }}
-      </el-link>
-    </template>
   </el-drawer>
 </template>
 
@@ -94,9 +84,8 @@ onBeforeUnmount(() => pending.abort())
   border-radius: var(--el-border-radius-base);
   background: var(--el-fill-color-light);
 }
-dt, p { color: var(--el-text-color-secondary); font-size: 13px; }
+dt { color: var(--el-text-color-secondary); font-size: 13px; }
 dd { margin: 6px 0 0; overflow-wrap: anywhere; color: var(--el-text-color-primary); }
 .reason { grid-column: 1 / -1; }
 h3 { font-size: 16px; margin: 24px 0 12px; }
-p { margin: 0 0 8px; }
 </style>

@@ -1,5 +1,4 @@
 import { test, expect, type Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
 import { catalog } from '../src/router/catalog'
 
 const token = 'mock-admin-session'
@@ -81,22 +80,18 @@ async function login(page: Page, dest = home) {
   await expect(page.locator('.app-main')).toBeVisible()
 }
 
-test('legacy menu coverage matches the four source route modules', async () => {
-  const routes = ['dashboard', 'account', 'game', 'client'].flatMap(group =>
-    [...readFileSync('../gms-ui/src/router/routes/modules/' + group + '.ts', 'utf8').matchAll(/path:\s*'([^']+)'/g)]
-      .slice(1).map(match => '/' + group + '/' + match[1]))
-  // The legacy elemental page is still being developed on a separate worktree.
-  const expected = new Set([...routes, '/game/elemental'])
-  expect(catalog.map(v => v.path).filter(path => !/^\/(management|system)\//.test(path)).sort()).toEqual([...expected].sort())
-  expect(new Set(routes).size).toBe(routes.length)
+test('the menu only exposes implemented, unique routes', () => {
+  expect(catalog.length).toBe(13)
+  expect(new Set(catalog.map(item => item.path)).size).toBe(catalog.length)
+  for (const item of catalog) expect(item.view.component).toBeInstanceOf(Function)
 })
 
-test('authenticated menu, old links, search, tags, translation and logout', async ({ page }) => {
+test('authenticated menu, internal links, search, tags, translation and logout', async ({ page }) => {
   await login(page)
   await expect(page.getByText('运行中', { exact: true })).toBeVisible()
-  await expect(page.locator('.entries a')).toHaveCount(40)
-  await expect(page.locator('.entries a[target=_blank]')).toHaveCount(27)
-  await expect(page.locator('.entries a[href$="/game/elemental"]')).toHaveAttribute('href', 'http://localhost:8787/game/elemental')
+  await expect(page.locator('.entries a')).toHaveCount(catalog.length)
+  await expect(page.locator('.entries a[target=_blank]')).toHaveCount(0)
+  await expect(page.locator('a[href*="8787"]')).toHaveCount(0)
   await shot(page, 'workplace')
   await page.keyboard.press('Control+k')
   const search = page.getByRole('dialog').getByRole('textbox')
@@ -117,16 +112,16 @@ test('authenticated menu, old links, search, tags, translation and logout', asyn
   await button(page, '切换主题').click()
   await expect(page.locator('html')).toHaveClass('dark')
   await button(page, '切换语言').click()
-  await expect(page.getByText('Edit in legacy console', { exact: false })).toBeVisible()
+  await expect(page.getByText('Default level', { exact: true })).toBeVisible()
   await button(page, user).hover()
   await page.getByText('Sign out', { exact: true }).click()
   await expect(page.locator('#username')).toBeVisible()
   expect(await page.evaluate(() => sessionStorage.getItem('bd.admin.session'))).toBeNull()
 })
 
-test('nine business groups, roadmap and independent identities in one site', async ({ page }) => {
+test('implemented business groups, roadmap and independent identities in one site', async ({ page }) => {
   await login(page)
-  await expect(page.locator('aside .el-sub-menu')).toHaveCount(9)
+  await expect(page.locator('aside .el-sub-menu')).toHaveCount(7)
   const rose = 'rgb(238, 102, 136)'
   const previous = page.getByRole('tab', { name: '全部', exact: true })
   await expect(page.locator('.tabs nav .active')).toHaveCSS('background-color', rose)
@@ -135,7 +130,7 @@ test('nine business groups, roadmap and independent identities in one site', asy
   await page.getByRole('tab', { name: '活动与福利' }).click()
   await expect(page.getByRole('tab', { name: '活动与福利', selected: true })).toHaveCSS('background-color', rose)
   await expect(previous).not.toHaveCSS('background-color', rose)
-  await expect(page.locator('.entries a')).toHaveCount(6)
+  await expect(page.locator('.entries a')).toHaveCount(2)
   await expect(page.locator('.entries a[href$="/game/cdk"]')).toHaveCount(1)
   await button(page, '功能规划').click()
   await expect(page.getByText('system:audit:list')).toBeVisible()

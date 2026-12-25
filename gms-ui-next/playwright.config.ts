@@ -12,6 +12,6 @@ export default defineConfig({
     command: 'node tests/dev-server.mjs',
     url: 'http://127.0.0.1:18788',
     reuseExistingServer: false,
-    env: { VITE_API_BASE: '/api', VITE_LEGACY_BASE: 'http://localhost:8787', VITE_LEGACY_HISTORY: 'true' }
+    env: { VITE_API_BASE: '/api' }
   }
 })

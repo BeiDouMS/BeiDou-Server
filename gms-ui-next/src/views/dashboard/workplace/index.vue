@@ -22,7 +22,7 @@
       <div v-if="quick.length" class="tools">
         <router-link v-for="item in quick" :key="item.path" :to="item.path" class="page-panel">
           <div class="slot"><GameIcon :kind="item.icon" width="26" /></div>
-          <div><strong>{{ t(item.key) }}</strong><p>{{ t(details[item.view!.name].tip) }}</p></div>
+          <div><strong>{{ t(item.key) }}</strong><p>{{ t(details[item.view.name].tip) }}</p></div>
           <el-icon><ArrowRight /></el-icon>
         </router-link>
       </div>
@@ -41,14 +41,11 @@
         </MenuLink>
       </div>
       <el-empty v-if="!results.length" :image-size="56" :description="t('empty')" />
-      <footer v-if="user.root">{{ t(deepLinks ? 'legacyHint' : 'oldHome') }}</footer>
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { useUserStore } from '@/store/modules/user'
-const user = useUserStore()
 import { computed, onActivated, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowRight, Refresh, Search } from '@element-plus/icons-vue'
@@ -57,7 +54,6 @@ import GameIcon from '@/components/GameIcon.vue'
 import Roadmap from './Roadmap.vue'
 import MenuLink from '@/components/MenuLink.vue'
 import request from '@/utils/request'
-import { deepLinks } from '@/utils/legacy'
 
 defineOptions({ name: 'Workplace' })
 const { t } = useI18n()
@@ -70,7 +66,7 @@ const details: Record<string, { tip: string }> = {
   Orders: { tip: 'ordersTip' }, Content: { tip: 'contentTip' }, Products: { tip: 'productsTip' },
   Access: { tip: 'accessTip' }, Audit: { tip: 'auditTip' }
 }
-const quick = computed(() => permissions.menus.filter(item => item.view && details[item.view.name]).slice(0,3))
+const quick = computed(() => permissions.menus.filter(item => details[item.view.name]).slice(0,3))
 const results = computed(() => permissions.filter(query.value, group.value === 'all' ? '' : group.value))
 const loading = ref(false)
 const online = ref<boolean>()
@@ -107,7 +103,7 @@ onActivated(refresh)
 .tools a { padding: 14px 16px; gap: 12px; font-size: 14px; color: var(--ink); }
 .tools a .el-icon:last-child { margin-left: auto; color: var(--muted); }
 .tools a:hover { border-color: var(--edge); background: var(--soft); color: var(--accent); }
-p,footer { margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+p { margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 1.55; }
 header { justify-content: space-between; margin-bottom: 10px; gap: 10px; }
 header .el-input { width: min(45%,250px); }
 small { font-weight: 500; color: var(--muted); margin-left: 5px; }
@@ -115,7 +111,6 @@ small { font-weight: 500; color: var(--muted); margin-left: 5px; }
 .entries a { border-bottom: 1px solid var(--line); padding: 8px; font-size: 13px; color: var(--ink); }
 .entries .el-icon { color: var(--muted); font-size: 16px; }
 .entries a:hover { background: var(--soft); color: var(--accent); }
-footer { margin-top: 16px; }
 @media (max-width: 1200px) { .entries { grid-template-columns: repeat(3,minmax(0,1fr)); } .tools a { padding: 14px; gap: 10px; } }
 @media (max-width: 820px) {
   .tools { grid-template-columns: 1fr; gap: 8px; }

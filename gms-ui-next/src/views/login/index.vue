@@ -20,7 +20,6 @@
         <router-link class="portal-link" to="/portal">
           <GameIcon kind="bag" width="23" />{{ t('portal') }}
         </router-link>
-        <a :href="legacyUrl(home.path)" target="_blank" rel="noopener noreferrer">{{ t('legacy') }} ↗</a>
       </footer>
     </section>
   </main>
@@ -32,9 +31,8 @@ import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { User, Lock } from '@element-plus/icons-vue'
-import { home, safeDestination } from '@/router/catalog'
+import { safeDestination } from '@/router/catalog'
 import { useUserStore } from '@/store/modules/user'
-import { legacyUrl } from '@/utils/legacy'
 import GameIcon from '@/components/GameIcon.vue'
 import Appearance from '@/components/Appearance.vue'
 
@@ -72,10 +70,9 @@ h1 { text-align: center; font-size: 18px; font-weight: 600; margin: 6px 0; }
 p { font-size: 13px; text-align: center; color: var(--muted); margin-bottom: 20px; }
 label { display: block; font-size: 13px; margin: 12px 0 5px; font-weight: 500; }
 .el-button { margin-top: 20px; font-size: 15px; width: 100%; }
-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 6px 14px; border-top: 1px solid var(--line); background: var(--frame); }
-footer a { font-size: 13px; }
-footer .portal-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 3px 6px; }
-footer a:hover { text-decoration: underline; }
+footer { display: flex; justify-content: center; padding: 6px 14px; border-top: 1px solid var(--line); background: var(--frame); }
+.portal-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 3px 6px; font-size: 13px; }
+.portal-link:hover { text-decoration: underline; }
 @media (max-width: 720px) {
   .sign-in { padding: 90px 14px 30px; justify-content: center; }
   form { padding: 16px 22px 22px; }

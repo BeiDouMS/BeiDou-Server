@@ -10,7 +10,6 @@
       </el-select>
       <el-button native-type="submit" type="primary" :icon="Search" :loading="loading">{{ t('search') }}</el-button>
       <el-button :icon="Refresh" @click="reset">{{ t('reset') }}</el-button>
-      <a v-if="user.root" :href="legacyUrl('/game/commandInfo')" target="_blank" rel="noopener noreferrer">{{ t('edit') }} ↗</a>
     </form>
     <el-table v-loading="loading" :data="rows" :empty-text="failed ? t('failed') : t('empty')" stripe>
       <el-table-column prop="syntax" :label="t('syntax')" min-width="150" />
@@ -27,20 +26,17 @@
   </section>
 </template>
 <script setup lang="ts">
-import { useUserStore } from '@/store/modules/user'
-const user = useUserStore()
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Search, Refresh } from '@element-plus/icons-vue'
-import { legacyUrl } from '@/utils/legacy'
 import request from '@/utils/request'
 
 defineOptions({ name: 'CommandInfo' })
 const { t } = useI18n({ useScope: 'local', messages: {
   'zh-CN': { syntax: '指令名称', description: '说明', clazz: '实现类', level: '权限等级', original: '默认等级', status: '启用状态',
-    on: '启用', off: '停用', search: '查询', reset: '重置', edit: '在旧版编辑指令', failed: '加载失败，请重新查询', empty: '暂无指令' },
+    on: '启用', off: '停用', search: '查询', reset: '重置', failed: '加载失败，请重新查询', empty: '暂无指令' },
   'en-US': { syntax: 'Command', description: 'Description', clazz: 'Class', level: 'Access level', original: 'Default level', status: 'Status',
-    on: 'Enabled', off: 'Disabled', search: 'Search', reset: 'Reset', edit: 'Edit in legacy console', failed: 'Load failed. Retry search.', empty: 'No commands found' }
+    on: 'Enabled', off: 'Disabled', search: 'Search', reset: 'Reset', failed: 'Load failed. Retry search.', empty: 'No commands found' }
 } })
 type Command = { syntax: string, description: string, clazz: string, level: number, defaultLevel: number, enabled: boolean }
 const rows = ref<Command[]>([])
@@ -99,6 +95,5 @@ form { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; flex-
 .el-input { width: min(100%, 240px); }
 .el-select { width: 160px; }
 .el-button { margin-left: 0; }
-a { margin-left: auto; }
 .el-pagination { margin-top: 18px; overflow: auto; }
 </style>
