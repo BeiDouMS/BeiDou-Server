@@ -301,33 +301,24 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                     }
                 }
             } else if (mode == Action.INVITE.getCode()) {
-                int otherCid = p.readInt();
-                Character other = chr.getMap().getCharacterById(otherCid);
-                if (other == null || chr.getId() == other.getId()) {
-                    return;
-                }
                 Trade invitation = chr.getTrade();
-                if (invitation == null || chr.getMiniGame() != null) {
+                if (invitation == null || chr.getMiniGame() != null || invitation.getPartner() != null
+                        || invitation.isFullTrade()) {
                     c.sendPacket(PacketCreator.enableActions());
                     return;
                 }
-                if (other.getMiniGame() != null) {
-                    // 小游戏与交易共用 VISIT/EXIT。只关闭发起方刚创建的空交易，不能影响对方或已配对的交易。
-                    if (invitation.getPartner() == null && !invitation.isFullTrade()) {
-                        Trade.cancelTrade(chr, Trade.TradeResult.UNSUCCESSFUL);
-                    } else {
-                        c.sendPacket(PacketCreator.enableActions());
-                    }
+                Character other = p.available() == Integer.BYTES ? chr.getMap().getCharacterById(p.readInt()) : null;
+                // CREATE 已经占用交易位。邀请失败只释放本次空房，不影响已入场的交易。
+                if (other == null || chr.getId() == other.getId() || other.getMiniGame() != null) {
+                    Trade.rejectEmptyInvite(invitation, Trade.TradeResult.UNSUCCESSFUL);
                     return;
                 }
-                // 2026-11-30：交易距离校验——双方必须同图且距离内（600px）。
-                // other 由 getCharacterById 取，天然同图；主要防超距邀请。
-                if (chr.getMapId() != other.getMapId()
+                if (chr.getMap() != other.getMap() || chr.isChangingMaps() || other.isChangingMaps()
+                        || chr.isAwayFromWorld() || other.isAwayFromWorld()
                         || chr.getPosition().distanceSq(other.getPosition()) > 400000) {
-                    chr.sendPacket(PacketCreator.getTradeResult((byte) 0, (byte) 12)); // UNSUCCESSFUL_ANOTHER_MAP
+                    Trade.rejectEmptyInvite(invitation, Trade.TradeResult.UNSUCCESSFUL_ANOTHER_MAP);
                     return;
                 }
-
                 Trade.inviteTrade(chr, other);
             } else if (mode == Action.DECLINE.getCode()) {
                 Trade.declineTrade(chr);

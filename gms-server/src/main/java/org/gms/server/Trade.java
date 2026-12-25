@@ -80,7 +80,7 @@ public class Trade {
         }
     }
 
-    private Trade partner = null;
+    private volatile Trade partner = null;
     private final List<TradeOffer> items = new ArrayList<>();
     private InventoryTransfer delivery;
     private boolean inventoryRejected;
@@ -528,7 +528,17 @@ public class Trade {
 
     private void cancelHandshake(byte result) {  // handshake checkout thanks to Ronan
         Trade partner = this.getPartner();
-        if (partner == null || this.getChr().getId() < partner.getChr().getId()) {
+        if (partner == null) {
+            synchronized (this) {
+                // 建立邀请也持有发起方交易锁。等待期间配对成功时，改用双方共用的锁。
+                partner = this.partner;
+                if (partner == null) {
+                    tradeCancelHandshake(true, result);
+                    return;
+                }
+            }
+        }
+        if (this.getChr().getId() < partner.getChr().getId()) {
             this.tradeCancelHandshake(true, result);
         } else {
             partner.tradeCancelHandshake(false, result);
@@ -545,114 +555,112 @@ public class Trade {
     }
 
     public static void startTrade(Character chr) {
-        if (chr.getTrade() == null) {
-            chr.setTrade(new Trade((byte) 0, chr));
+        synchronized (chr) {
+            if (chr.getTrade() == null) chr.setTrade(new Trade((byte) 0, chr));
         }
     }
 
-    private static boolean hasTradeInviteBack(Character c1, Character c2) {
-        Trade other = c2.getTrade();
-        if (other != null) {
-            Trade otherPartner = other.getPartner();
-            if (otherPartner != null) {
-                return otherPartner.getChr().getId() == c1.getId();
-            }
+    public static void rejectEmptyInvite(Trade host, TradeResult result) {
+        synchronized (host) {
+            if (host.number != 0 || host.chr.getTrade() != host || host.partner != null || host.fullTrade) return;
+            host.cancel(result.getValue());
+            host.chr.setTrade(null);
         }
+    }
 
-        return false;
+    // 同意、拒绝、取消和超时都在角色 ID 较小的一侧串行，并只认原来的房间对象。
+    private static boolean pending(Trade host, Trade guest) {
+        return host.number == 0 && guest.number == 1 && host.chr.getTrade() == host
+                && guest.chr.getTrade() == guest && host.partner == guest && guest.partner == host
+                && !host.fullTrade && !guest.fullTrade;
+    }
+
+    private static void expireInvite(Trade host, Trade guest) {
+        synchronized (host.chr.getId() < guest.chr.getId() ? host : guest) {
+            if (!pending(host, guest)) return;
+            // 调度器已移除原邀请。不能再按角色 ID 删除同一对角色后来发出的邀请。
+            host.cancel(TradeResult.NO_RESPONSE.getValue());
+            guest.cancel(TradeResult.NO_RESPONSE.getValue());
+            host.chr.setTrade(null);
+            guest.chr.setTrade(null);
+        }
     }
 
     public static void inviteTrade(Character c1, Character c2) {
-
+        Trade host = c1.getTrade();
+        if (host == null || host.number != 0 || host.partner != null || host.fullTrade || c1 == c2) return;
         if ((c1.isGM() && !c2.isGM()) && c1.gmLevel() < GameConfig.getServerInt("minimum_gm_level_to_trade")) {//GM等级低于几级不允许与非GM角色进行交易
             c1.message(I18nUtil.getMessage("Trade.inviteTrade.GM.msg1"));
             log.info(I18nUtil.getLogMessage("Trade.info.inviteTrade.GM.msg1"), c1.getName(), c2.getName());
-            cancelTrade(c1, TradeResult.NO_RESPONSE);
+            rejectEmptyInvite(host, TradeResult.NO_RESPONSE);
             return;
         }
 
         if ((!c1.isGM() && c2.isGM()) && c2.gmLevel() < GameConfig.getServerInt("minimum_gm_level_to_trade")) {
             c1.message(I18nUtil.getMessage("Trade.inviteTrade.GM.msg2"));
             log.info(I18nUtil.getLogMessage("Trade.info.inviteTrade.GM.msg1"), c1.getName(), c2.getName());
-            cancelTrade(c1, TradeResult.NO_RESPONSE);
+            rejectEmptyInvite(host, TradeResult.NO_RESPONSE);
             return;
         }
 
-        if (InviteCoordinator.hasInvite(InviteType.TRADE, c1.getId())) {
-            if (hasTradeInviteBack(c1, c2)) {
-                c1.message(I18nUtil.getMessage("Trade.inviteTrade.hasTradeInviteBack.msg1"));
-            } else {
-                c1.message(I18nUtil.getMessage("Trade.inviteTrade.hasTradeInviteBack.msg2"));
-            }
-
-            return;
-        } else if (c1.getTrade().isFullTrade()) {
-            c1.message(I18nUtil.getMessage("Trade.inviteTrade.hasTradeInviteBack.msg3"));
-            return;
-        }
-
-        if (InviteCoordinator.createInvite(InviteType.TRADE, c1, c1.getId(), c2.getId())) {
-            if (c2.getTrade() == null) {
-                c2.setTrade(new Trade((byte) 1, c2));
-                c2.getTrade().setPartner(c1.getTrade());
-                c1.getTrade().setPartner(c2.getTrade());
-
-                c1.sendPacket(PacketCreator.getTradeStart(c1.getClient(), c1.getTrade(), (byte) 0));
+        Trade guest = new Trade((byte) 1, c2);
+        synchronized (host) {
+            if (c1.getTrade() != host || host.partner != null || host.fullTrade) return;
+            synchronized (guest) {
+                // guest 尚未公开。与目标角色自己发起 CREATE 互斥，避免覆盖已有或正在关闭的房间。
+                synchronized (c2) {
+                    if (c2.getTrade() != null || c2.getMiniGame() != null || c1.getMap() != c2.getMap()
+                            || c1.isChangingMaps() || c2.isChangingMaps() || c1.isAwayFromWorld() || c2.isAwayFromWorld()) {
+                        c1.message(I18nUtil.getMessage("Trade.inviteTrade.createInvite.msg1"));
+                        rejectEmptyInvite(host, TradeResult.NO_RESPONSE);
+                        return;
+                    }
+                    if (!InviteCoordinator.createTradeInvite(c1, c2.getId(), () -> expireInvite(host, guest))) {
+                        c1.message(I18nUtil.getMessage("Trade.inviteTrade.createInvite.msg2"));
+                        rejectEmptyInvite(host, TradeResult.NO_RESPONSE);
+                        return;
+                    }
+                    guest.partner = host;
+                    host.partner = guest;
+                    c2.setTrade(guest);
+                }
+                // 断线清理可能刚好赶在上面的 setTrade 之前。
+                if (c2.isAwayFromWorld() || c2.isChangingMaps() || c1.getMap() != c2.getMap()) {
+                    cancelTradeInternal(c1, TradeResult.NO_RESPONSE.getValue(), TradeResult.NO_RESPONSE.getValue());
+                    return;
+                }
+                c1.sendPacket(PacketCreator.getTradeStart(c1.getClient(), host, (byte) 0));
                 c2.sendPacket(PacketCreator.tradeInvite(c1));
-            } else {
-                c1.message(I18nUtil.getMessage("Trade.inviteTrade.createInvite.msg1"));
-                cancelTrade(c1, TradeResult.NO_RESPONSE);
-                InviteCoordinator.answerInvite(InviteType.TRADE, c2.getId(), c1.getId(), false);
             }
-        } else {
-            c1.message(I18nUtil.getMessage("Trade.inviteTrade.createInvite.msg2"));
-            cancelTrade(c1, TradeResult.NO_RESPONSE);
         }
     }
 
     public static void visitTrade(Character c1, Character c2) {
-        InviteResult inviteRes = InviteCoordinator.answerInvite(InviteType.TRADE, c1.getId(), c2.getId(), true);
-
-        InviteResultType res = inviteRes.result;
-        if (res == InviteResultType.ACCEPTED) {
-            Trade guest = c1.getTrade();
-            Trade host = c2.getTrade();
-            if (guest != null && host != null) {
-                // 与确认和取消共用小角色 ID 一侧的锁。双方均可报价后才通知客户端，
-                // 否则收到入场包后立即确认会被 canOffer 拒绝，客户端却已锁定。
-                synchronized (c1.getId() < c2.getId() ? guest : host) {
-                    if (guest == c1.getTrade() && host == c2.getTrade()
-                            && guest.partner == host && host.partner == guest) {
-                        var start = PacketCreator.getTradeStart(c1.getClient(), guest, (byte) 1);
-                        var joined = PacketCreator.getTradePartnerAdd(c1);
-                        guest.fullTrade = true;
-                        host.fullTrade = true;
-                        c1.sendPacket(start);
-                        c2.sendPacket(joined);
-                        return;
-                    }
-                }
-            }
-            c1.message(I18nUtil.getMessage("Trade.inviteTrade.visitTrade.msg1"));
-        } else {
-            c1.message(I18nUtil.getMessage("Trade.inviteTrade.visitTrade.msg2"));
-            cancelTrade(c1, TradeResult.NO_RESPONSE);
+        Trade guest = c1.getTrade();
+        Trade host = c2.getTrade();
+        if (guest == null || host == null) return;
+        synchronized (c1.getId() < c2.getId() ? guest : host) {
+            if (!pending(host, guest)) return;
+            InviteResult invite = InviteCoordinator.answerInvite(InviteType.TRADE, c1.getId(), c2.getId(), true);
+            if (invite.result != InviteResultType.ACCEPTED) return;
+            var start = PacketCreator.getTradeStart(c1.getClient(), guest, (byte) 1);
+            var joined = PacketCreator.getTradePartnerAdd(c1);
+            guest.fullTrade = true;
+            host.fullTrade = true;
+            c1.sendPacket(start);
+            c2.sendPacket(joined);
         }
     }
 
     public static void declineTrade(Character chr) {
-        Trade trade = chr.getTrade();
-        if (trade == null) return;
-        Trade other = trade.partner;
-        synchronized (other != null && other.chr.getId() < chr.getId() ? other : trade) {
-            // 迟到的拒绝不能撤销已加入的交易，也不能按旧邀请关闭新房间。
-            if (chr.getTrade() != trade || trade.fullTrade || trade.partner != other) return;
-            if (other != null) {
-                if (other.chr.getTrade() != other || other.partner != trade || other.fullTrade) return;
-                if (InviteCoordinator.answerInvite(InviteType.TRADE, chr.getId(), other.chr.getId(), false).result == InviteResultType.DENIED) {
-                    other.chr.message(I18nUtil.getMessage("Trade.inviteTrade.declineTrade.msg1", chr.getName()));
-                }
-            }
+        Trade guest = chr.getTrade();
+        if (guest == null || guest.partner == null) return;
+        Trade host = guest.partner;
+        synchronized (host.chr.getId() < chr.getId() ? host : guest) {
+            if (!pending(host, guest)) return;
+            InviteResult invite = InviteCoordinator.answerInvite(InviteType.TRADE, chr.getId(), host.chr.getId(), false);
+            if (invite.result != InviteResultType.DENIED) return;
+            host.chr.message(I18nUtil.getMessage("Trade.inviteTrade.declineTrade.msg1", chr.getName()));
             cancelTradeInternal(chr, TradeResult.NO_RESPONSE.getValue(), TradeResult.PARTNER_CANCEL.getValue());
         }
     }

@@ -71,6 +71,11 @@ public class InviteCoordinator {
         return type.invites.putIfAbsent(targetCid, new PendingInvite(from, referenceFrom, params, null)) == null;
     }
 
+    public static boolean createTradeInvite(Character from, int targetCid, Runnable onTimeout) {
+        PendingInvite invite = new PendingInvite(from, from.getId(), new Object[0], onTimeout);
+        return InviteType.TRADE.invites.putIfAbsent(targetCid, invite) == null;
+    }
+
     public static boolean createPartySearchInvite(Character leader, int partyId, int targetCid, Object settings, Runnable onTimeout) {
         PendingInvite invite = new PendingInvite(leader, partyId, new Object[]{settings}, onTimeout);
         return InviteType.PARTY.invites.putIfAbsent(targetCid, invite) == null;
