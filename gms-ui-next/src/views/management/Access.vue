@@ -49,6 +49,8 @@ const { t, locale } = useI18n({ useScope: 'local', messages: {
 type Role = { roleKey: string, roleName: string, revision: number, grantsCsv: string }
 type Staff = { id: number, name: string, rolesCsv: string, webadmin: number }
 type Directory = { roles: Role[], staff: Staff[], permissions: string[] }
+import { useNativeAction } from '@maple/utils/operation'
+const native = useNativeAction('access')
 const user = useUserStore()
 const tab = ref<'roles' | 'staff'>('roles')
 const filter = ref('')
@@ -73,6 +75,7 @@ const shownPermissions = computed(() => {
 })
 const signal = new AbortController()
 const isRole = computed(() => tab.value === 'roles')
+const mayWrite = computed(() => native(isRole.value ? 'roles' : 'assign', isRole.value ? 'system:access:roles' : 'system:access:assign'))
 const split = (csv?: string) => (csv || '').split(',').filter(Boolean)
 const matches = (text: string) => text.toLowerCase().includes(filter.value.toLowerCase().trim())
 const roles = computed(() => directory.value?.roles.filter(row => matches(row.roleKey + ' ' + row.roleName)) || [])
@@ -126,7 +129,7 @@ async function load() {
   } finally { loading.value = false }
 }
 function edit(role?: Role, account?: Staff) {
-  if (!user.root || loading.value || !directory.value || role?.roleKey === 'root' || (account && protectedStaff(account))) return
+  if (!user.root || !mayWrite.value || loading.value || !directory.value || role?.roleKey === 'root' || (account && protectedStaff(account))) return
   grantFilter.value = ''
   selectedOnly.value = false
   sourceRole.value = role
@@ -146,7 +149,7 @@ function includeLists() {
   selection.value = [...new Set([...selection.value, ...required])]
 }
 async function commit() {
-  if (!user.root || !reviewing.value || problem.value || !changed.value || saving.value || saveFailed.value) return
+  if (!user.root || !mayWrite.value || !reviewing.value || problem.value || !changed.value || saving.value || saveFailed.value) return
   saving.value = true
   try {
     const body = isRole.value
@@ -176,7 +179,7 @@ onBeforeUnmount(() => signal.abort())
       <div class="tools">
         <el-input v-model="filter" :placeholder="t('filter')" :aria-label="t('filter')" :prefix-icon="Search" clearable />
         <el-button :icon="Refresh" :loading="loading" @click="load">{{ t('refresh') }}</el-button>
-        <el-button type="primary" :icon="Plus" data-testid="access-add" :disabled="!directory || loading" @click="edit()">
+        <el-button v-if="mayWrite" type="primary" :icon="Plus" data-testid="access-add" :disabled="!directory || loading" @click="edit()">
           {{ t(isRole ? 'newRole' : 'grant') }}
         </el-button>
       </div>
@@ -194,7 +197,7 @@ onBeforeUnmount(() => signal.abort())
           <el-table-column :label="t('actions')" width="148" fixed="right">
             <template #default="{ row }">
               <span v-if="row.roleKey === 'root'">{{ t('owner') }}</span>
-              <el-button v-else type="primary" link @click="edit(row as Role)">{{ t('edit') }}</el-button>
+              <el-button v-else-if="mayWrite" type="primary" link @click="edit(row as Role)">{{ t('edit') }}</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -212,7 +215,7 @@ onBeforeUnmount(() => signal.abort())
             <el-table-column :label="t('actions')" width="137" fixed="right">
               <template #default="{ row }">
                 <span v-if="protectedStaff(row as Staff)">{{ protectedStaff(row as Staff) }}</span>
-                <el-button v-else type="primary" link @click="edit(undefined, row as Staff)">{{ t('assign') }}</el-button>
+                <el-button v-else-if="mayWrite" type="primary" link @click="edit(undefined, row as Staff)">{{ t('assign') }}</el-button>
               </template>
             </el-table-column>
           </el-table>

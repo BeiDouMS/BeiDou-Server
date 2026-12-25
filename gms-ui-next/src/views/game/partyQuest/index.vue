@@ -127,7 +127,7 @@
           <el-table-column prop="status" :label="t('status')" min-width="210" />
         </el-table>
       </el-tab-pane>
-      <el-tab-pane v-if="user.can('game:artisan:list')" name="artisan" :label="t('artisan')" lazy>
+      <el-tab-pane v-if="native('artisan', 'game:artisan:list')" name="artisan" :label="t('artisan')" lazy>
         <ArtisanAdmin v-if="tab === 'artisan'" />
       </el-tab-pane>
     </el-tabs>
@@ -165,8 +165,8 @@
 </template>
 
 <script setup lang="ts">
-import { useUserStore } from '@maple/store/modules/user'
-const user = useUserStore()
+import { useNativeAction } from '@maple/utils/operation'
+const native = useNativeAction('quests')
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -225,7 +225,7 @@ const dialogVisible = ref(false)
 const saving = ref(false)
 const selected = ref<Chain>()
 const draft = reactive({ dailyLimit: 0, enabled: false })
-const editable = computed(() => user.can('game:quest:edit') && typeof selected.value?.remark === 'string')
+const editable = computed(() => native('edit', 'game:quest:edit') && typeof selected.value?.remark === 'string')
 const canSave = computed(() => editable.value && !saving.value
   && Number.isInteger(draft.dailyLimit) && draft.dailyLimit >= 0 && draft.dailyLimit <= 99
   && (draft.dailyLimit !== selected.value?.dailyLimit || draft.enabled !== selected.value?.enabled))

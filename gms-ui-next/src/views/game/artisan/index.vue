@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
-import { useUserStore } from '@maple/store/modules/user'
 import { usePermissionStore } from '@maple/store/modules/permission'
 import { listCharacters, type Character } from '@maple/views/account/list/api'
 import { getRules, getSnapshot, getAudit, simulate, retrySettlement } from './api'
@@ -11,10 +10,12 @@ import messages from './messages'
 
 defineOptions({ name: 'ArtisanAdmin' })
 const { t, locale } = useI18n({ useScope: 'local', messages })
-const user = useUserStore()
+import { useNativeAction } from '@maple/utils/operation'
+const native = useNativeAction('quests')
 const menus = usePermissionStore()
-const canList = computed(() => user.can('game:character:query') && menus.menus.some(m => m.path === '/account/list'))
-const canRetry = computed(() => user.can('game:artisan:retry') && user.can('game:artisan:list'))
+const accountAction = useNativeAction('accounts')
+const canList = computed(() => accountAction('query', 'game:character:query') && menus.menus.some(m => m.path === '/account/list'))
+const canRetry = computed(() => native('retry', 'game:artisan:retry') && native('artisan', 'game:artisan:list'))
 const controller = new AbortController()
 const { signal } = controller
 onBeforeUnmount(() => controller.abort())

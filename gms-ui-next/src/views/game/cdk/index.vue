@@ -10,8 +10,10 @@ import messages from './messages'
 
 defineOptions({ name: 'CdkManagement' })
 const { t } = useI18n({ useScope: 'local', messages })
+import { useNativeAction } from '@maple/utils/operation'
+const native = useNativeAction('cdk')
 const user = useUserStore()
-const can = (op: string) => user.can('game:cdk:' + op)
+const can = (op: string) => native(op, 'game:cdk:' + op)
 const readable = computed(() => can('list'))
 const showCodes = computed(() => readable.value && can('codes'))
 const allowExport = computed(() => showCodes.value && can('export'))

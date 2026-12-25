@@ -2,6 +2,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { sessionRevision } from '@maple/utils/auth'
 import { checkGrant, latestGrant, submitGrant, type Grant, type GrantReceipt } from '@maple/api/playerManagement'
+import { useNativeAction } from '@maple/utils/operation'
 import { useUserStore } from './user'
 
 type Outcome = {
@@ -12,6 +13,8 @@ type Outcome = {
 
 export const usePlayerGrantStore = defineStore('maple-playerGrant', () => {
   const user = useUserStore()
+  const native = useNativeAction('players')
+  const canGrant = () => native('grant', 'system:player:grant')
   const outcome = shallowRef<Outcome>()
   // undefined means unread. Only an explicit empty history authorizes a first submission.
   const previous = ref<string>()
@@ -24,7 +27,7 @@ export const usePlayerGrantStore = defineStore('maple-playerGrant', () => {
   let owner = ''
   let generation = 0
   function checkSession() {
-    const key = user.root && user.id ? user.id + '/' + sessionRevision() : ''
+    const key = canGrant() && user.id ? user.id + '/' + sessionRevision() : ''
     if (key === owner) return
     owner = key
     generation++
@@ -32,7 +35,7 @@ export const usePlayerGrantStore = defineStore('maple-playerGrant', () => {
     previous.value = undefined
     checking.value = unreadable.value = false
   }
-  watch([() => user.root, () => user.id], checkSession, { flush: 'sync' })
+  watch([canGrant, () => user.id], checkSession, { flush: 'sync' })
 
   function apply(receipt: GrantReceipt | null) {
     previous.value = receipt?.requestId ?? ''

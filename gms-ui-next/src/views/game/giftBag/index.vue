@@ -3,7 +3,6 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref }
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
-import { useUserStore } from '@maple/store/modules/user'
 import { canChange, changeBag, listBags, type BagAction, type Change, type GiftBag } from '@maple/api/giftBag'
 import { sessionRevision } from '@maple/utils/auth'
 import BagDialog from './BagDialog.vue'
@@ -11,9 +10,12 @@ import messages from './messages'
 
 defineOptions({ name: 'GiftBagManagement' })
 const { t } = useI18n({ useScope: 'local', messages })
-const user = useUserStore()
-const can = (action: BagAction['kind']) => user.can('game:gift:' +
-  (action === 'create' ? 'add' : action === 'view' ? 'list' : action))
+import { useNativeAction } from '@maple/utils/operation'
+const native = useNativeAction('gifts')
+const can = (action: BagAction['kind']) => {
+  const op = action === 'create' ? 'add' : action === 'view' ? 'list' : action
+  return native(op, 'game:gift:' + op)
+}
 const allowed = computed(() => can('view'))
 const rows = ref<GiftBag[]>([])
 const total = ref(0)

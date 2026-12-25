@@ -3,7 +3,6 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, 
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { Refresh, RefreshRight, Search } from '@element-plus/icons-vue'
-import { useUserStore } from '@maple/store/modules/user'
 import { usePlayerGrantStore } from '@maple/store/modules/playerGrant'
 import { integer, players, type Grant, type OnlinePlayer, type PlayerFilters, type Target } from '@maple/api/playerManagement'
 import GrantDialog from './GrantDialog.vue'
@@ -11,8 +10,10 @@ import messages from './messages'
 
 defineOptions({ name: 'PlayerManagement' })
 const { t } = useI18n({ useScope: 'local', messages })
-const user = useUserStore()
-const allowed = computed(() => user.can('game:player:list'))
+import { useNativeAction } from '@maple/utils/operation'
+const native = useNativeAction('players')
+const canGrant = computed(() => native('grant', 'system:player:grant'))
+const allowed = computed(() => native('list', 'game:player:list'))
 const filters = ref({ id: '', name: '', map: '' })
 const invalid = ref(false)
 const rows = ref<OnlinePlayer[]>([])
@@ -74,12 +75,12 @@ function move(value: number) {
 }
 
 function open(value: Target) {
-  if (user.root && !loading.value && !locked.value && !target.value) target.value = value
+  if (canGrant.value && !loading.value && !locked.value && !target.value) target.value = value
 }
 
 async function grant(data: Grant) {
   const current = target.value
-  if (!active || !user.root || !current || locked.value || loading.value) return
+  if (!active || !canGrant.value || !current || locked.value || loading.value) return
   if (current.scope === 'all' ? data.playerId !== 0 || data.type > 6 :
     data.playerId <= 0 || data.playerId !== current.player.id || data.worldId !== current.player.world) return
   await grants.send(data)
@@ -88,7 +89,7 @@ async function grant(data: Grant) {
 watch(sending, busy => {
   if (busy) return
   target.value = undefined
-  if (active && user.root && outcome.value) void load()
+  if (active && canGrant.value && outcome.value) void load()
 }, { flush: 'sync' })
 
 function leave() {
@@ -131,11 +132,11 @@ onBeforeUnmount(leave)
       <header>
         <h2>{{ t('online') }} <small>{{ t('world', { id: 0 }) }}</small></h2>
         <el-button :icon="Refresh" :loading="loading" @click="grants.refresh(); load(1)">{{ t('refresh') }}</el-button>
-        <el-button v-if="user.root" data-testid="grant-all" :disabled="loading || locked || failed"
+        <el-button v-if="canGrant" data-testid="grant-all" :disabled="loading || locked || failed"
           @click="open({ scope: 'all' })">{{ t('everyone') }}</el-button>
       </header>
-      <el-alert v-if="user.root && grants.unreadable" type="error" :closable="false" :title="t('receiptFailed')" />
-      <el-alert v-if="outcome && user.root" data-testid="grant-status" :closable="false" show-icon
+      <el-alert v-if="canGrant && grants.unreadable" type="error" :closable="false" :title="t('receiptFailed')" />
+      <el-alert v-if="outcome && canGrant" data-testid="grant-status" :closable="false" show-icon
         :type="outcome.state === 'unknown' ? 'warning' : 'info'" :title="t(outcome.state)">
         <span>{{ outcome.data.playerId ? outcome.data.player + ' #' + outcome.data.playerId : t('all') }}
           · {{ t('kind' + outcome.data.type) }}
@@ -160,7 +161,7 @@ onBeforeUnmount(leave)
           <el-table-column prop="jobName" :label="t('jobName')" min-width="142" />
           <el-table-column prop="level" :label="t('level')" width="74" align="center" />
           <el-table-column prop="gm" :label="t('gm')" width="96" align="center" />
-          <el-table-column v-if="user.root" :label="t('actions')" fixed="right" width="98" align="center">
+          <el-table-column v-if="canGrant" :label="t('actions')" fixed="right" width="98" align="center">
             <template #default="{ row }">
               <el-button link type="primary" :disabled="loading || locked" :data-testid="'grant-' + row.id"
                 @click="open({ scope: 'one', player: row as OnlinePlayer })">{{ t('give') }}</el-button>
@@ -171,7 +172,7 @@ onBeforeUnmount(leave)
           :current-page="page" :page-size="size" :page-sizes="[10, 20, 50, 100]" :total="total"
           @current-change="move" @size-change="resize" />
       </template>
-      <GrantDialog v-if="target && user.root" :target="target" :busy="sending"
+      <GrantDialog v-if="target && canGrant" :target="target" :busy="sending"
         @cancel="target = undefined" @approve="grant" />
     </template>
   </section>

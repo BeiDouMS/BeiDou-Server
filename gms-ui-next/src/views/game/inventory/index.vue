@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { useUserStore } from '@maple/store/modules/user'
 import GameIcon from '@maple/components/GameIcon.vue'
 import { categories, characters, inventory, update, expirationText,
   type Character, type Item, type Category, type Change, type Operation } from '@maple/api/inventory'
@@ -12,8 +11,9 @@ import messages from './messages'
 
 defineOptions({ name: 'InventoryManagement' })
 const { t, locale } = useI18n({ useScope: 'local', messages })
-const user = useUserStore()
-const allowed = computed(() => user.can('game:inventory:list'))
+import { useNativeAction } from '@maple/utils/operation'
+const native = useNativeAction('inventory')
+const allowed = computed(() => native('list', 'game:inventory:list'))
 const id = ref(''), name = ref(''), filter = ref('')
 const invalid = ref(false), finding = ref(false), failed = ref(false)
 const loading = ref(false), readFailed = ref(false), saving = ref(false), uncertain = ref(false)
@@ -124,9 +124,9 @@ function may(row: Item, action: Operation) {
     row.inventoryType !== tab.value || loading.value || saving.value || readFailed.value || !items.value.includes(row)) return false
   if (action === 'view') return true
   if (selected.value.online) return false
-  if (action === 'remove') return row.removable && user.can('game:inventory:remove')
-  if (action === 'equipment') return row.editable && !!row.equipment && user.can('game:equipment:edit')
-  return row.editable && Math.abs(tab.value) !== 1 && !row.equipment && user.can('game:inventory:edit')
+  if (action === 'remove') return row.removable && native('remove', 'game:inventory:remove')
+  if (action === 'equipment') return row.editable && !!row.equipment && native('equipment', 'game:equipment:edit')
+  return row.editable && Math.abs(tab.value) !== 1 && !row.equipment && native('edit', 'game:inventory:edit')
 }
 function show(item: Item, action: Operation) {
   if (may(item, action)) dialog.value = { item, action }
@@ -227,11 +227,11 @@ onBeforeUnmount(() => { active = false; directory?.abort(); book?.abort() })
                 <p>{{ t('itemId') }} {{ picked.itemId }} · {{ t('slot') }} {{ picked.position }}</p>
                 <p>{{ t('quantity') }} {{ picked.quantity }} · {{ expirationText(picked,locale,t('permanent')) }}</p>
                 <el-button type="primary" @click="show(picked,'view')">{{ t('view') }}</el-button>
-                <el-button v-if="picked.equipment && user.can('game:equipment:edit')" :disabled="!may(picked,'equipment')"
+                <el-button v-if="picked.equipment && native('equipment', 'game:equipment:edit')" :disabled="!may(picked,'equipment')"
                   @click="show(picked,'equipment')">{{ t('gear') }}</el-button>
-                <el-button v-else-if="Math.abs(tab) !== 1 && user.can('game:inventory:edit')" :disabled="!may(picked,'edit')"
+                <el-button v-else-if="Math.abs(tab) !== 1 && native('edit', 'game:inventory:edit')" :disabled="!may(picked,'edit')"
                   @click="show(picked,'edit')">{{ t('edit') }}</el-button>
-                <el-button v-if="user.can('game:inventory:remove')" type="danger" plain :disabled="!may(picked,'remove')"
+                <el-button v-if="native('remove', 'game:inventory:remove')" type="danger" plain :disabled="!may(picked,'remove')"
                   @click="show(picked,'remove')">{{ t('remove') }}</el-button>
               </div>
               <p v-else>{{ t(results.length ? 'pick' : items.length ? 'noMatch' : 'noItems') }}</p>
@@ -255,11 +255,11 @@ onBeforeUnmount(() => { active = false; directory?.abort(); book?.abort() })
               <el-table-column :label="t('actions')" :min-width="locale === 'en-US' ? 200 : 170" align="center">
                 <template #default="{ row }">
                   <el-button link type="primary" @click="show(row as Item, 'view')">{{ t('view') }}</el-button>
-                  <el-button v-if="row.equipment && user.can('game:equipment:edit')" link type="primary" :disabled="!may(row as Item,'equipment')"
+                  <el-button v-if="row.equipment && native('equipment', 'game:equipment:edit')" link type="primary" :disabled="!may(row as Item,'equipment')"
                     :data-testid="'inv-equip-' + row.id" @click="show(row as Item,'equipment')">{{ t('gear') }}</el-button>
-                  <el-button v-else-if="Math.abs(tab) !== 1 && user.can('game:inventory:edit')" link type="primary"
+                  <el-button v-else-if="Math.abs(tab) !== 1 && native('edit', 'game:inventory:edit')" link type="primary"
                     :disabled="!may(row as Item,'edit')" :data-testid="'inv-edit-' + row.id" @click="show(row as Item,'edit')">{{ t('edit') }}</el-button>
-                  <el-button v-if="user.can('game:inventory:remove')" link type="danger" :disabled="!may(row as Item,'remove')"
+                  <el-button v-if="native('remove', 'game:inventory:remove')" link type="danger" :disabled="!may(row as Item,'remove')"
                     :data-testid="'inv-delete-' + row.id" @click="show(row as Item,'remove')">{{ t('remove') }}</el-button>
                 </template>
               </el-table-column>
