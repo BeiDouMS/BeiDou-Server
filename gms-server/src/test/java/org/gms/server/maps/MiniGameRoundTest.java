@@ -202,4 +202,34 @@ class MiniGameRoundTest {
         assertFalse(r.game.join(r.visitor));
         assertFalse(r.game.hasFreeSlot());
     }
+
+    @Test
+    void visitorDisconnectAwardsOnlyOwnerAndDoesNotCloseTheRoom() {
+        Room r = new Room(6);
+        r.start();
+        r.game.removeVisitor(false, r.visitor);
+        r.game.removeVisitor(false, r.visitor);
+        verify(r.owner).setMiniGamePoints(r.visitor, 1, false);
+        assertTrue(r.game.hasFreeSlot());
+        assertFalse(r.game.isMatchInProgress());
+        assertNull(r.visitor.getMiniGame());
+    }
+
+    @Test
+    void deferredExitIsCancelableAndOnlyOccursAtSettlement() {
+        Room r = new Room(0);
+        doCallRealMethod().when(r.visitor).closeMiniGame(true);
+        r.start();
+        r.game.setQuitAfterGame(r.visitor, true);
+        r.game.setQuitAfterGame(r.visitor, false);
+        r.game.giveUp(r.owner);
+        assertSame(r.visitor, r.game.getVisitor());
+        r.start();
+        r.game.setQuitAfterGame(r.visitor, true);
+        assertSame(r.visitor, r.game.getVisitor());
+        r.game.giveUp(r.owner);
+        verify(r.owner, times(2)).setMiniGamePoints(r.visitor, 2, true);
+        assertTrue(r.game.hasFreeSlot());
+        verify(r.visitor).closeMiniGame(true);
+    }
 }

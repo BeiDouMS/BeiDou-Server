@@ -57,6 +57,8 @@ import java.awt.*;
 import java.sql.SQLException;
 import java.util.Arrays;
 
+import static java.lang.Character.isISOControl;
+
 /**
  * @author Matze
  * @author Ronan - concurrency safety and reviewed minigames
@@ -145,6 +147,45 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
         return 0;
     }
 
+    // 当前客户端的建房输入框最多 24 个标题字符和 12 个密码字符。
+    // 先检查短整型字节长度，再走原 readString 的本地化解码。
+    private static String roomText(InPacket p, int limit) {
+        if (p.available() < Short.BYTES) return null;
+        int position = p.getPosition();
+        int bytes = p.readShort();
+        if (bytes <= 0 || bytes > limit * 4 || bytes > p.available()) return null;
+        p.seek(position);
+        String text = p.readString();
+        return text.isBlank() || text.codePointCount(0, text.length()) > limit
+                || text.codePoints().anyMatch(cp -> cp == 0xfffd || isISOControl(cp)) ? null : text;
+    }
+
+    static String roomPassword(InPacket p) {
+        if (p.available() == 0) return null;
+        return switch (p.readByte()) {
+            case 0 -> "";
+            case 1 -> roomText(p, 12);
+            default -> null;
+        };
+    }
+
+    record MiniRoomSpec(String title, String password, int variant, int itemId, int pairs) {}
+
+    static MiniRoomSpec roomSpec(InPacket p, int kind) {
+        if (kind != 1 && kind != 2) return null;
+        String title = roomText(p, 24);
+        if (title == null) return null;
+        String password = roomPassword(p);
+        if (password == null || p.available() != 1) return null;
+        int variant = p.readUnsignedByte();
+        if (kind == 1) {
+            return variant <= 11 ? new MiniRoomSpec(title, password, variant, ItemId.MINI_GAME_BASE + variant, 0) : null;
+        }
+        if (variant > 2) return null;
+        int pairs = variant == 0 ? 6 : variant == 1 ? 10 : 15;
+        return new MiniRoomSpec(title, password, variant, ItemId.MATCH_CARDS, pairs);
+    }
+
     @Override
     public final void handlePacket(InPacket p, Client c) {
         if (!c.tryacquireClient()) {    // thanks GabrielSin for pointing dupes within player interactions
@@ -162,6 +203,7 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                     return;
                 }
 
+                if (p.available() == 0) return;
                 byte createType = p.readByte();
                 if (chr.getMiniGame() != null) {
                     c.sendPacket(PacketCreator.getMiniRoomError(2));
@@ -174,81 +216,31 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                         return;
                     }
                     Trade.startTrade(chr);
-                } else if (createType == 1) { // omok mini game
+                } else if (createType == 1 || createType == 2) {
                     int status = establishMiniroomStatus(chr, true);
                     if (status > 0) {
                         chr.sendPacket(PacketCreator.getMiniRoomError(status));
                         return;
                     }
-
-                    String desc = p.readString();
-                    String pw;
-
-                    if (p.readByte() != 0) {
-                        pw = p.readString();
-                    } else {
-                        pw = "";
-                    }
-
-                    int type = p.readByte();
-                    if (type > 11) {
-                        type = 11;
-                    } else if (type < 0) {
-                        type = 0;
-                    }
-                    if (!chr.haveItem(ItemId.MINI_GAME_BASE + type)) {
-                        chr.sendPacket(PacketCreator.getMiniRoomError(6));
+                    MiniRoomSpec spec = roomSpec(p, createType);
+                    if (spec == null || !chr.haveItem(spec.itemId())) {
+                        chr.sendPacket(PacketCreator.getMiniRoomError(spec == null ? 13 : 6));
                         return;
                     }
 
-                    MiniGame game = new MiniGame(chr, desc, pw);
-                    chr.setMiniGame(game);
-                    game.setPieceType(type);
-                    game.setGameType(MiniGameType.OMOK);
-                    chr.getMap().addMapObject(game);
-                    chr.getMap().broadcastMessage(PacketCreator.addOmokBox(chr, 1, 0));
-                    game.sendOmok(c, type);
-                } else if (createType == 2) { // matchcard
-                    int status = establishMiniroomStatus(chr, true);
-                    if (status > 0) {
-                        chr.sendPacket(PacketCreator.getMiniRoomError(status));
-                        return;
-                    }
-
-                    String desc = p.readString();
-                    String pw;
-
-                    if (p.readByte() != 0) {
-                        pw = p.readString();
-                    } else {
-                        pw = "";
-                    }
-
-                    int type = p.readByte();
-                    if (type > 2) {
-                        type = 2;
-                    } else if (type < 0) {
-                        type = 0;
-                    }
-                    if (!chr.haveItem(ItemId.MATCH_CARDS)) {
-                        chr.sendPacket(PacketCreator.getMiniRoomError(6));
-                        return;
-                    }
-
-                    MiniGame game = new MiniGame(chr, desc, pw);
-                    game.setPieceType(type);
-                    if (type == 0) {
-                        game.setMatchesToWin(6);
-                    } else if (type == 1) {
-                        game.setMatchesToWin(10);
-                    } else if (type == 2) {
-                        game.setMatchesToWin(15);
-                    }
-                    game.setGameType(MiniGameType.MATCH_CARD);
+                    MiniGame game = new MiniGame(chr, spec.title(), spec.password());
+                    game.setPieceType(spec.variant());
+                    game.setMatchesToWin(spec.pairs());
+                    game.setGameType(createType == 1 ? MiniGameType.OMOK : MiniGameType.MATCH_CARD);
                     chr.setMiniGame(game);
                     chr.getMap().addMapObject(game);
-                    chr.getMap().broadcastMessage(PacketCreator.addMatchCardBox(chr, 1, 0));
-                    game.sendMatchCard(c, type);
+                    if (game.isOmok()) {
+                        chr.getMap().broadcastMessage(PacketCreator.addOmokBox(chr, 1, 0));
+                        game.sendOmok(c, spec.variant());
+                    } else {
+                        chr.getMap().broadcastMessage(PacketCreator.addMatchCardBox(chr, 1, 0));
+                        game.sendMatchCard(c, spec.variant());
+                    }
                 } else if (createType == 4 || createType == 5) { // shop
                     if (!GameConstants.isFreeMarketRoom(chr.getMapId())) {
                         chr.sendPacket(PacketCreator.getMiniRoomError(15));
@@ -345,10 +337,11 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                     if (ob instanceof PlayerShop shop) {
                         shop.visitShop(chr);
                     } else if (ob instanceof MiniGame game) {
-                        if (p.available() > 0) p.skip(1);
-                        String pw = p.available() > 1 ? p.readString() : "";
-
-                        if (!game.checkPassword(pw)) {
+                        int status = chr.isAlive() ? establishMiniroomStatus(chr, true) : 4;
+                        String pw = roomPassword(p);
+                        if (status != 0) {
+                            chr.sendPacket(PacketCreator.getMiniRoomError(status));
+                        } else if (pw == null || p.available() != 0 || !game.checkPassword(pw)) {
                             chr.sendPacket(PacketCreator.getMiniRoomError(22));
                         } else if (!game.join(chr)) {
                             chr.sendPacket(PacketCreator.getMiniRoomError(2));
