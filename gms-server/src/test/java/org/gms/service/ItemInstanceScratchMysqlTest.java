@@ -71,6 +71,13 @@ class ItemInstanceScratchMysqlTest {
         }
         var migration = new ClassPathResource("db/migration/V1.12.109__equipment_instance.sql");
         ScriptUtils.executeSqlScript(con, migration);
+        assertEquals(0, scalar(con, "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() "
+                + "AND table_name='bd_equipment_instance' AND column_name='listing_id'"));
+        var listings = new ClassPathResource("db/migration/V1.12.110__equipment_listing.sql");
+        ScriptUtils.executeSqlScript(con, listings);
+        ScriptUtils.executeSqlScript(con, listings);
+        assertEquals(2, scalar(con, "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() "
+                + "AND table_name='bd_equipment_instance' AND index_name='uk_equipment_listing' AND non_unique=0"));
         ScriptUtils.executeSqlScript(con, migration);
         long id = scalar(con, "SELECT instance_id FROM bd_equipment_instance WHERE inventory_item_id = 21");
         assertTrue(id > 4294967295L);

@@ -35,6 +35,7 @@ class CharacterSaveScratchMysqlTest {
             try (var con = ds.getConnection()) {
                 setup(con);
                 ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.12.109__equipment_instance.sql"));
+                ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.12.110__equipment_listing.sql"));
                 verifySnapshots(con);
             } finally {
                 sql.execute("DROP DATABASE " + schema);

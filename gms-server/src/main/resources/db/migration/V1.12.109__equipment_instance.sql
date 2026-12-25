@@ -5,11 +5,9 @@ CREATE TABLE IF NOT EXISTS bd_equipment_instance (
     template_id INT NOT NULL COMMENT '原始装备模板，禁止跨模板复用',
     store_type TINYINT UNSIGNED NOT NULL COMMENT '存储容器类型，与物品工厂枚举一致',
     store_owner INT NOT NULL COMMENT '角色、仓库、账号或包裹编号，由容器类型决定',
-    listing_id BIGINT NULL COMMENT '拍卖或市场中的在售记录号，领取入包后清空',
     claim_key CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '服务端本次持有凭据，移交时更换',
     PRIMARY KEY (instance_id),
     UNIQUE KEY uk_equipment_physical (inventory_item_id),
-    UNIQUE KEY uk_equipment_listing (store_type, listing_id),
     CONSTRAINT fk_equipment_physical FOREIGN KEY (inventory_item_id)
         REFERENCES inventoryitems (inventoryitemid) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='装备逻辑实例与当前物理行唯一映射';
