@@ -28,6 +28,7 @@ import org.gms.net.server.Server;
 import org.gms.util.PacketCreator;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -38,19 +39,25 @@ import static java.util.concurrent.TimeUnit.MINUTES;
  * @author Ronan (HeavenMS)
  */
 public class MiniGame extends AbstractMapObject {
-    private Character owner;
-    private Character visitor;
+    private final Character owner;
+    private final MapleMap roomMap;
+    private volatile Character visitor;
+    private volatile boolean closed;
+    private boolean ready;
+    private int turn;
+    private Character tieRequester;
+    private static final int SIZE = 15;
+    private final int[] piece = new int[SIZE * SIZE];
+    private int moves;
+    private final List<Integer> cards = new ArrayList<>();
+    private final boolean[] matched = new boolean[30];
     private final String password;
     private MiniGameType GameType = MiniGameType.UNDEFINED;
     private int piecetype;
-    private int inprogress = 0;
-    private final int[] piece = new int[250];
-    private final List<Integer> list4x3 = new ArrayList<>();
-    private final List<Integer> list5x4 = new ArrayList<>();
-    private final List<Integer> list6x5 = new ArrayList<>();
+    private volatile int inprogress;
     private final String description;
     private int loser = 1;
-    private int firstslot = 0;
+    private int firstslot = -1;
     private int visitorpoints = 0, visitorscore = 0, visitorforfeits = 0, lastvisitor = -1;
     private int ownerpoints = 0, ownerscore = 0, ownerforfeits = 0;
     private boolean visitorquit, ownerquit;
@@ -76,6 +83,7 @@ public class MiniGame extends AbstractMapObject {
 
     public MiniGame(Character owner, String description, String password) {
         this.owner = owner;
+        this.roomMap = owner.getMap();
         this.description = description;
         this.password = password;
     }
@@ -89,70 +97,77 @@ public class MiniGame extends AbstractMapObject {
     }
 
     public boolean hasFreeSlot() {
-        return visitor == null;
+        return !closed && visitor == null;
     }
 
     public boolean isOwner(Character chr) {
-        return owner.equals(chr);
+        return owner == chr;
     }
 
-    public void addVisitor(Character challenger) {
+    /** 争抢最后一个座位时，入座和两侧的入场通知必须是同一次操作。 */
+    public synchronized boolean join(Character challenger) {
+        if (!hasFreeSlot() || challenger == owner || challenger.getMiniGame() != null
+                || challenger.getPlayerShop() != null || challenger.getHiredMerchant() != null
+                || challenger.getTrade() != null || owner.getMiniGame() != this
+                || challenger.getMap() != roomMap || owner.getMap() != roomMap) {
+            return false;
+        }
         visitor = challenger;
+        challenger.setMiniGame(this);
+        ready = false;
         if (lastvisitor != challenger.getId()) {
-            ownerscore = 0;
-            ownerforfeits = 0;
-
-            visitorscore = 0;
-            visitorforfeits = 0;
+            ownerscore = visitorscore = ownerforfeits = visitorforfeits = 0;
             lastvisitor = challenger.getId();
+            loser = 1;
         }
-
-        Character owner = this.getOwner();
-        if (GameType == MiniGameType.OMOK) {
+        if (isOmok()) {
             owner.sendPacket(PacketCreator.getMiniGameNewVisitor(this, challenger, 1));
-            owner.getMap().broadcastMessage(PacketCreator.addOmokBox(owner, 2, 0));
-        } else if (GameType == MiniGameType.MATCH_CARD) {
+            sendOmok(challenger.getClient(), piecetype);
+        } else {
             owner.sendPacket(PacketCreator.getMatchCardNewVisitor(this, challenger, 1));
-            owner.getMap().broadcastMessage(PacketCreator.addMatchCardBox(owner, 2, 0));
+            sendMatchCard(challenger.getClient(), piecetype);
         }
+        updateMiniGameBox();
+        return true;
     }
 
-    public void closeRoom(boolean forceClose) {
-        owner.getMap().broadcastMessage(PacketCreator.removeMinigameBox(owner));
-
-        if (forceClose) {
-            this.broadcastToOwner(PacketCreator.getMiniGameClose(false, 4));
-        }
-        this.broadcastToVisitor(PacketCreator.getMiniGameClose(true, 3));
-
-        if (visitor != null) {
+    public synchronized void closeRoom(boolean forceClose) {
+        if (closed) return;
+        // 主动退出和断线都按认输计算，避免结算时再次触发赛后退出。
+        ownerquit = visitorquit = false;
+        if (isMatchInProgress()) minigameMatchVisitorWins(true);
+        closed = true;
+        if (roomMap.getMapObject(getObjectId()) == this) roomMap.removeMapObject(this);
+        roomMap.broadcastMessage(PacketCreator.removeMinigameBox(owner));
+        if (forceClose) broadcastToOwner(PacketCreator.getMiniGameClose(false, 4));
+        if (visitor != null && visitor.getMiniGame() == this) {
+            broadcastToVisitor(PacketCreator.getMiniGameClose(true, 3));
             visitor.setMiniGame(null);
-            visitor = null;
         }
-
-        owner.setMiniGame(null);
-        owner = null;
+        visitor = null;
+        if (owner.getMiniGame() == this) owner.setMiniGame(null);
     }
 
-    public void removeVisitor(boolean forceClose, Character challenger) {
-        if (visitor == challenger) {
-            if (isMatchInProgress()) { // owner is winner if visitor leave in progress
-                minigameMatchOwnerWins(true);
-            }
-            if (forceClose) {
-                visitor.sendPacket(PacketCreator.getMiniGameClose(true, 4));
-            }
-
+    public synchronized void removeVisitor(boolean forceClose, Character challenger) {
+        if (closed || visitor != challenger || challenger == null) return;
+        visitorquit = false;
+        if (isMatchInProgress()) minigameMatchOwnerWins(true);
+        if (closed) return; // 房主已预约赛后关房
+        if (challenger.getMiniGame() == this) {
+            if (forceClose) challenger.sendPacket(PacketCreator.getMiniGameClose(true, 4));
             challenger.setMiniGame(null);
-            visitor = null;
-
-            this.getOwner().sendPacket(PacketCreator.getMiniGameRemoveVisitor());
-            if (GameType == MiniGameType.OMOK) {
-                this.getOwner().getMap().broadcastMessage(PacketCreator.addOmokBox(owner, 1, 0));
-            } else if (GameType == MiniGameType.MATCH_CARD) {
-                this.getOwner().getMap().broadcastMessage(PacketCreator.addMatchCardBox(owner, 1, 0));
-            }
         }
+        visitor = null;
+        ready = false;
+        owner.sendPacket(PacketCreator.getMiniGameRemoveVisitor());
+        updateMiniGameBox();
+    }
+
+    public synchronized void expel(Character actor) {
+        if (actor != owner || visitor == null || isMatchInProgress() || closed) return;
+        Character guest = visitor;
+        removeVisitor(false, guest);
+        guest.sendPacket(PacketCreator.getMiniGameClose(true, 5));
     }
 
     public boolean isVisitor(Character challenger) {
@@ -172,21 +187,85 @@ public class MiniGame extends AbstractMapObject {
         }
     }
 
-    public void setFirstSlot(int type) {
-        firstslot = type;
+    private boolean seated(Character actor) {
+        return !closed && visitor != null && (actor == owner || actor == visitor)
+                && owner.getMiniGame() == this && visitor.getMiniGame() == this
+                && owner.getMap() == roomMap && visitor.getMap() == roomMap;
     }
 
-    public int getFirstSlot() {
-        return firstslot;
+    private boolean canPlay(Character actor) {
+        return seated(actor) && isMatchInProgress() && (actor == owner ? 0 : 1) == turn;
     }
 
     private void updateMiniGameBox() {
-        this.getOwner().getMap().broadcastMessage(PacketCreator.addOmokBox(owner, visitor != null ? 2 : 1, inprogress));
+        if (closed || owner.getMiniGame() != this) return;
+        int count = visitor == null ? 1 : 2;
+        int playing = isMatchInProgress() ? 1 : 0;
+        roomMap.broadcastMessage(isOmok() ? PacketCreator.addOmokBox(owner, count, playing)
+                : PacketCreator.addMatchCardBox(owner, count, playing));
+    }
+
+    public synchronized void ready(Character actor, boolean value) {
+        if (!seated(actor) || actor != visitor || isMatchInProgress() || ready == value) return;
+        ready = value;
+        broadcast(ready ? PacketCreator.getMiniGameReady(this) : PacketCreator.getMiniGameUnReady(this));
+    }
+
+    public synchronized void start(Character actor) {
+        if (actor != owner || !seated(actor) || !ready || isMatchInProgress()) return;
+        ready = ownerquit = visitorquit = false;
+        tieRequester = null;
+        firstslot = -1;
+        ownerpoints = visitorpoints = moves = 0;
+        Arrays.fill(piece, 0);
+        Arrays.fill(matched, false);
+        turn = loser;
+        inprogress = 1;
+        if (isOmok()) {
+            broadcast(PacketCreator.getMiniGameStart(this, turn));
+        } else {
+            Collections.shuffle(cards);
+            broadcast(PacketCreator.getMatchCardStart(this, turn));
+        }
+        updateMiniGameBox();
+    }
+
+    public synchronized void giveUp(Character actor) {
+        if (!seated(actor) || !isMatchInProgress()) return;
+        if (actor == owner) minigameMatchVisitorWins(true);
+        else minigameMatchOwnerWins(true);
+    }
+
+    public synchronized void skipTurn(Character actor) {
+        if (!isOmok() || !canPlay(actor)) return;
+        turn ^= 1;
+        broadcast(turn == 1 ? PacketCreator.getMiniGameSkipOwner(this) : PacketCreator.getMiniGameSkipVisitor(this));
+    }
+
+    public synchronized void requestTie(Character actor) {
+        if (!seated(actor) || !isMatchInProgress() || tieRequester != null || isTieDenied(actor)) return;
+        tieRequester = actor;
+        if (actor == owner) broadcastToVisitor(PacketCreator.getMiniGameRequestTie(this));
+        else broadcastToOwner(PacketCreator.getMiniGameRequestTie(this));
+    }
+
+    public synchronized void answerTie(Character actor, int answer) {
+        if (!seated(actor) || !isMatchInProgress() || tieRequester == null || tieRequester == actor) return;
+        if (answer == 1) {
+            minigameMatchDraw();
+        } else if (answer == 0) {
+            denyTie(actor);
+            tieRequester.sendPacket(PacketCreator.getMiniGameDenyTie(this));
+            tieRequester = null;
+        }
     }
 
     private synchronized boolean minigameMatchFinish() {
         if (isMatchInProgress()) {
             inprogress = 0;
+            tieRequester = null;
+            ready = false;
+            firstslot = -1;
             return true;
         } else {
             return false;
@@ -203,13 +282,8 @@ public class MiniGame extends AbstractMapObject {
         }
     }
 
-    public void minigameMatchStarted() {
-        inprogress = 1;
-        ownerquit = false;
-        visitorquit = false;
-    }
-
-    public void setQuitAfterGame(Character player, boolean quit) {
+    public synchronized void setQuitAfterGame(Character player, boolean quit) {
+        if (!seated(player) || !isMatchInProgress()) return;
         if (isOwner(player)) {
             ownerquit = quit;
         } else {
@@ -221,7 +295,7 @@ public class MiniGame extends AbstractMapObject {
         return inprogress != 0;
     }
 
-    public void denyTie(Character chr) {
+    private void denyTie(Character chr) {
         if (this.isOwner(chr)) {
             inprogress |= (1 << 1);
         } else {
@@ -229,7 +303,7 @@ public class MiniGame extends AbstractMapObject {
         }
     }
 
-    public boolean isTieDenied(Character chr) {
+    private boolean isTieDenied(Character chr) {
         if (this.isOwner(chr)) {
             return ((inprogress >> 2) % 2) == 1;
         } else {
@@ -237,11 +311,12 @@ public class MiniGame extends AbstractMapObject {
         }
     }
 
-    public void minigameMatchOwnerWins(boolean forfeit) {
+    private void minigameMatchOwnerWins(boolean forfeit) {
         if (!minigameMatchFinish()) {
             return;
         }
 
+        loser = 1;
         owner.setMiniGamePoints(visitor, 1, this.isOmok());
 
         if (visitorforfeits < 4 || !forfeit) {
@@ -257,11 +332,12 @@ public class MiniGame extends AbstractMapObject {
         minigameMatchFinished();
     }
 
-    public void minigameMatchVisitorWins(boolean forfeit) {
+    private void minigameMatchVisitorWins(boolean forfeit) {
         if (!minigameMatchFinish()) {
             return;
         }
 
+        loser = 0;
         owner.setMiniGamePoints(visitor, 2, this.isOmok());
 
         if (ownerforfeits < 4 || !forfeit) {
@@ -277,7 +353,7 @@ public class MiniGame extends AbstractMapObject {
         minigameMatchFinished();
     }
 
-    public void minigameMatchDraw() {
+    private void minigameMatchDraw() {
         if (!minigameMatchFinish()) {
             return;
         }
@@ -297,33 +373,32 @@ public class MiniGame extends AbstractMapObject {
         minigameMatchFinished();
     }
 
-    public void setOwnerPoints() {
-        ownerpoints++;
-        if (ownerpoints + visitorpoints == matchestowin) {
-            if (ownerpoints == visitorpoints) {
-                minigameMatchDraw();
-            } else if (ownerpoints > visitorpoints) {
-                minigameMatchOwnerWins(false);
-            } else {
-                minigameMatchVisitorWins(false);
-            }
-            ownerpoints = 0;
-            visitorpoints = 0;
+    public synchronized void selectCard(Character actor, int phase, int slot) {
+        if (isOmok() || !canPlay(actor) || slot < 0 || slot >= cards.size() || matched[slot]) return;
+        if (phase == 1 && firstslot == -1) {
+            firstslot = slot;
+            // 首张由选牌者本地翻开。第二张由双方共同收到的结果确认。
+            Packet reveal = PacketCreator.getMatchCardSelect(this, 1, slot, -1, turn);
+            if (actor == owner) broadcastToVisitor(reveal);
+            else broadcastToOwner(reveal);
+            return;
         }
-    }
-
-    public void setVisitorPoints() {
-        visitorpoints++;
+        if (phase != 0 || firstslot == -1 || slot == firstslot) return;
+        int first = firstslot;
+        firstslot = -1;
+        boolean hit = getCardId(first) == getCardId(slot);
+        broadcast(PacketCreator.getMatchCardSelect(this, 0, slot, first, turn + (hit ? 2 : 0)));
+        if (!hit) {
+            turn ^= 1;
+            return;
+        }
+        matched[first] = matched[slot] = true;
+        if (actor == owner) ownerpoints++;
+        else visitorpoints++;
         if (ownerpoints + visitorpoints == matchestowin) {
-            if (ownerpoints > visitorpoints) {
-                minigameMatchOwnerWins(false);
-            } else if (visitorpoints > ownerpoints) {
-                minigameMatchVisitorWins(false);
-            } else {
-                minigameMatchDraw();
-            }
-            ownerpoints = 0;
-            visitorpoints = 0;
+            if (ownerpoints == visitorpoints) minigameMatchDraw();
+            else if (ownerpoints > visitorpoints) minigameMatchOwnerWins(false);
+            else minigameMatchVisitorWins(false);
         }
     }
 
@@ -341,22 +416,11 @@ public class MiniGame extends AbstractMapObject {
 
     public void setGameType(MiniGameType game) {
         GameType = game;
-        if (GameType == MiniGameType.MATCH_CARD) {
-            if (matchestowin == 6) {
-                for (int i = 0; i < 6; i++) {
-                    list4x3.add(i);
-                    list4x3.add(i);
-                }
-            } else if (matchestowin == 10) {
-                for (int i = 0; i < 10; i++) {
-                    list5x4.add(i);
-                    list5x4.add(i);
-                }
-            } else {
-                for (int i = 0; i < 15; i++) {
-                    list6x5.add(i);
-                    list6x5.add(i);
-                }
+        cards.clear();
+        if (game == MiniGameType.MATCH_CARD) {
+            for (int i = 0; i < matchestowin; i++) {
+                cards.add(i);
+                cards.add(i);
             }
         }
     }
@@ -369,34 +433,12 @@ public class MiniGame extends AbstractMapObject {
         return GameType.equals(MiniGameType.OMOK);
     }
 
-    public void shuffleList() {
-        if (matchestowin == 6) {
-            Collections.shuffle(list4x3);
-        } else if (matchestowin == 10) {
-            Collections.shuffle(list5x4);
-        } else {
-            Collections.shuffle(list6x5);
-        }
-    }
-
     public int getCardId(int slot) {
-        int cardid;
-        if (matchestowin == 6) {
-            cardid = list4x3.get(slot);
-        } else if (matchestowin == 10) {
-            cardid = list5x4.get(slot);
-        } else {
-            cardid = list6x5.get(slot);
-        }
-        return cardid;
+        return cards.get(slot);
     }
 
     public int getMatchesToWin() {
         return matchestowin;
-    }
-
-    public void setLoser(int type) {
-        loser = type;
     }
 
     public int getLoser() {
@@ -408,7 +450,8 @@ public class MiniGame extends AbstractMapObject {
         broadcastToVisitor(packet);
     }
 
-    public void chat(Client c, String chat) {
+    public synchronized void chat(Client c, String chat) {
+        if (closed || (c.getPlayer() != owner && c.getPlayer() != visitor)) return;
         broadcast(PacketCreator.getPlayerShopChat(c.getPlayer(), chat, isOwner(c.getPlayer())));
     }
 
@@ -428,91 +471,36 @@ public class MiniGame extends AbstractMapObject {
         return visitor;
     }
 
-    public void setPiece(int move1, int move2, int type, Character chr) {
-        int slot = move2 * 15 + move1 + 1;
-        if (piece[slot] == 0) {
-            piece[slot] = type;
-            this.broadcast(PacketCreator.getMiniGameMoveOmok(this, move1, move2, type));
-            for (int y = 0; y < 15; y++) {
-                for (int x = 0; x < 11; x++) {
-                    if (searchCombo(x, y, type)) {
-                        if (this.isOwner(chr)) {
-                            this.minigameMatchOwnerWins(false);
-                            this.setLoser(0);
-                        } else {
-                            this.minigameMatchVisitorWins(false);
-                            this.setLoser(1);
-                        }
-                        for (int y2 = 0; y2 < 15; y2++) {
-                            for (int x2 = 0; x2 < 15; x2++) {
-                                int slot2 = (y2 * 15 + x2 + 1);
-                                piece[slot2] = 0;
-                            }
-                        }
-                    }
-                }
-            }
-            for (int y = 0; y < 15; y++) {
-                for (int x = 4; x < 15; x++) {
-                    if (searchCombo2(x, y, type)) {
-                        if (this.isOwner(chr)) {
-                            this.minigameMatchOwnerWins(false);
-                            this.setLoser(0);
-                        } else {
-                            this.minigameMatchVisitorWins(false);
-                            this.setLoser(1);
-                        }
-                        for (int y2 = 0; y2 < 15; y2++) {
-                            for (int x2 = 0; x2 < 15; x2++) {
-                                int slot2 = (y2 * 15 + x2 + 1);
-                                piece[slot2] = 0;
-                            }
-                        }
-                    }
-                }
-            }
+    public synchronized void setPiece(int x, int y, int type, Character actor) {
+        // 先手为黑子(1)，后手为白子(2)。只检查最后一手穿过的四条直线。
+        if (!isOmok() || !canPlay(actor) || type != (turn == loser ? 1 : 2)
+                || !onBoard(x, y) || piece[y * SIZE + x] != 0) return;
+        piece[y * SIZE + x] = type;
+        moves++;
+        broadcast(PacketCreator.getMiniGameMoveOmok(this, x, y, type));
+        if (five(x, y, 1, 0, type) || five(x, y, 0, 1, type)
+                || five(x, y, 1, 1, type) || five(x, y, 1, -1, type)) {
+            if (actor == owner) minigameMatchOwnerWins(false);
+            else minigameMatchVisitorWins(false);
+        } else if (moves == piece.length) {
+            minigameMatchDraw();
+        } else {
+            turn ^= 1;
         }
     }
 
-    private boolean searchCombo(int x, int y, int type) {
-        int slot = y * 15 + x + 1;
-        for (int i = 0; i < 5; i++) {
-            if (piece[slot + i] == type) {
-                if (i == 4) {
-                    return true;
-                }
-            } else {
-                break;
-            }
-        }
-        for (int j = 15; j < 17; j++) {
-            for (int i = 0; i < 5; i++) {
-                if (piece[slot + i * j] == type) {
-                    if (i == 4) {
-                        return true;
-                    }
-                } else {
-                    break;
-                }
-            }
-        }
-        return false;
+    private static boolean onBoard(int x, int y) {
+        return x >= 0 && y >= 0 && x < SIZE && y < SIZE;
     }
 
-    private boolean searchCombo2(int x, int y, int type) {
-        int slot = y * 15 + x + 1;
-        for (int j = 14; j < 15; j++) {
-            for (int i = 0; i < 5; i++) {
-                if (piece[slot + i * j] == type) {
-                    if (i == 4) {
-                        return true;
-                    }
-                } else {
-                    break;
-                }
-            }
-        }
-        return false;
+    private boolean five(int x, int y, int dx, int dy, int type) {
+        return consecutive(x, y, dx, dy, type) + consecutive(x, y, -dx, -dy, type) >= 4;
+    }
+
+    private int consecutive(int x, int y, int dx, int dy, int type) {
+        int count = 0;
+        while (onBoard(x += dx, y += dy) && piece[y * SIZE + x] == type) count++;
+        return count;
     }
 
     public String getDescription() {

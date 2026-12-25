@@ -5516,7 +5516,8 @@ public class PacketCreator {
 
     public static Packet getMiniGameSkipVisitor(MiniGame game) {
         OutPacket p = OutPacket.create(SendOpcode.PLAYER_INTERACTION);
-        p.writeShort(PlayerInteractionHandler.Action.SKIP.getCode());
+        p.writeByte(PlayerInteractionHandler.Action.SKIP.getCode());
+        p.writeByte(0); // 下一手由房主行动
         return p;
     }
 
@@ -5684,7 +5685,7 @@ public class PacketCreator {
         p.writeByte(slot);
         addCharLook(p, chr, false);
         p.writeString(chr.getName());
-        p.writeInt(1);
+        p.writeInt(2);
         p.writeInt(chr.getMiniGamePoints(MiniGameResult.WIN, false));
         p.writeInt(chr.getMiniGamePoints(MiniGameResult.TIE, false));
         p.writeInt(chr.getMiniGamePoints(MiniGameResult.LOSS, false));

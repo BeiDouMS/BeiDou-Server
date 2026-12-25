@@ -125,6 +125,9 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
     }
 
     private static int establishMiniroomStatus(Character chr, boolean isMinigame) {
+        if (isMinigame && (chr.getTrade() != null || chr.getPlayerShop() != null || chr.getHiredMerchant() != null)) {
+            return 2;
+        }
         if (isMinigame && FieldLimit.CANNOTMINIGAME.check(chr.getMap().getFieldLimit())) {
             return 11;
         }
@@ -158,6 +161,10 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                 }
 
                 byte createType = p.readByte();
+                if (chr.getMiniGame() != null) {
+                    c.sendPacket(PacketCreator.getMiniRoomError(2));
+                    return;
+                }
                 if (createType == 3) {  // trade
                     // 2026-11-30：安全区/活动地图禁交易（地图需配置 fieldLimit 0x800000 才生效）。
                     if (FieldLimit.CANNOTTRADE.check(chr.getMap().getFieldLimit())) {
@@ -314,6 +321,10 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
             } else if (mode == Action.DECLINE.getCode()) {
                 Trade.declineTrade(chr);
             } else if (mode == Action.VISIT.getCode()) {
+                if (chr.getMiniGame() != null) {
+                    chr.sendPacket(PacketCreator.getMiniRoomError(2));
+                    return;
+                }
                 if (chr.getTrade() != null && chr.getTrade().getPartner() != null) {
                     if (!chr.getTrade().isFullTrade() && !chr.getTrade().getPartner().isFullTrade()) {
                         Trade.visitTrade(chr, chr.getTrade().getPartner().getChr());
@@ -326,31 +337,19 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                         return;
                     }
 
+                    if (p.available() < Integer.BYTES) return;
                     int oid = p.readInt();
                     MapObject ob = chr.getMap().getMapObject(oid);
                     if (ob instanceof PlayerShop shop) {
                         shop.visitShop(chr);
                     } else if (ob instanceof MiniGame game) {
-                        p.skip(1);
+                        if (p.available() > 0) p.skip(1);
                         String pw = p.available() > 1 ? p.readString() : "";
 
-                        if (game.checkPassword(pw)) {
-                            if (game.hasFreeSlot() && !game.isVisitor(chr)) {
-                                game.addVisitor(chr);
-                                chr.setMiniGame(game);
-                                switch (game.getGameType()) {
-                                    case OMOK:
-                                        game.sendOmok(c, game.getPieceType());
-                                        break;
-                                    case MATCH_CARD:
-                                        game.sendMatchCard(c, game.getPieceType());
-                                        break;
-                                }
-                            } else {
-                                chr.sendPacket(PacketCreator.getMiniRoomError(2));
-                            }
-                        } else {
+                        if (!game.checkPassword(pw)) {
                             chr.sendPacket(PacketCreator.getMiniRoomError(22));
+                        } else if (!game.join(chr)) {
+                            chr.sendPacket(PacketCreator.getMiniRoomError(2));
                         }
                     } else if (ob instanceof HiredMerchant merchant && chr.getHiredMerchant() == null) {
                         merchant.visitShop(chr);
@@ -422,97 +421,29 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                     chr.setHiredMerchant(null);
                     chr.getMap().broadcastMessage(PacketCreator.spawnHiredMerchantBox(merchant));
                 }
-            } else if (mode == Action.READY.getCode()) {
+            } else if (mode >= Action.REQUEST_TIE.getCode() && mode <= Action.SELECT_CARD.getCode()) {
                 MiniGame game = chr.getMiniGame();
-                game.broadcast(PacketCreator.getMiniGameReady(game));
-            } else if (mode == Action.UN_READY.getCode()) {
-                MiniGame game = chr.getMiniGame();
-                game.broadcast(PacketCreator.getMiniGameUnReady(game));
-            } else if (mode == Action.START.getCode()) {
-                MiniGame game = chr.getMiniGame();
-                if (game.getGameType().equals(MiniGameType.OMOK)) {
-                    game.minigameMatchStarted();
-                    game.broadcast(PacketCreator.getMiniGameStart(game, game.getLoser()));
-                    chr.getMap().broadcastMessage(PacketCreator.addOmokBox(game.getOwner(), 2, 1));
-                } else if (game.getGameType().equals(MiniGameType.MATCH_CARD)) {
-                    game.minigameMatchStarted();
-                    game.shuffleList();
-                    game.broadcast(PacketCreator.getMatchCardStart(game, game.getLoser()));
-                    chr.getMap().broadcastMessage(PacketCreator.addMatchCardBox(game.getOwner(), 2, 1));
-                }
-            } else if (mode == Action.GIVE_UP.getCode()) {
-                MiniGame game = chr.getMiniGame();
-                if (game.getGameType().equals(MiniGameType.OMOK)) {
-                    if (game.isOwner(chr)) {
-                        game.minigameMatchVisitorWins(true);
-                    } else {
-                        game.minigameMatchOwnerWins(true);
-                    }
-                } else if (game.getGameType().equals(MiniGameType.MATCH_CARD)) {
-                    if (game.isOwner(chr)) {
-                        game.minigameMatchVisitorWins(true);
-                    } else {
-                        game.minigameMatchOwnerWins(true);
-                    }
-                }
-            } else if (mode == Action.REQUEST_TIE.getCode()) {
-                MiniGame game = chr.getMiniGame();
-                if (!game.isTieDenied(chr)) {
-                    if (game.isOwner(chr)) {
-                        game.broadcastToVisitor(PacketCreator.getMiniGameRequestTie(game));
-                    } else {
-                        game.broadcastToOwner(PacketCreator.getMiniGameRequestTie(game));
-                    }
-                }
-            } else if (mode == Action.ANSWER_TIE.getCode()) {
-                MiniGame game = chr.getMiniGame();
-                if (p.readByte() != 0) {
-                    game.minigameMatchDraw();
-                } else {
-                    game.denyTie(chr);
-
-                    if (game.isOwner(chr)) {
-                        game.broadcastToVisitor(PacketCreator.getMiniGameDenyTie(game));
-                    } else {
-                        game.broadcastToOwner(PacketCreator.getMiniGameDenyTie(game));
-                    }
-                }
-            } else if (mode == Action.SKIP.getCode()) {
-                MiniGame game = chr.getMiniGame();
-                if (game.isOwner(chr)) {
-                    game.broadcast(PacketCreator.getMiniGameSkipOwner(game));
-                } else {
-                    game.broadcast(PacketCreator.getMiniGameSkipVisitor(game));
-                }
-            } else if (mode == Action.MOVE_OMOK.getCode()) {
-                int x = p.readInt(); // x point
-                int y = p.readInt(); // y point
-                int type = p.readByte(); // piece ( 1 or 2; Owner has one piece, visitor has another, it switches every game.)  //棋子（1或2；所有者有一个棋子，访问者有另一个，它会切换每个游戏。）
-                chr.getMiniGame().setPiece(x, y, type, chr);
-            } else if (mode == Action.SELECT_CARD.getCode()) {
-                int turn = p.readByte(); // 1st turn = 1; 2nd turn = 0
-                int slot = p.readByte(); // slot
-                MiniGame game = chr.getMiniGame();
-                int firstslot = game.getFirstSlot();
-                if (turn == 1) {
-                    game.setFirstSlot(slot);
-                    if (game.isOwner(chr)) {
-                        game.broadcastToVisitor(PacketCreator.getMatchCardSelect(game, turn, slot, firstslot, turn));
-                    } else {
-                        game.getOwner().sendPacket(PacketCreator.getMatchCardSelect(game, turn, slot, firstslot, turn));
-                    }
-                } else if ((game.getCardId(firstslot)) == (game.getCardId(slot))) {
-                    if (game.isOwner(chr)) {
-                        game.broadcast(PacketCreator.getMatchCardSelect(game, turn, slot, firstslot, 2));
-                        game.setOwnerPoints();
-                    } else {
-                        game.broadcast(PacketCreator.getMatchCardSelect(game, turn, slot, firstslot, 3));
-                        game.setVisitorPoints();
-                    }
-                } else if (game.isOwner(chr)) {
-                    game.broadcast(PacketCreator.getMatchCardSelect(game, turn, slot, firstslot, 0));
-                } else {
-                    game.broadcast(PacketCreator.getMatchCardSelect(game, turn, slot, firstslot, 1));
+                if (game == null) return;
+                if (mode == Action.READY.getCode() || mode == Action.UN_READY.getCode()) {
+                    game.ready(chr, mode == Action.READY.getCode());
+                } else if (mode == Action.START.getCode()) {
+                    game.start(chr);
+                } else if (mode == Action.GIVE_UP.getCode()) {
+                    game.giveUp(chr);
+                } else if (mode == Action.REQUEST_TIE.getCode()) {
+                    game.requestTie(chr);
+                } else if (mode == Action.ANSWER_TIE.getCode() && p.available() == 1) {
+                    game.answerTie(chr, p.readByte());
+                } else if (mode == Action.SKIP.getCode()) {
+                    game.skipTurn(chr);
+                } else if (mode == Action.MOVE_OMOK.getCode() && p.available() == 9) {
+                    game.setPiece(p.readInt(), p.readInt(), p.readByte(), chr);
+                } else if (mode == Action.SELECT_CARD.getCode() && p.available() == 2) {
+                    game.selectCard(chr, p.readByte(), p.readByte());
+                } else if (mode == Action.EXPEL.getCode()) {
+                    game.expel(chr);
+                } else if (mode == Action.EXIT_AFTER_GAME.getCode() || mode == Action.CANCEL_EXIT_AFTER_GAME.getCode()) {
+                    game.setQuitAfterGame(chr, mode == Action.EXIT_AFTER_GAME.getCode());
                 }
             } else if (mode == Action.SET_MESO.getCode()) {
                 // 2026-11-30：状态错位时 trade/partner 可能为 null，加保护避免 NPE。
@@ -892,26 +823,6 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                 PlayerShop shop = chr.getPlayerShop();
                 if (shop != null && shop.isOwner(chr)) {
                     shop.banPlayer(p.readString());
-                }
-            } else if (mode == Action.EXPEL.getCode()) {
-                MiniGame miniGame = chr.getMiniGame();
-                if (miniGame != null && miniGame.isOwner(chr)) {
-                    Character visitor = miniGame.getVisitor();
-
-                    if (visitor != null) {
-                        visitor.closeMiniGame(false);
-                        visitor.sendPacket(PacketCreator.getMiniGameClose(true, 5));
-                    }
-                }
-            } else if (mode == Action.EXIT_AFTER_GAME.getCode()) {
-                MiniGame miniGame = chr.getMiniGame();
-                if (miniGame != null) {
-                    miniGame.setQuitAfterGame(chr, true);
-                }
-            } else if (mode == Action.CANCEL_EXIT_AFTER_GAME.getCode()) {
-                MiniGame miniGame = chr.getMiniGame();
-                if (miniGame != null) {
-                    miniGame.setQuitAfterGame(chr, false);
                 }
             }
         } finally {
