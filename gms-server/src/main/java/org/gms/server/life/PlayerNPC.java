@@ -21,7 +21,9 @@
 */
 package org.gms.server.life;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.PlayerNPCDataService;
+
 import lombok.Getter;
 import org.gms.client.Character;
 import org.gms.client.Client;
@@ -44,14 +46,10 @@ import org.gms.server.maps.AbstractMapObject;
 import org.gms.server.maps.MapObject;
 import org.gms.server.maps.MapObjectType;
 import org.gms.server.maps.MapleMap;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 
 import java.awt.*;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.*;
 import java.util.List;
@@ -214,15 +212,8 @@ public class PlayerNPC extends AbstractMapObject {
         CY = newPos.y;
         FH = map.getFootholds().findBelow(newPos).getId();
 
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "updatePlayerNPCPositionUpdatePlayernpcs"))) {
-            ps.setInt(1, newPos.x);
-            ps.setInt(2, CY);
-            ps.setInt(3, FH);
-            ps.setInt(4, RX0);
-            ps.setInt(5, RX1);
-            ps.setInt(6, getObjectId());
-            ps.executeUpdate();
+        try (var store = PlayerNPCDataService.open()) {
+            store.updatePlayerNPCPositionUpdatePlayernpcs(newPos.x, CY, FH, RX0, RX1, getObjectId());
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -235,14 +226,10 @@ public class PlayerNPC extends AbstractMapObject {
             int nextBranchSid = branchSid + branchLen;
 
             List<Integer> availables = new ArrayList<>(20);
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "fetchAvailableScriptIdsFromDbSelectPlayernpcs"))) {
-                ps.setInt(1, branchSid);
-                ps.setInt(2, nextBranchSid);
-
+            try (var store = PlayerNPCDataService.open()) {
                 Set<Integer> usedScriptIds = new HashSet<>();
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
+                {
+                    for (StoreRow rs : store.fetchAvailableScriptIdsFromDbSelectPlayernpcs(branchSid, nextBranchSid)) {
                         usedScriptIds.add(rs.getInt(1));
                     }
                 }
@@ -358,27 +345,15 @@ public class PlayerNPC extends AbstractMapObject {
         List<Integer> mapids = new LinkedList<>();
         mapids.add(chr.getWorld());
 
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "removePlayerNPCInternalSelectPlayernpcs") + (map != null ? JdbcStatements.sql(PlayerNPC.class, "removePlayerNPCInternalAndMap") : ""))) {
-            ps.setString(1, chr.getName());
-            if (map != null) {
-                ps.setInt(2, map.getId());
-            }
-
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = PlayerNPCDataService.open()) {
+                {
+                for (StoreRow rs : store.removePlayerNPCInternalSelectPlayernpcs(chr.getName(), map == null ? null : map.getId())) {
                     updateMapids.add(rs.getInt("map"));
                     int npcId = rs.getInt("id");
 
-                    try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "removePlayerNPCInternalDeletePlayernpcs"))) {
-                        ps2.setInt(1, npcId);
-                        ps2.executeUpdate();
-                    }
+                    store.removePlayerNPCInternalDeletePlayernpcs(npcId);
 
-                    try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "removePlayerNPCInternalDeletePlayernpcsEquip"))) {
-                        ps2.setInt(1, npcId);
-                        ps2.executeUpdate();
-                    }
+                    store.removePlayerNPCInternalDeletePlayernpcsEquip(npcId);
                 }
             }
         } catch (SQLException e) {
@@ -476,11 +451,10 @@ public class PlayerNPC extends AbstractMapObject {
     }
 
     public static void removeAllPlayerNPC() {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "removeAllPlayerNPCSelectPlayernpcs"));
-             ResultSet rs = ps.executeQuery()) {
+        try (var store = PlayerNPCDataService.open()) {
+            var rsList = store.removeAllPlayerNPCSelectPlayernpcs();
             int wsize = Server.getInstance().getWorldsSize();
-            while (rs.next()) {
+            for (StoreRow rs : rsList) {
                 int world = rs.getInt("world"), map = rs.getInt("map");
                 if (world >= wsize) {
                     continue;
@@ -498,17 +472,11 @@ public class PlayerNPC extends AbstractMapObject {
                 }
             }
 
-            try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "removeAllPlayerNPCDeletePlayernpcs"))) {
-                ps2.executeUpdate();
-            }
+            store.removeAllPlayerNPCDeletePlayernpcs();
 
-            try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "removeAllPlayerNPCDeletePlayernpcsEquip"))) {
-                ps2.executeUpdate();
-            }
+            store.removeAllPlayerNPCDeletePlayernpcsEquip();
 
-            try (PreparedStatement ps2 = con.prepareStatement(JdbcStatements.sql(PlayerNPC.class, "removeAllPlayerNPCDeletePlayernpcsField"))) {
-                ps2.executeUpdate();
-            }
+            store.removeAllPlayerNPCDeletePlayernpcsField();
 
             for (World w : Server.getInstance().getWorlds()) {
                 w.resetPlayerNpcMapData();

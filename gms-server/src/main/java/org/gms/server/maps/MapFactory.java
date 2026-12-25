@@ -21,7 +21,10 @@
  */
 package org.gms.server.maps;
 
-import org.gms.dao.JdbcStatements;
+import java.util.Map;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.MapFactoryDataService;
+
 import org.gms.config.GameConfig;
 import org.gms.constants.id.MapId;
 import org.gms.provider.*;
@@ -33,14 +36,10 @@ import org.gms.server.life.Monster;
 import org.gms.server.life.PlayerNPC;
 import org.gms.server.partyquest.GuardianSpawnPoint;
 import org.gms.server.weather.WeatherMapVisibility;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.NumberTool;
 import org.gms.util.StringUtil;
 
 import java.awt.*;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.LinkedList;
@@ -81,13 +80,9 @@ public class MapFactory {
     }
 
     private static void loadLifeFromDb(MapleMap map) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MapFactory.class, "loadLifeFromDbSelectPlife"))) {
-            ps.setInt(1, map.getId());
-            ps.setInt(2, map.getWorld());
-
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = MapFactoryDataService.open()) {
+            {
+                for (StoreRow rs : store.loadLifeFromDbSelectPlife(map.getId(), map.getWorld())) {
                     int id = rs.getInt("life");
                     String type = rs.getString("type");
                     int cy = rs.getInt("cy");

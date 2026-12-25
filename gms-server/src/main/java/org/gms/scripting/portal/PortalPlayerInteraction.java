@@ -21,17 +21,15 @@
  */
 package org.gms.scripting.portal;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.PortalPlayerInteractionDataService;
+
 import org.gms.client.Client;
 import org.gms.scripting.AbstractPlayerInteraction;
 import org.gms.scripting.map.MapScriptManager;
 import org.gms.server.maps.Portal;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 
 public class PortalPlayerInteraction extends AbstractPlayerInteraction {
@@ -52,12 +50,9 @@ public class PortalPlayerInteraction extends AbstractPlayerInteraction {
     }
 
     public boolean hasLevel30Character() {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(PortalPlayerInteraction.class, "hasLevel30CharacterSelectCharacters"))) {
-            ps.setInt(1, getPlayer().getAccountId());
-
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = PortalPlayerInteractionDataService.open()) {
+            {
+                for (StoreRow rs : store.hasLevel30CharacterSelectCharacters(getPlayer().getAccountId())) {
                     if (rs.getInt("level") >= 30) {
                         return true;
                     }

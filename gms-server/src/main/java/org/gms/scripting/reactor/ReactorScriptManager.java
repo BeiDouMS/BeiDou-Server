@@ -21,21 +21,19 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 package org.gms.scripting.reactor;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.ReactorScriptManagerDataService;
+
 import org.gms.client.Client;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.scripting.AbstractScriptManager;
 import org.gms.server.maps.Reactor;
 import org.gms.server.maps.ReactorDropEntry;
-import org.gms.util.DatabaseConnection;
 
 import javax.script.Invocable;
 import javax.script.ScriptEngine;
 import javax.script.ScriptException;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
@@ -86,11 +84,10 @@ public class ReactorScriptManager extends AbstractScriptManager {
         List<ReactorDropEntry> ret = drops.get(reactorId);
         if (ret == null) {
             ret = new LinkedList<>();
-            try (Connection con = DatabaseConnection.getConnection()) {
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ReactorScriptManager.class, "getDropsSelectReactordrops"))) {
-                    ps.setInt(1, reactorId);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
+            try (var store = ReactorScriptManagerDataService.open()) {
+                {
+                    {
+                        for (StoreRow rs : store.getDropsSelectReactordrops(reactorId)) {
                             ret.add(new ReactorDropEntry(rs.getInt("itemid"), rs.getInt("chance"), rs.getInt("questid")));
                         }
                     }
