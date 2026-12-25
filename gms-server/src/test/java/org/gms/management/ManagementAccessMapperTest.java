@@ -2,12 +2,28 @@ package org.gms.management;
 
 import org.apache.ibatis.executor.keygen.Jdbc3KeyGenerator;
 import org.apache.ibatis.session.Configuration;
+import org.gms.dao.mapper.AccountAdminMapper;
+import org.gms.dao.mapper.CommandInfoMapper;
 import org.gms.dao.mapper.ManagementAccessMapper;
 import org.junit.jupiter.api.Test;
 import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ManagementAccessMapperTest {
+    @Test void commandAndAccountQueriesLoadAndKeepTheirRowLocks() {
+        var config = new Configuration();
+        for (Class<?> mapper : new Class<?>[]{AccountAdminMapper.class, CommandInfoMapper.class}) {
+            config.addMapper(mapper);
+            for (var method : mapper.getDeclaredMethods()) {
+                var statement = config.getMappedStatement(mapper.getName() + "." + method.getName());
+                var bound = statement.getBoundSql(Map.of("id", 7));
+                assertFalse(bound.getParameterMappings().isEmpty(), statement.getId());
+                if (method.getName().startsWith("lock"))
+                    assertTrue(bound.getSql().strip().endsWith("FOR UPDATE"), statement.getId());
+            }
+        }
+    }
+
     @Test void loadsXmlWithBoundFiltersAndGeneratedAttemptId() {
         Configuration config = new Configuration();
         config.addMapper(ManagementAccessMapper.class);
