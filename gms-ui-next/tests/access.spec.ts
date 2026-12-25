@@ -26,7 +26,7 @@ async function fixture(page: Page, root = true) {
     if (url.pathname === '/api/server/v1/version') return ok('demo')
     if (url.pathname === base + '/directory') return ok({
       permissions: ['game:account:list', 'game:account:add', 'game:character:query', 'system:audit:list',
-        'game:cdk:list', 'game:cdk:codes', 'game:cdk:export', 'game:inventory:list', 'game:equipment:edit'],
+        'game:cdk:list', 'game:cdk:codes', 'game:cdk:export', 'game:inventory:list', 'game:equipment:edit', 'game:weather:list', 'game:weather:publish'],
       roles: [
         { roleKey: 'root', roleName: '管理员', revision: 1, grantsCsv: '' },
         { roleKey: 'viewer', roleName: '查阅', revision: 6, grantsCsv: 'game:account:list' }
@@ -52,6 +52,20 @@ async function fixture(page: Page, root = true) {
   return calls
 }
 test.afterEach(({ page }) => { expect(problems.get(page)).toEqual([]) })
+
+test('role filtering preserves offscreen permissions and adds action dependencies', async ({ page }) => {
+  await fixture(page)
+  await page.goto('/#/system/access')
+  await page.getByRole('button', { name: '编辑权限' }).click()
+  await dialog(page).locator('#grant-filter').fill('天气管理')
+  await dialog(page).getByText('天气管理 · 发布与执行', { exact: true }).click()
+  await dialog(page).locator('#grant-filter').fill('game:account')
+  await expect(dialog(page)).toContainText('已选 3 项')
+  await press(page, 'review')
+  const save = page.waitForRequest('**/access/roles')
+  await press(page, 'confirm')
+  expect((await save).postDataJSON().data.permissions.sort()).toEqual(['game:account:list', 'game:weather:list', 'game:weather:publish'])
+})
 
 test('roles enforce list dependencies and optimistic revision checks', async ({ page }) => {
   const calls = await fixture(page)

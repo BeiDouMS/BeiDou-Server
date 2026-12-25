@@ -16,7 +16,8 @@ const { t, locale } = useI18n({ useScope: 'local', messages: {
     filter: '筛选名称或标识', refresh: '刷新', cancel: '取消', back: '返回修改', check: '核对变更', confirm: '确认保存',
     none: '未分配', noMatches: '暂无匹配记录', blocked: '仅超级管理员可以分配权限。', failed: '目录加载失败，请刷新。',
     roleRule: '2–40 位小写字母、数字或下划线，以字母开头，不可使用 root。', duplicate: '角色标识已存在。',
-    roleTip: '选择操作权限时会自动补齐依赖。导出卡密同时需要查看明文。取消授权时请先移除依赖它的操作。',
+    grantFilter: '按功能、动作或权限标识查找', selected: '已选 {count} 项', selectedOnly: '仅看已选',
+    roleTip: '部分配置保存即生效。脚本发布和配置导入仅限可信运维。选择操作权限时会自动补齐依赖。导出卡密同时需要查看明文。取消授权时请先移除依赖它的操作。',
     assignmentTip: '输入已有游戏账号的完整名称。已列出的管理员请从列表分配角色。',
     targetError: '不能给自己或超级管理员分配角色。已列出的账号请从管理员列表操作。',
     limit: '每个账号最多分配 20 个角色。', truncated: '目录已达 501 条上限。请核对完整账号名，避免遗漏。',
@@ -33,7 +34,8 @@ const { t, locale } = useI18n({ useScope: 'local', messages: {
     filter: 'Filter by name or key', refresh: 'Refresh', cancel: 'Cancel', back: 'Edit', check: 'Review changes', confirm: 'Confirm save',
     none: 'None', noMatches: 'No matches', blocked: 'Only owners may assign permissions.', failed: 'Could not load the directory. Refresh to retry.',
     roleRule: 'Use 2–40 lowercase letters, digits or underscores. Start with a letter. The key root is reserved.', duplicate: 'Role key already exists.',
-    roleTip: 'Actions include required permissions. Exporting codes also requires plaintext access. Remove dependent actions first.',
+    grantFilter: 'Find a feature, action or permission', selected: '{count} selected', selectedOnly: 'Selected only',
+    roleTip: 'Some changes take effect on save. Restrict script and import rights to trusted operators. Actions include required permissions. Exporting codes also requires plaintext access. Remove dependent actions first.',
     assignmentTip: 'Enter the full game account name. Use the directory to edit existing administrators.',
     targetError: 'You cannot change yourself or an owner. Edit existing accounts from the directory.',
     limit: 'Choose up to 20 roles per account.', truncated: 'The directory has reached its 501-row limit. Verify exact account names.',
@@ -62,6 +64,13 @@ const sourceStaff = ref<Staff>()
 const key = ref('')
 const name = ref('')
 const selection = ref<string[]>([])
+const grantFilter = ref('')
+const selectedOnly = ref(false)
+const shownPermissions = computed(() => {
+  const word = grantFilter.value.trim().toLowerCase()
+  return (directory.value?.permissions || []).filter(code => (!selectedOnly.value || selection.value.includes(code))
+    && (code + ' ' + permissionName(code, locale.value)).toLowerCase().includes(word))
+})
 const signal = new AbortController()
 const isRole = computed(() => tab.value === 'roles')
 const split = (csv?: string) => (csv || '').split(',').filter(Boolean)
@@ -118,6 +127,8 @@ async function load() {
 }
 function edit(role?: Role, account?: Staff) {
   if (!user.root || loading.value || !directory.value || role?.roleKey === 'root' || (account && protectedStaff(account))) return
+  grantFilter.value = ''
+  selectedOnly.value = false
   sourceRole.value = role
   sourceStaff.value = account
   key.value = role?.roleKey || ''
@@ -210,7 +221,7 @@ onBeforeUnmount(() => signal.abort())
       <el-dialog v-model="visible" :title="t(reviewing ? 'review' : isRole ? (sourceRole ? 'edit' : 'newRole') : 'assign')"
         append-to-body destroy-on-close width="min(625px, 95vw)" top="6vh" :close-on-click-modal="false"
         :show-close="!saving" :close-on-press-escape="!saving">
-        <div v-if="reviewing" class="summary">
+        <div v-if="reviewing" class="summary" tabindex="0">
           <strong>{{ name }} <template v-if="isRole">· {{ key }}</template></strong>
           <p>{{ t('before') }} · {{ describe(previous) }}</p>
           <p>{{ t('after') }} · {{ describe(selection) }}</p>
@@ -227,8 +238,14 @@ onBeforeUnmount(() => signal.abort())
           </el-form-item>
           <template v-if="isRole">
             <p>{{ t('roleTip') }} {{ t('split') }}</p>
+            <div class="tools">
+              <el-input v-model="grantFilter" id="grant-filter" :aria-label="t('grantFilter')" :placeholder="t('grantFilter')" clearable />
+              <el-checkbox v-model="selectedOnly">{{ t('selectedOnly') }}</el-checkbox>
+              <span>{{ t('selected', { count: selection.length }) }}</span>
+            </div>
+            <p v-if="!shownPermissions.length">{{ t('noMatches') }}</p>
             <el-checkbox-group v-model="selection" class="options" :aria-label="t('permissions')" @change="includeLists">
-              <el-checkbox v-for="code in directory?.permissions" :key="code" :value="code" :title="code" :disabled="prerequisite(code)">
+              <el-checkbox v-for="code in shownPermissions" :key="code" :value="code" :title="code" :disabled="prerequisite(code)">
                 {{ permissionName(code, locale) }}
               </el-checkbox>
             </el-checkbox-group>
@@ -253,6 +270,7 @@ onBeforeUnmount(() => signal.abort())
 </template>
 
 <style scoped>
+.summary { max-height: 54vh; overflow-y: auto; }
 .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
 .tools .el-input { width: min(260px, 100%); margin-right: auto; }
 .tools .el-button { margin-left: 0; }

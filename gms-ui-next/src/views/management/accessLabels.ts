@@ -1,3 +1,5 @@
+import { operationPages } from '@maple/router/operations'
+
 // The directory returned by the server is authoritative. These are display labels only.
 const labels: Record<string, [string, string]> = {
   'game:inventory:list': ['查询背包与装备', 'View inventories and equipment'],
@@ -38,6 +40,16 @@ const labels: Record<string, [string, string]> = {
   'system:user:assign': ['分配管理员角色', 'Assign staff roles'],
   'system:owner:only': ['仅限超级管理员', 'Owner only'],
   '*:*:*': ['全部权限', 'All permissions']
+}
+const actionText: Record<string, [string, string]> = {
+  list: ['查看', 'View'], edit: ['新增与修改', 'Edit'], remove: ['删除与重置', 'Delete or reset'],
+  publish: ['发布与执行', 'Publish or run'], export: ['导出', 'Export']
+}
+for (const page of operationPages) {
+  for (const action of page.actions) {
+    const [zh, en] = actionText[action]
+    labels['game:' + page.slug + ':' + action] = [page.zh + ' · ' + zh, page.en + ' · ' + en]
+  }
 }
 export const auditPermissions = Object.keys(labels).filter(key => key !== '*:*:*')
 export function permissionName(key: string, locale: string) {
