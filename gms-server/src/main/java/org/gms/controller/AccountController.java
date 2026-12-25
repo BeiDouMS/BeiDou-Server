@@ -7,7 +7,10 @@ import org.gms.constants.api.ApiConstant;
 import org.gms.dao.entity.AccountsDO;
 import org.gms.model.dto.*;
 import org.gms.service.AccountService;
-import org.gms.service.CharacterService;
+import org.gms.management.AccountAdminService;
+import org.gms.management.AccountAdminService.Action;
+import org.gms.service.UserDetailsImpl;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
@@ -20,15 +23,15 @@ import org.gms.management.AccessService;
 @RequestMapping("/account")
 public class AccountController {
     private final AccountService accountService;
-    private final CharacterService characterService;
+    private final AccountAdminService maintenance;
 
     private final AccessService access;
 
     @Autowired
-    public AccountController(AccountService accountService, CharacterService characterService, AccessService access) {
+    public AccountController(AccountService accountService, AccountAdminService maintenance, AccessService access) {
         this.access = access;
         this.accountService = accountService;
-        this.characterService = characterService;
+        this.maintenance = maintenance;
     }
 
     @Tag(name = "/account/" + ApiConstant.LATEST)
@@ -59,9 +62,18 @@ public class AccountController {
                                                        @RequestParam(name = "lastLoginStart", required = false) String lastLoginStart,
                                                        @RequestParam(name = "lastLoginEnd", required = false) String lastLoginEnd,
                                                        @RequestParam(name = "createdAtStart", required = false) String createdAtStart,
-                                                       @RequestParam(name = "createdAtEnd", required = false) String createdAtEnd) {
+                                                       @RequestParam(name = "createdAtEnd", required = false) String createdAtEnd,
+                                                       @AuthenticationPrincipal UserDetailsImpl actor) {
         var result = accountService.getAccountList(page, size, id, name, lastLoginStart, lastLoginEnd, createdAtStart, createdAtEnd);
+        boolean root = actor != null && access.permissions(actor.getId()).can(org.gms.management.AdminPermissions.INTERNAL);
         result.getRecords().forEach(account -> {
+            if (!root) {
+                account.setBirthday(null);
+                account.setEmail(null);
+            }
+            if (account.getTempban() != null && account.getTempban().getTime() > System.currentTimeMillis()) {
+                account.setBanned(true);
+            }
             account.setPassword(null);
             account.setPic(null);
             account.setPin(null);
@@ -76,8 +88,8 @@ public class AccountController {
     @Tag(name = "/account/" + ApiConstant.LATEST)
     @Operation(summary = "注册账号")
     @PostMapping("/" + ApiConstant.LATEST)
-    public ResultBody<Object> register(@RequestBody SubmitBody<AddAccountDTO> submitBody) throws NoSuchAlgorithmException {
-        accountService.addAccount(submitBody.getData());
+    public ResultBody<Object> register(@RequestBody SubmitBody<AddAccountDTO> submitBody) {
+        maintenance.register(submitBody.getData());
         return ResultBody.success();
     }
 
@@ -93,24 +105,26 @@ public class AccountController {
     @Operation(summary = "更新账号资料[GM]")
     @PutMapping("/" + ApiConstant.LATEST + "/{id}")
     public ResultBody<Object> updateByGm(@PathVariable("id") int id,
-                                         @RequestBody SubmitBody<UpdateAccountByGmDTO> submitBody) throws NoSuchAlgorithmException {
-        accountService.updateAccountByGM(id, submitBody.getData());
+                                         @RequestBody SubmitBody<UpdateAccountByGmDTO> submitBody,
+                                         @AuthenticationPrincipal UserDetailsImpl actor) {
+        maintenance.legacy(Action.EDIT, id, null, submitBody.getData(), actor);
         return ResultBody.success();
     }
 
     @Tag(name = "/account/" + ApiConstant.LATEST)
     @Operation(summary = "删除账号")
     @DeleteMapping("/" + ApiConstant.LATEST + "/{id}")
-    public ResultBody<Object> delete(@PathVariable("id") int id) {
-        characterService.deleteAccount(id);
+    public ResultBody<Object> delete(@PathVariable("id") int id, @AuthenticationPrincipal UserDetailsImpl actor) {
+        // 旧协议没有账号名确认与版本，拒绝无确认删除，不再触发角色和资产级联清理。
+        maintenance.legacy(Action.REMOVE, id, null, null, actor);
         return ResultBody.success();
     }
 
     @Tag(name = "/account/" + ApiConstant.LATEST)
     @Operation(summary = "重置在线状态")
     @PutMapping("/" + ApiConstant.LATEST + "/{id}/reset/logged")
-    public ResultBody<Object> resetLoggedIn(@PathVariable("id") int id) {
-        accountService.resetAllLoggedIn(id);
+    public ResultBody<Object> resetLoggedIn(@PathVariable("id") int id, @AuthenticationPrincipal UserDetailsImpl actor) {
+        maintenance.legacy(Action.RESET, id, null, null, actor);
         return ResultBody.success();
     }
 
@@ -118,16 +132,18 @@ public class AccountController {
     @Operation(summary = "封停账号")
     @PutMapping("/" + ApiConstant.LATEST + "/{id}/ban")
     public ResultBody<Object> banAccount(@PathVariable("id") int id,
-                                         @RequestBody SubmitBody<Map<String, String>> submitBody) {
-        accountService.banAccount(id, submitBody.getData().get("reason"));
+                                         @RequestBody SubmitBody<Map<String, String>> submitBody,
+                                         @AuthenticationPrincipal UserDetailsImpl actor) {
+        String reason = submitBody.getData() == null ? null : submitBody.getData().get("reason");
+        maintenance.legacy(Action.BAN, id, reason, null, actor);
         return ResultBody.success();
     }
 
     @Tag(name = "/account/" + ApiConstant.LATEST)
     @Operation(summary = "解封账号")
     @PutMapping("/" + ApiConstant.LATEST + "/{id}/unban")
-    public ResultBody<Object> unbanAccount(@PathVariable("id") int id) {
-        accountService.unbanAccount(id);
+    public ResultBody<Object> unbanAccount(@PathVariable("id") int id, @AuthenticationPrincipal UserDetailsImpl actor) {
+        maintenance.legacy(Action.UNBAN, id, null, null, actor);
         return ResultBody.success();
     }
 }

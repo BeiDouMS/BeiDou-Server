@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.AccountAdminMapper">
+
+    <sql id="STATE">
+        SELECT id, name, loggedin, IF(banned &lt;&gt; 0 OR tempban &gt; NOW(),1,0) AS banned,
+               COALESCE(webadmin,0) AS webadmin, nick, gender, COALESCE(mute,0) AS mute,
+               language, characterslots, DATE_FORMAT(birthday,'%Y-%m-%d') AS birthday, email,
+               IF(loggedin IN (1,2) AND lastlogin IS NOT NULL AND lastlogin &lt;= NOW() - INTERVAL 120 SECOND,1,0) AS stale,
+               IF((lastlogin IS NULL OR lastlogin &lt; '2005-05-12') AND tos=0 AND banned=0 AND tempban &lt;= NOW()
+                  AND COALESCE(banreason,'')='' AND COALESCE(hwid,'')='' AND COALESCE(macs,'')=''
+                  AND COALESCE(ip,'')='' AND COALESCE(sitelogged,'')='' AND pin='' AND pic=''
+                  AND COALESCE(nxCredit,0)=0 AND COALESCE(nxPrepaid,0)=0 AND COALESCE(maplePoint,0)=0
+                  AND rewardpoints=0 AND votepoints=0,1,0) AS unused,
+               SHA2(JSON_ARRAY(id,name,password,pin,pic,loggedin,lastlogin,createdat,birthday,banned,banreason,
+                        nxCredit,nxPrepaid,maplePoint,characterslots,gender,tempban,greason,tos,webadmin,
+                        nick,mute,email,rewardpoints,votepoints,language),256) AS stamp
+        FROM accounts WHERE id=#{id}
+    </sql>
+
+    <sql id="MEMBERS">
+        SELECT id, world, CAST(gm AS SIGNED) AS gm FROM characters WHERE accountid=#{id} ORDER BY id
+    </sql>
+
+    <select id="find" resultType="org.gms.dao.mapper.AccountAdminMapper$State">
+        <include refid="STATE"/>
+    </select>
+
+    <select id="lock" resultType="org.gms.dao.mapper.AccountAdminMapper$State">
+        <include refid="STATE"/> FOR UPDATE
+    </select>
+
+    <select id="members" resultType="org.gms.dao.mapper.AccountAdminMapper$Member">
+        <include refid="MEMBERS"/>
+    </select>
+
+    <select id="lockMembers" resultType="org.gms.dao.mapper.AccountAdminMapper$Member">
+        <include refid="MEMBERS"/> FOR UPDATE
+    </select>
+
+    <select id="unchangedBalances" resultType="int">
+        SELECT COUNT(*) FROM accounts WHERE id=#{id}
+          AND (#{credit} IS NULL OR COALESCE(nxCredit,0)=#{credit})
+          AND (#{prepaid} IS NULL OR COALESCE(nxPrepaid,0)=#{prepaid})
+          AND (#{points} IS NULL OR COALESCE(maplePoint,0)=#{points})
+          AND (#{reward} IS NULL OR rewardpoints=#{reward})
+          AND (#{vote} IS NULL OR votepoints=#{vote})
+    </select>
+
+    <update id="edit">
+        UPDATE accounts SET nick=#{nick}, gender=#{gender}, mute=#{mute}, language=#{language},
+          characterslots=#{slots}, birthday=COALESCE(#{birthday}, birthday), email=COALESCE(#{email},email),
+          password=COALESCE(#{hash},password), pin=COALESCE(#{pin},pin), pic=COALESCE(#{pic},pic)
+        WHERE id=#{id} AND loggedin=0 AND COALESCE(webadmin,0)=0
+    </update>
+
+    <update id="reset">
+        UPDATE accounts SET loggedin=0
+        WHERE id=#{id} AND loggedin IN (1,2) AND lastlogin &lt;= NOW() - INTERVAL 120 SECOND
+    </update>
+
+    <update id="ban">
+        UPDATE accounts SET banned=1, banreason=#{reason} WHERE id=#{id} AND loggedin=0 AND banned=0
+    </update>
+
+    <update id="unban">
+        UPDATE accounts SET banned=0, tempban='2005-05-11 00:00:00', greason=0
+        WHERE id=#{id} AND loggedin=0 AND (banned&lt;&gt;0 OR tempban&gt;NOW())
+    </update>
+
+    <delete id="clearMacBans">
+        DELETE FROM macbans WHERE aid=CAST(#{id} AS CHAR)
+    </delete>
+
+    <delete id="clearIpBans">
+        DELETE FROM ipbans WHERE aid=CAST(#{id} AS CHAR)
+    </delete>
+
+    <select id="referenced" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM storages WHERE accountid=#{id})
+            OR EXISTS(SELECT 1 FROM quickslotkeymapped WHERE accountid=#{id})
+            OR EXISTS(SELECT 1 FROM hwidaccounts WHERE accountid=#{id})
+            OR EXISTS(SELECT 1 FROM server_queue WHERE accountid=#{id})
+            OR EXISTS(SELECT 1 FROM extend_value WHERE extend_type IN ('11','12','13') AND extend_id=CAST(#{id} AS CHAR))
+            OR EXISTS(SELECT 1 FROM auctionitems WHERE accountid=#{id})
+            OR EXISTS(SELECT 1 FROM xy_sponsor_ledger WHERE account_id=#{id})
+            OR EXISTS(SELECT 1 FROM xy_sponsor_audit WHERE account_id=#{id})
+            OR EXISTS(SELECT 1 FROM xy_cdk_exchange_log WHERE account_id=#{id})
+            OR EXISTS(SELECT 1 FROM portal_trade WHERE account_id=#{id})
+            OR EXISTS(SELECT 1 FROM bd_admin_audit WHERE actor=#{name})
+            OR EXISTS(SELECT 1 FROM ipbans WHERE aid=CAST(#{id} AS CHAR))
+            OR EXISTS(SELECT 1 FROM macbans WHERE aid=CAST(#{id} AS CHAR))
+            OR EXISTS(SELECT 1 FROM inventoryitems WHERE accountid=#{id})
+    </select>
+
+    <delete id="removeUnused">
+        DELETE FROM accounts WHERE id=#{id} AND loggedin=0 AND COALESCE(webadmin,0)=0
+          AND NOT EXISTS (SELECT 1 FROM characters WHERE accountid=#{id})
+          AND NOT EXISTS (SELECT 1 FROM bd_admin_assignment WHERE account_id=#{id})
+          AND NOT EXISTS (SELECT 1 FROM quickslotkeymapped WHERE accountid=#{id})
+    </delete>
+</mapper>

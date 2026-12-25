@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+import { useNativeAction } from '@maple/utils/operation'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { createAccount, type NewAccount } from './api'
@@ -7,6 +8,8 @@ import messages from './messages'
 
 const emit = defineEmits<{ closed: [], created: [] }>()
 const { t } = useI18n({ useScope: 'local', messages })
+const allowed = useNativeAction('accounts')
+let disposed = false
 const visible = ref(true)
 const saving = ref(false)
 const failed = ref(false)
@@ -15,8 +18,9 @@ const draft = reactive<NewAccount & { confirm: string }>({
   name: '', password: '', confirm: '', birthday: '', language: 3
 })
 const rules = computed<FormRules>(() => ({
-  name: [{ required: true, min: 6, max: 13, message: t('nameRule'), trigger: 'blur' }],
-  password: [{ required: true, min: 6, max: 72, message: t('passwordRule'), trigger: 'blur' }],
+  name: [{ required: true, min: 6, max: 13, message: t('nameRule'), trigger: 'blur' },
+    { pattern: /^[a-zA-Z0-9_-]+$/, message: t('nameFormat'), trigger: 'blur' }],
+  password: [{ required: true, pattern: /^[!-~]{6,72}$/, message: t('secretRule'), trigger: 'blur' }],
   confirm: [{
     required: true, trigger: 'blur',
     validator: (_rule, value, callback) => {
@@ -32,9 +36,10 @@ async function submit() {
   failed.value = false
   try {
     // Element Plus renders field errors inline when validation rejects.
-    if (!await form.value.validate().catch(() => false)) return
+    if (!await form.value.validate().catch(() => false) || disposed || !allowed('add', 'game:account:add')) return
     const { name, password, birthday, language } = draft
     await createAccount({ name, password, birthday, language })
+    if (disposed) return
     visible.value = false
     ElMessage.success(t('createdOk'))
     emit('created')
@@ -44,6 +49,10 @@ async function submit() {
     saving.value = false
   }
 }
+onBeforeUnmount(() => {
+  disposed = true
+  draft.password = draft.confirm = ''
+})
 </script>
 
 <template>
@@ -61,7 +70,7 @@ async function submit() {
       </el-form-item>
       <el-form-item prop="birthday" :label="t('birthday')">
         <el-date-picker v-model="draft.birthday" value-format="YYYY-MM-DD" type="date"
-          :disabled-date="(date: Date) => date.getTime() > Date.now()" style="width: 100%" />
+          :disabled-date="(date: Date) => date.getFullYear() < 1900 || date.getTime() > Date.now()" style="width: 100%" />
       </el-form-item>
       <el-form-item prop="language" :label="t('language')">
         <el-select v-model="draft.language">

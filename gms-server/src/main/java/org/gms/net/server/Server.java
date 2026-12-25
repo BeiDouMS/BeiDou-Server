@@ -1609,6 +1609,19 @@ public class Server {
         }
     }
 
+    /** 选角页的连接可能尚未进入频道索引。后台持有数据库行锁时不得等待 srvLock。 */
+    public boolean hasActiveLogin(int accountId) {
+        if (!srvLock.tryLock()) return true;
+        try {
+            for (Client client : inLoginState.keySet()) {
+                if (client.getAccID() == accountId && client.isSessionActive()) return true;
+            }
+            return false;
+        } finally {
+            srvLock.unlock();
+        }
+    }
+
     public void registerLoginState(Client c) {
         srvLock.lock();
         try {

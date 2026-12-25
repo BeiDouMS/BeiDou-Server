@@ -4,6 +4,7 @@ export interface Account {
   id: number
   name: string
   loggedin: number
+  webadmin?: number
   banned: boolean
   banreason?: string
   gender?: number
@@ -55,11 +56,11 @@ interface AccountPage {
 // Only keep the fields used by the list and the drawer in the route cache.
 function accountSummary(row: Account): Account {
   const {
-    id, name, loggedin, banned, banreason, gender, lastlogin, createdat, nick,
+    id, name, loggedin, webadmin, banned, banreason, gender, lastlogin, createdat, nick,
     characterslots, nxCredit, maplePoint, nxPrepaid, rewardpoints, votepoints
   } = row
   return {
-    id, name, loggedin, banned, banreason, gender, lastlogin, createdat, nick,
+    id, name, loggedin, webadmin, banned, banreason, gender, lastlogin, createdat, nick,
     characterslots, nxCredit, maplePoint, nxPrepaid, rewardpoints, votepoints
   }
 }
@@ -87,4 +88,53 @@ export async function listCharacters(accountId: number, signal: AbortSignal) {
 
 export function createAccount(data: NewAccount) {
   return request.post<void>('/account/v1', data)
+}
+
+export type AccountAction = 'edit' | 'reset' | 'ban' | 'unban' | 'remove'
+
+export interface AccountProfile {
+  nick: string | null
+  gender: number
+  mute: number
+  language: number
+  characterslots: number
+  birthday?: string
+  email?: string
+  newPwd?: string
+  pin?: string
+  pic?: string
+}
+
+export interface MaintenanceInfo extends AccountProfile {
+  id: number
+  name: string
+  version: string
+  loggedin: number
+  banned: boolean
+  online: boolean
+  canReset: boolean
+  unused: boolean
+  minimumSlots: number
+  sensitive: boolean
+}
+
+const base = '/management/v1/accounts/'
+
+export async function maintenanceInfo(account: Account, signal: AbortSignal) {
+  const row = await request.get<MaintenanceInfo>(base + account.id, { signal })
+  if (row?.id !== account.id || row.name !== account.name || !/^[a-f0-9]{64}$/.test(row.version)
+      || ![row.online, row.canReset, row.unused, row.banned, row.sensitive].every(v => typeof v === 'boolean')
+      || ![row.loggedin, row.minimumSlots, row.characterslots, row.gender, row.mute, row.language].every(Number.isInteger)) {
+    throw new Error('Invalid maintenance snapshot')
+  }
+  return row
+}
+
+export async function maintain(action: AccountAction, info: MaintenanceInfo, fields: {
+  profile?: AccountProfile, reason?: string, confirmation?: string
+}) {
+  const ok = await request.post<boolean>(base + action, {
+    id: info.id, name: info.name, version: info.version, ...fields
+  })
+  if (ok !== true) throw new Error('Missing acknowledgement')
 }

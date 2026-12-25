@@ -5,13 +5,16 @@ import { onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Plus, Refresh, RefreshRight, Search, View } from '@element-plus/icons-vue'
-import { listAccounts, type Account, type AccountQuery } from './api'
+import { useNativeAction } from '@maple/utils/operation'
+import { listAccounts, type Account, type AccountAction, type AccountQuery } from './api'
 import AccountDetails from './AccountDetails.vue'
 import CreateAccount from './CreateAccount.vue'
+import Maintenance from './Maintenance.vue'
 import messages from './messages'
 
 defineOptions({ name: 'AccountList' })
 const { t } = useI18n({ useScope: 'local', messages })
+const allowed = useNativeAction('accounts')
 const ranges = [
   { label: 'lastlogin', from: 'lastLoginStart', to: 'lastLoginEnd' },
   { label: 'createdat', from: 'createdAtStart', to: 'createdAtEnd' }
@@ -25,6 +28,18 @@ const loading = ref(false)
 const failed = ref(false)
 const selected = ref<Account>()
 const creating = ref(false)
+const operation = ref<{ account: Account, action: AccountAction }>()
+
+function actions(account: Account): AccountAction[] {
+  if (account.id === user.id || account.webadmin) return []
+  const available: AccountAction[] = ['edit', 'reset', account.banned ? 'unban' : 'ban', 'remove']
+  return available.filter(action => allowed(action, 'game:account:' + action))
+}
+
+function open(account: Account, action: AccountAction) {
+  if (loading.value || operation.value || !actions(account).includes(action)) return
+  operation.value = { account, action }
+}
 let query: AccountQuery = {}
 let pending: AbortController | undefined
 
@@ -98,6 +113,7 @@ onBeforeUnmount(() => pending?.abort())
 onDeactivated(() => {
   selected.value = undefined
   creating.value = false
+  operation.value = undefined
 })
 </script>
 
@@ -126,7 +142,7 @@ onDeactivated(() => {
     </el-form>
 
     <div class="toolbar">
-      <el-button v-if="user.can('game:account:add')" type="primary" plain :icon="Plus" @click="creating = true">{{ t('create') }}</el-button>
+      <el-button v-if="allowed('add', 'game:account:add')" type="primary" plain :icon="Plus" @click="creating = true">{{ t('create') }}</el-button>
       <el-button class="refresh" circle :loading="loading" :icon="RefreshRight"
         :title="t('refresh')" :aria-label="t('refresh')" @click="load" />
     </div>
@@ -159,9 +175,23 @@ onDeactivated(() => {
         </el-table-column>
         <el-table-column prop="lastlogin" :label="t('lastlogin')" min-width="176" />
         <el-table-column prop="createdat" :label="t('createdat')" min-width="176" />
-        <el-table-column :label="t('actions')" fixed="right" width="96" align="center">
+        <el-table-column :label="t('actions')" fixed="right" width="146" align="center">
           <template #default="{ $index }">
-            <el-button v-if="user.can('game:character:query')" link type="primary" :icon="View" @click="selected = rows[$index]">{{ t('details') }}</el-button>
+            <div class="row-actions">
+              <el-button v-if="allowed('query', 'game:character:query')" link type="primary" :icon="View" @click="selected = rows[$index]">{{ t('details') }}</el-button>
+              <el-dropdown v-if="actions(rows[$index]).length" trigger="click" :disabled="loading"
+                @command="(action: AccountAction) => open(rows[$index], action)">
+                <el-button link type="primary" :data-testid="'manage-' + rows[$index].id">{{ t('manage') }} ▾</el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item v-for="action in actions(rows[$index])" :key="action" :command="action"
+                      :data-testid="'account-' + action" :divided="action === 'remove'">
+                      <span :class="{ danger: action === 'remove' }">{{ t('action.' + action) }}</span>
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -171,11 +201,15 @@ onDeactivated(() => {
     </template>
     <AccountDetails v-if="selected" :key="selected.id" :account="selected" @closed="selected = undefined" />
     <CreateAccount v-if="creating" @closed="creating = false" @created="load" />
+    <Maintenance v-if="operation" :account="operation.account" :action="operation.action"
+      @closed="operation = undefined" @changed="load" />
   </section>
 </template>
 
 <style scoped>
 .accounts { min-width: 0; container-type: inline-size; }
+.row-actions { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.danger { color: var(--el-color-danger); }
 .filters {
   display: grid;
   grid-template-columns: minmax(120px, 1fr) minmax(148px, 1fr) repeat(2, minmax(294px, 2fr)) auto;
