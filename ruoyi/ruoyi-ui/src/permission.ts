@@ -1,4 +1,5 @@
 import router from './router'
+import { menuPath } from '@maple/router/catalog'
 import { hasPlayerSession, isPreview } from '@maple/views/portal/session'
 import { isPlayerSite, setPlayerSite } from '@maple/utils/request'
 import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
@@ -50,6 +51,11 @@ router.beforeEach(async (to, from) => {
     if (!isLock && to.path === '/lock') {
       NProgress.done()
       return { path: '/' }
+    }
+    if (usePermissionStore().initialized && to.path.startsWith('/maple/')) {
+      // Preserve bookmarked links to the first thirteen pages of this same site.
+      const destination = menuPath(to.path.slice('/maple'.length))
+      if (destination !== to.path) return { path: destination, query: to.query, hash: to.hash, replace: true }
     }
     if (!usePermissionStore().initialized) {
       isRelogin.show = true

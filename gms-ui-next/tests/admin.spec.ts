@@ -81,7 +81,7 @@ async function login(page: Page, dest = home) {
 }
 
 test('the menu only exposes implemented, unique routes', () => {
-  expect(catalog.length).toBe(13)
+  expect(catalog.length).toBe(40)
   expect(new Set(catalog.map(item => item.path)).size).toBe(catalog.length)
   for (const item of catalog) expect(item.view.component).toBeInstanceOf(Function)
 })
@@ -121,7 +121,7 @@ test('authenticated menu, internal links, search, tags, translation and logout',
 
 test('implemented business groups, roadmap and independent identities in one site', async ({ page }) => {
   await login(page)
-  await expect(page.locator('aside .el-sub-menu')).toHaveCount(7)
+  await expect(page.locator('aside .el-sub-menu')).toHaveCount(9)
   const rose = 'rgb(238, 102, 136)'
   const previous = page.getByRole('tab', { name: '全部', exact: true })
   await expect(page.locator('.tabs nav .active')).toHaveCSS('background-color', rose)
@@ -130,7 +130,7 @@ test('implemented business groups, roadmap and independent identities in one sit
   await page.getByRole('tab', { name: '活动与福利' }).click()
   await expect(page.getByRole('tab', { name: '活动与福利', selected: true })).toHaveCSS('background-color', rose)
   await expect(previous).not.toHaveCSS('background-color', rose)
-  await expect(page.locator('.entries a')).toHaveCount(2)
+  await expect(page.locator('.entries a')).toHaveCount(6)
   await expect(page.locator('.entries a[href$="/game/cdk"]')).toHaveCount(1)
   await button(page, '功能规划').click()
   await expect(page.getByText('system:audit:list')).toBeVisible()

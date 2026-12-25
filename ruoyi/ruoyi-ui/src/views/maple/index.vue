@@ -26,7 +26,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
-import { catalog } from '@maple/router/catalog'
+import { catalog, menuPath } from '@maple/router/catalog'
 import { useUserStore as useGameStore } from '@maple/store/modules/user'
 import useUserStore from '@/store/modules/user'
 import { canOpenGamePage } from '@/maple'
@@ -34,7 +34,7 @@ import { canOpenGamePage } from '@/maple'
 const route = useRoute()
 const admin = useUserStore()
 const game = useGameStore()
-const entry = computed(() => catalog.find(item => '/maple' + item.path === route.path))
+const entry = computed(() => catalog.find(item => menuPath(item.path) === route.path))
 const view = computed(() => entry.value ? defineAsyncComponent(entry.value.view.component) : null)
 const allowed = computed(() => !!entry.value && canOpenGamePage(entry.value.path))
 const restoring = ref(true)

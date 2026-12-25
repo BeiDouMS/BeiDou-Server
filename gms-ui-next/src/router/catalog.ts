@@ -1,5 +1,7 @@
+import { operationPages } from './operations'
+
 // Server grants select routes from this fixed module registry.
-const native = new Map([
+const native = new Map<string, { name: string, component: () => Promise<{ default: import('vue').Component }> }>([
   ['/game/cdk', { name: 'CdkManagement', component: () => import('@maple/views/game/cdk/index.vue') }],
   ['/game/giftBag', { name: 'GiftBagManagement', component: () => import('@maple/views/game/giftBag/index.vue') }],
   ['/game/inventory', { name: 'InventoryManagement', component: () => import('@maple/views/game/inventory/index.vue') }],
@@ -14,6 +16,7 @@ const native = new Map([
   ['/game/partyQuest', { name: 'PartyQuest', component: () => import('@maple/views/game/partyQuest/index.vue') }],
   ['/game/commandInfo', { name: 'CommandInfo', component: () => import('@maple/views/game/commandInfo/index.vue') }]
 ])
+for (const { path, name, component } of operationPages) native.set(path, { name, component })
 // Categories describe business ownership. They never grant access or change v1 paths.
 export const groups = {
   desk: { zh: '工作与查询', en: 'Workspace', icon: 'book' },
@@ -23,7 +26,7 @@ export const groups = {
   shops: { zh: '商店与掉落', en: 'Shops & drops', icon: 'chest' },
   events: { zh: '活动与福利', en: 'Events & gifts', icon: 'gift' },
   sponsor: { zh: '赞助与流水', en: 'Sponsorship', icon: 'coin' },
-  system: { zh: '系统管理', en: 'System', icon: 'book' },
+  system: { zh: '游戏授权与审计', en: 'Access and audit', icon: 'book' },
   resources: { zh: '客户端与资源', en: 'Client & assets', icon: 'sword' },
 }
 export type Group = keyof typeof groups
@@ -43,12 +46,13 @@ const entries: [Group, string, string, string][] = [
   ['system','/system/access','角色与授权','Roles & access'],
   ['system','/system/audit','操作审计','Audit log'],
 ]
+for (const item of operationPages) entries.push([item.group, item.path, item.zh, item.en])
 export const catalog = entries.map(([group, path, zh, en]) => ({
   path, zh, en, group, icon: groups[group].icon, key: path.slice(1).replaceAll('/', '_'), view: native.get(path)!
 }))
-let prefix = ''
-export function setMenuPrefix(value: string) { prefix = value }
-export function menuPath(path: string) { return prefix + path }
+let resolveMenuPath = (path: string) => path
+export function setMenuResolver(resolve: (path: string) => string) { resolveMenuPath = resolve }
+export function menuPath(path: string) { return resolveMenuPath(path) }
 export type MenuItem = typeof catalog[number]
 export const home = catalog.find(item => item.path === '/dashboard/workplace')!
 export const localRoutes = catalog.map(({ path, view }) => ({ path, ...view }))
