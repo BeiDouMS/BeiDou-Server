@@ -40,10 +40,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Slf4j
 public class CharacterAutosaverTask extends BaseTask implements Runnable {  // thanks Alex09 (Alex-0000) for noticing these runnable classes are tasks, "workers" runs them
 
-    // 不可重入保护：上一轮未结束/异常未退出时，下一轮直接跳过，
-    // 避免 scheduleAtFixedRate/scheduleWithFixedDelay 在单轮卡顿后追赶积压，
-    // 导致多个保存任务并发抢同一角色的 synchronized 锁或同时打满 DB 连接池。
-    private static final AtomicBoolean running = new AtomicBoolean(false);
+    // World 各自注册一个任务。不同世界同一时刻触发时，不能相互跳过整轮角色存档。
+    private final AtomicBoolean running = new AtomicBoolean();
+    private static final Object SHARED_STATE_LOCK = new Object();
+    private final Runnable saveSharedState;
 
     @Override
     public void run() {
@@ -75,22 +75,34 @@ public class CharacterAutosaverTask extends BaseTask implements Runnable {  // t
                     savedCount++;
                 }
             }
-            HpMpAlertService hpMpAlertService = ServerManager.getApplicationContext().getBean(HpMpAlertService.class);
-            hpMpAlertService.saveAll();
-            if (Server.getInstance().isNextTime()) {
-                Pair<byte[], byte[]> pair = GameConstants.getEnc();
-                log.warn(new String(pair.getLeft(), StandardCharsets.UTF_8));
-                log.warn(new String(pair.getRight(), StandardCharsets.UTF_8));
+            // 警戒线缓存与定时提醒由全部世界共享，仅串行这段收尾，不阻塞其他世界存角色。
+            synchronized (SHARED_STATE_LOCK) {
+                saveSharedState.run();
             }
         } finally {
+            running.set(false);
             long cost = System.currentTimeMillis() - startMs;
             log.info("CharacterAutosaverTask done: world={}, online={}, saved={}, cost={}ms",
                     wserv.getId(), onlineCount, savedCount, cost);
-            running.set(false);
+        }
+    }
+
+    private static void saveSharedState() {
+        HpMpAlertService hpMpAlertService = ServerManager.getApplicationContext().getBean(HpMpAlertService.class);
+        hpMpAlertService.saveAll();
+        if (Server.getInstance().isNextTime()) {
+            Pair<byte[], byte[]> pair = GameConstants.getEnc();
+            log.warn(new String(pair.getLeft(), StandardCharsets.UTF_8));
+            log.warn(new String(pair.getRight(), StandardCharsets.UTF_8));
         }
     }
 
     public CharacterAutosaverTask(World world) {
+        this(world, CharacterAutosaverTask::saveSharedState);
+    }
+
+    CharacterAutosaverTask(World world, Runnable saveSharedState) {
         super(world);
+        this.saveSharedState = saveSharedState;
     }
 }
