@@ -66,7 +66,14 @@ class AdminScratchMysqlTest {
         try (var session = factory.openSession()) {
             var roles = session.getMapper(ManagementAccessMapper.class);
             assertTrue(AdminPermissions.from(roles.permissions(1)).can(AdminPermissions.INTERNAL));
-            assertEquals(10, roles.roles().size());
+            // 每个授权一行，同一角色可以拥有多条权限。
+            var grants = roles.roles();
+            assertEquals(java.util.Set.of("root", "support", "editor", "publisher", "operator",
+                            "cashier", "reviewer", "delivery", "auditor", "gm"),
+                    grants.stream().map(row -> row.get("roleKey")).collect(java.util.stream.Collectors.toSet()));
+            assertEquals(java.util.Set.of("game:order:list", "game:order:receive"),
+                    grants.stream().filter(row -> "cashier".equals(row.get("roleKey")))
+                            .map(row -> row.get("grantKey")).collect(java.util.stream.Collectors.toSet()));
             var attempt = new ManagementAccessMapper.Attempt("tester", "game:inventory:edit", "POST /management/v1/inventory/edit");
             assertEquals(1, roles.beginAttempt(attempt));
             assertTrue(attempt.getId() > 0);
