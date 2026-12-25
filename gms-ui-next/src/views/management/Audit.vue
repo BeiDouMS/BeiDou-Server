@@ -3,7 +3,6 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Search, Refresh } from '@element-plus/icons-vue'
 import request from '@maple/utils/request'
-import { useUserStore } from '@maple/store/modules/user'
 import { base, permissionName, auditPermissions } from './accessLabels'
 
 defineOptions({ name: 'Audit' })
@@ -24,7 +23,8 @@ const { t, locale } = useI18n({ useScope: 'local', messages: {
 type AuditRow = {
   id: number | string, actor: string, permissionKey: string, operation: string, resultCode: number, occurredAt: string | number
 }
-const user = useUserStore()
+import { useNativeAction } from '@maple/utils/operation'
+const native = useNativeAction('audit')
 const actor = ref('')
 const page = ref(1)
 const total = ref(0)
@@ -33,6 +33,7 @@ const loading = ref(false)
 const failed = ref(false)
 const permission = ref('')
 const status = ref('')
+let before: string | undefined
 let applied = { actor: '', permission: '', result: '' }
 let reader: AbortController | undefined
 
@@ -46,11 +47,12 @@ function result(code: number) {
   return code === 401 || code === 403 ? 'rejected' : 'error'
 }
 function search() {
+  before = undefined
   applied = { actor: actor.value.trim(), permission: permission.value, result: status.value }
   void load(1)
 }
 async function load(next: number): Promise<void> {
-  if (!user.can('system:audit:list')) return
+  if (!native('query', 'system:audit:list')) return
   reader?.abort()
   reader = new AbortController()
   const { signal } = reader
@@ -58,11 +60,12 @@ async function load(next: number): Promise<void> {
   failed.value = false
   page.value = next
   try {
-    const data = await request.get<{ records: AuditRow[], totalRow: number }>(base + '/audit',
-      { params: { ...applied, page: next }, signal })
+    const data = await request.get<{ records: AuditRow[], totalRow: number, before?: string }>(base + '/audit',
+      { params: { ...applied, page: next, before }, signal })
     if (signal.aborted) return
     if (!Array.isArray(data?.records) || !Number.isSafeInteger(data.totalRow) || data.totalRow < 0) throw new Error()
     if (next > 1 && next > Math.ceil(data.totalRow / 20)) return load(1)
+    before = data.before
     rows.value = data.records
     total.value = data.totalRow
   } catch {
@@ -79,7 +82,7 @@ onBeforeUnmount(() => reader?.abort())
 
 <template>
   <section class="page-panel">
-    <el-alert v-if="!user.can('system:audit:list')" :title="t('forbidden')" type="error" :closable="false" />
+    <el-alert v-if="!native('query', 'system:audit:list')" :title="t('forbidden')" type="error" :closable="false" />
     <template v-else>
       <form @submit.prevent="search">
         <label for="audit-actor">{{ t('actor') }}</label>

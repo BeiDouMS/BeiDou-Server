@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.ManagementAccessMapper">
+
+    <select id="permissions" resultType="map">
+        SELECT a.role_key AS roleKey,g.permission_key AS permissionKey
+        FROM bd_admin_assignment a LEFT JOIN bd_admin_grant g ON a.role_key=g.role_key
+        WHERE a.account_id=#{id} ORDER BY a.role_key,g.permission_key
+    </select>
+
+    <select id="roles" resultType="map">
+        SELECT r.role_key AS roleKey,r.role_name AS roleName,r.revision,g.permission_key AS grantKey
+        FROM bd_admin_role r LEFT JOIN bd_admin_grant g ON g.role_key=r.role_key
+        ORDER BY r.role_key,g.permission_key
+    </select>
+
+    <select id="staff" resultType="map">
+        SELECT a.id,a.name,a.webadmin,
+               COALESCE(GROUP_CONCAT(m.role_key ORDER BY m.role_key),'') AS rolesCsv
+        FROM accounts a LEFT JOIN bd_admin_assignment m ON m.account_id=a.id
+        WHERE a.webadmin=1 OR m.account_id IS NOT NULL
+        GROUP BY a.id,a.name,a.webadmin ORDER BY a.id LIMIT 501
+    </select>
+
+    <select id="lockTarget" resultType="java.lang.Integer">
+        SELECT id FROM accounts WHERE name=#{name} AND COALESCE(banned,0)=0 FOR UPDATE
+    </select>
+
+    <select id="lockRole" resultType="string">
+        SELECT role_key FROM bd_admin_role WHERE role_key=#{key} FOR UPDATE
+    </select>
+
+    <insert id="createRole">
+        INSERT INTO bd_admin_role(role_key,role_name) VALUES(#{key},#{label})
+    </insert>
+
+    <update id="editRole">
+        UPDATE bd_admin_role SET role_name=#{label},revision=revision+1 WHERE role_key=#{key} AND revision=#{revision}
+    </update>
+
+    <delete id="clearGrants">
+        DELETE FROM bd_admin_grant WHERE role_key=#{key}
+    </delete>
+
+    <insert id="grant">
+        INSERT INTO bd_admin_grant(role_key,permission_key) VALUES(#{role},#{item})
+    </insert>
+
+    <select id="lockAssignments" resultType="string">
+        SELECT role_key FROM bd_admin_assignment WHERE account_id=#{id} ORDER BY role_key FOR UPDATE
+    </select>
+
+    <delete id="clearAssignments">
+        DELETE FROM bd_admin_assignment WHERE account_id=#{id}
+    </delete>
+
+    <insert id="assign">
+        INSERT INTO bd_admin_assignment(account_id,role_key) VALUES(#{id},#{role})
+    </insert>
+
+    <select id="assignedUsers" resultType="java.lang.Integer">
+        SELECT account_id FROM bd_admin_assignment WHERE role_key=#{role}
+    </select>
+
+    <update id="enable">
+        UPDATE accounts SET webadmin=#{enabled} WHERE id=#{id}
+    </update>
+
+    <insert id="record">
+        INSERT INTO bd_admin_audit(actor,permission_key,operation,result_code)
+        VALUES(#{actor},#{permission},#{operation},#{code})
+    </insert>
+
+    <insert id="beginAttempt" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO bd_admin_audit(actor,permission_key,operation,result_code)
+        VALUES(#{actor},#{permission},#{operation},0)
+    </insert>
+
+    <update id="finishAttempt">
+        UPDATE bd_admin_audit SET operation=#{operation}, result_code=#{code}
+        WHERE id=#{id} AND result_code=0
+    </update>
+
+    <sql id="auditFilter">
+        FROM bd_admin_audit WHERE id &lt; #{before}
+          AND (#{actor}='' OR actor=#{actor})
+          AND (#{permission}='' OR permission_key=#{permission})
+          AND (#{result}='' OR (#{result}='pending' AND result_code=0)
+               OR (#{result}='success' AND (result_code=20000 OR result_code BETWEEN 200 AND 299))
+               OR (#{result}='rejected' AND result_code IN (401,403))
+               OR (#{result}='error' AND result_code NOT IN (0,401,403,20000) AND result_code NOT BETWEEN 200 AND 299))
+    </sql>
+
+    <select id="audit" resultType="map">
+        SELECT id,actor,permission_key AS permissionKey,operation,result_code AS resultCode,occurred_at AS occurredAt
+        <include refid="auditFilter"/>
+        ORDER BY id DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="auditCount" resultType="long">
+        SELECT COUNT(*) <include refid="auditFilter"/>
+    </select>
+
+</mapper>
