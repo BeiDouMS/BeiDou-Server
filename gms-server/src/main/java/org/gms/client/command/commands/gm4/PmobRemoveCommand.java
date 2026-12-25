@@ -62,8 +62,8 @@ public class PmobRemoveCommand extends Command {
             }
         } catch (SQLException e) {
             e.printStackTrace();
-            return;
             player.dropMessage(5, I18nUtil.getMessage("PmobRemoveCommand.message2"));
+            return;
         }
 
         if (!toRemove.isEmpty()) {

@@ -62,8 +62,8 @@ public class PnpcRemoveCommand extends Command {
             }
         } catch (SQLException e) {
             e.printStackTrace();
-            return;
             player.dropMessage(5, I18nUtil.getMessage("PnpcRemoveCommand.message2"));
+            return;
         }
 
         if (!toRemove.isEmpty()) {
