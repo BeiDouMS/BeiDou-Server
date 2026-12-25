@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.Guild">
+    <sql id="findById">SELECT * FROM guilds WHERE guildid = ?</sql>
+    <sql id="members">SELECT id, name, level, job, guildrank, allianceRank FROM characters WHERE guildid = ? ORDER BY guildrank ASC, name ASC</sql>
+    <sql id="lockGuild">SELECT allianceId FROM guilds WHERE guildid = ? FOR UPDATE</sql>
+    <sql id="detachMembers">UPDATE characters SET guildid = 0, guildrank = 5, allianceRank = 5 WHERE guildid = ?</sql>
+    <sql id="deleteDisbanded">DELETE FROM guilds WHERE guildid = ? AND allianceId = 0</sql>
+    <sql id="findByName">SELECT guildid FROM guilds WHERE name = ?</sql>
+    <sql id="create">INSERT INTO guilds (`leader`, `name`, `signature`) VALUES (?, ?, ?)</sql>
+    <sql id="findByLeader">SELECT guildid FROM guilds WHERE leader = ?</sql>
+    <sql id="attachLeader">UPDATE characters SET guildid = ? WHERE id = ?</sql>
+    <sql id="topGuilds">SELECT `name`, `GP`, `logoBG`, `logoBGColor`, `logo`, `logoColor` FROM guilds ORDER BY `GP` DESC LIMIT 50</sql>
+    <sql id="setAlliance">UPDATE guilds SET allianceId = ? WHERE guildid = ?</sql>
+    <sql id="updateGuild">UPDATE guilds SET GP = ?, logo = ?, logoColor = ?, logoBG = ?, logoBGColor = ?, rank1title = ?, rank2title = ?, rank3title = ?, rank4title = ?, rank5title = ?, capacity = ?, notice = ? WHERE guildid = ?</sql>
+</mapper>

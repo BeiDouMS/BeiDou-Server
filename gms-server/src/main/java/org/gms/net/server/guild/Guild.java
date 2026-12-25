@@ -35,6 +35,7 @@ import org.gms.net.server.coordinator.world.InviteCoordinator.InviteType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.service.NoteService;
+import org.gms.dao.JdbcStatements;
 import org.gms.util.DatabaseConnection;
 import org.gms.util.I18nUtil;
 import org.gms.util.PacketCreator;
@@ -75,30 +76,34 @@ public class Guild {
         members = new ArrayList<>();
 
         try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement("SELECT * FROM guilds WHERE guildid = " + guildid);
-                 ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    id = -1;
-                    return;
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "findById"))) {
+                ps.setInt(1, guildid);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        id = -1;
+                        return;
+                    }
+                    id = guildid;
+                    name = rs.getString("name");
+                    gp = rs.getInt("GP");
+                    logo = rs.getInt("logo");
+                    logoColor = rs.getInt("logoColor");
+                    logoBG = rs.getInt("logoBG");
+                    logoBGColor = rs.getInt("logoBGColor");
+                    capacity = rs.getInt("capacity");
+                    rankTitles[0] = rs.getString("rank1title");
+                    rankTitles[1] = rs.getString("rank2title");
+                    rankTitles[2] = rs.getString("rank3title");
+                    rankTitles[3] = rs.getString("rank4title");
+                    rankTitles[4] = rs.getString("rank5title");
+                    leader = rs.getInt("leader");
+                    notice = rs.getString("notice");
+                    signature = rs.getInt("signature");
+                    allianceId = rs.getInt("allianceId");
                 }
-                id = guildid;
-                name = rs.getString("name");
-                gp = rs.getInt("GP");
-                logo = rs.getInt("logo");
-                logoColor = rs.getInt("logoColor");
-                logoBG = rs.getInt("logoBG");
-                logoBGColor = rs.getInt("logoBGColor");
-                capacity = rs.getInt("capacity");
-                for (int i = 1; i <= 5; i++) {
-                    rankTitles[i - 1] = rs.getString("rank" + i + "title");
-                }
-                leader = rs.getInt("leader");
-                notice = rs.getString("notice");
-                signature = rs.getInt("signature");
-                allianceId = rs.getInt("allianceId");
             }
 
-            try (PreparedStatement ps = con.prepareStatement("SELECT id, name, level, job, guildrank, allianceRank FROM characters WHERE guildid = ? ORDER BY guildrank ASC, name ASC")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "members"))) {
                 ps.setInt(1, guildid);
 
                 try (ResultSet rs = ps.executeQuery()) {
@@ -163,13 +168,7 @@ public class Guild {
         }
 
         try (Connection con = DatabaseConnection.getConnection()) {
-            StringBuilder builder = new StringBuilder();
-            builder.append("UPDATE guilds SET GP = ?, logo = ?, logoColor = ?, logoBG = ?, logoBGColor = ?, ");
-            for (int i = 0; i < 5; i++) {
-                builder.append("rank").append(i + 1).append("title = ?, ");
-            }
-            builder.append("capacity = ?, notice = ? WHERE guildid = ?");
-            try (PreparedStatement ps = con.prepareStatement(builder.toString())) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "updateGuild"))) {
                 ps.setInt(1, gp);
                 ps.setInt(2, logo);
                 ps.setInt(3, logoColor);
@@ -195,8 +194,7 @@ public class Guild {
             boolean previousAutoCommit = con.getAutoCommit();
             con.setAutoCommit(false);
             try {
-                try (PreparedStatement ps = con.prepareStatement(
-                        "SELECT allianceId FROM guilds WHERE guildid = ? FOR UPDATE")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "lockGuild"))) {
                     ps.setInt(1, id);
                     try (ResultSet rs = ps.executeQuery()) {
                         if (!rs.next() || rs.getInt("allianceId") != 0) {
@@ -204,14 +202,11 @@ public class Guild {
                         }
                     }
                 }
-                try (PreparedStatement ps = con.prepareStatement(
-                        "UPDATE characters SET guildid = 0, guildrank = 5, allianceRank = 5 " +
-                                "WHERE guildid = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "detachMembers"))) {
                     ps.setInt(1, id);
                     ps.executeUpdate();
                 }
-                try (PreparedStatement ps = con.prepareStatement(
-                        "DELETE FROM guilds WHERE guildid = ? AND allianceId = 0")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "deleteDisbanded"))) {
                     ps.setInt(1, id);
                     if (ps.executeUpdate() != 1) {
                         throw new SQLException("Guild does not exist: " + id);
@@ -476,7 +471,7 @@ public class Guild {
     public static int createGuild(int leaderId, String name) {
         try (Connection con = DatabaseConnection.getConnection()) {
 
-            try (PreparedStatement ps = con.prepareStatement("SELECT guildid FROM guilds WHERE name = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "findByName"))) {
                 ps.setString(1, name);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
@@ -485,7 +480,7 @@ public class Guild {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement("INSERT INTO guilds (`leader`, `name`, `signature`) VALUES (?, ?, ?)")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "create"))) {
                 ps.setInt(1, leaderId);
                 ps.setString(2, name);
                 ps.setInt(3, (int) System.currentTimeMillis());
@@ -493,7 +488,7 @@ public class Guild {
             }
 
             final int guildId;
-            try (PreparedStatement ps = con.prepareStatement("SELECT guildid FROM guilds WHERE leader = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "findByLeader"))) {
                 ps.setInt(1, leaderId);
 
                 try (ResultSet rs = ps.executeQuery()) {
@@ -502,7 +497,7 @@ public class Guild {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement("UPDATE characters SET guildid = ? WHERE id = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "attachLeader"))) {
                 ps.setInt(1, guildId);
                 ps.setInt(2, leaderId);
                 ps.executeUpdate();
@@ -812,7 +807,7 @@ public class Guild {
 
     public static void displayGuildRanks(Client c, int npcid) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT `name`, `GP`, `logoBG`, `logoBGColor`, `logo`, `logoColor` FROM guilds ORDER BY `GP` DESC LIMIT 50", ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY);
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "topGuilds"), ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY);
              ResultSet rs = ps.executeQuery()) {
             c.sendPacket(GuildPackets.showGuildRanks(npcid, rs));
         } catch (SQLException e) {
@@ -827,7 +822,7 @@ public class Guild {
     public void setAllianceId(int aid) {
         setAllianceIdInMemory(aid);
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("UPDATE guilds SET allianceId = ? WHERE guildid = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Guild.class, "setAlliance"))) {
             ps.setInt(1, aid);
             ps.setInt(2, id);
             ps.executeUpdate();

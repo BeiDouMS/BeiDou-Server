@@ -31,6 +31,7 @@ import org.gms.net.server.coordinator.world.InviteCoordinator.InviteResult;
 import org.gms.net.server.coordinator.world.InviteCoordinator.InviteType;
 import org.gms.net.server.world.Party;
 import org.gms.net.server.world.PartyCharacter;
+import org.gms.dao.JdbcStatements;
 import org.gms.util.DatabaseConnection;
 import org.gms.util.I18nUtil;
 
@@ -77,7 +78,7 @@ public class Alliance {
         }
 
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT name FROM alliance WHERE name = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "findByName"))) {
             ps.setString(1, name);
 
             try (ResultSet rs = ps.executeQuery()) {
@@ -192,10 +193,7 @@ public class Alliance {
             con.setAutoCommit(false);
             try {
                 int allianceId;
-                try (PreparedStatement ps = con.prepareStatement(
-                        "INSERT INTO alliance (name, capacity) " +
-                                "SELECT ?, ? WHERE NOT EXISTS " +
-                                "(SELECT 1 FROM alliance WHERE name = ?)",
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "create"),
                         PreparedStatement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, name);
                     ps.setInt(2, guildIds.size());
@@ -211,11 +209,7 @@ public class Alliance {
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(
-                        "SELECT g.guildid, g.allianceId, g.leader, c.id AS leaderCharacterId " +
-                                "FROM guilds g LEFT JOIN characters c " +
-                                "ON c.id = g.leader AND c.guildid = g.guildid " +
-                                "WHERE g.guildid IN (?, ?) ORDER BY g.guildid FOR UPDATE")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "lockFoundingGuilds"))) {
                     ps.setInt(1, firstGuildId);
                     ps.setInt(2, secondGuildId);
                     int lockedGuilds = 0;
@@ -237,16 +231,13 @@ public class Alliance {
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(
-                        "DELETE FROM allianceguilds WHERE guildid IN (?, ?)")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "clearFoundingMemberships"))) {
                     ps.setInt(1, firstGuildId);
                     ps.setInt(2, secondGuildId);
                     ps.executeUpdate();
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(
-                        "UPDATE guilds SET allianceId = ? " +
-                                "WHERE guildid IN (?, ?) AND allianceId = 0")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "attachFoundingGuilds"))) {
                     ps.setInt(1, allianceId);
                     ps.setInt(2, firstGuildId);
                     ps.setInt(3, secondGuildId);
@@ -255,9 +246,7 @@ public class Alliance {
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(
-                        "INSERT INTO allianceguilds (allianceid, guildid) " +
-                                "VALUES (?, ?), (?, ?)")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "insertFoundingMembers"))) {
                     ps.setInt(1, allianceId);
                     ps.setInt(2, firstGuildId);
                     ps.setInt(3, allianceId);
@@ -265,15 +254,7 @@ public class Alliance {
                     ps.executeUpdate();
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(
-                        "UPDATE characters c JOIN (" +
-                                "SELECT ? AS guildid, ? AS leaderid, 1 AS leaderRank " +
-                                "UNION ALL SELECT ?, ?, 2" +
-                                ") target ON target.guildid = c.guildid " +
-                                "SET c.allianceRank = IF(c.id = target.leaderid, " +
-                                "target.leaderRank, 5) " +
-                                "WHERE c.allianceRank <> IF(c.id = target.leaderid, " +
-                                "target.leaderRank, 5)")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "assignFoundingRanks"))) {
                     ps.setInt(1, firstGuildId);
                     ps.setInt(2, firstGuildMaster.getId());
                     ps.setInt(3, secondGuildId);
@@ -304,7 +285,7 @@ public class Alliance {
         Alliance alliance = new Alliance(null, -1);
         try (Connection con = DatabaseConnection.getConnection()) {
 
-            try (PreparedStatement ps = con.prepareStatement("SELECT * FROM alliance WHERE id = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "findById"))) {
                 ps.setInt(1, id);
 
                 try (ResultSet rs = ps.executeQuery()) {
@@ -327,12 +308,7 @@ public class Alliance {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement(
-                    "SELECT ag.guildid FROM allianceguilds ag " +
-                            "JOIN guilds g ON g.guildid = ag.guildid " +
-                            "AND g.allianceId = ag.allianceid " +
-                            "WHERE ag.allianceid = ? " +
-                            "GROUP BY ag.guildid ORDER BY MIN(ag.id)")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "guildIds"))) {
                 ps.setInt(1, id);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -358,33 +334,22 @@ public class Alliance {
             return false;
         }
 
-        List<Integer> changedRanks = new LinkedList<>();
-        StringBuilder sql = new StringBuilder("UPDATE alliance SET ");
-        for (int i = 0; i < ranks.length; i++) {
-            if (!Objects.equals(rankTitles[i], ranks[i])) {
-                if (!changedRanks.isEmpty()) {
-                    sql.append(", ");
-                }
-                sql.append("rank").append(i + 1).append(" = ?");
-                changedRanks.add(i);
-            }
-        }
-        if (changedRanks.isEmpty()) {
-            return true;
-        }
-        sql.append(" WHERE id = ?");
+        String[] next = ranks.clone();
+        if (Objects.deepEquals(rankTitles, next)) return true;
 
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql.toString())) {
-            int parameterIndex = 1;
-            for (Integer rankIndex : changedRanks) {
-                ps.setString(parameterIndex++, ranks[rankIndex]);
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "updateTitles"))) {
+            // 只覆盖本次修改的职称，固定列绑定保留其他职称在数据库中的并发更新。
+            int index = 1;
+            for (int i = 0; i < next.length; i++) {
+                ps.setBoolean(index++, !Objects.equals(rankTitles[i], next[i]));
+                ps.setString(index++, next[i]);
             }
-            ps.setInt(parameterIndex, allianceId);
+            ps.setInt(index, allianceId);
             if (ps.executeUpdate() != 1) {
                 return false;
             }
-            rankTitles = ranks.clone();
+            rankTitles = next;
             return true;
         } catch (Exception e) {
             log.error(I18nUtil.getLogMessage("Alliance.save.error1"), allianceId, e);
@@ -397,8 +362,7 @@ public class Alliance {
             return true;
         }
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(
-                     "UPDATE alliance SET notice = ? WHERE id = ?")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "updateNotice"))) {
             ps.setString(1, newNotice);
             ps.setInt(2, allianceId);
             if (ps.executeUpdate() != 1) {
@@ -425,8 +389,7 @@ public class Alliance {
             boolean previousAutoCommit = con.getAutoCommit();
             con.setAutoCommit(false);
             try {
-                try (PreparedStatement ps = con.prepareStatement(
-                        "SELECT id FROM alliance WHERE id = ? FOR UPDATE")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "lockAlliance"))) {
                     ps.setInt(1, allianceId);
                     try (ResultSet rs = ps.executeQuery()) {
                         if (!rs.next()) {
@@ -435,13 +398,7 @@ public class Alliance {
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(
-                        "SELECT DISTINCT c.id, c.guildid FROM characters c " +
-                                "JOIN guilds g ON g.guildid = c.guildid " +
-                                "JOIN allianceguilds ag ON ag.guildid = g.guildid " +
-                                "AND ag.allianceid = g.allianceId " +
-                                "WHERE g.allianceId = ? AND c.id = g.leader " +
-                                "AND c.allianceRank = 1")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "lockLeader"))) {
                     ps.setInt(1, allianceId);
                     try (ResultSet rs = ps.executeQuery()) {
                         if (!rs.next()) {
@@ -459,9 +416,7 @@ public class Alliance {
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(
-                        "UPDATE characters SET allianceRank = 2 " +
-                                "WHERE id = ? AND guildid = ? AND allianceRank = 1")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "demoteLeader"))) {
                     ps.setInt(1, previousLeader[0]);
                     ps.setInt(2, previousLeader[1]);
                     if (ps.executeUpdate() != 1) {
@@ -469,13 +424,7 @@ public class Alliance {
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(
-                        "UPDATE characters c JOIN guilds g ON g.guildid = c.guildid " +
-                                "JOIN allianceguilds ag ON ag.guildid = g.guildid " +
-                                "AND ag.allianceid = g.allianceId " +
-                                "SET c.allianceRank = 1 WHERE c.id = ? AND c.guildid = ? " +
-                                "AND c.guildrank = 1 AND c.allianceRank = 2 " +
-                                "AND g.allianceId = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "promoteLeader"))) {
                     ps.setInt(1, newLeader.getId());
                     ps.setInt(2, newLeader.getGuildId());
                     ps.setInt(3, allianceId);
@@ -520,8 +469,7 @@ public class Alliance {
 
     public static boolean isAllianceMissing(int allianceId) {
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(
-                     "SELECT 1 FROM alliance WHERE id = ? LIMIT 1")) {
+             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "exists"))) {
             ps.setInt(1, allianceId);
             try (ResultSet rs = ps.executeQuery()) {
                 return !rs.next();
@@ -568,8 +516,7 @@ public class Alliance {
             con.setAutoCommit(false);
             try {
                 int persistedCapacity;
-                try (PreparedStatement ps = con.prepareStatement(
-                        "SELECT capacity FROM alliance WHERE id = ? FOR UPDATE")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "lockCapacity"))) {
                     ps.setInt(1, allianceId);
                     try (ResultSet rs = ps.executeQuery()) {
                         if (!rs.next()) {
@@ -582,11 +529,7 @@ public class Alliance {
                     throw new SQLException("Alliance capacity changed: " + allianceId);
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(
-                        "SELECT COUNT(DISTINCT ag.guildid) FROM allianceguilds ag " +
-                                "JOIN guilds g ON g.guildid = ag.guildid " +
-                                "AND g.allianceId = ag.allianceid " +
-                                "WHERE ag.allianceid = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "countGuilds"))) {
                     ps.setInt(1, allianceId);
                     try (ResultSet rs = ps.executeQuery()) {
                         rs.next();
@@ -596,11 +539,7 @@ public class Alliance {
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(
-                        "UPDATE guilds g " +
-                                "JOIN characters c ON c.id = g.leader AND c.guildid = g.guildid " +
-                                "SET g.allianceId = ? " +
-                                "WHERE g.guildid = ? AND g.allianceId = 0 AND g.leader = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "attachGuild"))) {
                     ps.setInt(1, allianceId);
                     ps.setInt(2, guildId);
                     ps.setInt(3, guildMasterId);
@@ -609,22 +548,18 @@ public class Alliance {
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(
-                        "DELETE FROM allianceguilds WHERE guildid = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "clearGuildMembership"))) {
                     ps.setInt(1, guildId);
                     ps.executeUpdate();
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(
-                        "INSERT INTO allianceguilds (allianceid, guildid) VALUES (?, ?)")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "insertMembership"))) {
                     ps.setInt(1, allianceId);
                     ps.setInt(2, guildId);
                     ps.executeUpdate();
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(
-                        "UPDATE characters SET allianceRank = IF(id = ?, 2, 5) " +
-                                "WHERE guildid = ? AND allianceRank <> IF(id = ?, 2, 5)")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "assignGuildRanks"))) {
                     ps.setInt(1, guildMasterId);
                     ps.setInt(2, guildId);
                     ps.setInt(3, guildMasterId);
@@ -651,8 +586,7 @@ public class Alliance {
             boolean previousAutoCommit = con.getAutoCommit();
             con.setAutoCommit(false);
             try {
-                try (PreparedStatement ps = con.prepareStatement(
-                        "SELECT id FROM alliance WHERE id = ? FOR UPDATE")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "lockAlliance"))) {
                     ps.setInt(1, allianceId);
                     try (ResultSet rs = ps.executeQuery()) {
                         if (!rs.next()) {
@@ -661,25 +595,21 @@ public class Alliance {
                     }
                 }
 
-                try (PreparedStatement ps = con.prepareStatement(
-                        "UPDATE guilds SET allianceId = 0 WHERE guildid = ? AND allianceId = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "detachGuild"))) {
                     ps.setInt(1, guildId);
                     ps.setInt(2, allianceId);
                     if (ps.executeUpdate() != 1) {
                         throw new SQLException("Guild alliance state changed: " + guildId);
                     }
                 }
-                try (PreparedStatement ps = con.prepareStatement(
-                        "DELETE FROM allianceguilds WHERE allianceid = ? AND guildid = ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "deleteMembership"))) {
                     ps.setInt(1, allianceId);
                     ps.setInt(2, guildId);
                     if (ps.executeUpdate() < 1) {
                         throw new SQLException("Alliance membership does not exist: " + guildId);
                     }
                 }
-                try (PreparedStatement ps = con.prepareStatement(
-                        "UPDATE characters SET allianceRank = 5 " +
-                                "WHERE guildid = ? AND allianceRank <> 5")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "resetGuildRanks"))) {
                     ps.setInt(1, guildId);
                     ps.executeUpdate();
                 }
@@ -714,8 +644,7 @@ public class Alliance {
                 boolean previousAutoCommit = con.getAutoCommit();
                 con.setAutoCommit(false);
                 try {
-                    try (PreparedStatement ps = con.prepareStatement(
-                            "SELECT id FROM alliance WHERE id = ? FOR UPDATE")) {
+                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "lockAlliance"))) {
                         ps.setInt(1, allianceId);
                         try (ResultSet rs = ps.executeQuery()) {
                             if (!rs.next()) {
@@ -727,57 +656,45 @@ public class Alliance {
                     int leaderGuildId = findLeaderGuildId(con, allianceId);
                     leaderGuild = leaderGuildId == guildId;
                     if (leaderGuild) {
-                        try (PreparedStatement ps = con.prepareStatement(
-                                "UPDATE characters c JOIN guilds g ON g.guildid = c.guildid " +
-                                        "SET c.allianceRank = 5 WHERE g.allianceId = ? " +
-                                        "AND g.guildid <> ? AND c.allianceRank <> 5")) {
+                        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "resetOtherRanks"))) {
                             ps.setInt(1, allianceId);
                             ps.setInt(2, guildId);
                             ps.executeUpdate();
                         }
-                        try (PreparedStatement ps = con.prepareStatement(
-                                "UPDATE guilds SET allianceId = 0 WHERE allianceId = ?")) {
+                        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "detachAll"))) {
                             ps.setInt(1, allianceId);
                             ps.executeUpdate();
                         }
-                        try (PreparedStatement ps = con.prepareStatement(
-                                "DELETE FROM allianceguilds WHERE allianceid = ?")) {
+                        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "deleteMemberships"))) {
                             ps.setInt(1, allianceId);
                             ps.executeUpdate();
                         }
-                        try (PreparedStatement ps = con.prepareStatement(
-                                "DELETE FROM alliance WHERE id = ?")) {
+                        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "deleteAlliance"))) {
                             ps.setInt(1, allianceId);
                             if (ps.executeUpdate() != 1) {
                                 throw new SQLException("Alliance does not exist: " + allianceId);
                             }
                         }
                     } else {
-                        try (PreparedStatement ps = con.prepareStatement(
-                                "UPDATE guilds SET allianceId = 0 " +
-                                        "WHERE guildid = ? AND allianceId = ?")) {
+                        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "detachGuild"))) {
                             ps.setInt(1, guildId);
                             ps.setInt(2, allianceId);
                             if (ps.executeUpdate() != 1) {
                                 throw new SQLException("Guild alliance state changed: " + guildId);
                             }
                         }
-                        try (PreparedStatement ps = con.prepareStatement(
-                                "DELETE FROM allianceguilds WHERE allianceid = ? AND guildid = ?")) {
+                        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "deleteMembership"))) {
                             ps.setInt(1, allianceId);
                             ps.setInt(2, guildId);
                             ps.executeUpdate();
                         }
                     }
 
-                    try (PreparedStatement ps = con.prepareStatement(
-                            "UPDATE characters SET guildid = 0, guildrank = 5, allianceRank = 5 " +
-                                    "WHERE guildid = ?")) {
+                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "clearGuildMembers"))) {
                         ps.setInt(1, guildId);
                         ps.executeUpdate();
                     }
-                    try (PreparedStatement ps = con.prepareStatement(
-                            "DELETE FROM guilds WHERE guildid = ?")) {
+                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "deleteGuild"))) {
                         ps.setInt(1, guildId);
                         if (ps.executeUpdate() != 1) {
                             throw new SQLException("Guild does not exist: " + guildId);
@@ -833,8 +750,7 @@ public class Alliance {
                 boolean previousAutoCommit = con.getAutoCommit();
                 con.setAutoCommit(false);
                 try {
-                    try (PreparedStatement ps = con.prepareStatement(
-                            "SELECT id FROM alliance WHERE id = ? FOR UPDATE")) {
+                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "lockAlliance"))) {
                         ps.setInt(1, allianceId);
                         try (ResultSet rs = ps.executeQuery()) {
                             if (!rs.next()) {
@@ -842,25 +758,19 @@ public class Alliance {
                             }
                         }
                     }
-                    try (PreparedStatement ps = con.prepareStatement(
-                            "UPDATE characters c JOIN guilds g ON g.guildid = c.guildid " +
-                                    "SET c.allianceRank = 5 " +
-                                    "WHERE g.allianceId = ? AND c.allianceRank <> 5")) {
+                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "resetAllRanks"))) {
                         ps.setInt(1, allianceId);
                         ps.executeUpdate();
                     }
-                    try (PreparedStatement ps = con.prepareStatement(
-                            "UPDATE guilds SET allianceId = 0 WHERE allianceId = ?")) {
+                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "detachAll"))) {
                         ps.setInt(1, allianceId);
                         ps.executeUpdate();
                     }
-                    try (PreparedStatement ps = con.prepareStatement(
-                            "DELETE FROM allianceguilds WHERE allianceid = ?")) {
+                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "deleteMemberships"))) {
                         ps.setInt(1, allianceId);
                         ps.executeUpdate();
                     }
-                    try (PreparedStatement ps = con.prepareStatement(
-                            "DELETE FROM alliance WHERE id = ?")) {
+                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "deleteAlliance"))) {
                         ps.setInt(1, allianceId);
                         if (ps.executeUpdate() != 1) {
                             throw new SQLException("Alliance does not exist: " + allianceId);
@@ -1032,9 +942,7 @@ public class Alliance {
             boolean previousAutoCommit = con.getAutoCommit();
             con.setAutoCommit(false);
             try {
-                try (PreparedStatement ps = con.prepareStatement(
-                        "UPDATE alliance SET capacity = ? " +
-                                "WHERE id = ? AND capacity = ? AND capacity < ?")) {
+                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "increaseCapacity"))) {
                     ps.setInt(1, newCapacity);
                     ps.setInt(2, allianceId);
                     ps.setInt(3, expectedCapacity);
@@ -1081,8 +989,7 @@ public class Alliance {
 
     private static void updateCharacterMeso(Connection con, int characterId,
                                             long balanceAfter) throws SQLException {
-        try (PreparedStatement ps = con.prepareStatement(
-                "UPDATE characters SET meso = ? WHERE id = ?")) {
+        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "updateMeso"))) {
             ps.setLong(1, balanceAfter);
             ps.setInt(2, characterId);
             if (ps.executeUpdate() != 1) {
@@ -1153,13 +1060,7 @@ public class Alliance {
     }
 
     private static int findLeaderGuildId(Connection con, int allianceId) throws SQLException {
-        try (PreparedStatement ps = con.prepareStatement(
-                "SELECT DISTINCT g.guildid FROM characters c " +
-                        "JOIN guilds g ON g.guildid = c.guildid " +
-                        "JOIN allianceguilds ag ON ag.guildid = g.guildid " +
-                        "AND ag.allianceid = g.allianceId " +
-                        "WHERE g.allianceId = ? AND c.id = g.leader " +
-                        "AND c.allianceRank = 1")) {
+        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Alliance.class, "findLeaderGuild"))) {
             ps.setInt(1, allianceId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
