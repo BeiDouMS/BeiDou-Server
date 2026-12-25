@@ -174,45 +174,35 @@ public class WildBossService {
 
     /**
      * 批量立即刷：返回实际处理数量。
-     * 新模式：targets 非空时，只刷前端精确勾选的 (defKey, channelId) 列表。
-     * 旧模式：targets 为空时，按 defKeys×channels + deadOnly 处理（兼容旧调用）。
+     * 新页面只提交精确目标。兼容旧调用时仍要求频道与定义全部明确，避免空选择扩大成全服。
      */
     public int batchSpawn(WildBossBatchReqDTO req, String operator) {
-        int count = 0;
-        List<WildBossBatchReqDTO.Target> targets = req.getTargets();
-        if (targets != null && !targets.isEmpty()) {
-            for (WildBossBatchReqDTO.Target t : targets) {
-                if (t == null || t.getDefKey() == null) {
-                    continue;
-                }
-                BossState st = manager.getState(req.getWorldId(), t.getChannelId(), t.getDefKey());
-                if (st == null || st.getStatus() == WildBossManager.Status.DISABLED) {
-                    continue;
-                }
-                if (manager.spawnNow(req.getWorldId(), t.getChannelId(), t.getDefKey(), operator)) {
-                    count++;
+        if (req == null || req.getWorldId() < 0) return 0;
+        record Target(int channel, String key) {}
+        var targets = new java.util.LinkedHashSet<Target>();
+        if (req.getTargets() != null) {
+            for (var entry : req.getTargets()) {
+                if (entry == null || entry.getChannelId() < 1 || entry.getDefKey() == null
+                        || entry.getDefKey().isBlank()) return 0;
+                targets.add(new Target(entry.getChannelId(), entry.getDefKey()));
+            }
+        } else {
+            if (req.getChannels() == null || req.getDefKeys() == null
+                    || (long) req.getChannels().size() * req.getDefKeys().size() > 10000) return 0;
+            for (var channel : req.getChannels()) {
+                if (channel == null || channel < 1) return 0;
+                for (var key : req.getDefKeys()) {
+                    if (key == null || key.isBlank()) return 0;
+                    targets.add(new Target(channel, key));
                 }
             }
-            return count;
         }
-        List<Integer> channels = req.getChannels() == null || req.getChannels().isEmpty()
-                ? manager.getChannelIds(req.getWorldId()) : req.getChannels();
-        List<String> defKeys = req.getDefKeys() == null || req.getDefKeys().isEmpty()
-                ? new ArrayList<>(WildBossDefinitions.all().stream().map(Def::defKey).toList())
-                : req.getDefKeys();
-        for (Integer ch : channels) {
-            for (String defKey : defKeys) {
-                BossState st = manager.getState(req.getWorldId(), ch, defKey);
-                if (st == null) {
-                    continue;
-                }
-                if (req.isDeadOnly() && st.getStatus() != WildBossManager.Status.DEAD) {
-                    continue;
-                }
-                if (manager.spawnNow(req.getWorldId(), ch, defKey, operator)) {
-                    count++;
-                }
-            }
+        int count = 0;
+        for (var target : targets) {
+            BossState state = manager.getState(req.getWorldId(), target.channel(), target.key());
+            if (state == null || state.getStatus() == WildBossManager.Status.DISABLED
+                    || (req.isDeadOnly() && state.getStatus() != WildBossManager.Status.DEAD)) continue;
+            if (manager.spawnNow(req.getWorldId(), target.channel(), target.key(), operator)) count++;
         }
         return count;
     }

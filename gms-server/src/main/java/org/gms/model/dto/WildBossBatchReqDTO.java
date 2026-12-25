@@ -8,13 +8,13 @@ import java.util.List;
 @Data
 public class WildBossBatchReqDTO {
     private int worldId;
-    /** 目标频道列表（1-based）；为空表示当前大区全部频道。旧模式兼容。 */
+    /** 目标频道列表（1-based）；旧模式必须显式提供。旧模式兼容。 */
     private List<Integer> channels;
-    /** 目标 Boss defKey 列表；为空表示全部。旧模式兼容。 */
+    /** 目标 Boss defKey 列表；旧模式必须显式提供。旧模式兼容。 */
     private List<String> defKeys;
-    /** 仅处理死亡线路（旧模式兼容）。 */
+    /** 仅处理死亡线路（两种模式通用）。 */
     private boolean deadOnly;
-    /** 精确目标（新模式）：前端逐 Boss 展开后勾选的 (defKey, channelId) 列表；非空时优先于上面三个字段。 */
+    /** 精确目标（新模式）：前端逐 Boss 展开后勾选的 (defKey, channelId) 列表；提供时优先，空数组不刷新。 */
     private List<Target> targets;
 
     @Data
