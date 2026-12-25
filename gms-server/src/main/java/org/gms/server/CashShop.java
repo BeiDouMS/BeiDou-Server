@@ -276,7 +276,7 @@ public class CashShop {
     public record CashShopSurpriseResult(Item usedCashShopSurprise, Item reward) {
     }
 
-    public int getCash(int type) {
+    public synchronized int getCash(int type) {
         return switch (type) {
             case NX_CREDIT -> nxCredit;
             case MAPLE_POINT -> maplePoint;
@@ -286,7 +286,7 @@ public class CashShop {
 
     }
 
-    public void gainCash(int type, int cash) {
+    public synchronized void gainCash(int type, int cash) {
         switch (type) {
             case NX_CREDIT -> nxCredit += cash;
             case MAPLE_POINT -> maplePoint += cash;

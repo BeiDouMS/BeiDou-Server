@@ -106,6 +106,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BiPredicate;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntPredicate;
 import java.util.function.LongPredicate;
 import java.util.regex.Pattern;
@@ -3401,7 +3403,7 @@ public class Character extends AbstractCharacterObject {
      * @return 事务和内存扣费是否均成功
      */
     public synchronized boolean spendMesoTransactionally(long cost, LongPredicate persistence) {
-        if (cost <= 0) {
+        if (cost <= 0 || !reconcileWallet()) {
             return false;
         }
 
@@ -3437,6 +3439,74 @@ public class Character extends AbstractCharacterObject {
         } catch (RuntimeException e) {
             log.error(I18nUtil.getLogMessage("Character.spendMesoTransactionally.error2"),
                     id, cost, e);
+        }
+        return true;
+    }
+
+    // 仅在提交和随后的回执查询都失联时保留，下一次存档或日领必须先核实该笔。
+    private transient Runnable pendingWalletCheck;
+
+    private boolean reconcileWallet() {
+        if (pendingWalletCheck == null) return true;
+        petLock.lock();
+        try {
+            synchronized (cashShop) {
+                pendingWalletCheck.run();
+                pendingWalletCheck = null;
+                return true;
+            }
+        } catch (RuntimeException failure) {
+            // 保留待核实回执，阻止旧余额写回，同时允许断线流程继续清理。
+            log.error(I18nUtil.getLogMessage("Commerce.dailyFailed", id), failure);
+            return false;
+        } finally {
+            petLock.unlock();
+        }
+    }
+
+    /**
+     * 与存档、金币及点券修改串行。回调必须原子提交两项新余额与业务回执，
+     * 返回 true 后才更新本角色的内存，禁止在回调中发送游戏消息。
+     */
+    public synchronized boolean creditWalletTransactionally(long coins, int credit, BiPredicate<Long, Integer> commit,
+                                                             BooleanSupplier confirmed) {
+        if (!reconcileWallet()) return false;
+        if (coins <= 0 || credit <= 0 || !isLoggedInWorld() || cashShop == null) return false;
+        long balance;
+        petLock.lock();
+        try {
+            synchronized (cashShop) {
+                long current = meso.get();
+                int nx = cashShop.getCash(CashShop.NX_CREDIT);
+                if (current < 0 || nx < 0 || current > Long.MAX_VALUE - coins || nx > Integer.MAX_VALUE - credit) {
+                    return false;
+                }
+                balance = current + coins;
+                try {
+                    if (!commit.test(balance, nx + credit)) return false;
+                } catch (RuntimeException uncertain) {
+                    pendingWalletCheck = () -> {
+                        if (confirmed.getAsBoolean()) {
+                            Math.addExact(cashShop.getCash(CashShop.NX_CREDIT), credit);
+                            meso.set(Math.addExact(meso.get(), coins));
+                            cashShop.gainCash(CashShop.NX_CREDIT, credit);
+                        }
+                    };
+                    throw uncertain;
+                }
+                meso.set(balance);
+                cashShop.gainCash(CashShop.NX_CREDIT, credit);
+            }
+        } finally {
+            petLock.unlock();
+        }
+
+        try {
+            updateSingleStat(Stat.MESO, balance, false);
+            sendPacket(PacketCreator.getShowMesoGain(saturateToInt(coins), true));
+        } catch (RuntimeException e) {
+            // 余额已提交，推送失败也不能重发。
+            log.error(I18nUtil.getLogMessage("Character.walletNotifyFailed"), id, e);
         }
         return true;
     }
@@ -5288,7 +5358,12 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void setMeso(long meso) {
-        this.meso.set(meso);
+        petLock.lock();
+        try {
+            this.meso.set(meso);
+        } finally {
+            petLock.unlock();
+        }
     }
 
     public long getMerchantMeso() {
@@ -8414,6 +8489,8 @@ public class Character extends AbstractCharacterObject {
             return;
         }
 
+        // 无法判定上次入账结果时，不能让旧内存覆盖已提交的钱包。
+        if (!reconcileWallet()) return;
         log.info(I18nUtil.getLogMessage(notAutosave ? "Character.saveCharToDB.info1" : "Character.saveCharToDB.info2"), name);
 
         Server.getInstance().updateCharacterEntry(this);
