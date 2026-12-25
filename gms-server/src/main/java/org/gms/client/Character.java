@@ -8461,7 +8461,12 @@ public class Character extends AbstractCharacterObject {
         return Thread.holdsLock(this) && !merchantReloadRequired && pendingWalletCheck == null && isLoggedIn();
     }
 
-    public synchronized void requireSlotPurchaseReload() {
+    public void requireSlotPurchaseReload() {
+        requireInventoryReload();
+    }
+
+    /** 提交结果未知或提交后内存投影失败时，冻结旧背包，等待从数据库重载。 */
+    public synchronized void requireInventoryReload() {
         merchantReloadRequired = true;
     }
 

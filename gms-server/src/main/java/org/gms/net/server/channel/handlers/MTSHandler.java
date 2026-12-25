@@ -80,18 +80,19 @@ public final class MTSHandler extends AbstractPacketHandler {
                         con.rollback();
                         throw failure;
                     }
+                    // 提交响应丢失时不能继续使用旧内存，也不能持锁等待第二条连接。
                     try {
                         con.commit();
-                    } catch (SQLException lost) {
-                        try (Connection check = DatabaseConnection.getConnection()) {
-                            if (!ItemMarket.MTS.delivered(check, chr.getId(), target)) throw lost;
-                        }
+                        if (!transfer.apply(() -> true)) throw new IllegalStateException("Market slot changed under lock");
+                    } catch (SQLException | RuntimeException | Error uncertain) {
+                        chr.requireInventoryReload();
+                        if (c.isSessionActive()) c.closeSession();
+                        throw uncertain;
                     }
                 } catch (SQLException failure) {
                     log.warn("MTS equipment receipt failed", failure);
                     return false;
                 }
-                if (!transfer.apply(() -> true)) throw new IllegalStateException("Market slot changed under lock");
                 item.setPosition(target.getPosition());
                 transfer.notifyPlayer(chr);
                 return true;
