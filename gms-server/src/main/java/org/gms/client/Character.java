@@ -420,7 +420,8 @@ public class Character extends AbstractCharacterObject {
     private Storage storage = null;
     @Getter
     @Setter
-    private Trade trade = null;
+    // 同一交易由两个频道会话和邀请计时器读写。房间内的状态变更仍走 Trade.roomLock。
+    private volatile Trade trade = null;
     @Getter
     @Setter
     private MonsterBook monsterBook;
