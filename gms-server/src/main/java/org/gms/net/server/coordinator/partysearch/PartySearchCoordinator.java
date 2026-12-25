@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -58,7 +59,7 @@ public class PartySearchCoordinator {
     private final Lock leaderQueueWLock;
 
     private final Map<Integer, Character> searchLeaders = new HashMap<>();
-    private final Map<Integer, LeaderSearchMetadata> searchSettings = new HashMap<>();
+    private final Map<Integer, LeaderSearchMetadata> searchSettings = new ConcurrentHashMap<>();
 
     private final Map<Character, LeaderSearchMetadata> timeoutLeaders = new HashMap<>();
 
@@ -155,6 +156,14 @@ public class PartySearchCoordinator {
         private final int minLevel;
         private final int maxLevel;
         private final List<Job> searchedJobs;
+        private final int targetSize;
+        private final int partyId;
+
+        private boolean canInvite(Character leader) {
+            Party party = leader.getParty();
+            return party != null && party.getId() == partyId && party.getLeaderId() == leader.getId()
+                    && party.getMembers().size() < targetSize;
+        }
 
         private int reentryCount;
 
@@ -180,7 +189,9 @@ public class PartySearchCoordinator {
             return searchedJobs;
         }
 
-        private LeaderSearchMetadata(int minLevel, int maxLevel, int jobs) {
+        private LeaderSearchMetadata(int minLevel, int maxLevel, int jobs, int targetSize, int partyId) {
+            this.targetSize = targetSize;
+            this.partyId = partyId;
             this.minLevel = minLevel;
             this.maxLevel = maxLevel;
             this.searchedJobs = decodeSearchedJobs(jobs);
@@ -241,12 +252,12 @@ public class PartySearchCoordinator {
         }
     }
 
-    public void registerPartyLeader(Character leader, int minLevel, int maxLevel, int jobs) {
+    public void registerPartyLeader(Character leader, int minLevel, int maxLevel, int jobs, int targetSize) {
         if (searchLeaders.containsKey(leader.getId())) {
             return;
         }
 
-        searchSettings.put(leader.getId(), new LeaderSearchMetadata(minLevel, maxLevel, jobs));
+        searchSettings.put(leader.getId(), new LeaderSearchMetadata(minLevel, maxLevel, jobs, targetSize, leader.getPartyId()));
         searchLeaders.put(leader.getId(), leader);
         addQueueLeader(leader);
     }
@@ -290,17 +301,27 @@ public class PartySearchCoordinator {
         return null;
     }
 
+    // The settings instance identifies this search. Restarting with the same
+    // size must not revive a previous invitation.
+    public boolean canAcceptSearchInvite(Character leader, Party party, Object request) {
+        if (leader == null || party == null || !(request instanceof LeaderSearchMetadata settings)) {
+            return false;
+        }
+        return searchSettings.get(leader.getId()) == settings && leader.getParty() == party
+                && settings.canInvite(leader);
+    }
+
     private boolean sendPartyInviteFromSearch(Character chr, Character leader) {
         if (chr == null) {
             return false;
         }
 
-        int partyid = leader.getPartyId();
-        if (partyid < 0) {
+        LeaderSearchMetadata settings = searchSettings.get(leader.getId());
+        if (settings == null || !settings.canInvite(leader)) {
             return false;
         }
 
-        if (InviteCoordinator.createInvite(InviteType.PARTY, leader, partyid, chr.getId())) {
+        if (InviteCoordinator.createInvite(InviteType.PARTY, leader, settings.partyId, chr.getId(), settings)) {
             chr.getDisabledPartySearchInvites().add(leader.getId());
             chr.sendPacket(PacketCreator.partySearchInvite(leader));
             return true;
@@ -368,6 +389,15 @@ public class PartySearchCoordinator {
         List<Character> expiredLeaders = new LinkedList<>();
 
         for (Character leader : queuedLeaders.getLeft()) {
+            LeaderSearchMetadata current = searchSettings.get(leader.getId());
+            if (current == null) {
+                continue;
+            }
+            if (!current.canInvite(leader)) {
+                searchSettings.remove(leader.getId(), current);
+                searchLeaders.remove(leader.getId(), leader);
+                continue;
+            }
             Character chr = searchPlayer(leader);
             if (sendPartyInviteFromSearch(chr, leader)) {
                 searchedLeaders.add(leader);
@@ -399,12 +429,15 @@ public class PartySearchCoordinator {
         }
 
         for (Character leader : searchedLeaders) {
-            Party party = leader.getParty();
-            if (party != null && party.getMembers().size() < 6) {
+            LeaderSearchMetadata active = searchSettings.get(leader.getId());
+            if (active == null) {
+                continue;
+            }
+            if (active.canInvite(leader)) {
                 addQueueLeader(leader);
             } else {
                 if (leader.isLoggedInWorld()) {
-                    leader.dropMessage(5, "Your Party Search token session has finished as your party reached full capacity.");
+                    leader.dropMessage(5, "Your party search has ended.");
                 }
                 searchLeaders.remove(leader.getId());
                 searchSettings.remove(leader.getId());

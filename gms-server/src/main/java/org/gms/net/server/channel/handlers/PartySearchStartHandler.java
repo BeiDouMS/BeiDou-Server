@@ -59,7 +59,7 @@ public class PartySearchStartHandler extends AbstractPacketHandler {
             return;
         }
 
-        p.readInt(); // members
+        int targetSize = p.readInt();
         int jobs = p.readInt();
 
         Party party = c.getPlayer().getParty();
@@ -67,7 +67,13 @@ public class PartySearchStartHandler extends AbstractPacketHandler {
             return;
         }
 
+        if (targetSize < 2 || targetSize > 6 || targetSize <= party.getMembers().size()
+                || min < 1 || max > Math.max(200, chr.getLevel()) || jobs == 0 || (jobs >>> 26) != 0) {
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
+
         World world = c.getWorldServer();
-        world.getPartySearchCoordinator().registerPartyLeader(chr, min, max, jobs);
+        world.getPartySearchCoordinator().registerPartyLeader(chr, min, max, jobs, targetSize);
     }
 }

@@ -67,7 +67,28 @@ public final class PartyOperationHandler extends AbstractPacketHandler {
                 InviteResult inviteRes = InviteCoordinator.answerInvite(InviteType.PARTY, player.getId(), partyid, true);
                 InviteResultType res = inviteRes.result;
                 if (res == InviteResultType.ACCEPTED) {
-                    Party.joinParty(player, partyid, false);
+                    // A timeout racing the reply may have already removed the parameters.
+                    if (inviteRes.params == null) {
+                        c.sendPacket(PacketCreator.partyStatusMessage(17));
+                        break;
+                    }
+                    if (inviteRes.params.length > 0) {
+                        Party target = world.getParty(partyid);
+                        if (target == null || inviteRes.from == null) {
+                            c.sendPacket(PacketCreator.partyStatusMessage(17));
+                            break;
+                        }
+                        synchronized (target) {
+                            if (!world.getPartySearchCoordinator().canAcceptSearchInvite(
+                                    inviteRes.from, target, inviteRes.params[0])) {
+                                c.sendPacket(PacketCreator.partyStatusMessage(17));
+                                break;
+                            }
+                            Party.joinParty(player, partyid, false);
+                        }
+                    } else {
+                        Party.joinParty(player, partyid, false);
+                    }
                 } else {
                     c.sendPacket(PacketCreator.serverNotice(5, "You couldn't join the party due to an expired invitation request."));
                 }
