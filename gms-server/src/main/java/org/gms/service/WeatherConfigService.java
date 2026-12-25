@@ -1,5 +1,6 @@
 package org.gms.service;
 
+import org.gms.dao.RequiredFilter;
 import com.mybatisflex.core.query.QueryWrapper;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -125,7 +126,7 @@ public class WeatherConfigService {
         dto.setUpdateTime(new Date());
         if (dto.getId() == null) {
             WeatherRegionDO ex = regionMapper.selectOneByQuery(
-                    QueryWrapper.create().where("region_name = ?", dto.getRegionName()));
+                    QueryWrapper.create().where(RequiredFilter.eq("region_name", dto.getRegionName())));
             if (ex != null) dto.setId(ex.getId());
         }
         if (dto.getId() == null) {
@@ -156,7 +157,7 @@ public class WeatherConfigService {
         dto.setUpdateTime(new Date());
         if (dto.getId() == null) {
             WeatherSeasonWeightDO ex = seasonMapper.selectOneByQuery(
-                    QueryWrapper.create().where("season = ? AND profile_id = ?", dto.getSeason(), dto.getProfileId()));
+                    QueryWrapper.create().where(RequiredFilter.eq("season", dto.getSeason()).and(RequiredFilter.eq("profile_id", dto.getProfileId()))));
             if (ex != null) dto.setId(ex.getId());
         }
         if (dto.getId() == null) {
@@ -186,7 +187,7 @@ public class WeatherConfigService {
         dto.setUpdateTime(new Date());
         if (dto.getId() == null) {
             WeatherMapRegionDO ex = mapRegionMapper.selectOneByQuery(
-                    QueryWrapper.create().where("map_id = ?", dto.getMapId()));
+                    QueryWrapper.create().where(RequiredFilter.eq("map_id", dto.getMapId())));
             if (ex != null) dto.setId(ex.getId());
         }
         if (dto.getId() == null) {
@@ -222,7 +223,7 @@ public class WeatherConfigService {
         // 一旦 holdMs 可变，「最晚到期」就未必是「最新设置」，产生语义歧义。
         // 与 clearOverride 同款两参数 updateByQuery（s9 MyBatis-Flex 实测签名）。
         overrideMapper.updateByQuery(WeatherOverrideDO.builder().enabled(0).build(),
-                QueryWrapper.create().where("scope = ? AND enabled = 1", "global"));
+                QueryWrapper.create().where(RequiredFilter.eq("scope", "global").and(RequiredFilter.eq("enabled", 1))));
         WeatherOverrideDO row = new WeatherOverrideDO();
         row.setScope("global");
         row.setProfileId(profileId);
@@ -243,7 +244,7 @@ public class WeatherConfigService {
     public void clearOverride() {
         // updateByQuery 在 s9 是两参数形式：实体(带要更新的字段) + QueryWrapper(条件)
         overrideMapper.updateByQuery(WeatherOverrideDO.builder().enabled(0).build(),
-                QueryWrapper.create().where("enabled = 1"));
+                QueryWrapper.create().where(RequiredFilter.eq("enabled", 1)));
         reload();
     }
 

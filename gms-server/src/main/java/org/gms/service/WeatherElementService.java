@@ -1,5 +1,6 @@
 package org.gms.service;
 
+import org.gms.dao.RequiredFilter;
 import com.mybatisflex.core.query.QueryWrapper;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
@@ -56,8 +57,7 @@ public class WeatherElementService {
         WeatherElementRuleDO row = dto.getId() != null
                 ? mapper.selectOneById(dto.getId())
                 : mapper.selectOneByQuery(QueryWrapper.create()
-                        .where("sky_id = ? AND element = ? AND scope = ?",
-                                dto.getSkyId(), dto.getElement(), dto.getScope()));
+                        .where(RequiredFilter.eq("sky_id", dto.getSkyId()).and(RequiredFilter.eq("element", dto.getElement())).and(RequiredFilter.eq("scope", dto.getScope()))));
         if (row == null) {
             row = new WeatherElementRuleDO();
         }

@@ -1,5 +1,6 @@
 package org.gms.service.skill;
 
+import org.gms.dao.RequiredFilter;
 import com.alibaba.fastjson2.JSON;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -70,7 +71,7 @@ public class SkillSchemeService {
         if (existing != null) {
             // 重初始化：清旧 baseline 的 entry（副本的 entry 保留，diff 会体现新基线）
             var q = new com.mybatisflex.core.query.QueryWrapper();
-            q.where("scheme_id = ?", existing.getId());
+            q.where(RequiredFilter.eq("scheme_id", existing.getId()));
             entryMapper.deleteByQuery(q);
         }
         SkillSchemeDO base = existing != null ? existing : SkillSchemeDO.builder()
@@ -192,7 +193,7 @@ public class SkillSchemeService {
         schemeMapper.insertSelective(neu);
 
         var q = new com.mybatisflex.core.query.QueryWrapper();
-        q.where("scheme_id = ?", sourceId);
+        q.where(RequiredFilter.eq("scheme_id", sourceId));
         int copied = 0;
         for (SkillSchemeEntryDO e : entryMapper.selectListByQuery(q)) {
             entryMapper.insertSelective(SkillSchemeEntryDO.builder()
@@ -221,7 +222,7 @@ public class SkillSchemeService {
             throw new BizException("fields required");
         }
         var q = new com.mybatisflex.core.query.QueryWrapper();
-        q.where("scheme_id = ?", schemeId).and("skill_id = ?", skillId).and("skill_level = ?", level);
+        q.where(RequiredFilter.eq("scheme_id", schemeId)).and(RequiredFilter.eq("skill_id", skillId)).and(RequiredFilter.eq("skill_level", level));
         SkillSchemeEntryDO row = entryMapper.selectOneByQuery(q);
         if (row == null) {
             throw new BizException("entry not found: " + schemeId + "/" + skillId + "/" + level);

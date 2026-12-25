@@ -1,5 +1,6 @@
 package org.gms.service.skill;
 
+import org.gms.dao.RequiredFilter;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.TypeReference;
 import jakarta.annotation.PostConstruct;
@@ -64,7 +65,7 @@ public class SkillSchemeManager {
     private Map<Integer, Map<Integer, Map<String, Object>>> loadEntries(long schemeId) {
         Map<Integer, Map<Integer, Map<String, Object>>> bySkill = new ConcurrentHashMap<>();
         var q = new com.mybatisflex.core.query.QueryWrapper();
-        q.where("scheme_id = ?", schemeId);
+        q.where(RequiredFilter.eq("scheme_id", schemeId));
         for (SkillSchemeEntryDO e : entryMapper.selectListByQuery(q)) {
             Map<String, Object> fields = parseFields(e.getFieldsJson());
             bySkill
