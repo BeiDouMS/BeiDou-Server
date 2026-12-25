@@ -41,9 +41,11 @@ import org.gms.util.Pair;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.List;
 
 public class CommandsExecutor {
@@ -53,13 +55,22 @@ public class CommandsExecutor {
     private static final char USER_HEADING = '@';
     private static final char GM_HEADING = '!';
 
-    @Getter
-    private final HashMap<String, Command> registeredCommands = new HashMap<>();
-    @Getter
-    private final List<Pair<List<String>, List<String>>> commandsNameDesc = new ArrayList<>();
-    private Pair<List<String>, List<String>> levelCommandsCursor;
+    /** 注册项由编译进服务端的类型决定，管理界面只能配置级别与开关。 */
+    public record Definition(int rank, Class<? extends Command> type) {}
+    private final Map<String, Definition> definitions = new LinkedHashMap<>();
 
-    private static final CommandService commandService = ServerManager.getApplicationContext().getBean(CommandService.class);
+    private static class Runtime {
+        static final CommandService COMMANDS = ServerManager.getApplicationContext().getBean(CommandService.class);
+    }
+
+    public Map<String, Definition> definitions() {
+        return Collections.unmodifiableMap(definitions);
+    }
+
+    // commands.js 在 NPC 对话开始时获取一份完整的分级帮助。
+    public List<Pair<List<String>, List<String>>> getCommandsNameDesc() {
+        return Runtime.COMMANDS.getCommandsNameDesc();
+    }
 
     public static boolean isCommand(Client client, String content) {
         char heading = content.charAt(0);
@@ -69,11 +80,7 @@ public class CommandsExecutor {
         return heading == USER_HEADING;
     }
 
-    public void loadCommandsExecutor() {
-        // W0 冒烟解锁：恢复内置 Lv0–Lv6 命令表（!warp / !lvl 等）。
-        // 此前整段注释导致 registeredCommands 仅依赖 DB 配置，空表时聊天 GM 命令全灭。
-        registeredCommands.clear();
-        commandsNameDesc.clear();
+    private CommandsExecutor() {
         registerLv0Commands();
         registerLv1Commands();
         registerLv2Commands();
@@ -81,9 +88,10 @@ public class CommandsExecutor {
         registerLv4Commands();
         registerLv5Commands();
         registerLv6Commands();
+    }
 
-        // 管理端/库内自定义命令在内置表之上叠加（同名以库配置覆盖）
-        commandService.loadCommands(registeredCommands, commandsNameDesc);
+    public void loadCommandsExecutor() {
+        Runtime.COMMANDS.loadCommands();
     }
 
     public void handle(Client client, String message) {
@@ -116,10 +124,10 @@ public class CommandsExecutor {
         }
 
         client.getPlayer().setLastCommandMessage(splitedMessage[1]);    // thanks Tochi & Nulliphite for noticing string messages being marshalled lowercase
-        final String commandName = splitedMessage[0].toLowerCase();
+        final String commandName = splitedMessage[0].toLowerCase(Locale.ROOT);
         final String[] lowercaseParams = splitedMessage[1].toLowerCase().split(splitRegex);
 
-        final Command command = registeredCommands.get(commandName);
+        final Command command = Runtime.COMMANDS.findCommand(commandName);
         if (command == null) {
             client.getPlayer().yellowMessage(I18nUtil.getMessage("CommandsExecutor.handleInternal.message2", commandName));
             return;
@@ -139,55 +147,25 @@ public class CommandsExecutor {
         log.info(I18nUtil.getLogMessage("CommandsExecutor.handleInternal.info1"), client.getPlayer().getName(), command.getClass().getSimpleName());
     }
 
-    private void addCommandInfo(String name, Class<? extends Command> commandClass) {
-        try {
-            levelCommandsCursor.getRight().add(commandClass.getDeclaredConstructor().newInstance().getDescription());
-            levelCommandsCursor.getLeft().add(name);
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+    private void addCommand(String[] names, Class<? extends Command> type) {
+        addCommand(names, 0, type);
     }
 
-    private void addCommand(String[] syntaxs, Class<? extends Command> commandClass) {
-        for (String syntax : syntaxs) {
-            addCommand(syntax, 0, commandClass);
-        }
+    private void addCommand(String syntax, Class<? extends Command> type) {
+        addCommand(syntax, 0, type);
     }
 
-    private void addCommand(String syntax, Class<? extends Command> commandClass) {
-        //for (String syntax : syntaxs){
-        addCommand(syntax, 0, commandClass);
-        //}
+    private void addCommand(String[] names, int rank, Class<? extends Command> type) {
+        for (String name : names) addCommand(name, rank, type);
     }
 
-    private void addCommand(String[] surtaxes, int rank, Class<? extends Command> commandClass) {
-        for (String syntax : surtaxes) {
-            addCommand(syntax, rank, commandClass);
-        }
-    }
-
-    private void addCommand(String syntax, int rank, Class<? extends Command> commandClass) {
-        if (registeredCommands.containsKey(syntax.toLowerCase())) {
+    private void addCommand(String syntax, int rank, Class<? extends Command> type) {
+        if (definitions.putIfAbsent(syntax.toLowerCase(Locale.ROOT), new Definition(rank, type)) != null) {
             log.warn(I18nUtil.getLogMessage("CommandsExecutor.addCommand.warn1"), syntax);
-            return;
-        }
-
-        String commandName = syntax.toLowerCase();
-        addCommandInfo(commandName, commandClass);
-
-        try {
-            Command commandInstance = commandClass.getDeclaredConstructor().newInstance();     // thanks Halcyon for noticing commands getting reinstanced every call
-            commandInstance.setRank(rank);
-
-            registeredCommands.put(commandName, commandInstance);
-        } catch (Exception e) {
-            log.warn(I18nUtil.getLogMessage("CommandsExecutor.addCommand.warn2"), e);
         }
     }
 
     private void registerLv0Commands() {
-        levelCommandsCursor = new Pair<>(new ArrayList<String>(), new ArrayList<String>());
-
         addCommand(new String[]{"help", "commands"}, HelpCommand.class);
         addCommand(new String[]{"artisan", "匠人街"}, ArtisanCommand.class);
         addCommand("droplimit", DropLimitCommand.class);
@@ -219,28 +197,20 @@ public class CommandsExecutor {
         addCommand("toggleexp", ToggleExpCommand.class);
         addCommand("mylawn", MapOwnerClaimCommand.class);
         addCommand("mapwarp", MapWarpCommand.class);
-
-        commandsNameDesc.add(levelCommandsCursor);
     }
 
 
     private void registerLv1Commands() {
-        levelCommandsCursor = new Pair<>(new ArrayList<String>(), new ArrayList<String>());
-
         addCommand("bosshp", 1, BossHpCommand.class);
         addCommand("mobhp", 1, MobHpCommand.class);
         addCommand("whatdropsfrom", 1, WhatDropsFromCommand.class);
         addCommand("whodrops", 1, WhoDropsCommand.class);
         addCommand("buffme", 1, BuffMeCommand.class);
         addCommand("goto", 1, GotoCommand.class);
-
-        commandsNameDesc.add(levelCommandsCursor);
     }
 
 
     private void registerLv2Commands() {
-        levelCommandsCursor = new Pair<>(new ArrayList<String>(), new ArrayList<String>());
-
         addCommand("recharge", 2, RechargeCommand.class);
         addCommand("whereami", 2, WhereaMiCommand.class);
         addCommand("hide", 2, HideCommand.class);
@@ -283,13 +253,9 @@ public class CommandsExecutor {
         addCommand("warpmap", 2, WarpMapCommand.class);
         addCommand("warparea", 2, WarpAreaCommand.class);
         addCommand("weather", 2, WeatherCommand.class);   // show / force the world day-night + sky
-
-        commandsNameDesc.add(levelCommandsCursor);
     }
 
     private void registerLv3Commands() {
-        levelCommandsCursor = new Pair<>(new ArrayList<String>(), new ArrayList<String>());
-
         addCommand("debuff", 3, DebuffCommand.class);
         addCommand("fly", 3, FlyCommand.class);
         addCommand("spawn", 3, SpawnCommand.class);
@@ -351,13 +317,9 @@ public class CommandsExecutor {
         addCommand("timerall", 3, TimerAllCommand.class);
         addCommand("lamp", 3, LampCommand.class);         // preview a street lamp where you stand
         addCommand("wnight", 3, WeatherNightCommand.class); // freeze world clock at night (weather system; !night is map night-effect)
-
-        commandsNameDesc.add(levelCommandsCursor);
     }
 
     private void registerLv4Commands() {
-        levelCommandsCursor = new Pair<>(new ArrayList<String>(), new ArrayList<String>());
-
         addCommand("servermessage", 4, ServerMessageCommand.class);
         addCommand("proitem", 4, ProItemCommand.class);
         addCommand("seteqstat", 4, SetEqStatCommand.class);
@@ -384,26 +346,18 @@ public class CommandsExecutor {
         addCommand("pmob", 4, PmobCommand.class);
         addCommand("pmobremove", 4, PmobRemoveCommand.class);
         addCommand("warptolife", 4, WarpToLifeCommand.class);
-
-        commandsNameDesc.add(levelCommandsCursor);
     }
 
     private void registerLv5Commands() {
-        levelCommandsCursor = new Pair<>(new ArrayList<String>(), new ArrayList<String>());
-
         addCommand("debug", 5, DebugCommand.class);
         addCommand("set", 5, SetCommand.class);
         addCommand("showpackets", 5, ShowPacketsCommand.class);
         addCommand("showmovelife", 5, ShowMoveLifeCommand.class);
         addCommand("showsessions", 5, ShowSessionsCommand.class);
         addCommand("iplist", 5, IpListCommand.class);
-
-        commandsNameDesc.add(levelCommandsCursor);
     }
 
     private void registerLv6Commands() {
-        levelCommandsCursor = new Pair<>(new ArrayList<String>(), new ArrayList<String>());
-
         addCommand("setgmlevel", 6, SetGmLevelCommand.class);
         addCommand("warpworld", 6, WarpWorldCommand.class);
         addCommand("saveall", 6, SaveAllCommand.class);
@@ -421,8 +375,6 @@ public class CommandsExecutor {
         addCommand("removechannel", 6, ServerRemoveChannelCommand.class);
         addCommand("removeworld", 6, ServerRemoveWorldCommand.class);
         addCommand("devtest", 6, DevtestCommand.class);
-
-        commandsNameDesc.add(levelCommandsCursor);
     }
 
 }

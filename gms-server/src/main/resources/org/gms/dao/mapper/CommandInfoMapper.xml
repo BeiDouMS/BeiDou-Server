@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.CommandInfoMapper">
+
+    <select id="lockCommand" resultType="org.gms.dao.entity.CommandInfoDO">
+        SELECT id, syntax, clazz, default_level AS defaultLevel, level, enabled
+        FROM command_info WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <select id="countBySyntax" resultType="int">
+        SELECT COUNT(*) FROM command_info WHERE syntax = #{syntax}
+    </select>
+
+    <update id="updateSettings">
+        UPDATE command_info SET level = #{level}, enabled = #{enabled}
+        WHERE id = #{id} AND level = #{previousLevel} AND enabled = #{previousEnabled}
+    </update>
+</mapper>

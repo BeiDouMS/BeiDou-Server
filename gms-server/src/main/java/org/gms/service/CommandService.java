@@ -2,165 +2,132 @@ package org.gms.service;
 
 import com.mybatisflex.core.paginate.Page;
 import com.mybatisflex.core.query.QueryWrapper;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.gms.client.Character;
-import org.gms.client.Client;
 import org.gms.client.command.Command;
 import org.gms.client.command.CommandsExecutor;
-
+import org.gms.client.command.CommandsExecutor.Definition;
 import org.gms.dao.entity.CommandInfoDO;
 import org.gms.dao.mapper.CommandInfoMapper;
+import org.gms.exception.BizException;
 import org.gms.model.dto.CommandReqDTO;
-import org.gms.net.server.PlayerStorage;
 import org.gms.net.server.Server;
 import org.gms.net.server.channel.Channel;
-import org.gms.net.server.world.World;
 import org.gms.scripting.portal.PortalScriptManager;
 import org.gms.server.maps.MapleMap;
 import org.gms.util.I18nUtil;
 import org.gms.util.Pair;
 import org.gms.util.RequireUtil;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
-@AllArgsConstructor
+@RequiredArgsConstructor
 public class CommandService {
-
     private final CommandInfoMapper commandInfoMapper;
+    private final PlatformTransactionManager transactionManager;
+    private final Map<String, Definition> definitions = CommandsExecutor.getInstance().definitions();
 
-    public void loadCommands(final HashMap<String, Command> registeredCommands,
-                             final List<Pair<List<String>, List<String>>> commandsNameDesc) {
-        List<CommandInfoDO> commandInfoList = commandInfoMapper.selectAll();
-        if (commandInfoList == null || commandInfoList.isEmpty()) {
-            // 库内无命令配置时保留调用方已注册的内置表（CommandsExecutor.registerLv*），
-            // 禁止 clear 后留下空 HashMap（冒烟实测 !warp 全灭的根因）。
-            log.warn(I18nUtil.getLogMessage("CommandService.loadCommands.warn1"));
-            return;
-        }
-        // 2026-11-28 修复：DB 非空时不清空内置命令表。
-        // 原实现 clear() 后只从 DB 重建，但 command_info 的 seed 没有 mapwarp，
-        // 导致内置注册的 !mapwarp 被抹掉 → 大地图「自动飞行」报"指令 mapwarp 不可用"。
-        // registerCommands 用 put（同名覆盖），所以保留内置表 + DB 叠加即可：
-        // DB 有的以 DB 为准，DB 没有的（mapwarp）保留内置实现。
-        // commandsNameDesc 仍清空重建（帮助列表只显示 DB 项，避免重复）。
-        commandsNameDesc.clear();
-        // 根据level对指令分组
-        Map<Integer, List<CommandInfoDO>> levelMap = commandInfoList.stream()
-                .collect(Collectors.groupingBy(CommandInfoDO::getLevel));
-        for (int i = 0; i <= 6; i++) {
-            registerCommands(registeredCommands, commandsNameDesc, i, levelMap.get(i));
-        }
-        log.info(I18nUtil.getLogMessage("CommandService.loadCommands.info1"), registeredCommands.size());
+    public record Edit(Integer id, String syntax, String clazz, Integer defaultLevel,
+                       Integer expectedLevel, Boolean expectedEnabled, Integer level, Boolean enabled) {}
+    private record Registry(Map<String, Command> commands, List<Pair<List<String>, List<String>>> help) {}
+    private record Change(CommandInfoDO row, Registry next) {}
+
+    // 读路径不取锁。已经取得的实例不会被改级，进行中的 NPC 会话仍能读取配对的名称与说明。
+    private volatile Registry current = registry(Map.of());
+
+    public Command findCommand(String name) {
+        return current.commands().get(name);
     }
 
-
-    private void updateRegisteredCommands(CommandInfoDO commandInfoDO) {
-        CommandsExecutor commandsExecutor = CommandsExecutor.getInstance();
-        HashMap<String, Command> registeredCommands = commandsExecutor.getRegisteredCommands();
-        List<Pair<List<String>, List<String>>> commandsNameDesc = commandsExecutor.getCommandsNameDesc();
-        String syntax = commandInfoDO.getSyntax().toLowerCase();
-        Command command = registeredCommands.get(syntax);
-        // 如果原先未注册
-        if (command == null) {
-            // 如果更新的状态是开启，则添加注册。如果新状态是关闭，则不必理会，更新db即可
-            if (commandInfoDO.isEnabled()) {
-                command = getCommandInstance(commandInfoDO);
-                RequireUtil.requireNotNull(command, I18nUtil.getExceptionMessage("UNKNOWN_PARAMETER_VALUE", "clazz", commandInfoDO.getClazz()));
-                registeredCommands.put(syntax, command);
-                // 按照新等级获取实例
-                Pair<List<String>, List<String>> nameDescPair = commandsNameDesc.get(commandInfoDO.getLevel());
-                // 添加到最后
-                nameDescPair.getLeft().add(syntax);
-                nameDescPair.getRight().add(command.getDescription());
-            }
-            return;
-        }
-        // 原先已注册，这里拿的是老的rank去获取老的nameDesc
-        Pair<List<String>, List<String>> oldPair = commandsNameDesc.get(command.getRank());
-        int index = oldPair.getLeft().indexOf(syntax);
-        // 获取index，移除name和desc
-        if (index > -1) {
-            oldPair.getLeft().remove(index);
-            oldPair.getRight().remove(index);
-        }
-
-        // 如果新状态是开启，那么有可能是更新了等级。如果新状态是关闭，则移除之前的注册
-        if (commandInfoDO.isEnabled()) {
-            // 老的nameDesc已经移除，这里直接把新的等级加进nameDesc
-            Pair<List<String>, List<String>> newPair = commandsNameDesc.get(commandInfoDO.getLevel());
-            newPair.getLeft().add(syntax);
-            newPair.getRight().add(command.getDescription());
-
-            // 更新reg的Rank
-            command.setRank(commandInfoDO.getLevel());
-        } else {
-            // 老的nameDesc已经移除，这里直接移除reg
-            registeredCommands.remove(syntax);
-        }
-
+    public List<Pair<List<String>, List<String>>> getCommandsNameDesc() {
+        return current.help();
     }
 
-    private void registerCommands(final HashMap<String, Command> registeredCommands,
-                                  final List<Pair<List<String>, List<String>>> commandsNameDesc,
-                                  int level,
-                                  List<CommandInfoDO> commandInfoList) {
-        if (commandInfoList == null) {
-            log.warn(I18nUtil.getLogMessage("CommandService.loadCommands.warn2"), level);
-            commandInfoList = new ArrayList<>();
-        }
-
-        Pair<List<String>, List<String>> levelCommandsCursor = new Pair<>(new ArrayList<>(), new ArrayList<>());
-        for (CommandInfoDO item : commandInfoList) {
-            // 未开启的不能加载
-            if (!item.isEnabled()) {
-                continue;
-            }
-            Command command = getCommandInstance(item);
-            if (command == null) {
-                log.warn(I18nUtil.getLogMessage("CommandService.loadCommands.warn3"), item.getSyntax());
-                continue;
-            }
-
-            String commandName = item.getSyntax().toLowerCase();
-            if (registeredCommands.containsKey(commandName)) {
-                log.warn(I18nUtil.getLogMessage("CommandsExecutor.addCommand.warn1", item.getSyntax()));
-                continue;
-            }
-
-            try {
-                levelCommandsCursor.getRight().add(command.getDescription());
-                levelCommandsCursor.getLeft().add(commandName);
-                registeredCommands.put(commandName, command);
-            } catch (Exception e) {
-                log.warn(I18nUtil.getLogMessage("CommandsExecutor.addCommand.warn2"), e);
-            }
-        }
-
-        commandsNameDesc.add(levelCommandsCursor);
+    private static Registry registry(Map<String, Command> commands) {
+        List<Pair<List<String>, List<String>>> help = new ArrayList<>();
+        for (int i = 0; i <= 6; i++) help.add(new Pair<>(new ArrayList<>(), new ArrayList<>()));
+        commands.forEach((name, command) -> {
+            var group = help.get(command.getRank());
+            group.getLeft().add(name);
+            group.getRight().add(Objects.toString(command.getDescription(), ""));
+        });
+        help.replaceAll(row -> new Pair<>(List.copyOf(row.getLeft()), List.copyOf(row.getRight())));
+        return new Registry(Map.copyOf(commands), List.copyOf(help));
     }
 
-    private Command getCommandInstance(CommandInfoDO commandInfoDO) {
+    private static boolean validLevel(Integer level) {
+        return level != null && level >= 0 && level <= 6;
+    }
+
+    private static boolean matches(Definition definition, CommandInfoDO row) {
+        return definition != null && Objects.equals(definition.rank(), row.getDefaultLevel())
+                && definition.type().getSimpleName().equals(row.getClazz());
+    }
+
+    // 只从内置注册表实例化类型，不从数据库或请求体加载任意类。
+    private static Command create(Definition definition, int rank) {
         try {
-            Class<?> aClass = Class.forName("org.gms.client.command.commands.gm" + commandInfoDO.getDefaultLevel()
-                    + "." + commandInfoDO.getClazz());
-            Command command = (Command) aClass.getDeclaredConstructor().newInstance();
-            command.setRank(commandInfoDO.getLevel());
+            Command command = definition.type().getDeclaredConstructor().newInstance();
+            command.setRank(rank);
             return command;
-        } catch (Exception e) {
+        } catch (ReflectiveOperationException | LinkageError failure) {
             return null;
         }
     }
 
+    private String description(CommandInfoDO row) {
+        var definition = definitions.get(row.getSyntax().toLowerCase(Locale.ROOT));
+        Command command = matches(definition, row) ? create(definition, definition.rank()) : null;
+        return command == null ? I18nUtil.getExceptionMessage("COMMAND_EDIT_UNAVAILABLE") : command.getDescription();
+    }
+
+    // 加载和编辑共享同一写锁。命令表没有覆盖的内置指令（例如 mapwarp）仍按内置规则运行。
+    public synchronized void loadCommands() {
+        Map<String, CommandInfoDO> settings = new HashMap<>();
+        Set<String> duplicates = new HashSet<>();
+        for (var row : commandInfoMapper.selectAll()) {
+            String name = row.getSyntax().toLowerCase(Locale.ROOT);
+            if (settings.putIfAbsent(name, row) != null) duplicates.add(name);
+        }
+        Map<String, Command> commands = new LinkedHashMap<>();
+        definitions.forEach((name, definition) -> {
+            CommandInfoDO row = settings.get(name);
+            if (row != null && !row.isEnabled()) return;
+            if (row != null && (duplicates.contains(name) || !matches(definition, row) || !validLevel(row.getLevel()))) {
+                log.warn(I18nUtil.getLogMessage("CommandService.loadCommands.warn3"), name);
+                return;
+            }
+            Command command = create(definition, row == null ? definition.rank() : row.getLevel());
+            if (command == null) log.warn(I18nUtil.getLogMessage("CommandService.loadCommands.warn3"), name);
+            else commands.put(name, command);
+        });
+        current = registry(commands);
+        log.info(I18nUtil.getLogMessage("CommandService.loadCommands.info1"), commands.size());
+    }
+
     public Page<CommandReqDTO> getCommandListFromDB(CommandReqDTO request) {
-        QueryWrapper queryWrapper = new QueryWrapper();
-        if (request.getLevel() != null) queryWrapper.in("level", request.getLevelList());
-        if (request.getDefaultLevel() != null) queryWrapper.in("default_level", request.getDefaultLevelList());
+        if (request == null || request.getPageNo() == null || request.getPageNo() < 1
+                || request.getPageSize() == null || request.getPageSize() < 1 || request.getPageSize() > 100) {
+            throw error("COMMAND_EDIT_INVALID");
+        }
+        QueryWrapper queryWrapper = QueryWrapper.create().orderBy("id", true);
+        if (request.getLevelList() != null && !request.getLevelList().isEmpty()) {
+            queryWrapper.in("level", request.getLevelList());
+        } else if (request.getLevel() != null && request.getLevel() != -1) {
+            queryWrapper.eq("level", request.getLevel());
+        }
+        if (request.getDefaultLevelList() != null && !request.getDefaultLevelList().isEmpty()) {
+            queryWrapper.in("default_level", request.getDefaultLevelList());
+        } else if (request.getDefaultLevel() != null && request.getDefaultLevel() != -1) {
+            queryWrapper.eq("default_level", request.getDefaultLevel());
+        }
         if (!RequireUtil.isEmpty(request.getSyntax())) queryWrapper.like("syntax", request.getSyntax());
 
         if (request.getEnabled() != null) queryWrapper.eq("enabled", request.getEnabled());
@@ -176,7 +143,7 @@ public class CommandService {
                                     .defaultLevel(record.getDefaultLevel())
                                     .clazz(record.getClazz())
                                     .enabled(record.isEnabled())
-                                    .description(getDescriptionByCommandInfoDO(record))
+                                    .description(description(record))
                                     .build();
                             build.setPageNo(null);
                             build.setPageSize(null);
@@ -189,36 +156,56 @@ public class CommandService {
         );
     }
 
-    public String getDescriptionByCommandInfoDO(CommandInfoDO CommandDO) {
-        Command command = getCommandInstance(CommandDO);
-        if (command == null) {
-            return I18nUtil.getLogMessage("CommandsExecutor.addCommand.warn1", CommandDO.getSyntax());
+    private static BizException error(String code) {
+        return new BizException(I18nUtil.getExceptionMessage(code));
+    }
+
+    public synchronized CommandInfoDO updateCommand(Edit edit) {
+        if (edit == null || edit.id() == null || edit.id() <= 0 || edit.syntax() == null || edit.syntax().isBlank()
+                || edit.clazz() == null || !validLevel(edit.defaultLevel()) || !validLevel(edit.level())
+                || !validLevel(edit.expectedLevel()) || edit.enabled() == null || edit.expectedEnabled() == null) {
+            throw error("COMMAND_EDIT_INVALID");
         }
-        return command.getDescription();
+
+        // 低频的管理写入串行至提交结束。事务内先准备完整快照，提交失败时不会修改线上权限。
+        var tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        Change change = Objects.requireNonNull(tx.execute(status -> prepare(edit)));
+        current = change.next();
+        return change.row();
     }
 
-    @Transactional
-    public CommandInfoDO updateCommand(CommandReqDTO request) {
-
-        RequireUtil.requireNotNull(request.getEnabled(), I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_NULL", "enabled"));
-        RequireUtil.requireNotNull(request.getId(), I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_NULL", "id"));
-
-        /*
-         * 只能改开关和等级，其他的不能改
-         * Syntax改了，指令和提示会冲突，比如提示：输入：!level <等级>就是错的了
-         * 因为level已经被改成其他的了
-         * DefaultLevel和Clazz也不能改
-         */
-        commandInfoMapper.update(CommandInfoDO.builder()
-                .id(request.getId())
-                .level(request.getLevel())
-                .enabled(request.getEnabled())
-                .build());
-        CommandInfoDO commandInfoDO = commandInfoMapper.selectOneById(request.getId());
-        updateRegisteredCommands(commandInfoDO);
-        return commandInfoDO;
+    private Change prepare(Edit edit) {
+        CommandInfoDO row = commandInfoMapper.lockCommand(edit.id());
+        if (row == null || !edit.syntax().equals(row.getSyntax()) || !edit.clazz().equals(row.getClazz())
+                || !edit.defaultLevel().equals(row.getDefaultLevel()) || !edit.expectedLevel().equals(row.getLevel())
+                || edit.expectedEnabled() != row.isEnabled()) {
+            throw error("COMMAND_EDIT_CONFLICT");
+        }
+        String name = row.getSyntax().toLowerCase(Locale.ROOT);
+        Definition definition = definitions.get(name);
+        if (!matches(definition, row) || commandInfoMapper.countBySyntax(row.getSyntax()) != 1) {
+            throw error("COMMAND_EDIT_UNAVAILABLE");
+        }
+        if (edit.enabled() == row.isEnabled() && edit.level().equals(row.getLevel())) {
+            throw error("COMMAND_EDIT_INVALID");
+        }
+        var commands = new TreeMap<>(current.commands());
+        if (edit.enabled()) {
+            Command command = create(definition, edit.level());
+            if (command == null) throw error("COMMAND_EDIT_UNAVAILABLE");
+            commands.put(name, command);
+        } else {
+            commands.remove(name);
+        }
+        Registry next = registry(commands);
+        if (commandInfoMapper.updateSettings(row.getId(), edit.level(), edit.enabled(), row.getLevel(), row.isEnabled()) != 1) {
+            throw error("COMMAND_EDIT_CONFLICT");
+        }
+        var saved = CommandInfoDO.builder().id(row.getId()).syntax(row.getSyntax()).clazz(row.getClazz())
+                .defaultLevel(row.getDefaultLevel()).level(edit.level()).enabled(edit.enabled()).build();
+        return new Change(saved, next);
     }
-
 
     public void reloadEventsByGMCommand() {
         //执行ReloadEventsCommand中的execute方法
