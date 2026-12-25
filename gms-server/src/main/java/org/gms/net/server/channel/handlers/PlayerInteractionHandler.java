@@ -232,14 +232,17 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                     game.setPieceType(spec.variant());
                     game.setMatchesToWin(spec.pairs());
                     game.setGameType(createType == 1 ? MiniGameType.OMOK : MiniGameType.MATCH_CARD);
-                    chr.setMiniGame(game);
-                    chr.getMap().addMapObject(game);
-                    if (game.isOmok()) {
-                        chr.getMap().broadcastMessage(PacketCreator.addOmokBox(chr, 1, 0));
-                        game.sendOmok(c, spec.variant());
-                    } else {
-                        chr.getMap().broadcastMessage(PacketCreator.addMatchCardBox(chr, 1, 0));
-                        game.sendMatchCard(c, spec.variant());
+                    // 先把房主的初始 ROOM 排入发送队列，再允许 join 广播访客到场。
+                    synchronized (game) {
+                        chr.setMiniGame(game);
+                        chr.getMap().addMapObject(game);
+                        if (game.isOmok()) {
+                            chr.getMap().broadcastMessage(PacketCreator.addOmokBox(chr, 1, 0));
+                            game.sendOmok(c, spec.variant());
+                        } else {
+                            chr.getMap().broadcastMessage(PacketCreator.addMatchCardBox(chr, 1, 0));
+                            game.sendMatchCard(c, spec.variant());
+                        }
                     }
                 } else if (createType == 4 || createType == 5) { // shop
                     if (!GameConstants.isFreeMarketRoom(chr.getMapId())) {
@@ -334,6 +337,11 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                     return;
                 }
                 if (chr.getTrade() != null && chr.getTrade().getPartner() != null) {
+                    // 交易同意只有 04。携带房间 ID 的 VISIT 不能因刚收到交易邀请而变成同意交易。
+                    if (p.available() != 0) {
+                        chr.sendPacket(PacketCreator.getMiniRoomError(2));
+                        return;
+                    }
                     if (!chr.getTrade().isFullTrade() && !chr.getTrade().getPartner().isFullTrade()) {
                         Trade.visitTrade(chr, chr.getTrade().getPartner().getChr());
                     } else {

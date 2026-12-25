@@ -106,4 +106,25 @@ class MiniRoomSpecTest {
             body.release();
         }
     }
+
+    @Test
+    void visitingARoomByObjectIdDoesNotAcceptAnIncomingTrade() {
+        Client client = mock(Client.class);
+        Character player = mock(Character.class);
+        Trade invitation = mock(Trade.class);
+        Trade partner = mock(Trade.class);
+        when(client.tryacquireClient()).thenReturn(true);
+        when(client.getPlayer()).thenReturn(player);
+        when(player.getTrade()).thenReturn(invitation);
+        when(invitation.getPartner()).thenReturn(partner);
+        ByteBuf body = Unpooled.buffer().writeByte(4).writeIntLE(456).writeByte(0);
+        try {
+            new PlayerInteractionHandler().handlePacket(new ByteBufInPacket(body), client);
+            verifyNoInteractions(partner);
+            verify(player, never()).setTrade(any());
+            verify(client).releaseClient();
+        } finally {
+            body.release();
+        }
+    }
 }
