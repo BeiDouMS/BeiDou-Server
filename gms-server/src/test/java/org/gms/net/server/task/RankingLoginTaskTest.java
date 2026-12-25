@@ -1,102 +1,95 @@
 package org.gms.net.server.task;
 
-import org.gms.dao.JdbcStatements;
-import org.junit.jupiter.api.BeforeEach;
+import org.apache.ibatis.executor.result.DefaultResultContext;
+import org.apache.ibatis.session.ResultHandler;
+import org.gms.dao.BorrowedMapper;
+import org.gms.dao.mapper.RankingLoginMapper;
+import org.gms.dao.mapper.RankingLoginMapper.Change;
+import org.gms.dao.mapper.RankingLoginMapper.Row;
+import org.gms.service.persistence.RankingLoginService;
 import org.junit.jupiter.api.Test;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
-import java.sql.Timestamp;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.sql.*;
+import java.util.List;
+import java.util.function.Function;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class RankingLoginTaskTest {
+    private final RankingLoginMapper mapper = mock(RankingLoginMapper.class);
     private final Connection con = mock(Connection.class);
-    private final PreparedStatement reset = mock(PreparedStatement.class);
-    private final PreparedStatement select = mock(PreparedStatement.class);
-    private final PreparedStatement update = mock(PreparedStatement.class);
 
-    @BeforeEach void prepare() throws SQLException {
-        when(con.getAutoCommit()).thenReturn(true);
-        when(con.prepareStatement(JdbcStatements.sql(RankingLoginTask.class, "reset"))).thenReturn(reset);
-        when(con.prepareStatement(JdbcStatements.sql(RankingLoginTask.class, "world"))).thenReturn(select);
-        when(con.prepareStatement(JdbcStatements.sql(RankingLoginTask.class, "update"))).thenReturn(update);
+    private void world(int id, List<Row> rows) {
+        doAnswer(call -> {
+            ResultHandler<Row> handler = call.getArgument(1);
+            var context = new DefaultResultContext<Row>();
+            for (var row : rows) {
+                context.nextResultObject(row);
+                handler.handleResult(context);
+            }
+            return null;
+        }).when(mapper).world(eq(id), any());
     }
 
     @Test void worldOrderGivesIndependentJobRanksAndRespectsLastLogin() throws Exception {
-        var rs = mock(ResultSet.class);
-        when(select.executeQuery()).thenReturn(rs);
-        when(rs.next()).thenReturn(true, true, true, true, false);
-        when(rs.getInt("jobGroup")).thenReturn(1, 2, 1, 25);
-        when(rs.getInt("id")).thenReturn(31, 32, 33, 34);
-        when(rs.getTimestamp("lastlogin")).thenReturn(null, new Timestamp(300), new Timestamp(400), new Timestamp(10));
-        when(rs.getInt("loggedin")).thenReturn(0, 2);
-        when(rs.getInt("overallRank")).thenReturn(6);
-        when(rs.getInt("jobRank")).thenReturn(3);
-        when(rs.getInt("rankMove")).thenReturn(5);
-        when(rs.getInt("jobRankMove")).thenReturn(8);
-        when(update.executeBatch()).thenReturn(new int[]{1, 1, 1, 1});
-        RankingLoginTask.refresh(con, 1, 22, 200, false);
-        var order = inOrder(update);
-        for (int[] row : new int[][]{{1, 10, 1, 10, 31}, {2, 4, 1, 2, 32}, {3, 8, 2, 9, 33}, {4, 7, 0, 11, 34}}) {
-            order.verify(update).setInt(1, row[0]);
-            order.verify(update).setInt(2, row[1]);
-            order.verify(update).setBoolean(3, row[2] != 0);
-            order.verify(update).setInt(4, row[2]);
-            order.verify(update).setBoolean(5, row[2] != 0);
-            order.verify(update).setInt(6, row[3]);
-            order.verify(update).setInt(7, row[4]);
-            order.verify(update).setInt(8, 0);
-            order.verify(update).addBatch();
-        }
-        verify(select).executeQuery();
-        verify(update).executeBatch();
-        verify(update, never()).executeUpdate();
-        verifyNoInteractions(reset);
-        verify(con).commit();
+        world(0, List.of(
+                new Row(31, 1, 6, 5, 3, 8, null, 0),
+                new Row(32, 2, 6, 5, 3, 8, new Timestamp(300), 0),
+                new Row(33, 1, 6, 5, 3, 8, new Timestamp(400), 2),
+                new Row(34, 25, 6, 5, 3, 8, new Timestamp(10), 0),
+                new Row(35, null, 6, 5, 3, 8, null, 0)));
+        new RankingLoginService(mapper).refresh(1, 22, 200, false);
+        var order = inOrder(mapper);
+        order.verify(mapper).world(eq(0), any());
+        order.verify(mapper).update(new Change(31, 0, 1, 10, true, 1, 10));
+        order.verify(mapper).update(new Change(32, 0, 2, 4, true, 1, 2));
+        order.verify(mapper).update(new Change(33, 0, 3, 8, true, 2, 9));
+        order.verify(mapper).update(new Change(34, 0, 4, 7, false, 0, 11));
+        order.verify(mapper).update(new Change(35, 0, 5, 6, false, 0, 11));
+        verifyNoMoreInteractions(mapper);
     }
 
     @Test void lateFailureRollsBackResetAndAllBatchesAcrossWorlds() throws Exception {
-        var first = mock(ResultSet.class);
-        var second = mock(ResultSet.class);
-        var count = new AtomicInteger();
-        when(first.next()).thenAnswer(call -> count.incrementAndGet() <= 257);
-        when(second.next()).thenReturn(true, false);
-        when(select.executeQuery()).thenReturn(first, second);
+        world(0, IntStream.rangeClosed(1, 257).mapToObj(id -> new Row(id, 1, 0, 0, 0, 0, null, 0)).toList());
+        world(1, List.of(new Row(258, 1, 0, 0, 0, 0, null, 0)));
+        var update = mock(PreparedStatement.class);
+        when(con.getAutoCommit()).thenReturn(true);
+        when(con.prepareStatement(anyString())).thenReturn(update);
         when(update.executeBatch()).thenReturn(new int[256], new int[]{Statement.SUCCESS_NO_INFO},
                 new int[]{Statement.EXECUTE_FAILED});
-        assertThrows(SQLException.class, () -> RankingLoginTask.refresh(con, 2, 22, 100, true));
-        var order = inOrder(con, reset, select, update);
+        // 替换读端，写端保留完整 MyBatis BATCH 与 JDBC 计数校验。
+        try (var borrowed = mockStatic(BorrowedMapper.class, call -> {
+            if (!"call".equals(call.getMethod().getName())) return call.callRealMethod();
+            Function<RankingLoginMapper, ?> operation = call.getArgument(2);
+            return operation.apply(mapper);
+        })) {
+            assertThrows(SQLException.class, () -> RankingLoginTask.refresh(con, 2, 22, 100, true));
+        }
+        var order = inOrder(con, mapper, update);
         order.verify(con).setAutoCommit(false);
-        order.verify(reset).executeUpdate();
-        order.verify(select).setInt(1, 0);
-        order.verify(update).executeBatch();
-        order.verify(update).executeBatch();
-        order.verify(select).setInt(1, 1);
+        order.verify(mapper).reset();
+        order.verify(mapper).world(eq(0), any());
+        order.verify(update, calls(2)).executeBatch();
+        order.verify(mapper).world(eq(1), any());
         order.verify(update).executeBatch();
         order.verify(con).rollback();
         order.verify(con).setAutoCommit(true);
+        verify(update, times(258)).addBatch();
         verify(con, never()).commit();
     }
 
     @Test void unchangedRanksNeedNoWriteAndRollbackFailureNeverEnablesImplicitCommit() throws Exception {
-        var rs = mock(ResultSet.class);
-        when(select.executeQuery()).thenReturn(rs);
-        when(rs.next()).thenReturn(true, false);
-        when(rs.getInt("overallRank")).thenReturn(1);
-        when(rs.getInt("jobRank")).thenReturn(1);
-        RankingLoginTask.refresh(con, 1, 22, 100, false);
-        verify(update, never()).executeBatch();
-        verify(con).commit();
-        doThrow(new SQLException()).when(con).rollback();
-        when(select.executeQuery()).thenThrow(new SQLException());
+        world(0, List.of(new Row(31, 1, 1, 0, 1, 0, null, 0)));
+        new RankingLoginService(mapper).refresh(1, 22, 100, false);
+        verify(mapper, never()).update(any());
+        when(con.getAutoCommit()).thenReturn(true);
+        when(con.prepareStatement(anyString())).thenThrow(new SQLException("query"));
+        doThrow(new SQLException("rollback")).when(con).rollback();
         var error = assertThrows(SQLException.class, () -> RankingLoginTask.refresh(con, 1, 22, 100, false));
         assertEquals(1, error.getSuppressed().length);
-        verify(con, times(1)).setAutoCommit(true);
+        verify(con, never()).setAutoCommit(true);
+        verify(con, never()).commit();
     }
 }

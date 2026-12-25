@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.RankingLoginMapper">
+    <resultMap id="standing" type="org.gms.dao.mapper.RankingLoginMapper$Row">
+        <constructor>
+            <idArg column="id" javaType="_int"/>
+            <arg column="jobGroup" javaType="java.lang.Integer"/>
+            <arg column="overallRank" javaType="_int"/>
+            <arg column="rankMove" javaType="_int"/>
+            <arg column="jobRank" javaType="_int"/>
+            <arg column="jobRankMove" javaType="_int"/>
+            <arg column="lastlogin" javaType="java.sql.Timestamp"/>
+            <arg column="loggedin" javaType="_int"/>
+        </constructor>
+    </resultMap>
+    <update id="reset">
+        UPDATE characters SET rankMove = 0, jobRankMove = 0 WHERE rankMove &lt;&gt; 0 OR jobRankMove &lt;&gt; 0
+    </update>
+    <select id="world" resultMap="standing" useCache="false">
+        SELECT c.id, c.job DIV 100 AS jobGroup, COALESCE(c.`rank`, 0) AS overallRank,
+               COALESCE(c.rankMove, 0) AS rankMove, COALESCE(c.jobRank, 0) AS jobRank,
+               COALESCE(c.jobRankMove, 0) AS jobRankMove, a.lastlogin, COALESCE(a.loggedin, 0) AS loggedin
+        FROM characters c LEFT JOIN accounts a ON a.id = c.accountid
+        WHERE c.gm &lt; 2 AND c.world = #{world}
+        ORDER BY c.level DESC, c.exp DESC, c.lastExpGainTime ASC, c.fame DESC, c.meso DESC, c.id ASC
+    </select>
+    <update id="update">
+        UPDATE characters SET `rank` = #{row.rank}, rankMove = #{row.move},
+            jobRank = IF(#{row.rankedJob}, #{row.jobRank}, jobRank),
+            jobRankMove = IF(#{row.rankedJob}, #{row.jobMove}, jobRankMove)
+        WHERE id = #{row.id} AND world = #{row.world} AND gm &lt; 2
+    </update>
+</mapper>
