@@ -120,7 +120,10 @@ public enum ItemFactory {
                 if (row.getInstanceId() <= 0 || row.getClaimKey() == null || row.getQuantity() != 1) {
                     throw new SQLException("Unverified equipment in " + name());
                 }
-                items.add(new Pair<>(loadEquip(row), type));
+                Equip equip = loadEquip(row);
+                // 领取货架和快递各自持有整单销账凭据，其余装备随显式移交携带原持有者。
+                if (version != null && this != MERCHANT && this != DUEY) equip.loadedIn(version);
+                items.add(new Pair<>(equip, type));
                 continue;
             }
             int bundles = this == MERCHANT ? row.getBundles() : 1;
@@ -176,6 +179,8 @@ public enum ItemFactory {
     public void saveItems(List<Pair<Item, InventoryType>> items, List<Short> bundlesList, int id, Connection con,
                           ItemContainerVersion version, ItemContainerVersion.Batch versions) throws SQLException {
         var expected = version.snapshot();
+        if (versions == null && !con.getAutoCommit()) throw new SQLException("Missing parent item transaction");
+        var batch = versions == null ? new ItemContainerVersion.Batch() : versions;
         Lock lock = locks[Math.floorMod(id, lockCount)];
         lock.lock();
         try {
@@ -185,10 +190,11 @@ public enum ItemFactory {
             List<ItemStoreRow> rows = new ArrayList<>(items.size());
             for (Pair<Item, InventoryType> pair : items) {
                 ItemStoreRow row = snapshot(pair.getLeft(), pair.getRight());
+                if (row.getInstanceId() > 0) batch.track(row.getInstanceId(), pair.getLeft().containerLink(), expected);
                 if (this == MERCHANT) row.setBundles(bundlesList.get(rows.size()));
                 rows.add(row);
             }
-            ItemStoreService.replace(con, value, account, id, rows, expected, versions);
+            ItemStoreService.replace(con, value, account, id, rows, expected, batch);
         } finally {
             lock.unlock();
         }

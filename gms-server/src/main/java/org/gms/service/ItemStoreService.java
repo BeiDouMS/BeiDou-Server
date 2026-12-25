@@ -34,13 +34,13 @@ public final class ItemStoreService {
                                ItemContainerVersion.Batch versions) throws SQLException {
         boolean own = con.getAutoCommit();
         if (!own && versions == null) throw new SQLException("Missing parent item transaction");
-        var batch = own ? new ItemContainerVersion.Batch() : versions;
+        var batch = versions == null ? new ItemContainerVersion.Batch() : versions;
         var expected = version.snapshot();
         if (own) con.setAutoCommit(false);
         try {
             BorrowedMapper.call(con, ItemStoreMapper.class, mapper -> {
                 batch.advance(con, mapper, storeType, account, ownerId, expected);
-                replaceRows(mapper, storeType, account, ownerId, rows);
+                replaceRows(mapper, storeType, account, ownerId, rows, batch);
                 return null;
             });
             if (own) {
@@ -219,6 +219,11 @@ public final class ItemStoreService {
 
     static void replaceRows(ItemStoreMapper mapper, int storeType, boolean account, int ownerId,
                             List<ItemStoreRow> rows) {
+        replaceRows(mapper, storeType, account, ownerId, rows, null);
+    }
+
+    private static void replaceRows(ItemStoreMapper mapper, int storeType, boolean account, int ownerId,
+                                    List<ItemStoreRow> rows, ItemContainerVersion.Batch versions) {
         boolean validStore = false;
         for (ItemFactory factory : ItemFactory.values()) {
             if (factory.getValue() == storeType && account == factory.isAccountStore()) validStore = true;
@@ -234,6 +239,11 @@ public final class ItemStoreService {
             var batch = moved.subList(from, Math.min(from + BATCH_SIZE, moved.size()));
             // 对方可能先存档（物理行已释放），也可能后存档；只能移除已经逐件加锁核实的来源。
             var attached = batch.stream().filter(old -> old.getInventoryItemId() != 0).toList();
+            if (versions != null) {
+                for (var old : attached) {
+                    versions.release(mapper, old.getInstanceId(), old.getStoreType(), old.getStoreOwner());
+                }
+            }
             if (!attached.isEmpty()) mapper.deleteTransferred(attached);
             if (enchant) mapper.moveEnchants(storeType == ItemFactory.INVENTORY.getValue() ? ownerId : 0, batch);
         }

@@ -41,6 +41,7 @@ class ItemContainerVersionScratchMysqlTest {
                 retryAcrossContainers(con);
                 concurrentSaves(ds, con);
                 migrationAndInvalidation(con);
+                retireOnce(con);
             } finally {
                 sql.execute("DROP DATABASE " + schema);
             }
@@ -143,6 +144,24 @@ class ItemContainerVersionScratchMysqlTest {
         }
         assertConflict(() -> store(con, ItemFactory.DUEY, packageVersion, null));
         assertEquals(List.of(55), contents(con, ItemFactory.DUEY));
+    }
+
+    private static void retireOnce(Connection con) throws SQLException {
+        var merchant = ItemFactory.MERCHANT;
+        var receipt = version(con, merchant);
+        var oldSeller = version(con, merchant);
+        try (var txn = new CharacterDataStore.SaveTransaction(con)) {
+            receipt.retire(con, merchant, OWNER);
+        }
+        assertEquals(oldSeller.revision(), version(con, merchant).revision());
+        try (var txn = new CharacterDataStore.SaveTransaction(con)) {
+            receipt.retire(con, merchant, OWNER);
+            txn.commit();
+        }
+        assertConflict(() -> store(con, merchant, oldSeller, null));
+        try (var txn = new CharacterDataStore.SaveTransaction(con)) {
+            assertConflict(() -> receipt.retire(con, merchant, OWNER));
+        }
     }
 
     private static void assertConflict(Executable action) {

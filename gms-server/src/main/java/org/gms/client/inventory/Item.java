@@ -24,6 +24,7 @@ package org.gms.client.inventory;
 import org.gms.client.inventory.manipulator.KarmaManipulator;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.dao.entity.ItemStoreRow;
+import org.gms.service.ItemContainerVersion;
 import org.gms.server.ItemInformationProvider;
 
 import java.util.Collections;
@@ -74,6 +75,16 @@ public class Item implements Comparable<Item> {
 
     // 逻辑实例与 inventoryitems 行号无关。普通模板复制不拷贝身份，明确移交才延续原实例。
     private volatile EquipmentKey equipmentKey;
+    private transient volatile ItemContainerVersion.Link equipmentContainer;
+
+    final synchronized ItemContainerVersion.Link containerLink() {
+        if (equipmentContainer == null) equipmentContainer = new ItemContainerVersion.Link(null);
+        return equipmentContainer;
+    }
+
+    final void loadedIn(ItemContainerVersion version) {
+        equipmentContainer = new ItemContainerVersion.Link(version);
+    }
 
     private record EquipmentKey(long id, String claim, int store, int owner, EquipmentKey previous) {
         boolean descendsFrom(String key) {
@@ -99,7 +110,10 @@ public class Item implements Comparable<Item> {
 
     public final Item copyForTransfer() {
         Item next = copy();
-        if (this instanceof Equip && next instanceof Equip) next.equipmentKey = equipmentKey();
+        if (this instanceof Equip && next instanceof Equip) {
+            next.equipmentKey = equipmentKey();
+            next.equipmentContainer = containerLink().copy();
+        }
         return next;
     }
 

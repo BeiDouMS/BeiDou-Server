@@ -11,6 +11,31 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ItemContainerVersionTest {
+    @Test void sharedTransactionAdvancesEachContainerOnlyOnceOnMultipleTransfers() throws SQLException {
+        var source = new ItemContainerVersion();
+        source.loaded(ItemFactory.STORAGE, 31, 6);
+        var target = new ItemContainerVersion();
+        target.loaded(ItemFactory.INVENTORY, 44, 2);
+        var mapper = mock(ItemStoreMapper.class);
+        var con = mock(Connection.class);
+        when(mapper.advanceVersion(1, 44, 2)).thenReturn(1);
+        when(mapper.advanceVersion(2, 31, 6)).thenReturn(1);
+        var batch = new ItemContainerVersion.Batch();
+        batch.track(110L, new ItemContainerVersion.Link(source), target);
+        batch.track(111L, new ItemContainerVersion.Link(source), target);
+        batch.advance(con, mapper, 1, false, 44, target.snapshot());
+        batch.release(mapper, 110L, 2, 31);
+        batch.release(mapper, 111L, 2, 31);
+        batch.advance(con, mapper, 2, true, 31, source.snapshot());
+        assertEquals(6, source.revision());
+        assertEquals(2, target.revision());
+        batch.committed();
+        assertEquals(7, source.revision());
+        assertEquals(3, target.revision());
+        verify(mapper).advanceVersion(2, 31, 6);
+        verify(mapper).advanceVersion(1, 44, 2);
+    }
+
     @Test void frozenSnapshotDoesNotInheritNextCommitAndRollbackCanRetry() throws SQLException {
         var version = new ItemContainerVersion();
         version.loaded(ItemFactory.INVENTORY, 31, 4);

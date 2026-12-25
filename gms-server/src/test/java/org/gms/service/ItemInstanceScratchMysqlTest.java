@@ -103,6 +103,9 @@ class ItemInstanceScratchMysqlTest {
                 new Pair<>(item, InventoryType.EQUIPPED), new Pair<>(item, InventoryType.EQUIP)), 101, con, firstVersion, null));
 
         // 接收方先写，随后外层回滚。物理键、持有凭据和附魔归属一并还原。
+        var otherSession = new ItemContainerVersion();
+        main.loadItems(con, 101, false, otherSession);
+        long sourceRevision = firstVersion.revision();
         Item incoming = item.copyForTransfer();
         incoming.setPosition((short) 2);
         bag.receive(incoming, 101);
@@ -116,7 +119,12 @@ class ItemInstanceScratchMysqlTest {
         assertEquals(101, enchantOwner(con, id));
         assertEquals(21, load(con, main, 101).getInventoryItemId());
 
+        assertEquals(sourceRevision, firstVersion.revision());
         save(con, bag, 101, incoming);
+        assertEquals(sourceRevision + 1, firstVersion.revision());
+        assertThrows(SQLException.class, () -> main.saveItems(List.of(), 101, con, otherSession, null));
+        // 移交成功的真实持有者仍可继续保存，其他会话读取的旧空/缺项列表一律拒绝。
+        main.saveItems(List.of(), 101, con, firstVersion, null);
         assertTrue(main.loadItems(101, false).isEmpty());
         assertNotEquals(21, load(con, bag, 101).getInventoryItemId());
         assertThrows(SQLException.class, () -> save(con, main, 101, item, firstVersion));

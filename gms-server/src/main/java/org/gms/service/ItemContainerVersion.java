@@ -7,7 +7,9 @@ import org.gms.dao.mapper.ItemStoreMapper;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 每份真实容器独立持有。加载只初始化一次，快照携带读取时的版本。
@@ -59,6 +61,19 @@ public final class ItemContainerVersion {
         BorrowedMapper.call(con, ItemStoreMapper.class, mapper -> mapper.invalidateVersion(type.getValue(), owner));
     }
 
+    /** 一次性领取凭据。必须匹配读取时的完整版本，成功后也不允许沿用该凭据。 */
+    public void retire(Connection con, ItemFactory type, int owner) throws SQLException {
+        if (con.getAutoCommit() || state == EMPTY) throw conflict();
+        try {
+            BorrowedMapper.call(con, ItemStoreMapper.class, mapper -> {
+                new Batch().advance(con, mapper, type.getValue(), type.isAccountStore(), owner, snapshot());
+                return null;
+            });
+        } catch (Conflict stale) {
+            throw conflict();
+        }
+    }
+
     static final class Conflict extends IllegalStateException {}
 
     static SQLException conflict() {
@@ -73,11 +88,52 @@ public final class ItemContainerVersion {
         }
     }
 
+    /** 仅显式移交的装备继承原容器引用，不持有角色、物品集合或数据库连接。 */
+    public static final class Link {
+        private volatile ItemContainerVersion origin;
+
+        public Link(ItemContainerVersion version) {
+            origin = version == null ? null : version.holder;
+        }
+
+        public Link copy() {
+            return new Link(origin);
+        }
+    }
+
     /** 一个 Batch 只属于调用方的一次事务。外层回滚则直接丢弃，不发布任何新版本。 */
     public static final class Batch {
         private final List<Change> changes = new ArrayList<>();
+        private record Move(Link link, ItemContainerVersion source, ItemContainerVersion destination) {}
+        private final Map<Long, Move> moves = new HashMap<>();
+        private final Map<ItemContainerVersion, State> released = new HashMap<>();
         private Connection connection;
         private boolean finished;
+
+        public void track(long instance, Link link, ItemContainerVersion destination) {
+            ItemContainerVersion origin = link.origin;
+            if (origin == destination.holder) return;
+            moves.put(instance, new Move(link, origin == null ? null : origin.snapshot(), destination.holder));
+        }
+
+        /** 仅在验过凭据、且仍存在源物理行时使用。先存来源的情况已经由完整存档推进版本。 */
+        void release(ItemStoreMapper mapper, long instance, int type, int owner) {
+            var move = moves.get(instance);
+            var previous = move == null ? null : move.source;
+            if (previous == null) {
+                // 快递与弗兰德里在移交前单独锁定整份清单并销账，不可重复推进。
+                if (type != ItemFactory.DUEY.getValue() && type != ItemFactory.MERCHANT.getValue()) {
+                    mapper.invalidateVersion(type, owner);
+                }
+                return;
+            }
+            if (previous.state.storeType() != type || previous.state.owner() != owner) throw new Conflict();
+            if (released.get(previous.holder) == previous.state) return;
+            // 有物理行的来源已经初始化过，不需要执行新容器探测。
+            if (previous.revision() <= 0) throw new Conflict();
+            advance(connection, mapper, type, false, owner, previous);
+            released.put(previous.holder, previous.state);
+        }
 
         void advance(Connection con, ItemStoreMapper mapper, int type, boolean account, int owner,
                      ItemContainerVersion version) {
@@ -86,6 +142,8 @@ public final class ItemContainerVersion {
             State previous = version.state;
             if (previous != EMPTY && (previous.storeType() != type || previous.owner() != owner)) throw new Conflict();
             if (previous != version.holder.state || previous.revision() == Long.MAX_VALUE) throw new Conflict();
+            // 例如先把仓库装备写进角色，再在同一事务写剩余仓库。沿用已取得的版本和锁。
+            if (released.remove(version.holder, previous)) return;
             if (previous.revision() == 0) mapper.initializeVersion(type, account, owner);
             if (mapper.advanceVersion(type, owner, previous.revision()) != 1) throw new Conflict();
             changes.add(new Change(version.holder, previous, new State(type, owner, previous.revision() + 1)));
@@ -96,6 +154,9 @@ public final class ItemContainerVersion {
             if (finished) return;
             finished = true;
             for (var change : changes) change.publish();
+            for (var move : moves.values()) move.link.origin = move.destination;
+            moves.clear();
+            released.clear();
             changes.clear();
             connection = null;
         }
