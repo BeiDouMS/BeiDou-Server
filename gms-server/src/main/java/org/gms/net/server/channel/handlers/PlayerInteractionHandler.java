@@ -561,7 +561,13 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                     }
                 }
             } else if (mode == Action.CONFIRM.getCode()) {
-                Trade.completeTrade(chr);
+                if (p.available() == 0) {
+                    Trade.completeTrade(chr);
+                } else if (p.available() == Trade.Confirmation.BYTES) {
+                    Trade.completeTrade(chr, new Trade.Confirmation(p.readInt(), p.readInt(), p.readLong(), p.readLong()));
+                } else {
+                    Trade.cancelTrade(chr, Trade.TradeResult.UNSUCCESSFUL);
+                }
             } else if (mode == Action.ADD_ITEM.getCode() || mode == Action.PUT_ITEM.getCode()) {
                 if (isTradeOpen(chr)) {
                     return;

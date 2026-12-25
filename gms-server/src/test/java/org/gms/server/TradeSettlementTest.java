@@ -1,5 +1,7 @@
 package org.gms.server;
 
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.inventory.Equip;
@@ -10,6 +12,8 @@ import org.gms.client.inventory.Item;
 import org.gms.client.inventory.Pet;
 import org.gms.client.inventory.TradeOffer;
 import org.gms.config.GameConfig;
+import org.gms.net.packet.ByteBufInPacket;
+import org.gms.net.server.channel.handlers.PlayerInteractionHandler;
 import org.gms.server.maps.MapleMap;
 import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
@@ -28,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -66,6 +71,7 @@ class TradeSettlementTest {
             doAnswer(call -> { active.set(call.getArgument(0)); return null; }).when(chr).setTrade(any());
             when(chr.getClient()).thenReturn(client);
             when(client.getPlayer()).thenReturn(chr);
+            when(client.tryacquireClient()).thenReturn(true);
             when(chr.getId()).thenReturn(id);
             when(chr.getPosition()).thenReturn(new Point());
             when(chr.getMeso()).thenAnswer(call -> wallet.get());
@@ -82,11 +88,15 @@ class TradeSettlementTest {
         }
 
         void offer(Side other, long amount) {
+            offer(other, amount, 0);
+        }
+
+        void offer(Side other, long amount, int targetOffset) {
             trade.setPartner(other.trade);
             other.trade.setPartner(trade);
             for (byte slot = 1; slot <= bag.getSlotLimit(); slot++) {
                 Item item = bag.getItem(slot);
-                assertTrue(trade.addItem(TradeOffer.create(bag, item, item.getQuantity(), slot)));
+                assertTrue(trade.addItem(TradeOffer.create(bag, item, item.getQuantity(), (byte) (slot + targetOffset))));
             }
             trade.setMeso(amount);
             assertSame(original, bag.getItem((short) 1));
@@ -100,7 +110,23 @@ class TradeSettlementTest {
         }
     }
 
-    private void runExchange(boolean changeBeforeConfirmation, int slots) {
+    private static void confirm(Side side, Consumer<ByteBuf> payload) {
+        ByteBuf request = Unpooled.buffer().writeByte(0x11);
+        try {
+            payload.accept(request);
+            new PlayerInteractionHandler().handlePacket(new ByteBufInPacket(request), side.client);
+        } finally {
+            request.release();
+        }
+    }
+
+    private static Consumer<ByteBuf> seen(int own, int peer, long amount, long received) {
+        return body -> body.writeIntLE(own).writeIntLE(peer).writeLongLE(amount).writeLongLE(received);
+    }
+
+    private static final Consumer<ByteBuf> LEGACY = body -> {};
+
+    private void runExchange(boolean changeBeforeConfirmation, int slots, int guestOffset) {
         try (var packets = mockStatic(PacketCreator.class);
              var settings = mockStatic(GameConfig.class);
              var itemData = mockStatic(ItemInformationProvider.class);
@@ -137,15 +163,20 @@ class TradeSettlementTest {
             when(a.chr.isLoggedInWorld()).thenReturn(true);
             when(b.chr.isLoggedInWorld()).thenReturn(true);
             a.offer(b, 100000);
-            b.offer(a, 100);
+            b.offer(a, 100, guestOffset);
+            int own = (1 << slots) - 1;
+            int peer = own << guestOffset;
+            boolean extended = slots + guestOffset > 9;
+            var hostView = extended ? seen(own, peer, 100000, 100) : LEGACY;
+            var guestView = extended ? seen(peer, own, 100, 100000) : LEGACY;
             assertEquals(Long.MAX_VALUE, a.wallet.get());
             assertEquals(180, b.wallet.get());
-            Trade.completeTrade(a.chr);
-            Trade.completeTrade(a.chr);
+            confirm(a, hostView);
+            confirm(a, hostView);
             assertSame(a.original, a.bag.getItem((short) 1));
             if (changeBeforeConfirmation) a.bag.getItem((short) slots).setGiftFrom("changed");
-            Trade.completeTrade(b.chr);
-            Trade.completeTrade(b.chr);
+            confirm(b, guestView);
+            confirm(b, guestView);
             Trade.cancelTrade(a.chr, Trade.TradeResult.PARTNER_CANCEL);
             assertNull(a.chr.getTrade());
             assertNull(b.chr.getTrade());
@@ -176,22 +207,78 @@ class TradeSettlementTest {
 
     @Test
     void bothConfirmSwapFullBagsAndApplyFeeExactlyOnce() {
-        runExchange(false, 1);
+        runExchange(false, 1, 0);
     }
 
     @Test
     void changedOfferAbortsBothSidesAndDoesNotWriteAReceipt() {
-        runExchange(true, 1);
+        runExchange(true, 1, 0);
     }
 
     @Test
     void bothPagesSwapAllEighteenSlotsOnEachSide() {
-        runExchange(false, 18);
+        runExchange(false, 18, 0);
     }
 
     @Test
     void changedEighteenthOfferAbortsTheWholeExchange() {
-        runExchange(true, 18);
+        runExchange(true, 18, 0);
+    }
+
+    @Test
+    void legacyCanSettleAllNineVisibleSlots() {
+        runExchange(false, 9, 0);
+    }
+
+    @Test
+    void extendedConfirmationUsesEachSeatsOwnPerspective() {
+        runExchange(false, 1, 17);
+    }
+
+    private static void rejectConfirmation(boolean hostAlreadyLocked, Consumer<ByteBuf> invalid) {
+        try (var packets = mockStatic(PacketCreator.class);
+             var db = mockStatic(DatabaseConnection.class)) {
+            Side host = new Side(1, 7, 10_000_000_000L);
+            Side guest = new Side(2, 9, 180);
+            host.offer(guest, 10_000_000_000L);
+            guest.offer(host, 100, 17);
+            if (hostAlreadyLocked) {
+                confirm(host, seen(1, 1 << 17, 10_000_000_000L, 100));
+                packets.verify(PacketCreator::getTradeConfirmation);
+            }
+            confirm(hostAlreadyLocked ? guest : host, invalid);
+            assertNull(host.chr.getTrade());
+            assertNull(guest.chr.getTrade());
+            packets.verify(() -> PacketCreator.getTradeResult((byte) 0, (byte) 8));
+            packets.verify(() -> PacketCreator.getTradeResult((byte) 1, (byte) 8));
+            assertSame(host.original, host.bag.getItem((short) 1));
+            assertSame(guest.original, guest.bag.getItem((short) 1));
+            assertEquals(10_000_000_000L, host.wallet.get());
+            assertEquals(180, guest.wallet.get());
+            db.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void legacyCannotApproveEitherSeatsSecondPage() {
+        rejectConfirmation(false, LEGACY);
+        rejectConfirmation(true, LEGACY);
+    }
+
+    @Test
+    void lateOfferWrongSlotAndStaleGoldCancelBothWithoutCommitting() {
+        rejectConfirmation(false, seen(1, 0, 10_000_000_000L, 100));
+        rejectConfirmation(true, seen(1 << 16, 1, 100, 10_000_000_000L));
+        rejectConfirmation(false, seen(1, 1 << 17, 10_000_000_000L, 99));
+        rejectConfirmation(true, seen(1 << 17, 1, 100, 10_000_000_000L - (1L << 32)));
+        rejectConfirmation(true, seen(1 << 17, 1, 101, 10_000_000_000L));
+    }
+
+    @Test
+    void malformedConfirmationNeverLeavesOnePlayerLocked() {
+        for (int length : new int[]{1, 23, 25}) {
+            rejectConfirmation(true, body -> body.writeZero(length));
+        }
     }
 
     private static void disconnect(Side side, CyclicBarrier barrier) throws Exception {
@@ -207,7 +294,9 @@ class TradeSettlementTest {
         doCallRealMethod().when(b.chr).closeTrade();
         a.offer(b, 100);
         b.offer(a, 150);
-        Trade.completeTrade(a.chr);
+        confirm(a, seen(0x3ffff, 0x3ffff, 100, 150));
+        assertFalse(a.trade.canAddItem(a.bag, (short) 1, (byte) 1));
+        assertSame(a.trade, a.chr.getTrade());
         CyclicBarrier barrier = new CyclicBarrier(2);
         var pool = Executors.newFixedThreadPool(2);
         try {

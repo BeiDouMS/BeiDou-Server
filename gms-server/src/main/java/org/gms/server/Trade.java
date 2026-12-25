@@ -119,8 +119,12 @@ public class Trade {
     }
 
     private boolean canConfirm() {
+        return !locked.get() && joined();
+    }
+
+    private boolean joined() {
         Trade other = partner;
-        return fullTrade && !locked.get() && other != null && other.fullTrade && other.partner == this
+        return fullTrade && other != null && other.fullTrade && other.partner == this
                 && chr.getTrade() == this && other.chr.getTrade() == other;
     }
 
@@ -393,8 +397,41 @@ public class Trade {
         return chr.canHoldUniques(exchangeItemids);
     }
 
-    private boolean checkCompleteHandshake() {
+    /** 0x11 的相对视角与 SET_ITEMS / SET_MESO 一致，始终本人在前。 */
+    public record Confirmation(int ownSlots, int peerSlots, long ownMeso, long peerMeso) {
+        public static final int BYTES = 2 * Integer.BYTES + 2 * Long.BYTES;
+    }
+
+    // 房内报价只允许追加，不能覆盖已有格；若以后支持替换或撤下，协议必须同时校验版本。
+    private int slotMask() {
+        int mask = 0;
+        for (TradeOffer offer : items) {
+            int slot = offer.item().getPosition();
+            if (!TradeOffer.validTarget(slot)) return -1;
+            int bit = 1 << (slot - 1);
+            if ((mask & bit) != 0) return -1;
+            mask |= bit;
+        }
+        return mask;
+    }
+
+    private boolean matches(Confirmation seen) {
+        int own = slotMask();
+        int peer = partner.slotMask();
+        if (own < 0 || peer < 0) return false;
+        if (seen == null) return (own | peer) < (1 << 9); // 旧版只显示前 9 格
+        return own == seen.ownSlots() && peer == seen.peerSlots()
+                && meso == seen.ownMeso() && partner.meso == seen.peerMeso();
+    }
+
+    private boolean checkCompleteHandshake(Confirmation seen) {
         synchronized (roomLock()) {
+            if (!joined() || (isLocked() && partner.isLocked())) return false;
+            if (!matches(seen)) {
+                // 与上架、加金和两侧回执串行。报价变动时一并退房，尚未扣款或移物。
+                cancelHandshake(TradeResult.UNSUCCESSFUL.getValue());
+                return false;
+            }
             // 首次确认冻结双方报价，只有尚未确认的一方还能完成握手。
             return lockTrade() && partner.isLocked();
         }
@@ -415,12 +452,14 @@ public class Trade {
         }
     }
 
-    //完成交易处理
     public static void completeTrade(Character chr) {
+        completeTrade(chr, null);
+    }
+
+    public static void completeTrade(Character chr, Confirmation seen) {
         Trade local = chr.getTrade();
-        if (local == null || !local.canConfirm()) return;
-        Trade partner = local.getPartner();
-        if (local.checkCompleteHandshake()) {
+        if (local != null && local.checkCompleteHandshake(seen)) {
+            Trade partner = local.getPartner();
             if (!local.inTradingRange()) {
                 unlockAndCancel(local, TradeResult.UNSUCCESSFUL_ANOTHER_MAP);
                 chr.message("交易双方不在同一位置，交易已取消。");

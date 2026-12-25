@@ -135,7 +135,7 @@ class TradeOfferTest {
             }
             assertTrue(receiver.addItem(offer(right, 1, 18)));
             receiver.setMeso(10);
-            Trade.completeTrade(right);
+            Trade.completeTrade(right, new Trade.Confirmation(1 << 17, 0, 10, 0));
             verify(left, times(3)).sendPacket(packet);
             verify(right, times(2)).sendPacket(packet);
         }
