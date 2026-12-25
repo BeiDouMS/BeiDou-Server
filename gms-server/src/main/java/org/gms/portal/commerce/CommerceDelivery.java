@@ -67,6 +67,10 @@ public class CommerceDelivery {
                 .noneMatch(world -> ids.stream().anyMatch(id -> world.getPlayerStorage().getCharacterById(id) != null)), "offline");
     }
 
+    public static void validateRewardJson(String json, boolean allowEmpty) {
+        parse(json, allowEmpty);
+    }
+
     static Rewards parse(String json, boolean allowEmpty) {
         if (json == null || json.isBlank()) {
             check(allowEmpty, "bag");
@@ -178,22 +182,37 @@ public class CommerceDelivery {
         }
     }
 
+    /** 上架与批次生成只查模板和限额，不创建道具或调用发货。 */
+    public static void validateDeliverable(String json, boolean allowEmpty) {
+        for (Stack stack : parse(json, allowEmpty).items()) {
+            verifyTemplate(ItemInformationProvider.getInstance(), stack);
+        }
+    }
+
+    private static InventoryType verifyTemplate(ItemInformationProvider provider, Stack stack) {
+        int id = stack.id();
+        InventoryType type = ItemConstants.getInventoryType(id);
+        check(provider.itemExists(id) && !provider.isCash(id) && !ItemConstants.isPet(id) && !ItemConstants.isRechargeable(id)
+                && !provider.isPickupRestricted(id), "bag");
+        if (type != InventoryType.EQUIP) {
+            check((type == InventoryType.USE || type == InventoryType.SETUP || type == InventoryType.ETC)
+                    && stack.quantity() <= provider.getSlotMax(null, id), "bag");
+        }
+        return type;
+    }
+
     private static List<Pair<Item, InventoryType>> prepare(List<Stack> stacks) {
         List<Pair<Item, InventoryType>> items = new ArrayList<>();
         for (Stack stack : stacks) {
             ItemInformationProvider provider = ItemInformationProvider.getInstance();
             int id = stack.id();
-            InventoryType type = ItemConstants.getInventoryType(id);
-            check(provider.itemExists(id) && !provider.isCash(id) && !ItemConstants.isPet(id) && !ItemConstants.isRechargeable(id)
-                    && !provider.isPickupRestricted(id), "bag");
+            InventoryType type = verifyTemplate(provider, stack);
             Item item;
             if (type == InventoryType.EQUIP) {
                 item = provider.getEquipById(id);
                 check(item instanceof Equip && item.getQuantity() == 1, "bag");
                 item.setPosition((short) 1);
             } else {
-                check((type == InventoryType.USE || type == InventoryType.SETUP || type == InventoryType.ETC)
-                        && stack.quantity() <= provider.getSlotMax(null, id), "bag");
                 item = new Item(id, (short) 1, stack.quantity());
             }
             if (stack.period() > 0) item.setExpiration(System.currentTimeMillis() + stack.period() * 1000L);

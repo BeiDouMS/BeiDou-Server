@@ -70,10 +70,16 @@ public class CommerceService {
             Product current = orders.lockProduct(p.getId());
             check(current != null && current.getVersion() == p.getVersion(), "version");
         }
-        if (p.getGiftBagId() != null && p.isEnabled()) {
-            GiftBagDO bag = game.lockBag(p.getGiftBagId());
-            check(bag != null && Integer.valueOf(1).equals(bag.getEnabled()), "bag");
-            CommerceDelivery.parse(bag.getRewardJson(), false);
+        // 草稿也引用礼包，保存与后台删除需串行检查同一行。
+        GiftBagDO bag = p.getGiftBagId() == null ? null : game.lockBag(p.getGiftBagId());
+        check(p.getGiftBagId() == null || bag != null, "bag");
+        if (bag != null && p.isEnabled()) {
+            check(Integer.valueOf(1).equals(bag.getEnabled()), "bag");
+            check(Integer.valueOf(1).equals(bag.getExchangeMode()) ||
+                    (Integer.valueOf(2).equals(bag.getExchangeMode()) && bag.getExchangeStart() != null
+                    && bag.getExchangeEnd() != null && bag.getExchangeStart().before(bag.getExchangeEnd())
+                    && bag.getExchangeEnd().getTime() > System.currentTimeMillis()), "bag");
+            CommerceDelivery.validateDeliverable(bag.getRewardJson(), false);
             p.setRewardHash(digest(bag.getRewardJson()));
         } else {
             p.setRewardHash(null);

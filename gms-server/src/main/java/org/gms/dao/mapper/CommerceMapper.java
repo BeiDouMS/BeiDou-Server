@@ -20,7 +20,13 @@ public interface CommerceMapper {
               FROM portal_product
             """;
 
-    @Select(PRODUCT + " WHERE #{admin} OR enabled=1 ORDER BY id")
+    @Select(PRODUCT + """
+        WHERE #{admin} OR (enabled=1 AND (gift_bag_id IS NULL OR EXISTS (
+            SELECT 1 FROM xy_gift_bag b WHERE b.id=portal_product.gift_bag_id AND b.enabled=1
+              AND (b.exchange_mode=1 OR (b.exchange_mode=2 AND b.exchange_start < b.exchange_end
+                AND CURRENT_TIMESTAMP(3) BETWEEN b.exchange_start AND b.exchange_end))
+        ))) ORDER BY id
+        """)
     List<Product> products(@Param("admin") boolean admin);
 
     @Select(PRODUCT + " WHERE id=#{id} FOR UPDATE")

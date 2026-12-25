@@ -14,6 +14,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import java.util.concurrent.Executors;
@@ -41,6 +42,16 @@ class AdminScratchMysqlTest {
 
     private void verify(UnpooledDataSource ds) throws Exception {
         try (var connection = ds.getConnection(); var sql = connection.createStatement()) {
+            for (String script : List.of("V1.11.62__xy_cdk.sql", "V1.11.64__sponsor_enhance.sql")) {
+                ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration/" + script));
+            }
+            sql.execute("""
+                INSERT INTO xy_gift_bag(id,enabled,exchange_mode,exchange_start,exchange_end,create_time,update_time) VALUES
+                (21,1,1,NULL,NULL,NOW(),NOW()),(22,0,1,NULL,NULL,NOW(),NOW()),
+                (23,1,2,NOW()-INTERVAL 2 DAY,NOW()-INTERVAL 1 DAY,NOW(),NOW()),
+                (24,1,2,NOW()+INTERVAL 1 DAY,NOW()+INTERVAL 2 DAY,NOW(),NOW()),
+                (25,1,2,NOW()-INTERVAL 1 DAY,NOW()+INTERVAL 1 DAY,NOW(),NOW())
+                """);
             sql.execute("CREATE TABLE accounts (id INT PRIMARY KEY,name VARCHAR(30),webadmin INT,banned INT)");
             sql.execute("INSERT INTO accounts VALUES(1,'one',1,0),(2,'two',0,0),(3,'three',1,0)");
             for (String migration : new String[]{"102__portal_content", "103__portal_commerce", "104__management_access"}) {
@@ -92,6 +103,15 @@ class AdminScratchMysqlTest {
             p.setTitle("TEST"); p.setKind("TOPUP"); p.setPrice(1250); p.setAmount(100); p.setEnabled(true); p.setDescription("");
             assertEquals(1, orders.insertProduct(p));
             assertEquals(1, orders.products(false).size());
+            for (long id = 21; id <= 25; id++) {
+                var gift = new Commerce.Product();
+                gift.setTitle("gift"); gift.setKind("GIFT"); gift.setEnabled(true); gift.setDescription("");
+                gift.setGiftBagId(id);
+                assertEquals(1, orders.insertProduct(gift));
+            }
+            assertEquals(6, orders.products(true).size());
+            assertEquals(List.of(21L,25L), orders.products(false).stream().filter(row -> row.getGiftBagId() != null)
+                    .map(Commerce.Product::getGiftBagId).toList());
             var order = new Commerce.Trade();
             order.setOrderNo("order_001"); order.setCharacterId(8); order.setAccountId(2);
             order.setTitle(p.getTitle()); order.setProductId(p.getId()); order.setProductVersion(1);

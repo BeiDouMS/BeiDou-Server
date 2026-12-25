@@ -14,6 +14,7 @@ import org.gms.portal.commerce.Commerce.Redemption;
 import org.gms.portal.commerce.Commerce.Review;
 import org.gms.portal.commerce.Commerce.Trade;
 import org.gms.service.GiftBagService;
+import org.gms.server.ItemInformationProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.framework.ProxyFactory;
@@ -182,6 +183,35 @@ class CommerceServiceTest extends CommerceTestContext {
         assertThrows(BizException.class, () -> service.purchase(new Purchase(20, 1, 3, "request-1")));
         verify(orders, never()).insertTrade(any());
         verifyNoInteractions(delivery);
+    }
+
+    @Test
+    void publicationRejectsMissingAndOversizedItemStacksWithoutIssuingThem() {
+        var provider = mock(ItemInformationProvider.class);
+        String json = "{\"items\":[{\"id\":2000000,\"qty\":2}]}";
+        try (var lookup = mockStatic(ItemInformationProvider.class)) {
+            lookup.when(ItemInformationProvider::getInstance).thenReturn(provider);
+            assertThrows(BizException.class, () -> CommerceDelivery.validateDeliverable(json, false));
+            when(provider.itemExists(2000000)).thenReturn(true);
+            when(provider.getSlotMax(null, 2000000)).thenReturn((short) 1, (short) 2);
+            assertThrows(BizException.class, () -> CommerceDelivery.validateDeliverable(json, false));
+            assertDoesNotThrow(() -> CommerceDelivery.validateDeliverable(json, false));
+        }
+    }
+
+    @Test
+    void draftCannotRetainADeletedBagReference() {
+        admin(3);
+        Product p = new Product();
+        p.setTitle("sample");
+        p.setKind("GIFT");
+        p.setGiftBagId(3L);
+        p.setEnabled(false);
+        assertThrows(BizException.class, () -> service.save(p));
+        verify(game).lockBag(3L);
+        verify(orders, never()).insertProduct(any());
+        assertDoesNotThrow(() -> CommerceDelivery.validateRewardJson("{\"nx\":1}", false));
+        assertThrows(BizException.class, () -> CommerceDelivery.validateRewardJson("{}", false));
     }
 
     @Test
