@@ -2,6 +2,7 @@ package org.gms.server;
 
 import org.gms.client.Character;
 import org.gms.client.inventory.Inventory;
+import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.TradeOffer;
 import org.gms.client.inventory.Item;
@@ -56,6 +57,25 @@ class TradeOfferTest {
         assertEquals(9, sender.getItems().size());
         when(left.getTrade()).thenReturn(null);
         assertFalse(receiver.addItem(offer(right, 1, 1)));
+    }
+
+    @Test
+    void rejectStockReductionDuringCopyAndInvalidQuotedAmount() {
+        Inventory bag = left.getInventory(InventoryType.USE);
+        Item source = bag.getItem((short) 1);
+        try (var transfer = mockStatic(InventoryTransfer.class)) {
+            transfer.when(() -> InventoryTransfer.copy(source)).thenAnswer(call -> {
+                Item copy = source.copy();
+                source.setQuantity((short) 4);
+                return copy;
+            });
+            assertNull(TradeOffer.create(bag, source, (short) 5, (byte) 1));
+        }
+        assertEquals(4, source.getQuantity());
+        TradeOffer offer = TradeOffer.create(bag, source, (short) 4, (byte) 1);
+        assertNotNull(offer);
+        offer.item().setQuantity((short) 0);
+        assertFalse(offer.current());
     }
 
     @Test

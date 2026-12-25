@@ -36,6 +36,7 @@ public final class TradeOffer {
     public boolean current() {
         if (slot < 1 || slot > inventory.getSlotLimit() || inventory.getItem(slot) != source
                 || source.getPosition() != slot || source.getQuantity() != initial
+                || quote.getQuantity() <= 0 || quote.getQuantity() > initial
                 || source.getFlag() != quote.getFlag() || source.getSN() != quote.getSN()
                 || !Objects.equals(source.getOwner(), quote.getOwner())
                 || !Objects.equals(source.getGiftFrom(), quote.getGiftFrom())
