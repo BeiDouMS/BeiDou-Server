@@ -37,7 +37,7 @@ public class ReloadDropsCommand extends Command {
     @Override
     public void execute(Client c, String[] params) {
         Character player = c.getPlayer();
-        MonsterInformationProvider.getInstance().clearDrops();
-        player.dropMessage(5, I18nUtil.getMessage("ReloadDropsCommand.message2"));
+        boolean reloaded = MonsterInformationProvider.getInstance().clearDrops();
+        player.dropMessage(5, I18nUtil.getMessage(reloaded ? "ReloadDropsCommand.message2" : "ReloadDropsCommand.failed"));
     }
 }

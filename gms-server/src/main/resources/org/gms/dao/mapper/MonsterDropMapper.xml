@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.MonsterDropMapper">
+    <resultMap id="drop" type="org.gms.server.life.MonsterDropEntry">
+        <constructor>
+            <arg column="itemid" javaType="_int"/>
+            <arg column="chance" javaType="_int"/>
+            <arg column="minimum_quantity" javaType="_int"/>
+            <arg column="maximum_quantity" javaType="_int"/>
+            <arg column="questid" javaType="_short"/>
+        </constructor>
+    </resultMap>
+    <resultMap id="globalDrop" type="org.gms.server.life.MonsterGlobalDropEntry">
+        <constructor>
+            <arg column="itemid" javaType="_int"/>
+            <arg column="chance" javaType="_int"/>
+            <arg column="continent" javaType="_int"/>
+            <arg column="minimum_quantity" javaType="_int"/>
+            <arg column="maximum_quantity" javaType="_int"/>
+            <arg column="questid" javaType="_short"/>
+        </constructor>
+    </resultMap>
+    <select id="byMonster" resultMap="drop" timeout="5">
+        SELECT itemid, chance, minimum_quantity, maximum_quantity, COALESCE(questid, 0) AS questid
+        FROM drop_data WHERE dropperid = #{id}
+    </select>
+    <select id="global" resultMap="globalDrop" timeout="10">
+        SELECT itemid, chance, continent, minimum_quantity, maximum_quantity, COALESCE(questid, 0) AS questid
+        FROM drop_data_global WHERE chance &gt; 0
+    </select>
+</mapper>

@@ -20,6 +20,8 @@
  */
 package org.gms.server.life;
 
+import org.gms.dao.BorrowedMapper;
+import org.gms.dao.mapper.MonsterDropMapper;
 import org.gms.config.GameConfig;
 import org.gms.constants.inventory.ItemConstants;
 import org.slf4j.Logger;
@@ -35,19 +37,14 @@ import org.gms.util.Pair;
 import org.gms.util.Randomizer;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 
 public class MonsterInformationProvider {
     private static final Logger log = LoggerFactory.getLogger(MonsterInformationProvider.class);
@@ -59,18 +56,7 @@ public class MonsterInformationProvider {
         return instance;
     }
 
-    // Thread-safe caches. Reads vastly outnumber writes, and the new client
-    // drop-query interface adds many concurrent readers, so these must not be
-    // plain HashMaps (concurrent get/put => CME / repeated DB hits).
-    private final Map<Integer, List<MonsterDropEntry>> drops = new ConcurrentHashMap<>();
-    // Global drops are swapped atomically on reload so readers never observe a
-    // half-cleared list (the old clearDrops() used to wipe then repopulate in place).
-    private final AtomicReference<List<MonsterGlobalDropEntry>> globaldrops = new AtomicReference<>(new ArrayList<>());
-    private final Map<Integer, List<MonsterGlobalDropEntry>> continentdrops = new ConcurrentHashMap<>();
-
-    private final Map<Integer, List<Integer>> dropsChancePool = new ConcurrentHashMap<>();    // thanks to ronan
-    private final Set<Integer> hasNoMultiEquipDrops = ConcurrentHashMap.newKeySet();
-    private final Map<Integer, List<MonsterDropEntry>> extraMultiEquipDrops = new ConcurrentHashMap<>();
+    private volatile MonsterDropCache cache = new MonsterDropCache(List.of(), MonsterInformationProvider::load);
 
     // Bumped on every reload (clearDrops). Clients cache drops keyed by this
     // version so they refetch only when the server's drop tables actually change.
@@ -95,110 +81,88 @@ public class MonsterInformationProvider {
     public final List<MonsterGlobalDropEntry> getRelevantGlobalDrops(int mapid) {
         int continentid = mapid / 100000000;
 
-        return continentdrops.computeIfAbsent(continentid, cid -> {   // continent separated global drops found thanks to marcuswoon
+        var snapshot = cache;
+        return new ArrayList<>(snapshot.continents.computeIfAbsent(continentid, cid -> {
             List<MonsterGlobalDropEntry> contiItems = new ArrayList<>();
 
-            for (MonsterGlobalDropEntry e : globaldrops.get()) {
+            for (MonsterGlobalDropEntry e : snapshot.global) {
                 if (e.continentid < 0 || e.continentid == cid) {
                     contiItems.add(e);
                 }
             }
 
-            return contiItems;
-        });
+            return List.copyOf(contiItems);
+        }));
     }
 
-    private void retrieveGlobal() {
-        List<MonsterGlobalDropEntry> loaded = new ArrayList<>();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT * FROM drop_data_global WHERE chance > 0");
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                loaded.add(new MonsterGlobalDropEntry(
-                        rs.getInt("itemid"),
-                        rs.getInt("chance"),
-                        rs.getByte("continent"),
-                        rs.getInt("minimum_quantity"),
-                        rs.getInt("maximum_quantity"),
-                        rs.getShort("questid")));
-            }
-        } catch (SQLException e) {
-            log.error("Error retrieving global drops", e);
+    private static List<MonsterDropEntry> load(int id) throws SQLException {
+        try (Connection con = DatabaseConnection.getConnection()) {
+            return BorrowedMapper.call(con, MonsterDropMapper.class, mapper -> mapper.byMonster(id));
         }
-        globaldrops.set(loaded);
+    }
+
+    private boolean retrieveGlobal() {
+        try (Connection con = DatabaseConnection.getConnection()) {
+            var global = BorrowedMapper.call(con, MonsterDropMapper.class, MonsterDropMapper::global);
+            cache = new MonsterDropCache(global, MonsterInformationProvider::load);
+            return true;
+        } catch (SQLException e) {
+            log.error("Error retrieving global drops, keeping the previous snapshot", e);
+            return false;
+        }
+    }
+
+    private static List<MonsterDropEntry> drops(MonsterDropCache snapshot, int monsterId) {
+        try {
+            return snapshot.get(monsterId);
+        } catch (SQLException e) {
+            log.error("Error retrieving drops for monster {}", monsterId, e);
+            return List.of();
+        }
     }
 
     public List<MonsterDropEntry> retrieveEffectiveDrop(final int monsterId) {
-        // this reads the drop entries searching for multi-equip, properly processing them
-
-        List<MonsterDropEntry> list = retrieveDrop(monsterId);
-        if (hasNoMultiEquipDrops.contains(monsterId) || !GameConfig.getServerBoolean("use_multiple_same_equip_drop")) {
-            return list;
+        var snapshot = cache;
+        var list = drops(snapshot, monsterId);
+        if (list.isEmpty() || !GameConfig.getServerBoolean("use_multiple_same_equip_drop")) return list;
+        var multi = snapshot.multi.computeIfAbsent(monsterId, id -> list.stream()
+                .filter(entry -> ItemConstants.isEquipment(entry.itemId) && entry.Maximum > 1)
+                .toList());
+        if (multi.isEmpty()) return list;
+        var result = new ArrayList<>(list);
+        for (var entry : multi) {
+            int quantity = Randomizer.rand(entry.Minimum, entry.Maximum);
+            for (int i = 1; i < quantity; i++) result.add(entry);
         }
-
-        List<MonsterDropEntry> multiDrops = extraMultiEquipDrops.get(monsterId), extra = new LinkedList<>();
-        if (multiDrops == null) {
-            multiDrops = new LinkedList<>();
-
-            for (MonsterDropEntry mde : list) {
-                if (ItemConstants.isEquipment(mde.itemId) && mde.Maximum > 1) {
-                    multiDrops.add(mde);
-
-                    int rnd = Randomizer.rand(mde.Minimum, mde.Maximum);
-                    for (int i = 0; i < rnd - 1; i++) {
-                        extra.add(mde);   // this passes copies of the equips' MDE with min/max quantity > 1, but idc on equips they are unused anyways
-                    }
-                }
-            }
-
-            if (!multiDrops.isEmpty()) {
-                extraMultiEquipDrops.put(monsterId, multiDrops);
-            } else {
-                hasNoMultiEquipDrops.add(monsterId);
-            }
-        } else {
-            for (MonsterDropEntry mde : multiDrops) {
-                int rnd = Randomizer.rand(mde.Minimum, mde.Maximum);
-                for (int i = 0; i < rnd - 1; i++) {
-                    extra.add(mde);
-                }
-            }
-        }
-
-        List<MonsterDropEntry> ret = new LinkedList<>(list);
-        ret.addAll(extra);
-
-        return ret;
+        return result;
     }
 
     public final List<MonsterDropEntry> retrieveDrop(final int monsterId) {
-        // computeIfAbsent guarantees a single DB hit per mob even under heavy
-        // concurrent access (gameplay kills + the new client drop-query path).
-        return drops.computeIfAbsent(monsterId, id -> {
-            List<MonsterDropEntry> ret = new LinkedList<>();
-
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement("SELECT itemid, chance, minimum_quantity, maximum_quantity, questid FROM drop_data WHERE dropperid = ?")) {
-                ps.setInt(1, id);
-
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        ret.add(new MonsterDropEntry(rs.getInt("itemid"), rs.getInt("chance"), rs.getInt("minimum_quantity"), rs.getInt("maximum_quantity"), rs.getShort("questid")));
-                    }
-                }
-            } catch (SQLException e) {
-                e.printStackTrace();
-            }
-
-            return ret;
-        });
+        return drops(cache, monsterId);
     }
 
-    public final List<Integer> retrieveDropPool(final int monsterId) {  // ignores Quest and Party Quest items
-        return dropsChancePool.computeIfAbsent(monsterId, id -> {
-            ItemInformationProvider ii = ItemInformationProvider.getInstance();
+    public final List<Integer> retrieveDropPool(final int monsterId) {
+        var snapshot = cache;
+        return dropPool(snapshot, monsterId, drops(snapshot, monsterId));
+    }
 
-            List<MonsterDropEntry> dropList = retrieveDrop(id);
+    // 窃取权重和掉落下标必须使用同一代，避免热重载时选中另一件物品。
+    public MonsterDropEntry chooseStealDrop(int monsterId) {
+        var snapshot = cache;
+        var entries = drops(snapshot, monsterId);
+        var weights = dropPool(snapshot, monsterId, entries);
+        if (weights.isEmpty()) return null;
+        int draw = java.util.concurrent.ThreadLocalRandom.current().nextInt(weights.getLast());
+        for (int i = 0; i < weights.size(); i++) {
+            if (draw < weights.get(i)) return entries.get(i);
+        }
+        return null;
+    }
+
+    private List<Integer> dropPool(MonsterDropCache snapshot, int monsterId, List<MonsterDropEntry> dropList) {
+        if (dropList.isEmpty()) return List.of();
+        return snapshot.chances.computeIfAbsent(monsterId, id -> {
+            ItemInformationProvider ii = ItemInformationProvider.getInstance();
             List<Integer> ret = new ArrayList<>();
 
             int accProp = 0;
@@ -212,10 +176,10 @@ public class MonsterInformationProvider {
                 ret.add(accProp);
             }
 
-            if (accProp == 0) {
+            if (accProp <= 0) {
                 ret.clear();    // don't accept mobs dropping no relevant items
             }
-            return ret;
+            return List.copyOf(ret);
         });
     }
 
@@ -298,13 +262,9 @@ public class MonsterInformationProvider {
         return mobName;
     }
 
-    public final void clearDrops() {
-        drops.clear();
-        hasNoMultiEquipDrops.clear();
-        extraMultiEquipDrops.clear();
-        dropsChancePool.clear();
-        continentdrops.clear();
-        retrieveGlobal(); // atomically swaps the globaldrops reference
+    public final synchronized boolean clearDrops() {
+        if (!retrieveGlobal()) return false;
         dropDataVersion.incrementAndGet();
+        return true;
     }
 }

@@ -156,7 +156,9 @@ public class DropService {
                 dropDataId = dropDataDO.getId();
             }
         }
-        MonsterInformationProvider.getInstance().clearDrops();
+        if (!MonsterInformationProvider.getInstance().clearDrops()) {
+            throw new IllegalStateException(org.gms.util.I18nUtil.getMessage("DropService.refreshFailed"));
+        }
         return dropDataId;
     }
 
