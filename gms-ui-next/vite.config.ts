@@ -6,6 +6,10 @@ import { fileURLToPath, URL } from 'node:url'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
+  const target = env.GMS_PROXY_TARGET || 'http://127.0.0.1:8686'
+  // 本地同源代理保留浏览器的 Host 和 Origin，避免 Spring 把 8788 → 8686 误判为跨域。
+  // 自定义远端服务仍使用目标主机名做虚拟主机路由。
+  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(target).hostname)
   return {
     base: './',
     plugins: [
@@ -17,8 +21,7 @@ export default defineConfig(({ mode }) => {
       host: '127.0.0.1', port: 8788, strictPort: true,
       proxy: {
         '/api/': {
-          target: env.GMS_PROXY_TARGET || 'http://127.0.0.1:8686',
-          changeOrigin: true, rewrite: path => path.replace(/^\/api/, '')
+          target, changeOrigin: !loopback, rewrite: path => path.replace(/^\/api/, '')
         }
       }
     }

@@ -12,7 +12,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-打开 [本地新版后台](http://127.0.0.1:8788/)。Vite 仅监听回环地址，默认将 /api/ 转发至 http://127.0.0.1:8686/ 并去掉 /api。真实登录需要现有管理 API 可用的管理员账号。旧版开发地址默认 http://localhost:8787，需单独运行原 gms-ui。两边登录互相独立。
+打开 [本地新版后台](http://127.0.0.1:8788/)。Vite 仅监听回环地址，默认将 /api/ 转发至 http://127.0.0.1:8686/ 并去掉 /api。真实登录需要现有管理 API 可用的管理员账号。旧版开发地址默认 http://localhost:8787，需单独运行原 gms-ui。两边登录互相独立。新版回环代理保留浏览器的 Host 和 Origin。若两个登录入口同时返回 403 且响应正文为 `Invalid CORS request`，请核对站点地址和代理配置。外部反代需保证公共请求来源与转发主机、协议一致，或按部署要求配置精确的跨域来源。
 
 ## 功能范围
 
@@ -65,7 +65,7 @@ npm.cmd run test:preview
 
 构建只写本目录 dist/。生产建议由 Web 服务器托管到同源 /admin-next/，保留原后台根目录和原有 API。新版使用哈希路由和相对静态路径。若走不同站点，单独配置管理 API 反向代理和旧站地址，避免首页跳回新版。原后台使用 createWebHistory，需让菜单路径返回原 index.html，排除 /account/v1、/server/v1 等 API 和静态资源。用旧站管理员已登录、未登录两种状态验证深层地址。回退新版静态站不会撤销后端授权或订单，数据库保留账本和审计。不要把新版 dist 直接覆盖服务端 static 或旧版产物。
 
-E2E 使用 Playwright、已安装的 Chrome、独立端口 18788 和模拟数据。测试代理指向不可用的本地端口，未匹配的 API 将使测试失败。可设 BROWSER_CHANNEL=msedge 切换浏览器，GMS_SCREENSHOTS 设置截图输出目录。测试要求同级原 gms-ui 的路由源码存在，用来检查遗漏。test:preview 要求先按默认生产配置构建，使用 18789 预览 dist，模拟同源 API，检查旧站根地址回退。两个测试均不连接真实游戏库。
+E2E 使用 Playwright、已安装的 Chrome、独立端口 18788 和模拟数据。测试代理指向独立的本地临时服务。登录代理用例使用浏览器发起真实同源 POST，检查请求的 Host 和 Origin，其他未模拟的接口均返回 404。可设 BROWSER_CHANNEL=msedge 切换浏览器，GMS_SCREENSHOTS 设置截图输出目录。测试要求同级原 gms-ui 的路由源码存在，用来检查遗漏。test:preview 要求先按默认生产配置构建，使用 18789 预览 dist，模拟同源 API，检查旧站根地址回退。两个测试均不连接真实游戏库。
 
 ## 继续迁移
 
