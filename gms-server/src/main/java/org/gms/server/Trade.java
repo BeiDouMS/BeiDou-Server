@@ -321,6 +321,14 @@ public class Trade {
         return !inventoryRejected;
     }
 
+    private boolean inTradingRange() {
+        Character peer = partner.chr;
+        var map = chr.getMap();
+        return map != null && map == peer.getMap() && chr.isLoggedInWorld() && peer.isLoggedInWorld()
+                && !chr.isChangingMaps() && !peer.isChangingMaps()
+                && chr.getPosition().distanceSq(peer.getPosition()) <= 400000;
+    }
+
     private boolean currentOffers() {
         for (TradeOffer offer : items) {
             int petId = offer.item().getPetId();
@@ -337,7 +345,10 @@ public class Trade {
         long secondNet = second.exchangeMeso - getFee(second.exchangeMeso);
         synchronized (first.chr) {
             synchronized (second.chr) {
-                if (first.chr.getTrade() != first || second.chr.getTrade() != second) return false;
+                // 与双方存档串行。断开时先标记离开世界，再调用存档；不能在旧存档之后另行交割。
+                if (first.chr.getTrade() != first || second.chr.getTrade() != second || !first.inTradingRange()) {
+                    return false;
+                }
                 List<Inventory> bags = new ArrayList<>();
                 first.collectBags(bags);
                 second.collectBags(bags);
@@ -350,7 +361,7 @@ public class Trade {
                         && first.chr.settleTrade(first.meso, firstNet, () ->
                            second.chr.settleTrade(second.meso, secondNet, () ->
                                first.currentOffers() && second.currentOffers()
-                               && deliverBoth(first.delivery, second.delivery))));
+                               && first.inTradingRange() && deliverBoth(first.delivery, second.delivery))));
             }
         }
     }
@@ -409,10 +420,7 @@ public class Trade {
         if (local == null || !local.canOffer()) return;
         Trade partner = local.getPartner();
         if (local.checkCompleteHandshake()) {
-            // 2026-11-30：终检——握手后仍可能跨图/跑远。此时物品尚未转移，
-            // unlockAndCancel 可完整回滚（比 SET_ITEMS 阶段取消更安全）。
-            if (local.getChr().getMapId() != partner.getChr().getMapId()
-                    || local.getChr().getPosition().distanceSq(partner.getChr().getPosition()) > 400000) {
+            if (!local.inTradingRange()) {
                 unlockAndCancel(local, TradeResult.UNSUCCESSFUL_ANOTHER_MAP);
                 chr.message("交易双方不在同一位置，交易已取消。");
                 partner.getChr().message("交易双方不在同一位置，交易已取消。");
@@ -441,6 +449,10 @@ public class Trade {
                 return;
             }
             if (!settleBoth(local, partner)) {
+                if (!local.inTradingRange()) {
+                    unlockAndCancel(local, TradeResult.UNSUCCESSFUL_ANOTHER_MAP);
+                    return;
+                }
                 Trade failed = local.inventoryRejected ? local : partner.inventoryRejected ? partner : null;
                 if (failed == null) {
                     unlockAndCancel(local, TradeResult.UNSUCCESSFUL);

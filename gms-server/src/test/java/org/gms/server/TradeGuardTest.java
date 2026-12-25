@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 
 import java.awt.Point;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -35,6 +37,53 @@ class TradeGuardTest {
         when(chr.getTrade()).thenAnswer(call -> active.get());
         doAnswer(call -> { active.set(call.getArgument(0)); return null; }).when(chr).setTrade(nullable(Trade.class));
         return chr;
+    }
+
+    private void checkLateDeparture(Consumer<Character> invalidate) {
+        try (var packets = mockStatic(PacketCreator.class);
+             var settings = mockStatic(GameConfig.class);
+             var provider = mockStatic(ItemInformationProvider.class);
+             var db = mockStatic(DatabaseConnection.class)) {
+            Character payer = participant(1, 1);
+            Character receiver = participant(2, 0);
+            payer.getTrade().setPartner(receiver.getTrade());
+            receiver.getTrade().setPartner(payer.getTrade());
+            payer.getTrade().setMeso(1);
+            when(payer.settleTrade(eq(1L), eq(0L), any())).thenAnswer(call ->
+                    call.<BooleanSupplier>getArgument(2).getAsBoolean());
+            when(receiver.settleTrade(eq(0L), eq(1L), any())).thenAnswer(call -> {
+                assertTrue(Thread.holdsLock(payer) && Thread.holdsLock(receiver));
+                invalidate.accept(receiver);
+                return call.<BooleanSupplier>getArgument(2).getAsBoolean();
+            });
+            Trade.completeTrade(payer);
+            Trade.completeTrade(receiver);
+            verify(receiver).settleTrade(eq(0L), eq(1L), any());
+            assertNull(payer.getTrade());
+            assertNull(receiver.getTrade());
+            packets.verify(() -> PacketCreator.getTradeResult((byte) 0, (byte) 12));
+            packets.verify(() -> PacketCreator.getTradeResult((byte) 1, (byte) 12));
+            db.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void disconnectAfterBothConfirmCannotCommitPastTheLogoutSave() {
+        checkLateDeparture(peer -> when(peer.isLoggedInWorld()).thenReturn(false));
+    }
+
+    @Test
+    void sameMapIdInAnotherInstanceCannotReceiveTheTrade() {
+        checkLateDeparture(peer -> {
+            MapleMap otherInstance = mock(MapleMap.class);
+            when(peer.getMap()).thenReturn(otherInstance);
+        });
+    }
+
+    @Test
+    void movingOutOfRangeOrChangingMapBeforeCommitCancelsBothSides() {
+        checkLateDeparture(peer -> when(peer.getPosition()).thenReturn(new Point(640, 0)));
+        checkLateDeparture(peer -> when(peer.isChangingMaps()).thenReturn(true));
     }
 
     private void checkWalletLimit(boolean receiverFirst) {
