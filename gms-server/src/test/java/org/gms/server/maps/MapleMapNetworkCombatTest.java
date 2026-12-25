@@ -49,6 +49,7 @@ import static org.mockito.Mockito.*;
 @EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_PORT", matches = "[1-9][0-9]{3,4}")
 @EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_PASSWORD", matches = ".+")
 @EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_DATADIR", matches = ".+")
+@org.junit.jupiter.api.extension.ExtendWith(org.gms.support.OfflineGameContext.class)
 class MapleMapNetworkCombatTest {
     private static final int PLAYERS = 1000, WORKERS = 4, HP = 10_000_000;
     private static final int TIMEOUT_MS = 60_000;

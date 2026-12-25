@@ -18,13 +18,23 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@org.junit.jupiter.api.extension.ExtendWith(org.gms.support.OfflineGameContext.class)
 class FusionUseTest {
     private static final short MACHINE = 150, A = 151, B = 152;
     private final ItemInformationProvider info = mock(ItemInformationProvider.class);
     private final Inventory bag = new Inventory(null, InventoryType.USE, (short) 192);
 
+    private org.mockito.MockedStatic<ItemInformationProvider> provider;
+
+    @org.junit.jupiter.api.AfterEach
+    void releaseProvider() {
+        if (provider != null) provider.close();
+    }
+
     @BeforeEach
     void setup() {
+        provider = mockStatic(ItemInformationProvider.class);
+        provider.when(ItemInformationProvider::getInstance).thenReturn(info);
         when(info.itemExists(anyInt())).thenReturn(true);
         when(info.getSlotMax(isNull(), anyInt())).thenReturn((short) 100);
         when(info.getEquipStats(anyInt())).thenReturn(Map.of("success", 60));

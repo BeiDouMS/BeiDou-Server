@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@org.junit.jupiter.api.extension.ExtendWith(org.gms.support.OfflineGameContext.class)
 class ItemStoreServiceTest {
     private static ItemStoreRow item(int id, InventoryType type) {
         var row = new ItemStoreRow();

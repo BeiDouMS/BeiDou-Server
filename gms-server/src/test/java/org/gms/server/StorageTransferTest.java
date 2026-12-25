@@ -15,6 +15,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@org.junit.jupiter.api.extension.ExtendWith(org.gms.support.OfflineGameContext.class)
 class StorageTransferTest {
     private static Storage empty(long coins) throws ReflectiveOperationException {
         Constructor<Storage> ctor = Storage.class.getDeclaredConstructor(int.class, byte.class, long.class);

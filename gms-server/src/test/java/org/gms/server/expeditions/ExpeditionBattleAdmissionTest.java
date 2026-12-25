@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /** 使用模拟数据服务和事务连接，不启动数据库或服务进程。 */
+@org.junit.jupiter.api.extension.ExtendWith(org.gms.support.OfflineGameContext.class)
 class ExpeditionBattleAdmissionTest {
     private static List<StoreRow> count(int attempts) {
         var row = new StoreRow();

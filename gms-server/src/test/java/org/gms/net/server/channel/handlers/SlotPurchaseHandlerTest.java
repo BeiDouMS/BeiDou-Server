@@ -5,22 +5,16 @@ import org.gms.client.Client;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
-import org.gms.config.I18nConfig;
 import org.gms.constants.id.ItemId;
 import org.gms.dao.BorrowedMapper;
 import org.gms.dao.mapper.SlotPurchaseMapper;
-import org.gms.manager.ServerManager;
 import org.gms.net.server.coordinator.session.SessionCoordinator;
-import org.gms.property.ServiceProperty;
 import org.gms.server.CashShop;
 import org.gms.server.cashshop.CashShopCatalog;
 import org.gms.server.cashshop.CashShopWindowPurchase;
 import org.gms.service.SlotPurchaseService;
 import org.gms.util.DatabaseConnection;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.springframework.context.ApplicationContext;
-import org.springframework.context.MessageSource;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -31,25 +25,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.AdditionalMatchers.aryEq;
 import static org.mockito.Mockito.*;
 
+@org.junit.jupiter.api.extension.ExtendWith(org.gms.support.OfflineGameContext.class)
 class SlotPurchaseHandlerTest {
-    @BeforeAll
-    static void initializeOfflineClasses() throws ClassNotFoundException {
-        var context = mock(ApplicationContext.class);
-        var settings = new ServiceProperty();
-        settings.setLanguage("zh-CN");
-        var messages = new I18nConfig();
-        when(context.getBean(ServiceProperty.class)).thenReturn(settings);
-        when(context.getBean("messageSource", MessageSource.class)).thenReturn(messages.messageSource());
-        when(context.getBean("logSource", MessageSource.class)).thenReturn(messages.logSource());
-        when(context.getBean("exceptionSource", MessageSource.class)).thenReturn(messages.exceptionSource());
-        try (var manager = mockStatic(ServerManager.class)) {
-            manager.when(ServerManager::getApplicationContext).thenReturn(context);
-            Class.forName(Character.class.getName());
-            Class.forName(CashShop.class.getName());
-            Class.forName(InventoryType.class.getName());
-        }
-    }
-
     @Test
     void rejectsWrongCategoryAndNearbyIdsOnTheLegacyProtocol() {
         assertEquals(0, CashOperationHandler.slotProduct(8, 5430000));

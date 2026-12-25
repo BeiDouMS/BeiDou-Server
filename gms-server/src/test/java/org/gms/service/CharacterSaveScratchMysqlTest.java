@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** 只使用本机隔离 MySQL 的随机测试库。合成角色和物品验证驱动返回的键、关联及事务边界。 */
 @EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_PORT", matches = "[1-9][0-9]{3,4}")
+@org.junit.jupiter.api.extension.ExtendWith(org.gms.support.OfflineGameContext.class)
 class CharacterSaveScratchMysqlTest {
     @Test void parentAndChildBatchesShareCallerTransaction() throws Exception {
         String schema = "bd_save_test_" + UUID.randomUUID().toString().replace("-", "");

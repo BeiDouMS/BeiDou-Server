@@ -28,6 +28,7 @@ import static org.mockito.Mockito.*;
 
 /** 仅在项目指定的回环隔离端口使用随机库，所有样本均为本测试新建。 */
 @EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_PORT", matches = "[1-9][0-9]{3,4}")
+@org.junit.jupiter.api.extension.ExtendWith(org.gms.support.OfflineGameContext.class)
 class ItemInstanceScratchMysqlTest {
     @Test void identitySurvivesSaveWearTransferAndRollbackWithoutRevivingStaleCopies() throws Exception {
         String schema = "bd_gear_test_" + UUID.randomUUID().toString().replace("-", "");
