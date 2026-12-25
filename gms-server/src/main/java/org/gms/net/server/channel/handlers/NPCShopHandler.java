@@ -37,6 +37,13 @@ public final class NPCShopHandler extends AbstractPacketHandler {
 
     @Override
     public void handlePacket(InPacket p, Client c) {
+        // 存档和商店对同一角色串行，避免在物品、余额两次更新中间保存。
+        synchronized (c.getPlayer()) {
+            transact(p, c);
+        }
+    }
+
+    private void transact(InPacket p, Client c) {
         if (c.getPlayer().getShop() == null) {
             return;
         }

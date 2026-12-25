@@ -8508,6 +8508,24 @@ public class Character extends AbstractCharacterObject {
         return (CharacterSaveService) getWorldServer().getServiceAccess(WorldServices.SAVE_CHARACTER);
     }
 
+    /** 商店先核对完整差额，只有实际交付成功才结算。调用方持有角色同步锁。 */
+    public boolean settleShop(long delta, BooleanSupplier delivery) {
+        if (!Thread.holdsLock(this) || merchantReloadRequired || pendingWalletCheck != null
+                || !petLock.tryLock()) return false;
+        long next;
+        try {
+            long current = meso.get();
+            if (current < 0 || delta == Long.MIN_VALUE || (delta < 0 && current < -delta)
+                    || (delta > 0 && current > Long.MAX_VALUE - delta)) return false;
+            if (!delivery.getAsBoolean()) return false;
+            next = meso.addAndGet(delta);
+        } finally {
+            petLock.unlock();
+        }
+        if (delta != 0) updateSingleStat(Stat.MESO, next);
+        return true;
+    }
+
     /** 与 saveCharToDB 同步。回调只可做内存搬移，不能在钱袋锁内读库、发包或等待背包锁。 */
     public synchronized boolean transferStorage(long delta, BooleanSupplier move) {
         if (merchantReloadRequired || pendingWalletCheck != null || !petLock.tryLock()) return false;

@@ -26,6 +26,8 @@ import org.gms.client.Client;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
+import org.gms.client.inventory.InventoryTransfer;
+import org.gms.client.inventory.Pet;
 import org.gms.client.inventory.manipulator.DropCapacity;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.constants.id.ItemId;
@@ -92,7 +94,7 @@ public class Shop {
             return;
         }
         if (slot >= items.size()) {
-            buyRepurchased(c, slot, itemId);
+            buyRepurchased(c, slot, itemId, quantity);
             return;
         }
         ShopItem item = findBySlot(slot);
@@ -115,27 +117,37 @@ public class Shop {
         boolean pitch = item.getPrice() == 0;
         boolean whole = ItemConstants.isRechargeable(itemId);
         short delivered = whole ? ii.getSlotMax(c, itemId) : quantity;
+        Inventory currency = pitch ? chr.getInventory(InventoryType.ETC) : null;
         inv.lockInventory();
+        if (currency != null) currency.lockInventory();
         try {
-            if (pitch ? chr.getInventory(InventoryType.ETC).countById(ItemId.PERFECT_PITCH) < amount
-                    : chr.getMeso() < amount) {
+            if (pitch ? currency.countById(ItemId.PERFECT_PITCH) < amount : chr.getMeso() < amount) {
                 c.sendPacket(PacketCreator.shopTransaction((byte) 2));
                 return;
             }
+            boolean pet = ItemConstants.isPet(itemId);
             if (delivered < 1 || !InventoryManipulator.checkSpace(c, itemId, delivered, "")
-                    || (!whole && type != InventoryType.EQUIP
-                        && !fitsPurchase(inv.listById(itemId), delivered, ii.getSlotMax(c, itemId), inv.getNumFreeSlot()))
-                    || !InventoryManipulator.addById(c, itemId, delivered, "", -1)) {
+                    || (pet && inv.getNumFreeSlot() < 1)
+                    || (!pet && !whole && type != InventoryType.EQUIP
+                        && !fitsPurchase(inv.listById(itemId), delivered, ii.getSlotMax(c, itemId), inv.getNumFreeSlot()))) {
                 c.sendPacket(PacketCreator.shopTransaction((byte) 3));
                 return;
             }
-            if (pitch) {
-                InventoryManipulator.removeById(c, InventoryType.ETC, ItemId.PERFECT_PITCH, amount, false, false);
-            } else {
-                chr.gainMeso(-amount, false);
-            }
-            c.sendPacket(PacketCreator.shopTransaction((byte) 0));
+            boolean paid = chr.settleShop(pitch ? 0 : -amount, () -> {
+                if (pet) {
+                    int petId = Pet.createPet(itemId);
+                    if (petId <= 0 || !InventoryManipulator.addById(c, itemId, delivered, "", petId)) return false;
+                } else if (!InventoryManipulator.addById(c, itemId, delivered, "", -1)) {
+                    return false;
+                }
+                if (pitch) {
+                    InventoryManipulator.removeById(c, InventoryType.ETC, ItemId.PERFECT_PITCH, amount, false, false);
+                }
+                return true;
+            });
+            c.sendPacket(PacketCreator.shopTransaction((byte) (paid ? 0 : 3)));
         } finally {
+            if (currency != null) currency.unlockInventory();
             inv.unlockInventory();
         }
     }
@@ -219,13 +231,13 @@ public class Shop {
                 }
                 int recvMesos = (int) proceeds;
                 int repurchasePrice = Math.max(1, recvMesos * 2);
-                InventoryManipulator.removeFromSlot(c, type, slot, quantity, false);
-
-                // 存入 per-character 回购列表：上限 MAX_REPURCHASE_ITEMS（2026-12-14 由原生 10 调为 50），满则淘汰最早一条。
-                addRepurchaseItem(c, new RepurchaseItem(item.getItemId(), quantity, repurchasePrice, soldCopy));
-                if (recvMesos > 0) {
-                    c.getPlayer().gainMeso(recvMesos, false);
+                InventoryTransfer sale = InventoryTransfer.remove(inventory, item, quantity);
+                if (sale == null || !c.getPlayer().settleShop(recvMesos, () -> sale.apply(() -> true))) {
+                    c.sendPacket(PacketCreator.shopTransaction((byte) 5));
+                    return;
                 }
+                addRepurchaseItem(c, new RepurchaseItem(item.getItemId(), quantity, repurchasePrice, soldCopy));
+                sale.notifyPlayer(c.getPlayer());
                 c.sendPacket(PacketCreator.shopTransaction((byte) 0x8));
                 // 卖出后刷新商店包（带更新后的回购段），282 Tms282ShopPackets.java:113-116 listRefresh。
                 c.getPlayer().setShop(this);
@@ -256,10 +268,11 @@ public class Shop {
                     return;
                 }
                 int price = (int) cost;
-                if (c.getPlayer().getMeso() >= price) {
+                if (c.getPlayer().settleShop(-price, () -> {
                     item.setQuantity(slotMax);
+                    return true;
+                })) {
                     c.getPlayer().forceUpdateItem(item);
-                    c.getPlayer().gainMeso(-price, false, true, false);
                     c.sendPacket(PacketCreator.shopTransaction((byte) 0x8));
                 } else {
                     c.sendPacket(PacketCreator.shopTransaction((byte) 0x2));
@@ -286,7 +299,7 @@ public class Shop {
      * @param slot    BUY 包回传的 position（>= items.size()）
      * @param itemId  客户端回传的道具 ID，用于防错位校验
      */
-    private void buyRepurchased(Client c, short slot, int itemId) {
+    private void buyRepurchased(Client c, short slot, int itemId, short quantity) {
         Character chr = c.getPlayer();
         List<RepurchaseItem> repurchases = chr.getRepurchaseItems();
         if (repurchases == null) {
@@ -303,7 +316,7 @@ public class Shop {
             return;
         }
         RepurchaseItem entry = repurchases.get(index);
-        if (entry.getItemId() != itemId) {
+        if (entry.getItemId() != itemId || entry.getQty() != quantity) {
             log.warn("[Repurchase] chr {} itemId mismatch at position {}: expect {}, got {}",
                     chr.getName(), slot, entry.getItemId(), itemId);
             c.sendPacket(PacketCreator.shopTransaction((byte) 1));
@@ -315,19 +328,15 @@ public class Shop {
             c.sendPacket(PacketCreator.shopTransaction((byte) 0x2));
             return;
         }
-        Inventory inv = chr.getInventory(ItemConstants.getInventoryType(itemId));
-        inv.lockInventory();
-        try {
-            Item returned = soldStack(entry.getItem(), entry.getQty());
-            if (!DropCapacity.canAccept(c, returned) || !InventoryManipulator.addFromDrop(c, returned, true)) {
-                c.sendPacket(PacketCreator.shopTransaction((byte) 3));
-                return;
-            }
-            chr.gainMeso(-price, false);
-            repurchases.remove(index);
-        } finally {
-            inv.unlockInventory();
+        Item returned = soldStack(entry.getItem(), entry.getQty());
+        var placements = DropCapacity.plan(c, List.of(returned));
+        InventoryTransfer transfer = placements == null ? null : InventoryTransfer.receive(placements);
+        if (transfer == null || !chr.settleShop(-price, () -> transfer.apply(() -> true))) {
+            c.sendPacket(PacketCreator.shopTransaction((byte) 3));
+            return;
         }
+        repurchases.remove(index);
+        transfer.notifyPlayer(chr);
         // RESULT_BUY 00 = 成功（回购成功沿用现有 RESULT_BUY 结构）
         c.sendPacket(PacketCreator.shopTransaction((byte) 0));
         // 买回后刷新商店包（带更新后的回购段）；卖出后亦在 sell() 中同样刷新
