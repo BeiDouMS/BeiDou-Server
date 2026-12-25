@@ -208,6 +208,10 @@ public final class PlayerInteractionHandler extends AbstractPacketHandler {
                 } else c.sendPacket(PacketCreator.enableActions());
                 return;
             }
+            if (mode == Action.OPEN_CASH.getCode() && p.available() != 6) {
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
             if (cash && mode != Action.INVITE.getCode() && mode != Action.DECLINE.getCode()
                     && mode != Action.VISIT.getCode() && mode != Action.CHAT.getCode()
                     && mode != Action.EXIT.getCode() && mode != Action.SET_MESO.getCode()
