@@ -224,8 +224,13 @@ function isPapulatus(mob) {
     return mobid == 8500002;
 }
 
-function monsterKilled(mob, eim) {
+function monsterKilled(mob, eim, hasKiller) {
+    // 清场也会收到死亡回调。只接收本场结束前由玩家击杀的怪物。
+    if (!hasKiller || eim.isEventDisposed() || eim.isEventCleared() || eim.getTimeLeft() <= 0 || mob.isAlive()) return;
+    var field = mob.getMap();
+    if (field == null || field.getId() != entryMap || field.getEventInstance() != eim) return;
     if (isPapulatus(mob)) {
+        if (eim.setProperty("victoryClaimed", "1", true) != null) return;
         eim.showClearEffect();
         eim.clearPQ();
     }

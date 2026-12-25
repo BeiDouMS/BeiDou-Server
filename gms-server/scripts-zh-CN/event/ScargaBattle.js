@@ -179,16 +179,23 @@ function isScarga(mob) {
     return (mobid == 9420544) || (mobid == 9420549);
 }
 
-function monsterKilled(mob, eim) {
-    if (isScarga(mob)) {
-        var killed = eim.getIntProperty("defeatedBoss");
-        if (killed == 1) {
-            eim.showClearEffect();
-            eim.clearPQ();
-        }
-
-        eim.setIntProperty("defeatedBoss", killed + 1);
+function monsterKilled(mob, eim, hasKiller) {
+    // 清场也会收到死亡回调。只接收本场结束前由玩家击杀的怪物。
+    if (!hasKiller || eim.isEventDisposed() || eim.isEventCleared() || eim.getTimeLeft() <= 0 || mob.isAlive()) return;
+    var field = mob.getMap();
+    if (field == null || field.getId() != entryMap || field.getEventInstance() != eim) return;
+    if (!isScarga(mob)) return;
+    // 两个本体必须各击败一次，不能由同一只的第二个回调补齐。
+    if (eim.setProperty("fallen_" + mob.getId(), "1", true) != null) return;
+    var other = mob.getId() == 9420544 ? 9420549 : 9420544;
+    if (eim.getIntProperty("fallen_" + other) != 1) {
+        eim.setIntProperty("defeatedBoss", 1);
+        return;
     }
+    if (eim.setProperty("victoryClaimed", "1", true) != null) return;
+    eim.setIntProperty("defeatedBoss", 2);
+    eim.showClearEffect();
+    eim.clearPQ();
 }
 
 function allMonstersDead(eim) {}

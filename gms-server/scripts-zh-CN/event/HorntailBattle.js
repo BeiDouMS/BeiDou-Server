@@ -202,8 +202,14 @@ function isHorntail(mob) {
     return (mobid == 8810018);
 }
 
-function monsterKilled(mob, eim) {
+function monsterKilled(mob, eim, hasKiller) {
+    // 清场也会收到死亡回调。只接收本场结束前由玩家击杀的怪物。
+    if (!hasKiller || eim.isEventDisposed() || eim.isEventCleared() || eim.getTimeLeft() <= 0 || mob.isAlive()) return;
+    var field = mob.getMap();
+    if (field == null || field.getId() < minMapId || field.getId() > maxMapId || field.getEventInstance() != eim) return;
     if (isHorntail(mob)) {
+        if (field.getId() != 240060200) return;
+        if (eim.setProperty("victoryClaimed", "1", true) != null) return;
         eim.setIntProperty("defeatedBoss", 1);
         eim.showClearEffect(mob.getMap().getId());
         eim.broadcastDamageRanking();  // BOSS死亡时通报
@@ -212,6 +218,7 @@ function monsterKilled(mob, eim) {
         eim.dispatchRaiseQuestMobCount(8810018, 240060200);
         mob.getMap().broadcastHorntailVictory();
     } else if (isHorntailHead(mob)) {
+        if (eim.setProperty("head_" + mob.getId(), "1", true) != null) return;
         var killed = eim.getIntProperty("defeatedHead");
         eim.setIntProperty("defeatedHead", killed + 1);
         eim.showClearEffect(mob.getMap().getId());
