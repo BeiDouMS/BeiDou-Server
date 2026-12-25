@@ -31,7 +31,7 @@ public final class VCoreDAO {
     public static List<VCoreSkillEntry> loadCores(Connection con, int characterId) throws Exception {
         List<VCoreSkillEntry> list = new ArrayList<>();
         try (PreparedStatement ps = con.prepareStatement(
-                "SELECT vcoreid, skill1, skill2, skill3, level, exp, dateexpire, slot, idx, `lock` " +
+                "SELECT vcoreid, skill1, skill2, skill3, level, exp, dateexpire, slot, idx, `lock` AS core_lock " +
                         "FROM vcores WHERE characterid = ? ORDER BY id ASC")) {
             ps.setInt(1, characterId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -40,7 +40,7 @@ public final class VCoreDAO {
                             rs.getInt("vcoreid"), rs.getInt("level"), rs.getInt("exp"),
                             rs.getInt("skill1"), rs.getInt("skill2"), rs.getInt("skill3"),
                             rs.getLong("dateexpire"), rs.getInt("slot"), rs.getInt("idx"),
-                            rs.getInt("`lock`")));
+                            rs.getInt("core_lock")));
                 }
             }
         }
@@ -62,13 +62,13 @@ public final class VCoreDAO {
     public static int[] loadSlotExtend(Connection con, int characterId, int slotMax) throws Exception {
         int[] extend = new int[slotMax];
         try (PreparedStatement ps = con.prepareStatement(
-                "SELECT slot, `extend` FROM vmatrixslots WHERE characterid = ?")) {
+                "SELECT slot, `extend` AS slot_extend FROM vmatrixslots WHERE characterid = ?")) {
             ps.setInt(1, characterId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     int slot = rs.getInt("slot");
                     if (slot >= 0 && slot < slotMax) {
-                        extend[slot] = rs.getInt("`extend`");
+                        extend[slot] = rs.getInt("slot_extend");
                     }
                 }
             }
@@ -142,21 +142,30 @@ public final class VCoreDAO {
     }
 
     /** 一次性加载某人全部 V 核心数据（打开一个 connection，交给调用方填缓存）。 */
-    public static void loadAll(int characterId, int slotMax,
+    public static boolean loadAll(int characterId, int slotMax,
                                java.util.function.Consumer<List<VCoreSkillEntry>> coresSetter,
                                java.util.function.IntConsumer fragmentsSetter,
                                java.util.function.Consumer<int[]> extendSetter) {
+        List<VCoreSkillEntry> cores;
+        int fragments;
+        int[] extend;
         try (Connection con = DatabaseConnection.getConnection()) {
-            coresSetter.accept(loadCores(con, characterId));
-            fragmentsSetter.accept(loadFragments(con, characterId));
-            extendSetter.accept(loadSlotExtend(con, characterId, slotMax));
+            cores = loadCores(con, characterId);
+            fragments = loadFragments(con, characterId);
+            extend = loadSlotExtend(con, characterId, slotMax);
         } catch (Exception e) {
             log.warn("[V核心] 载入失败 cid={}: {}", characterId, e.getMessage());
+            return false;
         }
+        // 三项全部成功后再发布，防止半份快照被当成可保存的角色数据。
+        coresSetter.accept(cores);
+        fragmentsSetter.accept(fragments);
+        extendSetter.accept(extend);
+        return true;
     }
 
     /** 一次性保存某人全部 V 核心数据（打开一个 connection，单事务）。 */
-    public static void saveAll(int characterId, List<VCoreSkillEntry> cores, int fragments, int[] extend) {
+    public static boolean saveAll(int characterId, List<VCoreSkillEntry> cores, int fragments, int[] extend) {
         try (Connection con = DatabaseConnection.getConnection()) {
             boolean oldAuto = con.getAutoCommit();
             con.setAutoCommit(false);
@@ -173,6 +182,8 @@ public final class VCoreDAO {
             }
         } catch (Exception e) {
             log.warn("[V核心] 保存失败 cid={}: {}", characterId, e.getMessage());
+            return false;
         }
+        return true;
     }
 }
