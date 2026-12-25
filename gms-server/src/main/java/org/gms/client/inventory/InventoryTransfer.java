@@ -106,10 +106,19 @@ public final class InventoryTransfer {
 
     /** 把领取结果投影到本次存档的临时列表，提交前不触碰玩家背包。 */
     public boolean project(List<Pair<Item, InventoryType>> saved) {
+        return project(saved, false);
+    }
+
+    /** 面交投影包含整格移出。领取等原有调用仍然拒绝删除操作。 */
+    public boolean projectExchange(List<Pair<Item, InventoryType>> saved) {
+        return project(saved, true);
+    }
+
+    private boolean project(List<Pair<Item, InventoryType>> saved, boolean allowRemoval) {
         for (Edit edit : edits) {
-            if (edit.next == null || !edit.valid()) return false;
+            if ((!allowRemoval && edit.next == null) || !edit.valid()) return false;
             if (edit.old != null && !saved.removeIf(pair -> pair.getLeft() == edit.old)) return false;
-            saved.add(new Pair<>(edit.next, edit.inv.getType()));
+            if (edit.next != null) saved.add(new Pair<>(edit.next, edit.inv.getType()));
         }
         return true;
     }
