@@ -54,6 +54,7 @@
         <p>这里使用若依管理员账号。进入游戏管理后再验证游戏管理身份。玩家请从「玩家中心」登录。</p>
         <p v-if="captchaEnabled">验证码为算式时，只填计算结果。每次提交后请看新图，点击图片可以换题。</p>
         <template v-if="localGuide">
+          <p>{{ localGuide.start }}</p>
           <p>{{ localGuide.instructions }}</p>
           <code>{{ localGuide.command }}</code>
           <p>{{ localGuide.reminder }}</p>
@@ -83,9 +84,10 @@ const passwordRef = ref<InputInstance>()
 const codeRef = ref<InputInstance>()
 const help = ref(false)
 const localGuide = import.meta.env.DEV && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname) ? {
-  instructions: '本机首次登录使用 admin。双击服务端 tools/ruoyi083 下的 Show-InitialPassword.cmd，或从服务端根目录运行下方 PowerShell 命令。',
+  start: '电脑重启后，双击服务端 tools/ruoyi083 下的 Start-Admin.cmd。启动完成后会打开管理登录页。',
+  instructions: '首次登录使用 admin。双击同目录的 Show-InitialPassword.cmd，或从服务端根目录运行下方 PowerShell 命令。',
   command: '.\\tools\\ruoyi083\\Show-InitialPassword.ps1',
-  reminder: '请在本机私密环境按住按钮查看初始密码。改密后请使用新密码。不要分享密码或验证码。'
+  reminder: '在创建环境的 Windows 账号下按住按钮查看初始密码。请勿共享屏幕或凭据。改密后请使用新密码。'
 } : undefined
 const errorTip = ref('')
 const loading = ref(false)

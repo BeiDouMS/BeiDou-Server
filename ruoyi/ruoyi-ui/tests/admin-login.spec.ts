@@ -18,6 +18,7 @@ test('验证码只用一次，分开处理错题、凭据错误及异常登录�
   const code = page.getByLabel('验证码', { exact: true })
   const submit = page.locator('.login-form button[type=submit]')
   await page.getByRole('button', { name: '登录帮助' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Start-Admin.cmd')
   await expect(page.getByRole('dialog')).toContainText('Show-InitialPassword.cmd')
   await expect(page.getByRole('dialog')).toContainText('Show-InitialPassword.ps1')
   await page.keyboard.press('Escape')

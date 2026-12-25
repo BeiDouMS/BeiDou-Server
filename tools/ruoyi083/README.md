@@ -4,6 +4,10 @@
 
 ## 常规环境
 
+已安装若依依赖的本机可以直接双击 [Start-Admin.cmd](Start-Admin.cmd)。启动器复用原常规环境，启动若依和 Web 主站，检查验证码、匿名拦截及前端代理后打开 [登录页](http://127.0.0.1:8788/login)。若通过 PowerShell 直接运行 `./tools/ruoyi083/Start-Admin.ps1`，默认仅启动和检查，加 `-Open` 可打开页面。启动器不会自动填入凭据或启动游戏服。玩家服务和游戏管理需另行启动 ServerApplication。
+
+电脑重启可能导致 Windows 保留原 MySQL 或 Redis 端口。启动操作会为已停止且端口不可绑定的依赖重新选用本机端口。保留数据库、账户、密钥和若依 API 端口。若 API 还在运行，先停止本环境再重启。不会调整系统保留端口，也不会终止其他进程。
+
 ```powershell
 & ./tools/ruoyi083/Local.ps1 -Action Start -AskPassword
 & ./tools/ruoyi083/Local.ps1 -Action Check
