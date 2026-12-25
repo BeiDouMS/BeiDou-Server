@@ -1,0 +1,158 @@
+package org.gms.server;
+
+import org.gms.client.Character;
+import org.gms.client.Client;
+import org.gms.client.inventory.Inventory;
+import org.gms.client.inventory.InventoryType;
+import org.gms.client.inventory.Item;
+import org.gms.client.inventory.Pet;
+import org.gms.client.inventory.TradeOffer;
+import org.gms.config.GameConfig;
+import org.gms.util.DatabaseConnection;
+import org.gms.util.PacketCreator;
+import org.junit.jupiter.api.Test;
+
+import java.awt.Point;
+import java.lang.reflect.Field;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class TradeSettlementTest {
+    private static void field(Character chr, String name, Object value) {
+        try {
+            Field field = Character.class.getDeclaredField(name);
+            field.setAccessible(true);
+            field.set(chr, value);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static final class Side {
+        final Character chr = mock(Character.class);
+        final Client client = mock(Client.class);
+        final AtomicLong wallet;
+        final Trade trade;
+        final Inventory bag = new Inventory(chr, InventoryType.USE, (short) 1);
+        final Item original;
+
+        Side(int id, int count, long balance) {
+            wallet = new AtomicLong(balance);
+            field(chr, "meso", wallet);
+            field(chr, "petLock", new ReentrantLock());
+            trade = new Trade((byte) (id - 1), chr);
+            AtomicReference<Trade> active = new AtomicReference<>(trade);
+            when(chr.getTrade()).thenAnswer(call -> active.get());
+            doAnswer(call -> { active.set(call.getArgument(0)); return null; }).when(chr).setTrade(any());
+            when(chr.getClient()).thenReturn(client);
+            when(client.getPlayer()).thenReturn(chr);
+            when(chr.getId()).thenReturn(id);
+            when(chr.getPosition()).thenReturn(new Point());
+            when(chr.getMeso()).thenAnswer(call -> wallet.get());
+            when(chr.canHoldMeso(anyLong())).thenReturn(true);
+            when(chr.settleTrade(anyLong(), anyLong(), any())).thenCallRealMethod();
+            when(chr.getInventory(InventoryType.USE)).thenReturn(bag);
+            when(chr.getInventory(InventoryType.EQUIPPED)).thenReturn(
+                    new Inventory(chr, InventoryType.EQUIPPED, (short) 24));
+            original = new Item(2000000 + id, (short) 1, (short) count);
+            bag.addItem(original);
+            trade.setFullTrade(true);
+        }
+
+        void offer(Side other, long amount) {
+            trade.setPartner(other.trade);
+            other.trade.setPartner(trade);
+            assertTrue(trade.addItem(TradeOffer.create(bag, original, original.getQuantity(), (byte) 1)));
+            trade.setMeso(amount);
+            assertSame(original, bag.getItem((short) 1));
+        }
+    }
+
+    private void runExchange(boolean changeBeforeConfirmation) {
+        try (var packets = mockStatic(PacketCreator.class);
+             var settings = mockStatic(GameConfig.class);
+             var itemData = mockStatic(ItemInformationProvider.class);
+             var db = mockStatic(DatabaseConnection.class)) {
+            ItemInformationProvider provider = mock(ItemInformationProvider.class);
+            itemData.when(ItemInformationProvider::getInstance).thenReturn(provider);
+            when(provider.getSlotMax(any(), anyInt())).thenReturn((short) 100);
+            settings.when(() -> GameConfig.getServerInt("trade_limit_meso_under_level")).thenReturn(-1);
+            Connection connection = mock(Connection.class);
+            PreparedStatement statement = mock(PreparedStatement.class);
+            db.when(DatabaseConnection::getConnection).thenReturn(connection);
+            when(connection.prepareStatement(anyString())).thenReturn(statement);
+            Side a = new Side(1, 7, Long.MAX_VALUE);
+            Side b = new Side(2, 9, 180);
+            a.offer(b, 100000);
+            b.offer(a, 100);
+            assertEquals(Long.MAX_VALUE, a.wallet.get());
+            assertEquals(180, b.wallet.get());
+            Trade.completeTrade(a.chr);
+            Trade.completeTrade(a.chr);
+            assertSame(a.original, a.bag.getItem((short) 1));
+            if (changeBeforeConfirmation) a.original.setGiftFrom("changed");
+            Trade.completeTrade(b.chr);
+            Trade.completeTrade(b.chr);
+            Trade.cancelTrade(a.chr, Trade.TradeResult.PARTNER_CANCEL);
+            assertNull(a.chr.getTrade());
+            assertNull(b.chr.getTrade());
+            if (changeBeforeConfirmation) {
+                verify(statement, never()).executeUpdate();
+                assertSame(a.original, a.bag.getItem((short) 1));
+                assertSame(b.original, b.bag.getItem((short) 1));
+                assertEquals(Long.MAX_VALUE, a.wallet.get());
+                assertEquals(180, b.wallet.get());
+            } else {
+                verify(statement, times(2)).executeUpdate();
+                assertEquals(2000002, a.bag.getItem((short) 1).getItemId());
+                assertEquals(9, a.bag.getItem((short) 1).getQuantity());
+                assertEquals(2000001, b.bag.getItem((short) 1).getItemId());
+                assertEquals(7, b.bag.getItem((short) 1).getQuantity());
+                assertEquals(Long.MAX_VALUE - 99900, a.wallet.get());
+                assertEquals(99280, b.wallet.get());
+                verify(a.chr).updateSingleStat(org.gms.client.Stat.MESO, Long.MAX_VALUE - 99900);
+                verify(b.chr).updateSingleStat(org.gms.client.Stat.MESO, 99280);
+            }
+        } catch (SQLException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
+    void bothConfirmSwapFullBagsAndApplyFeeExactlyOnce() {
+        runExchange(false);
+    }
+
+    @Test
+    void changedOfferAbortsBothSidesAndDoesNotWriteAReceipt() {
+        runExchange(true);
+    }
+
+    @Test
+    void petIdentityAndSummonStateRemainPartOfTheOffer() {
+        try (var pets = mockStatic(Pet.class)) {
+            Pet original = mock(Pet.class), shown = mock(Pet.class);
+            when(original.getUniqueId()).thenReturn(71);
+            when(shown.getUniqueId()).thenReturn(71);
+            pets.when(() -> Pet.loadFromDb(5000000, (short) 1, 71)).thenReturn(original, shown);
+            Inventory bag = new Inventory(mock(Character.class), InventoryType.CASH, (short) 1);
+            Item item = new Item(5000000, (short) 1, (short) 1, 71);
+            bag.addItem(item);
+            TradeOffer offer = TradeOffer.create(bag, item, (short) 1, (byte) 2);
+            assertNotNull(offer);
+            assertEquals(71, offer.item().getPetId());
+            when(original.isSummoned()).thenReturn(true);
+            assertFalse(offer.current());
+            when(original.isSummoned()).thenReturn(false);
+            when(original.getUniqueId()).thenReturn(72);
+            assertFalse(offer.current());
+        }
+    }
+}
