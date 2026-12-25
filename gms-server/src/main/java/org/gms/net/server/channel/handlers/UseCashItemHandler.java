@@ -23,6 +23,7 @@ package org.gms.net.server.channel.handlers;
 
 import org.gms.client.Character;
 import org.gms.client.Client;
+import org.gms.client.Job;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
 import org.gms.client.SkillMacro;
@@ -34,6 +35,7 @@ import org.gms.client.creator.veteran.WarriorCreator;
 import org.gms.client.inventory.Equip;
 import org.gms.client.inventory.Equip.ScrollResult;
 import org.gms.client.inventory.Inventory;
+import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ModifyInventory;
@@ -48,6 +50,8 @@ import org.gms.constants.game.GameConstants;
 import org.gms.constants.id.ItemId;
 import org.gms.constants.id.MapId;
 import org.gms.constants.inventory.ItemConstants;
+import org.gms.constants.skills.Aran;
+import org.gms.model.pojo.SkillEntry;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.net.packet.out.SendNoteSuccessPacket;
@@ -75,6 +79,7 @@ import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.function.IntFunction;
 
 import static java.util.concurrent.TimeUnit.DAYS;
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -118,6 +123,15 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
         }
 
         Inventory cashInv = player.getInventory(InventoryType.CASH);
+        if (itemType == 505) {
+            InventoryTransfer payment = resetPoints(c, p, position, itemId, cashInv, timeNow, SkillFactory::getSkill);
+            if (payment != null) {
+                payment.notifyPlayer(player);
+            } else {
+                c.enableActions();
+            }
+            return;
+        }
         if (itemType == 557) {
             // 金锤必须使用确认窗口提交的原槽，不允许下面的同 ID 跨槽回退。
             ViciousHammer result = ViciousHammer.apply(p, position, itemId, cashInv,
@@ -196,67 +210,6 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
                 InventoryManipulator.addById(c, itemId, (short) 1);
                 c.enableActions();
             }
-        } else if (itemType == 505) { // AP/SP reset //能力、技能点重置卷轴
-            if (!player.isAlive()) {
-                c.enableActions();
-                return;
-            }
-
-            if (itemId > ItemId.AP_RESET) {
-                int SPTo = p.readInt();
-                if (!AssignSPProcessor.canSPAssign(c, SPTo)) {  // exploit found thanks to Arnah
-                    return;
-                }
-
-                int SPFrom = p.readInt();
-                Skill skillSPTo = SkillFactory.getSkill(SPTo);
-                Skill skillSPFrom = SkillFactory.getSkill(SPFrom);
-                byte curLevel = player.getSkillLevel(skillSPTo);
-                byte curLevelSPFrom = player.getSkillLevel(skillSPFrom);
-                if ((curLevel < skillSPTo.getMaxLevel()) && curLevelSPFrom > 0) {
-                    player.changeSkillLevel(skillSPFrom, (byte) (curLevelSPFrom - 1), player.getMasterLevel(skillSPFrom), -1);
-                    player.changeSkillLevel(skillSPTo, (byte) (curLevel + 1), player.getMasterLevel(skillSPTo), -1);
-
-                    // update macros, thanks to Arnah
-                    if ((curLevelSPFrom - 1) == 0) {
-                        boolean updated = false;
-                        for (SkillMacro macro : player.getSkillMacros()) {
-                            if (macro == null) {
-                                continue;
-                            }
-
-                            boolean update = false;// cleaner?
-                            if (macro.getSkill1() == SPFrom) {
-                                update = true;
-                                macro.setSkill1(0);
-                            }
-                            if (macro.getSkill2() == SPFrom) {
-                                update = true;
-                                macro.setSkill2(0);
-                            }
-                            if (macro.getSkill3() == SPFrom) {
-                                update = true;
-                                macro.setSkill3(0);
-                            }
-                            if (update) {
-                                updated = true;
-                                player.updateMacros(macro.getPosition(), macro);
-                            }
-                        }
-                        if (updated) {
-                            player.sendMacros();
-                        }
-                    }
-                }
-            } else {
-                int APTo = p.readInt();
-                int APFrom = p.readInt();
-
-                if (!AssignAPProcessor.APResetAction(c, APFrom, APTo)) {
-                    return;
-                }
-            }
-            remove(c, position, itemId);
         } else if (itemType == 506) {//操作道具的现金物品、取名、封印、孵化
             Item eq = null;
             if (itemId == 5060000) { // Item tag.
@@ -757,6 +710,131 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
         remove(c, cashSlot, 5900000);
         player.forceUpdateItem((Equip) base);
         player.equipChanged();
+    }
+
+    // 原槽、券种、两端点数均复核成功才扣一张券；不走同 ID 跨槽回退。
+    static InventoryTransfer resetPoints(Client c, InPacket body, short slot, int itemId,
+                                         Inventory cash, long now, IntFunction<Skill> skills) {
+        if (itemId < ItemId.AP_RESET || itemId > 5050010 || body.available() != 2 * Integer.BYTES
+                || slot <= 0 || slot > cash.getSlotLimit()) {
+            return null;
+        }
+        int to = body.readInt();
+        int from = body.readInt();
+        if (from <= 0 || to <= 0 || from == to) {
+            return null;
+        }
+        c.lockClient();
+        try {
+            Character player = c.getPlayer();
+            Item scroll = cash.getItem(slot);
+            if (player == null || !player.isAlive() || scroll == null || scroll.getItemId() != itemId
+                    || scroll.getPosition() != slot || scroll.getItemType() != 2) {
+                return null;
+            }
+            InventoryTransfer cost = InventoryTransfer.remove(cash, scroll, (short) 1);
+            if (cost == null) {
+                return null;
+            }
+            boolean applied = cost.apply(() -> {
+                if (cash.getItem(slot) != scroll || scroll.getPosition() != slot
+                        || (scroll.getExpiration() != -1 && scroll.getExpiration() <= now)) {
+                    return false;
+                }
+                if (itemId == ItemId.AP_RESET || itemId == 5050010) {
+                    return AssignAPProcessor.APResetAction(c, from, to);
+                }
+                return resetSkillPoint(c, player, itemId, from, to, skills);
+            });
+            return applied ? cost : null;
+        } finally {
+            c.unlockClient();
+        }
+    }
+
+    static boolean supportsSkillReset(int itemId, Job job, int from, int to) {
+        if (itemId < 5050001 || itemId > 5050009 || from == to || from <= 0 || to <= 0
+                || !GameConstants.isInJobTree(from, job.getId()) || !GameConstants.isInJobTree(to, job.getId())
+                || GameConstants.isHiddenSkills(from) || GameConstants.isHiddenSkills(to)
+                || GameConstants.isPqSkill(from) || GameConstants.isPqSkill(to)
+                || GameConstants.isGMSkills(from) || GameConstants.isGMSkills(to)
+                || Skill.isVSkill(from) || Skill.isVSkill(to)) {
+            return false;
+        }
+        int source = from / 10000;
+        int target = to / 10000;
+        // 龙神卷覆盖相邻两个阶段，只能在各自阶段内部重置。
+        if (job.getId() >= 2200 && job.getId() <= 2218) {
+            return source == target && (source == 2200 || (source >= 2210 && source <= 2218))
+                    && itemId == 5050005 + GameConstants.getSkillBook(source) / 2;
+        }
+        int rank = itemId - ItemId.AP_RESET;
+        int fromRank = GameConstants.getJobBranch(Job.getById(source));
+        int toRank = GameConstants.getJobBranch(Job.getById(target));
+        return rank <= 4 && rank <= GameConstants.getJobBranch(job)
+                && fromRank >= 1 && fromRank <= rank && (toRank == fromRank || toRank == rank);
+    }
+
+    private static boolean resetSkillPoint(Client c, Character player, int itemId, int from, int to,
+                                           IntFunction<Skill> skills) {
+        if (!supportsSkillReset(itemId, player.getJob(), from, to)) {
+            return false;
+        }
+        Skill source = skills.apply(from);
+        Skill target = skills.apply(to);
+        if (source == null || target == null || !AssignSPProcessor.canSPAssign(c, from)
+                || !AssignSPProcessor.canSPAssign(c, to)) {
+            return false;
+        }
+        // 只转移实际学习的点数。getSkillLevel 会混入加成等级。
+        SkillEntry spent = player.getSkills().get(source);
+        SkillEntry dest = player.getSkills().getOrDefault(target, new SkillEntry((byte) 0, 0, -1));
+        int max = target.getMaxLevel();
+        // 与 JobSkillRules.learningLimit 一致，432 是二转，登录包的四转标记不限制学习。
+        if (target.isFourthJob() && to / 10000 != 432) {
+            max = Math.min(max, dest.masterLevel);
+        }
+        if (spent == null || spent.skillLevel <= 0 || dest.skillLevel < 0 || dest.skillLevel >= max
+                || dest.skillLevel == Byte.MAX_VALUE) {
+            return false;
+        }
+        setResetSkill(player, skills, source, (byte) (spent.skillLevel - 1), spent.masterLevel, spent.expiration);
+        setResetSkill(player, skills, target, (byte) (dest.skillLevel + 1),
+                to / 10000 == 432 ? max : dest.masterLevel, dest.expiration);
+        if (spent.skillLevel == 1) {
+            clearResetMacros(player, from);
+        }
+        return true;
+    }
+
+    private static void setResetSkill(Character player, IntFunction<Skill> skills, Skill skill, byte level,
+                                      int mastery, long expiration) {
+        player.changeSkillLevel(skill, level, mastery, expiration);
+        // 与普通加点相同，战神挥击的二、三段不可独立分配。
+        if (skill.getId() == Aran.FULL_SWING || skill.getId() == Aran.OVER_SWING) {
+            boolean full = skill.getId() == Aran.FULL_SWING;
+            Skill second = skills.apply(full ? Aran.HIDDEN_FULL_DOUBLE : Aran.HIDDEN_OVER_DOUBLE);
+            Skill third = skills.apply(full ? Aran.HIDDEN_FULL_TRIPLE : Aran.HIDDEN_OVER_TRIPLE);
+            if (second != null) player.changeSkillLevel(second, level, mastery, expiration);
+            if (third != null) player.changeSkillLevel(third, level, mastery, expiration);
+        }
+    }
+
+    private static void clearResetMacros(Character player, int from) {
+        boolean updated = false;
+        for (SkillMacro macro : player.getSkillMacros()) {
+            if (macro == null || (macro.getSkill1() != from && macro.getSkill2() != from && macro.getSkill3() != from)) {
+                continue;
+            }
+            if (macro.getSkill1() == from) macro.setSkill1(0);
+            if (macro.getSkill2() == from) macro.setSkill2(0);
+            if (macro.getSkill3() == from) macro.setSkill3(0);
+            player.updateMacros(macro.getPosition(), macro);
+            updated = true;
+        }
+        if (updated) {
+            player.sendMacros();
+        }
     }
 
     private static void remove(Client c, short position, int itemid) {
