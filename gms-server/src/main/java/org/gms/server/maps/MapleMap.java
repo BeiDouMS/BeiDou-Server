@@ -4769,18 +4769,22 @@ public class MapleMap {
     }
 
     public void runCharacterStatUpdate() {
-        if (!statUpdateRunnables.isEmpty()) {
-            List<Runnable> toRun = new ArrayList<>(statUpdateRunnables);
+        List<Runnable> toRun;
+        synchronized (statUpdateRunnables) {
+            if (statUpdateRunnables.isEmpty()) return;
+            toRun = new ArrayList<>(statUpdateRunnables);
             statUpdateRunnables.clear();
-
-            for (Runnable r : toRun) {
-                r.run();
-            }
+        }
+        // 回调可以注册下个周期的更新，不能占用队列锁执行角色逻辑。
+        for (Runnable r : toRun) {
+            r.run();
         }
     }
 
     public void registerCharacterStatUpdate(Runnable r) {
-        statUpdateRunnables.add(r);
+        synchronized (statUpdateRunnables) {
+            statUpdateRunnables.add(r);
+        }
     }
 
     public void dispose() {

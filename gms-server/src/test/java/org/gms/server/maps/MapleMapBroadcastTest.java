@@ -11,6 +11,7 @@ import java.nio.ByteOrder;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicIntegerArray;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
@@ -20,6 +21,38 @@ import static org.mockito.Mockito.verifyNoInteractions;
 @org.junit.jupiter.api.extension.ExtendWith(org.gms.support.OfflineGameContext.class)
 class MapleMapBroadcastTest {
     private static final Packet MARKER = () -> new byte[]{1};
+
+    @Test
+    void statUpdateBatchKeepsConcurrentProducersAndDefersNewCallbacks() throws Exception {
+        var map = new MapleMapBroadcastFixture(2).map;
+        int perWorker = 1000;
+        var calls = new AtomicIntegerArray(4 * perWorker + 1);
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(5)) {
+            for (int worker = 0; worker < 4; worker++) {
+                int first = worker * perWorker;
+                pool.submit(() -> {
+                    start.await();
+                    for (int offset = 0; offset < perWorker; offset++) {
+                        int key = first + offset;
+                        map.registerCharacterStatUpdate(() -> calls.incrementAndGet(key));
+                    }
+                    return null;
+                });
+            }
+            start.countDown();
+            var ticking = pool.submit(() -> {
+                for (int n = 0; n < 1000; n++) map.runCharacterStatUpdate();
+            });
+            ticking.get(10, TimeUnit.SECONDS);
+        }
+        int last = calls.length() - 1;
+        map.registerCharacterStatUpdate(() -> map.registerCharacterStatUpdate(() -> calls.incrementAndGet(last)));
+        map.runCharacterStatUpdate();
+        assertEquals(0, calls.get(last));
+        map.runCharacterStatUpdate();
+        for (int i = 0; i < calls.length(); i++) assertEquals(1, calls.get(i));
+    }
 
     @Test
     void movementChecksContinueWhileCharacterSaveHoldsThePlayerMonitor() throws Exception {
