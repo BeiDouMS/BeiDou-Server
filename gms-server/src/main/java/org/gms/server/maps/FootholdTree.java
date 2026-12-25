@@ -156,6 +156,25 @@ public class FootholdTree {
         return findWallR(p1, p2);
     }
 
+    /** 竖直天空射线的第一个可站立面。全树扫描只用于低频落雷，不改变掉落物查询。 */
+    public int firstExposedY(int x) {
+        int top = Integer.MAX_VALUE;
+        for (Foothold f : footholds) {
+            int left = f.getX1(), right = f.getX2();
+            if (left >= right || x < left || x > right) {
+                continue;
+            }
+            // calculateFooting 使用整数斜率，缓坡会截断为零。这里在最终高度才取整。
+            double y = f.getY1() + (double) (x - left) * (f.getY2() - f.getY1()) / (right - left);
+            top = Math.min(top, (int) y);
+        }
+        if (nw != null) {
+            top = Math.min(top, Math.min(nw.firstExposedY(x), ne.firstExposedY(x)));
+            top = Math.min(top, Math.min(sw.firstExposedY(x), se.firstExposedY(x)));
+        }
+        return top;
+    }
+
     public Foothold findBelow(Point p) {
         List<Foothold> relevants = getRelevants(p);
         List<Foothold> xMatches = new LinkedList<>();
