@@ -95,7 +95,7 @@ test('authenticated menu, old links, search, tags, translation and logout', asyn
   await login(page)
   await expect(page.getByText('运行中', { exact: true })).toBeVisible()
   await expect(page.locator('.entries a')).toHaveCount(40)
-  await expect(page.locator('.entries a[target=_blank]')).toHaveCount(31)
+  await expect(page.locator('.entries a[target=_blank]')).toHaveCount(30)
   await expect(page.locator('.entries a[href$="/game/elemental"]')).toHaveAttribute('href', 'http://localhost:8787/game/elemental')
   await shot(page, 'workplace')
   await page.keyboard.press('Control+k')

@@ -1,5 +1,6 @@
 // The directory returned by the server is authoritative. These are display labels only.
 const labels: Record<string, [string, string]> = {
+  'game:player:list': ['查看在线玩家', 'View online players'],
   'game:account:list': ['查看账号', 'View accounts'],
   'game:account:add': ['新增账号', 'Create accounts'],
   'game:character:query': ['查询账号下的角色', 'View account characters'],
