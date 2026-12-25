@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.CashShopDataMapper">
+    <insert id="giftInsertGifts">
+        INSERT INTO `gifts` VALUES (DEFAULT, #{value1}, #{value2}, #{value3}, #{value4}, #{value5})
+    </insert>
+    <select id="loadGiftsSelectGifts" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM `gifts` WHERE `to` = #{to}
+    </select>
+    <delete id="loadGiftsDeleteGifts">
+        DELETE FROM `gifts` WHERE `to` = #{to}
+    </delete>
+    <update id="saveUpdateAccounts">
+        UPDATE `accounts` SET `nxCredit` = #{nxCredit}, `maplePoint` = #{maplePoint}, `nxPrepaid` = #{nxPrepaid} WHERE `id` = #{id}
+    </update>
+    <delete id="saveDeleteWishlists">
+        DELETE FROM `wishlists` WHERE `charid` = #{charid}
+    </delete>
+    <insert id="saveInsertWishlists">
+        INSERT INTO `wishlists` VALUES (DEFAULT, #{value1}, #{value2})
+    </insert>
+</mapper>

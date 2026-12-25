@@ -21,7 +21,9 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 package org.gms.server;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.CashShopDataService;
+
 import lombok.Getter;
 import net.jcip.annotations.GuardedBy;
 import org.gms.client.inventory.Equip;
@@ -45,12 +47,9 @@ import org.gms.provider.wz.WZFiles;
 import org.gms.service.AccountService;
 import org.gms.service.CashShopService;
 import org.gms.service.CharacterService;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.Pair;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -405,14 +404,8 @@ public class CashShop {
     }
 
     public void gift(int recipient, String from, String message, int sn, int ringid) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CashShop.class, "giftInsertGifts"))) {
-            ps.setInt(1, recipient);
-            ps.setString(2, from);
-            ps.setString(3, message);
-            ps.setInt(4, sn);
-            ps.setInt(5, ringid);
-            ps.executeUpdate();
+        try (var store = CashShopDataService.open()) {
+            store.giftInsertGifts(recipient, from, message, sn, ringid);
         } catch (SQLException sqle) {
             sqle.printStackTrace();
         }
@@ -421,13 +414,10 @@ public class CashShop {
     public List<Pair<Item, String>> loadGifts() {
         List<Pair<Item, String>> gifts = new ArrayList<>();
 
-        try (Connection con = DatabaseConnection.getConnection()) {
-
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CashShop.class, "loadGiftsSelectGifts"))) {
-                ps.setInt(1, characterId);
-
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
+        try (var store = CashShopDataService.open()) {
+            {
+                {
+                    for (StoreRow rs : store.loadGiftsSelectGifts(characterId)) {
                         ModifiedCashItemDO cItem = CashItemFactory.getItem(rs.getInt("sn"));
                         Item item = cItem.toItem();
                         Equip equip = null;
@@ -460,10 +450,7 @@ public class CashShop {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CashShop.class, "loadGiftsDeleteGifts"))) {
-                ps.setInt(1, characterId);
-                ps.executeUpdate();
-            }
+            store.loadGiftsDeleteGifts(characterId);
         } catch (SQLException sqle) {
             sqle.printStackTrace();
         }
@@ -480,13 +467,7 @@ public class CashShop {
     }
 
     public void save(Connection con) throws SQLException {
-        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CashShop.class, "saveUpdateAccounts"))) {
-            ps.setInt(1, nxCredit);
-            ps.setInt(2, maplePoint);
-            ps.setInt(3, nxPrepaid);
-            ps.setInt(4, accountId);
-            ps.executeUpdate();
-        }
+        CashShopDataService.using(con).saveUpdateAccounts(nxCredit, maplePoint, nxPrepaid, accountId);
 
         List<Pair<Item, InventoryType>> itemsWithType = new ArrayList<>();
 
@@ -497,18 +478,13 @@ public class CashShop {
 
         factory.saveItems(itemsWithType, accountId, con);
 
-        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CashShop.class, "saveDeleteWishlists"))) {
-            ps.setInt(1, characterId);
-            ps.executeUpdate();
-        }
+        CashShopDataService.using(con).saveDeleteWishlists(characterId);
 
-        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CashShop.class, "saveInsertWishlists"))) {
-            ps.setInt(1, characterId);
-
+        {
             for (int sn : wishList) {
                 // TODO: batch insert
-                ps.setInt(2, sn);
-                ps.executeUpdate();
+
+                CashShopDataService.using(con).saveInsertWishlists(characterId, sn);
             }
         }
     }

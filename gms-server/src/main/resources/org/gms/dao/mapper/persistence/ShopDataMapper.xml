@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.ShopDataMapper">
+    <select id="createFromDBSelectShops" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM shops WHERE shopid = #{shopid}
+    </select>
+    <select id="createFromDBSelectShops2" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM shops WHERE npcid = #{npcid}
+    </select>
+    <select id="createFromDBSelectShopitems" resultType="org.gms.dao.model.StoreRow">
+        SELECT itemid, price, pitch FROM shopitems WHERE shopid = #{shopid} ORDER BY position DESC
+    </select>
+</mapper>

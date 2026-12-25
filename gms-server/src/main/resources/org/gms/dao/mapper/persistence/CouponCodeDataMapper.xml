@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.CouponCodeDataMapper">
+    <select id="getNXCodeItemsSelectNxcodeItems" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM nxcode_items WHERE codeid = #{codeid}
+    </select>
+    <select id="getNXCodeResultSelectNxcode" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM nxcode WHERE code = #{code}
+    </select>
+    <update id="getNXCodeResultUpdateNxcode">
+        UPDATE nxcode SET retriever = #{retriever} WHERE id = #{id} AND retriever IS NULL
+    </update>
+</mapper>

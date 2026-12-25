@@ -23,7 +23,9 @@
 */
 package org.gms.net.server.channel.handlers;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.CouponCodeDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.constants.inventory.ItemConstants;
@@ -37,13 +39,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.server.CashShop;
 import org.gms.server.ItemInformationProvider;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.LinkedList;
@@ -62,11 +61,9 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
         Map<Integer, Integer> couponItems = new HashMap<>();
         Map<Integer, Integer> couponPoints = new HashMap<>(5);
 
-        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CouponCodeHandler.class, "getNXCodeItemsSelectNxcodeItems"))) {
-            ps.setInt(1, codeid);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        {
+            {
+                for (StoreRow rs : CouponCodeDataService.using(con).getNXCodeItemsSelectNxcodeItems(codeid)) {
                     int type = rs.getInt("type"), quantity = rs.getInt("quantity");
                     if (type < 5) {
                         Integer i = couponPoints.get(type);
@@ -134,13 +131,12 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
                 return new Pair<>(-5, null);
             }
 
-            try (Connection con = DatabaseConnection.getConnection()) {
+            try (var store = CouponCodeDataService.open()) {
                 final int codeid;
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(CouponCodeHandler.class, "getNXCodeResultSelectNxcode"))) {
-                    ps.setString(1, code);
-
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (!rs.next()) {
+                {
+                    {
+                        StoreRow rs = StoreRow.first(store.getNXCodeResultSelectNxcode(code));
+                        if (rs == null) {
                             return new Pair<>(-1, null);
                         }
 
@@ -154,7 +150,7 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
 
                         codeid = rs.getInt("id");
 
-                        ret = getNXCodeItems(chr, con, codeid);
+                        ret = getNXCodeItems(chr, store.connection(), codeid);
                         if (ret == null) {
                             return new Pair<>(-4, null);
                         }
@@ -179,11 +175,8 @@ public final class CouponCodeHandler extends AbstractPacketHandler {
                 }
 
                 // Only the client that claims the checked row may issue its rewards.
-                try (PreparedStatement ps = con.prepareStatement(
-                        JdbcStatements.sql(CouponCodeHandler.class, "getNXCodeResultUpdateNxcode"))) {
-                    ps.setString(1, chr.getName());
-                    ps.setInt(2, codeid);
-                    if (ps.executeUpdate() != 1) {
+                {
+                    if (store.getNXCodeResultUpdateNxcode(chr.getName(), codeid) != 1) {
                         return new Pair<>(-2, null);
                     }
                 }

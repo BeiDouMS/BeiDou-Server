@@ -21,7 +21,9 @@
 */
 package org.gms.server;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.ShopDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.inventory.Inventory;
@@ -35,12 +37,8 @@ import org.gms.constants.id.ItemId;
 import org.gms.constants.inventory.ItemConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -365,19 +363,11 @@ public class Shop {
     public static Shop createFromDB(int id, boolean isShopId) {
         Shop ret = null;
         int shopId;
-        try (Connection con = DatabaseConnection.getConnection()) {
-            final String query;
-            if (isShopId) {
-                query = JdbcStatements.sql(Shop.class, "createFromDBSelectShops");
-            } else {
-                query = JdbcStatements.sql(Shop.class, "createFromDBSelectShops2");
-            }
-
-            try (PreparedStatement ps = con.prepareStatement(query)) {
-                ps.setInt(1, id);
-
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
+        try (var store = ShopDataService.open()) {
+            {
+                {
+                    StoreRow rs = StoreRow.first(isShopId ? store.createFromDBSelectShops(id) : store.createFromDBSelectShops2(id));
+                    if (rs != null) {
                         shopId = rs.getInt("shopid");
                         ret = new Shop(shopId, rs.getInt("npcid"));
                     } else {
@@ -386,12 +376,11 @@ public class Shop {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Shop.class, "createFromDBSelectShopitems"))) {
-                ps.setInt(1, shopId);
-
-                try (ResultSet rs = ps.executeQuery()) {
+            {
+                {
+                    var rsList = store.createFromDBSelectShopitems(shopId);
                     List<Integer> recharges = new ArrayList<>(rechargeableItems);
-                    while (rs.next()) {
+                    for (StoreRow rs : rsList) {
                         if (ItemConstants.isRechargeable(rs.getInt("itemid"))) {
                             ShopItem starItem = new ShopItem((short) 1, rs.getInt("itemid"), rs.getInt("price"), rs.getInt("pitch"));
                             ret.addItem(starItem);
