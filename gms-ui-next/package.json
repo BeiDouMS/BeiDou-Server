@@ -1,0 +1,33 @@
+{
+  "name": "beidou-ruoyi-admin",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "type:check": "vue-tsc --noEmit",
+    "build": "vue-tsc --noEmit && vite build",
+    "build:prod": "npm run build",
+    "preview": "vite preview",
+    "test:e2e": "playwright test",
+    "test:preview": "playwright test --config playwright.preview.config.ts"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "2.3.2",
+    "axios": "1.21.1",
+    "element-plus": "2.14.4",
+    "pinia": "3.0.4",
+    "vue": "3.5.46",
+    "vue-i18n": "^11.2.0",
+    "vue-router": "4.6.5"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "@types/node": "^22.0.0",
+    "@vitejs/plugin-vue": "5.2.4",
+    "typescript": "5.9.3",
+    "unplugin-vue-components": "^28.8.0",
+    "vite": "6.4.6",
+    "vue-tsc": "3.3.11"
+  }
+}

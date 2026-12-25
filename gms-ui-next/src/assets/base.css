@@ -1,0 +1,48 @@
+* { box-sizing: border-box; }
+:root {
+  font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --canvas: #f3f6fa;
+  --ink: #1a2d46;
+  --muted: #5c7089;
+  --line: #e1e8f1;
+  --accent: #2061ce;
+  --soft: #ecf4ff;
+  --el-color-primary: #2469d8;
+  --el-color-primary-dark-2: #1950ad;
+  --el-color-primary-light-3: #5089e4;
+  --el-border-radius-base: 6px;
+  color-scheme: light;
+}
+html.dark {
+  --canvas: #101622;
+  --ink: #e7edf9;
+  --muted: #a2b5cc;
+  --line: #303e50;
+  --accent: #81b7ff;
+  --soft: #1e3351;
+  --el-bg-color: #192331;
+  --el-bg-color-overlay: #1d2939;
+  --el-color-primary: #6daaff;
+}
+body { margin: 0; background: var(--canvas); color: var(--ink); font-size: 14px; }
+button, input, select { font: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+a { text-decoration: none; color: var(--accent); }
+button { cursor: pointer; background: none; color: inherit; border: 0; padding: 0; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
+h1,h2,h3,p { margin: 0; }
+h2 { font-size: 17px; line-height: 1.5; font-weight: 600; }
+.icon-button {
+  height: 36px; min-width: 36px; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 6px; color: var(--muted); font-size: 18px; gap: 6px;
+}
+.icon-button:hover { background: var(--soft); color: var(--accent); }
+.page-panel {
+  padding: 22px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--el-bg-color); box-shadow: 0 2px 5px #17335604; min-width: 0;
+}
+.el-table { --el-table-header-bg-color: var(--canvas); --el-table-header-text-color: var(--ink); }
+@media (max-width: 640px) {
+  .page-panel { padding: 14px; }
+  .el-message { max-width: calc(100vw - 28px); }
+}

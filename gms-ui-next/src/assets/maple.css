@@ -1,0 +1,91 @@
+/* 083 web surfaces. The artwork supplies scenery only. All text and controls remain native DOM. */
+html:root {
+  --frame: #d9e7f6;
+  --canvas: #c6daef;
+  --ink: #173856;
+  --muted: #49627b;
+  --accent: #135b9c;
+  --line: #b7cbe1;
+  --soft: #e7f3ff;
+  --rim: #395878;
+  --edge: #7897b5;
+  --shine: #fffc;
+  --title: linear-gradient(#fff, #f4f9ff 46%, #deebfa 52%, #cddff1);
+  --paper: #f7f3e8;
+  --paper-dot: #8a734016;
+  --el-color-primary: #1767a7;
+  --el-border-radius-base: 4px;
+  --el-color-primary-dark-2: #104d87;
+  --el-text-color-primary: var(--ink);
+  --el-text-color-regular: var(--ink);
+  --blue-button: linear-gradient(#438cc6,#236498 49%,#155286 50%,#3a90c5);
+  --orange-button: linear-gradient(#ffbd51,#f79023 45%,#ec6c09 50%,#f69727 90%,#ffbc4c);
+  --pink: linear-gradient(#f47baf,#dc518a 48%,#ca3771 52%,#dc5689);
+  --speckle: radial-gradient(var(--paper-dot) .8px, transparent .9px) 0 0 / 3px 3px;
+  --glow: inset 0 0 0 1px var(--shine);
+}
+html:root.dark {
+  --frame: #22364d; --canvas: #14263b; --ink: #ebf3fc; --muted: #b2cce2;
+  --line: #425d75; --edge: #537590; --rim: #0d1728; --shine: #b6dcff38;
+  --soft: #193854; --accent: #94cfff; --el-color-primary: #83c6ff;
+  --title: linear-gradient(#385574,#2d4662 46%,#27405a 50%,#24394f);
+  --paper: #283340; --paper-dot: #ebfeff0b; --el-bg-color: #1d2f42;
+}
+body { background: var(--speckle),var(--canvas); }
+.app-wrapper .sticky { box-shadow: 0 2px 4px #132b4926; }
+.app-wrapper .sticky header { background: var(--title); box-shadow: var(--glow); }
+.app-wrapper .sticky .tabs { background: var(--frame); border-block: 1px solid var(--edge); }
+.app-wrapper .tabs nav div { border-radius: 4px; border-color: var(--edge); background: var(--title); box-shadow: var(--glow); }
+.app-wrapper .tabs nav div.active { background: var(--pink); border-color: #933361; box-shadow: inset 0 1px #ffbad8; color: white; text-shadow: 0 1px 1px #812244; }
+.app-wrapper .tabs nav div.active::before { background: #fff28a; }
+.app-wrapper .tabs nav div.active button:hover { background: #8f224b; }
+.app-wrapper .app-main { padding: 18px; }
+.app-wrapper .page-panel,.maple-window,body .el-dialog,body .el-drawer {
+  background: var(--el-bg-color); border-radius: 8px; border: 1px solid var(--rim);
+  box-shadow: inset 0 0 0 1px var(--shine),inset 0 0 0 4px var(--frame),inset 0 0 0 5px var(--edge),0 3px 0 #29466535,0 5px 12px #25466b18;
+}
+.maple-window { padding: 6px; color: var(--ink); }
+.maple-title,body .el-dialog__header,body .el-drawer__header {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: var(--title); border: 1px solid var(--edge); box-shadow: var(--glow);
+  border-radius: 4px; font-size: 15px; font-weight: bold; color: var(--ink); min-height: 37px; padding: 6px 12px;
+}
+body .el-drawer__header { margin: 7px; }
+body .el-dialog__header { margin-bottom: 12px; padding-right: 30px; }
+body .el-dialog__headerbtn { top: 12px; right: 12px; }
+.parchment { background: var(--speckle),var(--paper); }
+.maple-scene { background: #76c8f8 url('./village.webp') center center / cover no-repeat; min-height: 100dvh; }
+.dark .maple-scene { background-color: #637292; background-blend-mode: multiply; }
+html .el-button:not(.is-text,.is-link),.maple-button {
+  font-family: inherit; font-weight: 600; border-radius: 4px;
+  border: 1px solid var(--rim); background: var(--title); color: var(--ink); box-shadow: inset 0 0 0 1px var(--shine),0 1px #25486b45;
+}
+html .el-button.el-button--primary:not(.is-link,.is-text,.is-plain),.maple-button.orange {
+  border-color: #81400e; background: var(--orange-button); color: white; box-shadow: inset 0 0 0 1px #ffdb8b,0 1px #66340e61;
+  text-shadow: 0 1px 1px #813200,1px 0 1px #aa4c00,-1px 0 1px #aa4c00;
+}
+html .el-button.is-plain.el-button--primary:not(.is-link),.maple-button.blue {
+  background: var(--blue-button); border-color: #1e3958; color: white; text-shadow: 0 1px #0b4167;
+  box-shadow: inset 0 0 0 1px #9fd6f8,0 1px #123a6766;
+}
+.maple-button { display: inline-flex; gap: 6px; align-items: center; justify-content: center; padding: 7px 14px; min-height: 35px; }
+html .el-button:not(.is-disabled,.is-loading,.is-link):hover,.maple-button:hover:not(:disabled) { filter: brightness(1.09); outline: 1px solid #ffcd59; }
+html .el-button:not(.is-disabled,.is-loading,.is-link):active,.maple-button:active:not(:disabled) { transform: translateY(1px); filter: brightness(.92); }
+html .el-button.is-disabled:not(.is-link),.maple-button:disabled { filter: grayscale(1); opacity: .65; cursor: not-allowed; }
+html .el-input__wrapper,html .el-select__wrapper,html .el-date-editor.el-input__wrapper {
+  box-shadow: inset 0 0 0 1px var(--edge),inset 0 3px 4px #30507420; border-radius: 3px;
+}
+html .el-input__wrapper.is-focus,html .el-select__wrapper.is-focused { box-shadow: inset 0 0 0 2px var(--el-color-primary); }
+html .el-table { --el-table-header-bg-color: var(--frame); --el-table-header-text-color: var(--ink); --el-table-border-color: var(--line); --el-table-row-hover-bg-color: var(--soft); }
+html .el-table th.el-table__cell { background: var(--title); box-shadow: inset 0 1px 0 var(--shine),inset -1px 0 0 var(--line); }
+html .el-tabs__item.is-top { margin: 2px; padding: 0 12px!important; min-height: 32px; height: auto; border-radius: 5px 5px 0 0; background: var(--title); border: 1px solid var(--edge); box-shadow: var(--glow); font-size: 13px; }
+html .el-tabs__item.is-top.is-active,.maple-button.selected {
+  background: var(--pink); border-color: #90315a; text-shadow: 0 1px #992a58; color: white; box-shadow: inset 0 1px #ffabc8;
+}
+html .el-tabs__active-bar { display: none; }
+html .el-tabs__nav-wrap::after { background: var(--edge); height: 1px; }
+@media(max-width:640px){
+  .app-wrapper .app-main { padding: 10px; }
+  .app-wrapper .page-panel { padding: 16px; }
+  .maple-scene { background-position: 28% 50%; }
+}
