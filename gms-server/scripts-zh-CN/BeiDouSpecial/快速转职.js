@@ -145,7 +145,7 @@ function action(mode, type, selection) {
                     cm.sendOk("你还没有满足转职条件！");
                 }
             } else if ((jobid % 10 == 2 || jobid == 434) && selection == jobid + 1) {
-                // 2026-11-30 五转：不改 job，按职业派发 V技能(4xxxxxxx)满级。
+                // 2026-11-30 五转：不改 job，按职业派发 V技能(4xxxxxxx)初始 1 级。
                 // 权威来源：197 Etc.wz/VCore.img.xml CoreData(type=0,job."0"精确匹配)；
                 // maxLevel=25(Skill.wz common/maxLevel)。每职业4个专属主动技能。
                 if (cm.getChar().getLevel() < 200) {
@@ -153,10 +153,10 @@ function action(mode, type, selection) {
                 } else {
                     var granted = grantFifthJobSkills(jobid);
                     if (granted > 0) {
-                        cm.sendOk("五转完成！已习得 " + granted + " 个 V 技能（满级）。");
+                        cm.sendOk("五转完成！已习得 " + granted + " 个 V 技能（初始 1 级，可在 V 矩阵中升级）。");
                         cm.dropMessage(5, "【五转系统】玩家 [" + cm.getPlayer() + "] 获得 " + granted + " 个 V 技能");
                     } else {
-                        cm.sendOk("该职业的 V 技能数据暂未配置。");
+                        cm.sendOk(hasFifthSkills(jobid) ? "已完成五转。现有等级已保留，请在 V 矩阵中继续升级。" : "该职业的 V 技能数据暂未配置。");
                     }
                 }
             } else if ((jobid % 10 == 2 || jobid == 434) && selection == jobid + 2 && hasFifthSkills(jobid)) {
@@ -357,7 +357,7 @@ var FIFTH_JOB_SKILLS = {
     522: [400051006, 400051021, 400051040, 400051073], // 船长
     434: [400041006, 400041021, 400041042, 400041075], // 暗影双刀
     // 2026-12-15 第一批补全：骑士团5职业 + 战神（197 VCore type0 权威，服务端XML REAL + 282资源已验证）
-    1112: [400011105, 400011108, 400011109, 400011136], // 魂骑士
+    1112: [400011105, 400011108, 400011109, 400011136], // XY 现有魂骑士资源。VCoreCatalog 同时兼容 282 原映射。
     1212: [400021004, 400021072, 400021092],            // 炎术士（400021042为buff壳无damage，跳过）
     1312: [400031003, 400031022, 400031058],            // 风灵使者（400031030为buff壳，跳过）
     1412: [400041008, 400041037, 400041059],            // 夜行者（400041028为buff壳，跳过）
@@ -379,8 +379,9 @@ function grantFifthJobSkills(jobid) {
             if (skill == null) {
                 continue;
             }
-            // 满级 25（WZ common/maxLevel）；引擎已支持 common 公式逐等级生成 effects。
-            player.changeSkillLevel(skill, 25, 25, -1);
+            // 保留已学技能和模板上限，未学技能从 1 级开始。
+            if (player.getSkillLevel(skill) > 0 || skill.getMaxLevel() <= 0) continue;
+            player.changeSkillLevel(skill, 1, Math.min(30, skill.getMaxLevel()), -1);
             count++;
         } catch (e) {
             cm.dropMessage(5, "【五转系统】技能 " + list[i] + " 赋予失败: " + e);
@@ -422,6 +423,7 @@ function hasFifthSkills(jobid) {
     if (!list) return false;
     var SkillFactory = Java.type('org.gms.client.SkillFactory');
     var player = cm.getPlayer();
+    if (Number(jobid) === 1112) list = list.concat([400011142, 400011055, 400011088, 400011048]);
     for (var i = 0; i < list.length; i++) {
         var sk = SkillFactory.getSkill(list[i]);
         if (sk != null && player.getSkillLevel(sk) > 0) return true;

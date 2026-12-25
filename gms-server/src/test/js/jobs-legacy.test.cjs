@@ -17,8 +17,8 @@ function session(id, job, level) {
         getPlayer: () => api, getChar: () => api,
         getJobId: () => s.job, getLevel: () => s.level,
         changeJobById(value) { s.jobs.push(value); s.job = value; },
-        getSkillLevel: key => s.skills.get(key) || 0,
-        changeSkillLevel: (key, value) => s.skills.set(key, value),
+        getSkillLevel: key => s.skills.get(key.id ?? key) || 0,
+        changeSkillLevel: (key, value) => s.skills.set(key.id ?? key, value),
         dropMessage() {}, sendOk(text) { s.ok = text; },
         sendYesNo(text) { s.confirm = text; }, sendNext(text) { s.next = text; },
         sendSimple(text) { s.menu = text; }, dispose() { s.disposed = true; },
@@ -52,7 +52,7 @@ function session(id, job, level) {
     const ctx = vm.createContext(id ? { qm: api } : {
         cm: api, Java: { type: name => {
             assert.equal(name, 'org.gms.client.SkillFactory');
-            return { getSkill: key => key };
+            return { getSkill: key => ({id:key, getMaxLevel: () => 25}) };
         } }
     });
     new vm.Script(fs.readFileSync(filename, 'utf8'), { filename }).runInContext(ctx);
@@ -121,6 +121,13 @@ test('434 五转、六转选项仅派发既有技能，未学五转不能跳六�
         s.reply(1, 4, 435);
         assert.deepEqual(s.jobs, []);
         assert.deepEqual([...s.skills.keys()], level === 200 ? v : []);
+        if (level === 200) {
+            assert.deepEqual([...s.skills.values()], [1,1,1,1]);
+            s.skills.set(v[0], 25);
+            s.showMenu();
+            s.reply(1, 4, 435);
+            assert.equal(s.skills.get(v[0]), 25);
+        }
     }
     for (const level of [259, 260]) {
         const s = session(0, 434, level);
