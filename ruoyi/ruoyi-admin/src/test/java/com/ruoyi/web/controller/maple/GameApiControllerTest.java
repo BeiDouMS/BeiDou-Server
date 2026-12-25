@@ -1,5 +1,9 @@
 package com.ruoyi.web.controller.maple;
 
+import com.ruoyi.system.domain.SysOperLog;
+import com.ruoyi.system.service.impl.SysOperLogServiceImpl;
+import com.ruoyi.common.core.domain.entity.SysUser;
+import java.util.ArrayList;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -27,6 +31,15 @@ class GameApiControllerTest
     private static final String OUTER = "Bearer test-outer";
     private static final String GAME = "Bearer test-game";
     private final AtomicInteger calls = new AtomicInteger();
+    private final List<SysOperLog> log = new ArrayList<>();
+    private final SysOperLogServiceImpl audit = new SysOperLogServiceImpl()
+    {
+        @Override public void insertOperlog(SysOperLog record) { log.add(record); }
+    };
+    private boolean revoked;
+    private final GameSessionGrants live = new GameSessionGrants(null, null) {
+        @Override Set<String> current(LoginUser session) { return revoked ? Set.of() : session.getPermissions(); }
+    };
     private HttpServer mock;
     private GameApiController controller;
 
@@ -41,7 +54,105 @@ class GameApiControllerTest
             }
         });
         mock.start();
-        controller = new GameApiController("http://127.0.0.1:" + mock.getAddress().getPort() + "/");
+        controller = new GameApiController("http://127.0.0.1:" + mock.getAddress().getPort() + "/", audit, live);
+    }
+
+    @Test
+    void requiresMenuAndMatchingButtonForEveryMigratedContract() throws Exception
+    {
+        try (var stream = getClass().getResourceAsStream("/maple/operations.tsv"))
+        {
+            assertNotNull(stream);
+            var slugs = new java.util.HashSet<String>();
+            for (String row : new String(stream.readAllBytes(), StandardCharsets.UTF_8).lines().toList())
+            {
+                String[] fields = row.split("\t");
+                String base = "maple:" + fields[0] + ":";
+                String path = fields[3].replace("{category}", "mob").replaceAll("[{][A-Za-z]+[}]", "17");
+                var menu = Set.of(base + "open");
+                slugs.add(fields[0]);
+                assertTrue(GameApiPolicy.allowed(menu, "POST", "/auth/v1/login"), path);
+                assertEquals("list".equals(fields[1]), GameApiPolicy.allowed(menu, fields[2], path), path);
+                assertTrue(GameApiPolicy.allowed(Set.of(base + "open", base + fields[1]), fields[2], path), path);
+                assertFalse(GameApiPolicy.allowed(Set.of(base + fields[1]), fields[2], path), path);
+                assertFalse(GameApiPolicy.allowed(Set.of("maple:unrelated:open"), fields[2], path), path);
+                assertFalse(GameApiPolicy.allowed(Set.of("*:*:*"), fields[2], path + "/x"), path);
+            }
+            assertEquals(27, slugs.size());
+        }
+    }
+
+    @Test
+    void putAndDenialRecordOnlyAttributableMetadata() throws Exception
+    {
+        var body = new AtomicReference<String>();
+        var trace = new AtomicReference<String>();
+        backend(exchange -> {
+            body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            trace.set(exchange.getRequestHeaders().getFirst("X-Maple-Trace"));
+            exchange.getResponseHeaders().add("X-Maple-Result", "40009");
+            exchange.sendResponseHeaders(200, -1);
+        });
+        var denied = request("PUT", "/shop/v1/addShopItem", "maple:npcshop:open");
+        assertEquals(403, forward(denied).getStatus());
+        assertEquals(0, calls.get());
+        assertEquals(1, log.get(0).getStatus());
+        var allowed = request("PUT", "/shop/v1/addShopItem", "*:*:*");
+        allowed.addHeader("X-Game-Authorization", GAME);
+        allowed.setContentType("application/json");
+        allowed.setContent("{\"secret\":\"sample\"}".getBytes(StandardCharsets.UTF_8));
+        assertEquals(200, forward(allowed).getStatus());
+        assertTrue(body.get().contains("sample"));
+        assertEquals(1, log.get(1).getStatus());
+        assertEquals("test-operator", log.get(1).getOperName());
+        assertEquals("ref=" + trace.get(), log.get(1).getOperParam());
+        assertTrue(log.get(1).getJsonResult().endsWith("40009"));
+    }
+
+    @Test
+    void revokedStaffAndMissingGameTokenNeverReachGame() throws Exception
+    {
+        backend(exchange -> exchange.sendResponseHeaders(200, -1));
+        var req = request("GET", "/weather/v1/state", "maple:weather:open");
+        assertEquals(403, forward(req).getStatus());
+        req.addHeader("X-Game-Authorization", GAME);
+        revoked = true;
+        assertEquals(403, forward(req).getStatus());
+        assertEquals(0, calls.get());
+        assertEquals(2, log.size());
+        assertEquals(1, log.get(1).getStatus());
+    }
+
+    @Test
+    void configurationUploadIsRebuiltAndExportRequiresAttachmentForAuditSuccess() throws Exception
+    {
+        var uploaded = new AtomicReference<String>();
+        backend(exchange -> {
+            if ("POST".equals(exchange.getRequestMethod()))
+            {
+                uploaded.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                exchange.getResponseHeaders().add("X-Maple-Result", "20000");
+            }
+            else if (calls.get() == 2) exchange.getResponseHeaders().add("Content-Disposition", "attachment");
+            exchange.sendResponseHeaders(200, -1);
+        });
+        request("POST", "/config/v1/importYml", "*:*:*");
+        var req = new org.springframework.mock.web.MockMultipartHttpServletRequest();
+        req.setMethod("POST");
+        req.setRequestURI("/maple-api/config/v1/importYml");
+        req.addHeader("X-Game-Authorization", GAME);
+        req.addFile(new org.springframework.mock.web.MockMultipartFile("file", "private.yml", "text/plain",
+                "gms: {}".getBytes(StandardCharsets.UTF_8)));
+        assertEquals(200, forward(req).getStatus());
+        assertTrue(uploaded.get().contains("gms: {}"));
+        assertFalse(uploaded.get().contains("private.yml"));
+        assertEquals(0, log.get(0).getStatus());
+        var download = request("GET", "/config/v1/exportYml", "*:*:*");
+        download.addHeader("X-Game-Authorization", GAME);
+        assertEquals("attachment; filename=config.yml", forward(download).getHeader("Content-Disposition"));
+        assertEquals(0, log.get(1).getStatus());
+        assertNull(forward(download).getHeader("Content-Disposition"));
+        assertEquals(1, log.get(2).getStatus());
     }
 
     @AfterEach
@@ -61,6 +172,9 @@ class GameApiControllerTest
     private MockHttpServletRequest request(String method, String path, String permission)
     {
         LoginUser user = new LoginUser();
+        var operator = new SysUser();
+        operator.setUserName("test-operator");
+        user.setUser(operator);
         user.setPermissions(Set.of(permission));
         SecurityContextHolder.getContext().setAuthentication(
                 UsernamePasswordAuthenticationToken.authenticated(user, null, List.of()));
@@ -243,7 +357,7 @@ class GameApiControllerTest
         for (String invalid : List.of("file:///tmp", "//example.invalid", "http://bad host", "http://user@host",
                 "http://host/path", "http://host?query", "http://host#fragment", "http://host:65536"))
         {
-            assertThrows(IllegalArgumentException.class, () -> new GameApiController(invalid));
+            assertThrows(IllegalArgumentException.class, () -> new GameApiController(invalid, audit, live));
         }
     }
 }

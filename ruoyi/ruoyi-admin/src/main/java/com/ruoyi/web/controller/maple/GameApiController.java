@@ -4,6 +4,10 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Collections;
+import java.util.Set;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.springframework.web.multipart.MultipartHttpServletRequest;
+import com.ruoyi.system.service.ISysOperLogService;
 import java.util.regex.Pattern;
 import jakarta.annotation.PreDestroy;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,7 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.ruoyi.common.utils.SecurityUtils;
 import io.swagger.v3.oas.annotations.Hidden;
 
-/** 固定游戏管理服务的双重授权入口。不要在此记录请求头、请求正文或操作日志。 */
+/** 固定游戏管理服务的双重授权入口。只记录受控审计字段，禁止复制凭据或正文。 */
 @Hidden
 @RestController
 public class GameApiController
@@ -36,8 +40,18 @@ public class GameApiController
     private final String origin;
     private final CloseableHttpClient client;
 
-    public GameApiController(@Value("${RUOYI_GAME_ORIGIN:http://127.0.0.1:8686}") String origin)
+    private static final Set<String> LONG_TASKS = Set.of("/windowCashShop/v1/syncFromClientData",
+            "/windowCashShop/v1/syncIcons", "/windowCashShop/v1/seedDefaults", "/windowCashShop/v1/seedMountCatalog", "/skillScheme/v1/initBaseline", "/config/v1/importYml",
+            "/windowCashShop/v1/importItems", "/windowCashShop/v1/importTsv", "/windowCashShop/v1/refreshNamesFromWz");
+    private final ISysOperLogService audit;
+    private final GameSessionGrants grants;
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(GameApiController.class);
+
+    public GameApiController(@Value("${RUOYI_GAME_ORIGIN:http://127.0.0.1:8686}") String origin, ISysOperLogService audit,
+                             GameSessionGrants grants)
     {
+        this.audit = audit;
+        this.grants = grants;
         this.origin = checkedOrigin(origin);
         var manager = PoolingHttpClientConnectionManagerBuilder.create()
                 .setDefaultConnectionConfig(ConnectionConfig.custom().setConnectTimeout(Timeout.ofSeconds(3)).build())
@@ -84,15 +98,23 @@ public class GameApiController
         String prefix = request.getContextPath() + PREFIX;
         String raw = request.getRequestURI();
         String method = request.getMethod();
-        if (!raw.startsWith(prefix + "/") || !GameApiPolicy.allowed(SecurityUtils.getLoginUser().getPermissions(),
-                method, raw.substring(prefix.length())))
+        if (!raw.startsWith(prefix + "/"))
         {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             return;
         }
         String path = raw.substring(prefix.length());
+        var user = SecurityUtils.getLoginUser();
+        var permissions = grants.current(user);
+        var rule = GameOperations.match(permissions, method, path);
+        var log = rule == null ? null : new GameOperationLog(rule);
         try
         {
+            if (!GameApiPolicy.allowed(permissions, method, path))
+            {
+                response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                return;
+            }
             String query = request.getQueryString();
             URI target = new URI(origin + path + (query == null ? "" : "?" + query));
             if (target.getRawFragment() != null)
@@ -101,6 +123,12 @@ public class GameApiController
                 return;
             }
             HttpUriRequestBase outbound = new HttpUriRequestBase(method, target);
+            if (log != null) outbound.setHeader("X-Maple-Trace", log.trace());
+            if (LONG_TASKS.contains(path))
+            {
+                outbound.setConfig(RequestConfig.custom().setAuthenticationEnabled(false).setProtocolUpgradeEnabled(false)
+                        .setConnectionRequestTimeout(Timeout.ofSeconds(2)).setResponseTimeout(Timeout.ofSeconds(600)).build());
+            }
             // 仅这两个头允许跨服务。若依凭据、Cookie、转发头和游戏返回的响应头均不复制。
             String language = request.getHeader(HttpHeaders.ACCEPT_LANGUAGE);
             if (language != null)
@@ -108,6 +136,11 @@ public class GameApiController
                 outbound.setHeader(HttpHeaders.ACCEPT_LANGUAGE, language);
             }
             String game = request.getHeader(GAME_AUTH);
+            if (log != null && game == null)
+            {
+                response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                return;
+            }
             if (game != null && !"/auth/v1/login".equals(path))
             {
                 String outer = request.getHeader(HttpHeaders.AUTHORIZATION);
@@ -119,7 +152,25 @@ public class GameApiController
                 }
                 outbound.setHeader(HttpHeaders.AUTHORIZATION, game);
             }
-            if ("POST".equals(method))
+            if ("/config/v1/importYml".equals(path))
+            {
+                // Spring already parsed the multipart body. Rebuild one bounded file, never relay other parts.
+                if (!(request instanceof MultipartHttpServletRequest upload) || upload.getMultiFileMap().size() != 1
+                        || upload.getFiles("file").size() != 1)
+                {
+                    response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                    return;
+                }
+                var file = upload.getFiles("file").get(0);
+                if (file.isEmpty() || file.getSize() > 2 * 1024 * 1024)
+                {
+                    response.setStatus(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
+                    return;
+                }
+                outbound.setEntity(MultipartEntityBuilder.create()
+                        .addBinaryBody("file", file.getBytes(), ContentType.APPLICATION_OCTET_STREAM, "config.yml").build());
+            }
+            else if ("POST".equals(method) || "PUT".equals(method))
             {
                 String type = request.getContentType();
                 if (type == null || !MediaType.APPLICATION_JSON_VALUE.equalsIgnoreCase(type.split(";", 2)[0].trim()))
@@ -132,7 +183,13 @@ public class GameApiController
             }
             client.execute(outbound, result -> {
                 response.setStatus(result.getCode());
-                response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                var code = result.getFirstHeader("X-Maple-Result");
+                if (log != null && code != null) log.result(code.getValue());
+                boolean download = "/config/v1/exportYml".equals(path) && result.getCode() == 200 && code == null
+                        && result.getFirstHeader(HttpHeaders.CONTENT_DISPOSITION) != null;
+                response.setContentType(download ? MediaType.APPLICATION_OCTET_STREAM_VALUE : MediaType.APPLICATION_JSON_VALUE);
+                if (download) log.download();
+                if (download) response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=config.yml");
                 if (result.getEntity() != null)
                 {
                     result.getEntity().getContent().transferTo(response.getOutputStream());
@@ -151,6 +208,22 @@ public class GameApiController
             {
                 response.resetBuffer();
                 response.setStatus(HttpServletResponse.SC_BAD_GATEWAY);
+            }
+        }
+        finally
+        {
+            if (log != null)
+            {
+                try
+                {
+                    log.save(audit, request, user.getUsername(), response.getStatus());
+                }
+                catch (RuntimeException failure)
+                {
+                    // A completed game operation must not appear retryable on a log-store outage.
+                    LOG.error("Game audit persistence failed ref={} userId={} op={} status={}", log.trace(),
+                            user.getUserId(), rule.slug() + "/" + rule.action(), response.getStatus());
+                }
             }
         }
     }

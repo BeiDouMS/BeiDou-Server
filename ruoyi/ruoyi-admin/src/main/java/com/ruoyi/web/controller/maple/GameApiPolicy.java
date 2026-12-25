@@ -35,6 +35,8 @@ final class GameApiPolicy
         {
             return false;
         }
+        GameOperations.Rule rule = GameOperations.match(permissions, method, path);
+        if (rule != null && rule.allowed(permissions)) return true;
         String operation = method + " " + path;
         return switch (operation)
         {
@@ -82,7 +84,7 @@ final class GameApiPolicy
                 return true;
             }
         }
-        return false;
+        return GameOperations.anyMenu(permissions);
     }
 
     private GameApiPolicy()
