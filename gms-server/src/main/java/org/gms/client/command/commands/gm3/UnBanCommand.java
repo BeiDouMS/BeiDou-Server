@@ -26,7 +26,7 @@ package org.gms.client.command.commands.gm3;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.command.Command;
-import org.gms.dao.JdbcStatements;
+import org.gms.service.persistence.UnBanService;
 import org.gms.util.DatabaseConnection;
 import org.gms.util.I18nUtil;
 
@@ -60,17 +60,7 @@ public class UnBanCommand extends Command {
         if (!con.getAutoCommit()) throw new SQLException();
         con.setAutoCommit(false);
         try {
-            int id;
-            try (var lock = con.prepareStatement(JdbcStatements.sql(UnBanCommand.class, "lockAccount"))) {
-                lock.setString(1, name);
-                try (var rs = lock.executeQuery()) {
-                    if (!rs.next() || (id = rs.getInt("id")) <= 0) throw new SQLException();
-                }
-            }
-            // 登录最终校验要求 banned = 0。原指令只清理永久封禁及关联 IP、MAC，保留临时封禁。
-            update(con, JdbcStatements.sql(UnBanCommand.class, "clearBan"), id);
-            update(con, JdbcStatements.sql(UnBanCommand.class, "clearIp"), id);
-            update(con, JdbcStatements.sql(UnBanCommand.class, "clearMac"), id);
+            UnBanService.using(con).clearBan(name);
             con.commit();
         } catch (SQLException | RuntimeException | Error failure) {
             try {
@@ -82,12 +72,5 @@ public class UnBanCommand extends Command {
             throw failure;
         }
         con.setAutoCommit(true);
-    }
-
-    private static void update(Connection con, String sql, int id) throws SQLException {
-        try (var statement = con.prepareStatement(sql)) {
-            statement.setInt(1, id);
-            statement.executeUpdate();
-        }
     }
 }

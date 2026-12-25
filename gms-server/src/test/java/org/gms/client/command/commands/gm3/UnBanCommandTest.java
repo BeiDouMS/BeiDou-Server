@@ -1,66 +1,74 @@
 package org.gms.client.command.commands.gm3;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.BorrowedMapper;
+import org.gms.dao.mapper.UnBanMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-/** 仅使用 JDBC 替身，不读取账号或执行真实解封。 */
+/** 仅使用 Mapper 与连接替身，不读取账号或执行真实解封。 */
 class UnBanCommandTest {
     private final Connection con = mock(Connection.class);
-    private final PreparedStatement lookup = mock(PreparedStatement.class);
-    private final PreparedStatement account = mock(PreparedStatement.class);
-    private final PreparedStatement ip = mock(PreparedStatement.class);
-    private final PreparedStatement mac = mock(PreparedStatement.class);
-    private final ResultSet row = mock(ResultSet.class);
+    private final UnBanMapper mapper = mock(UnBanMapper.class);
 
     @BeforeEach void prepare() throws SQLException {
         when(con.getAutoCommit()).thenReturn(true);
-        when(con.prepareStatement(JdbcStatements.sql(UnBanCommand.class, "lockAccount"))).thenReturn(lookup);
-        when(con.prepareStatement("UPDATE accounts SET banned = 0 WHERE id = ?")).thenReturn(account);
-        when(con.prepareStatement("DELETE FROM ipbans WHERE aid = ?")).thenReturn(ip);
-        when(con.prepareStatement("DELETE FROM macbans WHERE aid = ?")).thenReturn(mac);
-        when(lookup.executeQuery()).thenReturn(row);
-        when(row.next()).thenReturn(true);
-        when(row.getInt("id")).thenReturn(57);
+        when(mapper.lockAccount("demo'name")).thenReturn(57);
+    }
+
+    private void execute(String name) throws SQLException {
+        try (var borrowed = mockStatic(BorrowedMapper.class, call -> {
+            assertEquals("call", call.getMethod().getName());
+            assertSame(con, call.getArgument(0));
+            assertSame(UnBanMapper.class, call.getArgument(1));
+            Function<UnBanMapper, ?> operation = call.getArgument(2);
+            return operation.apply(mapper);
+        })) {
+            UnBanCommand.clearBan(con, name);
+        }
     }
 
     @Test void onlyTheBoundCharacterOwnerIsUpdatedInOneTransaction() throws Exception {
-        UnBanCommand.clearBan(con, "demo'name");
-        var order = inOrder(con, lookup, account, ip, mac);
+        execute("demo'name");
+        var order = inOrder(con, mapper);
         order.verify(con).setAutoCommit(false);
-        order.verify(lookup).setString(1, "demo'name");
-        order.verify(lookup).executeQuery();
-        for (var statement : new PreparedStatement[]{account, ip, mac}) {
-            order.verify(statement).setInt(1, 57);
-            order.verify(statement).executeUpdate();
-        }
+        order.verify(mapper).lockAccount("demo'name");
+        order.verify(mapper).clearBan(57);
+        order.verify(mapper).clearIp(57);
+        order.verify(mapper).clearMac(57);
         order.verify(con).commit();
         order.verify(con).setAutoCommit(true);
         verify(con, never()).rollback();
     }
 
     @Test void missingCharacterHasNoMutation() throws Exception {
-        when(row.next()).thenReturn(false);
-        assertThrows(SQLException.class, () -> UnBanCommand.clearBan(con, "missing"));
-        verifyNoInteractions(account, ip, mac);
+        assertThrows(SQLException.class, () -> execute("missing"));
+        verify(mapper).lockAccount("missing");
+        verifyNoMoreInteractions(mapper);
         verify(con).rollback();
         verify(con, never()).commit();
     }
 
     @Test void lastWriteFailureRollsBackTheEarlierTwo() throws Exception {
-        when(mac.executeUpdate()).thenThrow(new SQLException());
-        assertThrows(SQLException.class, () -> UnBanCommand.clearBan(con, "demo"));
-        verify(account).executeUpdate();
-        verify(ip).executeUpdate();
+        when(mapper.clearMac(57)).thenThrow(new IllegalStateException("write"));
+        assertThrows(IllegalStateException.class, () -> execute("demo'name"));
+        verify(mapper).clearBan(57);
+        verify(mapper).clearIp(57);
         verify(con).rollback();
         verify(con, never()).commit();
+    }
+
+    @Test void doesNotTakeOverAnExistingTransaction() throws Exception {
+        when(con.getAutoCommit()).thenReturn(false);
+        assertThrows(SQLException.class, () -> execute("demo'name"));
+        verifyNoInteractions(mapper);
+        verify(con, never()).commit();
+        verify(con, never()).rollback();
     }
 }
