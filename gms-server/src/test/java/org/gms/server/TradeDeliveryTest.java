@@ -57,6 +57,30 @@ class TradeDeliveryTest {
     }
 
     @Test
+    void cancellingReturnsOriginalKarmaGiftAndExpirationWithoutPartialMerge() {
+        try (var ignored = mockItems()) {
+            Bag bag = bag(2);
+            Item old = stack(10);
+            Item original = stack(7);
+            KarmaManipulator.setKarmaFlag(old);
+            KarmaManipulator.setKarmaFlag(original);
+            bag.items.addItem(old);
+            original.setSN(890);
+            original.setGiftFrom("Original");
+            original.setExpiration(2300000000000L);
+            InventoryTransfer refund = Trade.planDelivery(bag.client, List.of(original), false);
+            assertTrue(refund.apply(() -> true));
+            assertEquals(10, old.getQuantity());
+            Item returned = bag.items.getItem((short) 2);
+            assertTrue(KarmaManipulator.hasKarmaFlag(returned));
+            assertEquals(7, returned.getQuantity());
+            assertEquals(890, returned.getSN());
+            assertEquals("Original", returned.getGiftFrom());
+            assertEquals(original.getExpiration(), returned.getExpiration());
+        }
+    }
+
+    @Test
     void staleSecondBagCannotLeaveFirstBagCredited() {
         try (var ignored = mockItems()) {
             Bag a = bag(1);

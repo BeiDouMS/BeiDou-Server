@@ -159,8 +159,20 @@ public class Trade {
         // 但如果 completeTrade 检查失败，会先 unlock 再 cancelTrade，正常客户端不会走 else 分支
         boolean bothLocked = isLocked() && partner != null && partner.isLocked();
         if (!bothLocked) {
-            for (Item item : items) {
-                InventoryManipulator.addFromDrop(chr.getClient(), item, show);
+            if (!items.isEmpty()) {
+                // 原路返还不能消耗 Karma，且要保留赠言、SN 和有效期。
+                InventoryTransfer refund = planDelivery(chr.getClient(), items, false);
+                if (refund != null && refund.apply(() -> true)) {
+                    refund.notifyPlayer(chr);
+                } else {
+                    // 原路径可能已部分合堆，失败后绝不能再次按初始数量重试。
+                    for (Item item : items) {
+                        if (!InventoryManipulator.addFromDrop(chr.getClient(), item, show)) {
+                            log.error("Trade refund incomplete: character={}, item={}, remaining={}",
+                                    chr.getId(), item.getItemId(), item.getQuantity());
+                        }
+                    }
+                }
             }
             if (meso > 0) {
                 chr.gainMeso(meso, show, true, show);
@@ -288,11 +300,15 @@ public class Trade {
     // 同 ID、同 owner 不代表可以叠放。按实际交付的 flag、有效期和赠言试放；
     // 返还仍需原始 Karma 标记，因此只转换副本。
     static InventoryTransfer planDelivery(Client client, List<Item> offered) {
+        return planDelivery(client, offered, true);
+    }
+
+    static InventoryTransfer planDelivery(Client client, List<Item> offered, boolean exchange) {
         List<Item> incoming = new ArrayList<>(offered.size());
         for (Item original : offered) {
             Item copy = InventoryTransfer.copy(original);
             if (copy == null) return null;
-            KarmaManipulator.toggleKarmaFlagToUntradeable(copy);
+            if (exchange) KarmaManipulator.toggleKarmaFlagToUntradeable(copy);
             incoming.add(copy);
         }
         var plan = DropCapacity.plan(client, incoming);
