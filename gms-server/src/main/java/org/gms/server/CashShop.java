@@ -582,7 +582,8 @@ public class CashShop {
                 .sn(77777777)
                 .itemId(itemId)
                 .price(777)
-                .period(ItemConstants.isPet(itemId) ? 30L : 0L)
+                // A zero-day period expires immediately in ModifiedCashItemDO.toItem().
+                .period(ItemConstants.isPet(itemId) ? 30L : -1L)
                 .count(quantity)
                 .onSale(1)
                 .priority(0)
