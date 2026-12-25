@@ -80,12 +80,12 @@ public class Trade {
     private Trade partner = null;
     private final List<Item> items = new ArrayList<>();
     private List<Item> exchangeItems;
-    private long meso = 0;
+    private volatile long meso = 0;
     private long exchangeMeso;
     private final AtomicBoolean locked = new AtomicBoolean(false);
     private final Character chr;
     private final byte number;
-    private boolean fullTrade = false;
+    private volatile boolean fullTrade = false;
 
     public Trade(byte number, Character chr) {
         this.chr = chr;
@@ -102,9 +102,19 @@ public class Trade {
         return meso / 1000 * rate + meso % 1000 * rate / 1000;
     }
 
-    private void lockTrade() {
-        locked.set(true);
+    private boolean canOffer() {
+        Trade other = partner;
+        return fullTrade && !locked.get() && other != null && other.fullTrade && other.partner == this
+                && chr.getTrade() == this && other.chr.getTrade() == other;
+    }
+
+    private boolean lockTrade() {
+        synchronized (items) {
+            if (!canOffer()) return false;
+            locked.set(true);
+        }
         partner.getChr().sendPacket(PacketCreator.getTradeConfirmation());
+        return true;
     }
 
     private void fetchExchangedItems() {
@@ -142,6 +152,10 @@ public class Trade {
     }
 
     private void cancel(byte result) {
+        // 禁止继续报价后再做返还；不能持有报价锁去等待背包锁。
+        synchronized (items) {
+            fullTrade = false;
+        }
         boolean show = GameConfig.getServerBoolean("use_debug");
 
         // 只有双方都 locked 时才说明 completeTrade 已完成握手、物品即将/已被转移，此时不能退还
@@ -183,31 +197,37 @@ public class Trade {
         return meso;
     }
 
-    public void setMeso(long meso) {
-        if (locked.get()) {
-            throw new RuntimeException(I18nUtil.getLogMessage("Trade.info.setMeso.msg1"));
-        }
-        if (meso < 0) {
-            log.warn(I18nUtil.getLogMessage("Trade.warn.setMeso.msg1"), chr.getName(),meso);
-            return;
-        }
-        if (chr.getMeso() >= meso) {
-            chr.gainMeso(-meso, false, true, false);
-            this.meso += meso;
-            chr.sendPacket(PacketCreator.getTradeMesoSet((byte) 0, this.meso));
-            if (partner != null) {
-                partner.getChr().sendPacket(PacketCreator.getTradeMesoSet((byte) 1, this.meso));
+    public void setMeso(long amount) {
+        // 报价为追加金额。钱包余额和报价上限必须先验证，失败时两边都不能变。
+        boolean accepted;
+        synchronized (chr) {
+            synchronized (items) {
+                if (!canOffer() || amount <= 0 || !fitsAmount(meso, amount, Long.MAX_VALUE)) {
+                    chr.sendPacket(PacketCreator.enableActions());
+                    return;
+                }
+                accepted = chr.settleShop(-amount, () -> {
+                    meso += amount;
+                    return true;
+                });
+                if (accepted) {
+                    chr.sendPacket(PacketCreator.getTradeMesoSet((byte) 0, meso));
+                    partner.chr.sendPacket(PacketCreator.getTradeMesoSet((byte) 1, meso));
+                }
             }
-        } else {
-            // 2026-11-30：余额不足原来静默吞掉（"为什么不处理？"），玩家看不到任何反馈。
-            chr.dropMessage(5, "金币不足，无法放入该数量的金币进行交易。");
+        }
+        if (!accepted) {
+            if (chr.getMeso() < amount) {
+                chr.dropMessage(5, I18nUtil.getMessage("Character.increaseGuildCapacity.message1"));
+            }
             chr.sendPacket(PacketCreator.enableActions());
         }
     }
 
     public boolean addItem(Item item) {
         synchronized (items) {
-            if (items.size() > 9) {
+            if (!canOffer() || item == null || item.getQuantity() <= 0 || item.getPosition() < 1
+                    || item.getPosition() > 9 || items.size() >= 9) {
                 return false;
             }
             for (Item it : items) {
@@ -245,7 +265,9 @@ public class Trade {
     }
 
     public List<Item> getItems() {
-        return new LinkedList<>(items);
+        synchronized (items) {
+            return new LinkedList<>(items);
+        }
     }
 
     public long getExchangeMesos() {
@@ -295,12 +317,7 @@ public class Trade {
             other = this;
         }
 
-        if (self.isLocked()) {
-            return false;
-        }
-
-        self.lockTrade();
-        return other.isLocked();
+        return self != null && other != null && self.lockTrade() && other.isLocked();
     }
 
     private boolean checkCompleteHandshake() {  // handshake checkout thanks to Ronan   //感谢Ronan的握手结账
@@ -317,6 +334,8 @@ public class Trade {
     private static void unlockAndCancel(Character chr, TradeResult result) {
         Trade local = chr.getTrade();
         Trade partner = local.getPartner();
+        local.fullTrade = false;
+        if (partner != null) partner.fullTrade = false;
         local.locked.set(false);
         if (partner != null) {
             partner.locked.set(false);
@@ -327,6 +346,7 @@ public class Trade {
     //完成交易处理
     public static void completeTrade(Character chr) {
         Trade local = chr.getTrade();
+        if (local == null || !local.canOffer()) return;
         Trade partner = local.getPartner();
         if (local.checkCompleteHandshake()) {
             // 2026-11-30：终检——握手后仍可能跨图/跑远。此时物品尚未转移，
@@ -457,6 +477,9 @@ public class Trade {
             self = this.getPartner();
         }
 
+        // 已进入结算的交易由结算成功或 unlockAndCancel 统一收尾。
+        if (self == null || self.chr.getTrade() != self
+                || (self.isLocked() && self.partner != null && self.partner.isLocked())) return;
         cancelTradeInternal(self.getChr(), selfResult, partnerResult);
     }
 
@@ -565,7 +588,7 @@ public class Trade {
 
     public static void declineTrade(Character chr) {
         Trade trade = chr.getTrade();
-        if (trade != null) {
+        if (trade != null && !trade.isFullTrade()) {
             if (trade.getPartner() != null) {
                 Character other = trade.getPartner().getChr();
                 if (InviteCoordinator.answerInvite(InviteType.TRADE, chr.getId(), other.getId(), false).result == InviteResultType.DENIED) {
