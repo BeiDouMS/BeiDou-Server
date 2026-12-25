@@ -2,6 +2,7 @@
 const native = new Map([
   ['/management/content', { name: 'Content', component: () => import('@/views/management/Content.vue') }],
   ['/management/products', { name: 'Products', component: () => import('@/views/management/Products.vue') }],
+  ['/management/orders', { name: 'Orders', component: () => import('@/views/management/Orders.vue') }],
   ['/system/access', { name: 'Access', component: () => import('@/views/management/Access.vue') }],
   ['/system/audit', { name: 'Audit', component: () => import('@/views/management/Audit.vue') }],
   ['/dashboard/workplace', { name: 'Workplace', component: () => import('@/views/dashboard/workplace/index.vue') }],
@@ -61,6 +62,7 @@ const entries: [Group, string, string, string][] = [
   ['resources', '/game/sideMenu', '侧栏菜单', 'Side Menu'],
   ['operations','/management/content','内容发布','Content'],
   ['shops','/management/products','兑换与充值商品','Products'],
+  ['sponsor','/management/orders','订单与对账','Orders & reconciliation'],
   ['system','/system/access','角色与授权','Roles & access'],
   ['system','/system/audit','操作审计','Audit log'],
 ]
