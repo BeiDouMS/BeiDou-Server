@@ -10,11 +10,13 @@ import org.gms.dao.model.StoreRow;
 public interface MTSDataMapper {
     int handlePacketDeleteMtsItems(@Param("id") int id, @Param("seller") int seller);
     List<StoreRow> handlePacketSelectMtsItems(@Param("seller") int seller);
-    int handlePacketInsertMtsItems(@Param("tab") int tab, @Param("type") int type, @Param("itemid") int itemid, @Param("quantity") int quantity, @Param("expiration") long expiration, @Param("giftFrom") String giftFrom, @Param("seller") int seller, @Param("price") int price, @Param("owner") String owner, @Param("sellername") String sellername, @Param("sellEnds") String sellEnds);
+    record Listing(int type, int itemId, int quantity, long expiration, String giftFrom, int seller,
+                   int price, String owner, String sellerName, String sellEnds, int flag) {}
+    int insertListing(@Param("item") Listing item, @Param("generated") GeneratedId generated);
     int handlePacketInsertMtsItems2(@Param("tab") int tab, @Param("type") int type, @Param("itemid") int itemid, @Param("quantity") int quantity, @Param("expiration") long expiration, @Param("giftFrom") String giftFrom, @Param("seller") int seller, @Param("price") int price, @Param("upgradeslots") int upgradeslots, @Param("level") int level, @Param("str") int str, @Param("dex") int dex, @Param("fieldInt") int fieldInt, @Param("luk") int luk, @Param("hp") int hp, @Param("mp") int mp, @Param("watk") int watk, @Param("matk") int matk, @Param("wdef") int wdef, @Param("mdef") int mdef, @Param("acc") int acc, @Param("avoid") int avoid, @Param("hands") int hands, @Param("speed") int speed, @Param("jump") int jump, @Param("locked") int locked, @Param("owner") String owner, @Param("sellername") String sellername, @Param("sellEnds") String sellEnds, @Param("vicious") int vicious, @Param("flag") int flag, @Param("itemexp") int itemexp, @Param("itemlevel") byte itemlevel, @Param("ringid") int ringid, @Param("generated") GeneratedId generated);
     int handlePacketUpdateMtsItems(@Param("id") int id, @Param("seller") int seller);
     int handlePacketDeleteMtsCart(@Param("itemid") int itemid);
-    List<StoreRow> handlePacketSelectMtsItems2(@Param("seller") int seller, @Param("id") int id);
+    StoreRow transfer(@Param("seller") int seller, @Param("id") int id, @Param("lock") boolean lock);
     List<StoreRow> handlePacketSelectMtsItems3(@Param("id") int id, @Param("seller") int seller);
     List<StoreRow> handlePacketSelectMtsCart(@Param("cid") int cid, @Param("itemid") int itemid);
     int handlePacketInsertMtsCart(@Param("cid") int cid, @Param("itemid") int itemid);

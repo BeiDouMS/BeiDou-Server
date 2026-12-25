@@ -4,6 +4,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
 import org.gms.dao.mapper.persistence.MTSDataMapper;
+import org.gms.dao.mapper.persistence.MTSDataMapper.Listing;
 import org.gms.dao.model.GeneratedId;
 import org.gms.dao.model.StoreRow;
 import org.gms.util.DatabaseConnection;
@@ -37,8 +38,11 @@ public class MTSDataService extends MapperService<MTSDataMapper> {
         return mapped(m -> m.handlePacketSelectMtsItems(seller));
     }
 
-    public int handlePacketInsertMtsItems(int tab, int type, int itemid, int quantity, long expiration, String giftFrom, int seller, int price, String owner, String sellername, String sellEnds) throws SQLException {
-        return mapped(m -> m.handlePacketInsertMtsItems(tab, type, itemid, quantity, expiration, giftFrom, seller, price, owner, sellername, sellEnds));
+    public int insertListing(Listing item) throws SQLException {
+        if (connection().getAutoCommit()) throw new SQLException();
+        var key = new GeneratedId();
+        if (mapped(m -> m.insertListing(item, key)) != 1) throw new SQLException();
+        return Math.toIntExact(key.required());
     }
 
     public int handlePacketInsertMtsItems2(int tab, int type, int itemid, int quantity, long expiration, String giftFrom, int seller, int price, int upgradeslots, int level, int str, int dex, int fieldInt, int luk, int hp, int mp, int watk, int matk, int wdef, int mdef, int acc, int avoid, int hands, int speed, int jump, int locked, String owner, String sellername, String sellEnds, int vicious, int flag, int itemexp, byte itemlevel, int ringid, GeneratedId generated) throws SQLException {
@@ -53,8 +57,9 @@ public class MTSDataService extends MapperService<MTSDataMapper> {
         return mapped(m -> m.handlePacketDeleteMtsCart(itemid));
     }
 
-    public List<StoreRow> handlePacketSelectMtsItems2(int seller, int id) throws SQLException {
-        return mapped(m -> m.handlePacketSelectMtsItems2(seller, id));
+    public StoreRow transfer(int seller, int id, boolean lock) throws SQLException {
+        if (lock && connection().getAutoCommit()) throw new SQLException();
+        return mapped(m -> m.transfer(seller, id, lock));
     }
 
     public List<StoreRow> handlePacketSelectMtsItems3(int id, int seller) throws SQLException {
