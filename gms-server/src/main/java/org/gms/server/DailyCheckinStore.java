@@ -11,12 +11,9 @@
  */
 package org.gms.server;
 
-import org.gms.dao.JdbcStatements;
-import org.gms.util.DatabaseConnection;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.DailyCheckinDataService;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -74,14 +71,8 @@ public final class DailyCheckinStore {
     /** Persist a claim; best-effort — a missing table never propagates. */
     public void save(int charId, State s) {
         if (!tableUsable) return;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(
-                     JdbcStatements.sql(DailyCheckinStore.class, "saveInsertCheckinState"))) {
-            ps.setInt(1, charId);
-            ps.setInt(2, s.day);
-            ps.setInt(3, s.claimedMask);
-            ps.setLong(4, s.lastClaimMs);
-            ps.executeUpdate();
+        try (var store = DailyCheckinDataService.open()) {
+            store.saveInsertCheckinState(charId, s.day, s.claimedMask, s.lastClaimMs);
         } catch (SQLException e) {
             tableUsable = false;   // table missing or schema mismatch -> memory-only from now on
         }
@@ -90,12 +81,10 @@ public final class DailyCheckinStore {
     private State load(int charId) {
         State s = new State();
         if (!tableUsable) return s;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(
-                     JdbcStatements.sql(DailyCheckinStore.class, "loadSelectCheckinState"))) {
-            ps.setInt(1, charId);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
+        try (var store = DailyCheckinDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.loadSelectCheckinState(charId));
+                if (rs != null) {
                     s.day = rs.getInt("checkinDay");
                     s.claimedMask = rs.getInt("checkinClaimed");
                     s.lastClaimMs = rs.getLong("checkinLastClaim");

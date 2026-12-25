@@ -15,14 +15,12 @@
  */
 package org.gms.server;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.DailyGiftDataService;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.gms.util.DatabaseConnection;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.Map;
@@ -108,16 +106,8 @@ public final class DailyGiftStore {
     /** 尽力持久化一次领奖；缺表/异常不向上抛，只 WARN 一次后转纯内存。 */
     public void save(int charId, State s) {
         if (!tableUsable) return;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(
-                     JdbcStatements.sql(DailyGiftStore.class, "saveInsertDailyGiftState"))) {
-            ps.setInt(1, charId);
-            ps.setInt(2, s.day);
-            ps.setInt(3, s.claimedMask);
-            ps.setLong(4, s.lastClaimMs);
-            ps.setInt(5, s.monthKey);
-            ps.setShort(6, s.premiumLeft);
-            ps.executeUpdate();
+        try (var store = DailyGiftDataService.open()) {
+            store.saveInsertDailyGiftState(charId, s.day, s.claimedMask, s.lastClaimMs, s.monthKey, s.premiumLeft);
         } catch (SQLException e) {
             log.warn("[DailyGift] 独立表 daily_gift_state 写入失败，降级为纯内存状态（charId={}）", charId, e);
             tableUsable = false;
@@ -128,12 +118,10 @@ public final class DailyGiftStore {
     private State load(int charId) {
         State s = new State();
         if (!tableUsable) return s;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(
-                     JdbcStatements.sql(DailyGiftStore.class, "loadSelectDailyGiftState"))) {
-            ps.setInt(1, charId);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
+        try (var store = DailyGiftDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.loadSelectDailyGiftState(charId));
+                if (rs != null) {
                     s.day = rs.getInt("giftDay");
                     s.claimedMask = rs.getInt("giftClaimed");
                     s.lastClaimMs = rs.getLong("giftLastClaim");

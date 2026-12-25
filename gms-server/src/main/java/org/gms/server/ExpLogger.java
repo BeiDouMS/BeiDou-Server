@@ -1,11 +1,9 @@
 package org.gms.server;
 
-import org.gms.dao.JdbcStatements;
-import org.gms.config.GameConfig;
-import org.gms.util.DatabaseConnection;
+import org.gms.service.persistence.ExpLoggerDataService;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
+import org.gms.config.GameConfig;
+
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
@@ -39,26 +37,19 @@ public class ExpLogger {
     });
 
     private static final Runnable saveExpLoggerToDBRunnable = () -> {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ExpLogger.class, "psInsertCharacterexplogs"))) {
+        try (var store = ExpLoggerDataService.open()) {
+            var pending = new ArrayList<ExpLoggerDataService.PsInsertCharacterexplogsRow>();
 
             List<ExpLogRecord> drainedExpLogs = new ArrayList<>();
             expLoggerQueue.drainTo(drainedExpLogs);
             for (ExpLogRecord expLogRecord : drainedExpLogs) {
-                ps.setFloat(1, expLogRecord.worldExpRate);
-                ps.setInt(2, expLogRecord.expCoupon);
-                ps.setLong(3, expLogRecord.gainedExp);
-                ps.setLong(4, expLogRecord.currentExp);
-                ps.setTimestamp(5, expLogRecord.expGainTime);
-                ps.setInt(6, expLogRecord.charid);
-                ps.addBatch();
+                pending.add(new ExpLoggerDataService.PsInsertCharacterexplogsRow(expLogRecord.worldExpRate, expLogRecord.expCoupon, expLogRecord.gainedExp, expLogRecord.currentExp, expLogRecord.expGainTime, expLogRecord.charid));
             }
-            ps.executeBatch();
+            store.psInsertCharacterexplogsBatch(pending);
         } catch (SQLException sqle) {
             sqle.printStackTrace();
         }
     };
-
 
     private static void startExpLogger() {
         schdExctr.scheduleWithFixedDelay(saveExpLoggerToDBRunnable, EXP_LOGGER_THREAD_SLEEP_DURATION_SECONDS, EXP_LOGGER_THREAD_SLEEP_DURATION_SECONDS, SECONDS);
