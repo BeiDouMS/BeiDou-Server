@@ -120,15 +120,23 @@ public class CharacterService {
     }
 
     public Page<ChrOnlineListRtnDTO> getChrOnlineList(ChrOnlineListReqDTO request) {
-        Collection<Character> chrList = Server.getInstance().getWorld(request.getWorld()).getPlayerStorage().getAllCharacters();
+        if (request == null || request.getWorld() < 0 || request.isNotPage()
+                || (request.getPageNo() != null && request.getPageNo() < 1)
+                || (request.getPageSize() != null && (request.getPageSize() < 1 || request.getPageSize() > 100))) {
+            throw BizException.illegalArgument();
+        }
+        World world = Server.getInstance().getWorld(request.getWorld());
+        if (world == null) throw BizException.illegalArgument();
+        Collection<Character> chrList = world.getPlayerStorage().getAllCharacters();
         return BasePageUtil.create(chrList, request)
                 .filter(chr -> (Objects.isNull(request.getId()) || Objects.equals(chr.getId(), request.getId()))
                         && (RequireUtil.isEmpty(request.getName()) || chr.getName().contains(request.getName()))
-                        && (Objects.isNull(request.getMap()) || Objects.equals(chr.getMap().getId(), request.getMap())))
+                        && (Objects.isNull(request.getMap()) || Objects.equals(chr.getMapId(), request.getMap())))
                 .page(chr -> ChrOnlineListRtnDTO.builder()
+                        .world(chr.getWorld())
                         .id(chr.getId())
                         .name(chr.getName())
-                        .map(chr.getMap().getId())
+                        .map(chr.getMapId())
                         .job(chr.getJob().getId())
                         .jobName(chr.getJob().getName())
                         .level(chr.getLevel())

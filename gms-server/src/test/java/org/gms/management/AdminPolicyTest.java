@@ -14,6 +14,18 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class AdminPolicyTest {
+    @Test void playerListPermissionCannotIssueResourcesOrReadAccountDetails() {
+        var reader = AdminPermissions.from(List.of(Map.of("roleKey", "observer", "permissionKey", "game:player:list")));
+        assertTrue(AdminPermissions.valid(reader.permissions()));
+        assertEquals(List.of("/account/player", "/dashboard/workplace"), reader.menus());
+        assertTrue(reader.can(AdminPolicy.required("POST /character/v1/online/list")));
+        assertFalse(reader.can(AdminPolicy.required("POST /give/v1/resource")));
+        assertFalse(reader.can(AdminPolicy.required("GET /character/v1/account/{accountId}")));
+        assertFalse(reader.can(AdminPolicy.required("POST /common/v1/getEquipmentInfoByItemId")));
+        assertTrue(AdminPermissions.from(List.of(Map.of("roleKey", "root")))
+                .can(AdminPolicy.required("POST /give/v1/resource")));
+    }
+
     @Test void cashierCannotApproveIssueOrOpenLegacyTools() {
         AdminPermissions p = AdminPermissions.from(List.of(
                 Map.of("roleKey", "cashier", "permissionKey", "game:order:list"),

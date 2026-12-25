@@ -7,7 +7,7 @@ public record AdminPermissions(Set<String> roles, Set<String> permissions) {
     public static final String ROOT = "*:*:*";
     public static final String INTERNAL = "system:owner:only";
     public static final Set<String> ASSIGNABLE = Set.of(
-        "game:account:list", "game:account:add", "game:character:query",
+        "game:account:list", "game:account:add", "game:character:query", "game:player:list",
         "game:command:list", "game:quest:list", "game:quest:edit",
         "game:content:list", "game:content:edit", "game:content:publish",
         "game:product:list", "game:product:edit", "game:order:list",
@@ -16,6 +16,7 @@ public record AdminPermissions(Set<String> roles, Set<String> permissions) {
     );
     private static final Map<String, String> MENUS = Map.of(
         "/dashboard/workplace", "", "/account/list", "game:account:list",
+        "/account/player", "game:player:list",
         "/game/commandInfo", "game:command:list", "/game/partyQuest", "game:quest:list",
         "/management/content", "game:content:list", "/management/products", "game:product:list",
         "/management/orders", "game:order:list", "/system/access", INTERNAL,
