@@ -2957,8 +2957,19 @@ public class MapleMap {
     private void broadcastMessage(Character source, Packet packet, double rangeSq, Point rangedFrom) {
         chrRLock.lock();
         try {
+            Character[] audience = recipientsLocked();
+            // 大图并发移动若总从首位依次发包，多个线程容易在同一连接的发送队列前排队。
+            // 分两向遍历只改变不同收件人间的访问顺序，保留同一发送线程的逐包顺序与换图屏障。
+            if (source != null && rangeSq == Double.POSITIVE_INFINITY && audience.length >= 32
+                    && (Thread.currentThread().threadId() & 1) == 0) {
+                for (int i = audience.length - 1; i >= 0; i--) {
+                    Character chr = audience[i];
+                    if (!chrDisconnected(chr) && chr != source) chr.sendPacket(packet);
+                }
+                return;
+            }
             boolean ranged = rangeSq < Double.POSITIVE_INFINITY;
-            for (Character chr : recipientsLocked()) {
+            for (Character chr : audience) {
                 if (!chrDisconnected(chr) && chr != source && (!ranged || rangedFrom.distanceSq(chr.getPosition()) <= rangeSq)) {
                     chr.sendPacket(packet);
                 }

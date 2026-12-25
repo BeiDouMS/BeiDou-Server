@@ -25,6 +25,29 @@ import static org.junit.jupiter.api.Assertions.*;
 class MapleMapBroadcastLoadTest {
     private static final int WORKERS = 4;
 
+    /** 独立复测 100 人短样本。每一组都先预热，同一 JVM 反复测量后再换实现。 */
+    @Test
+    @EnabledIfSystemProperty(named = "maple.broadcast.focus100", matches = "true")
+    @Timeout(value = 3, unit = TimeUnit.MINUTES)
+    void repeatWarmedHundredPlayerScene() throws Exception {
+        String label = System.getProperty("maple.broadcast.label", "candidate");
+        assertTrue(label.matches("[a-zA-Z0-9_-]{1,32}"));
+        var scene = new MapleMapBroadcastFixture(100);
+        var pool = Executors.newFixedThreadPool(WORKERS, Thread.ofPlatform().daemon().name("map-100-", 0).factory());
+        try {
+            for (int percent : new int[]{0, 1}) {
+                run(pool, scene, 250, percent, null);
+                run(pool, scene, 250, percent, null);
+                for (int repeat = 1; repeat <= 3; repeat++) {
+                    run(pool, scene, 500, percent, label + "_" + repeat);
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS));
+        }
+    }
+
     @Test
     @Timeout(value = 3, unit = TimeUnit.MINUTES)
     void movementFanoutAtThreePopulationLevels() throws Exception {

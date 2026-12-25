@@ -21,6 +21,34 @@ class MapleMapBroadcastTest {
     private static final Packet MARKER = () -> new byte[]{1};
 
     @Test
+    void largeAudienceSkipsSenderAndDisconnectWithoutReorderingMessages() throws Exception {
+        var scene = new MapleMapBroadcastFixture(64);
+        var source = scene.clients[9].getPlayer();
+        scene.clients[46].getPlayer().setClient(null);
+        try (var pool = Executors.newFixedThreadPool(4)) {
+            for (int pass = 0; pass < 4; pass++) {
+                Packet first = () -> new byte[]{2};
+                for (var sink : scene.clients) {
+                    sink.reset(false);
+                    sink.beforeSend = () -> {
+                        if (sink.attempts == 1) assertSame(first, sink.last);
+                    };
+                }
+                pool.submit(() -> {
+                    scene.map.broadcastMessage(source, first, false);
+                    scene.map.broadcastMessage(source, MARKER, false);
+                }).get(10, TimeUnit.SECONDS);
+                for (int i = 0; i < scene.clients.length; i++) {
+                    var sink = scene.clients[i];
+                    assertEquals(i == 9 || i == 46 ? 0 : 2, sink.accepted);
+                    if (sink.accepted > 0) assertSame(MARKER, sink.last);
+                }
+                assertEquals(63, scene.map.getCharacters().size());
+            }
+        }
+    }
+
+    @Test
     void realMovementPacketReachesEveryOtherCharacterUnchanged() throws Exception {
         var scene = new MapleMapBroadcastFixture(4);
         var clients = scene.clients;
