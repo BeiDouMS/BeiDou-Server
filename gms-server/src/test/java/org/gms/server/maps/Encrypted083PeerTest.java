@@ -1,0 +1,157 @@
+package org.gms.server.maps;
+
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.SimpleChannelInboundHandler;
+import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.socket.nio.NioSocketChannel;
+import org.gms.client.Client;
+import org.gms.net.netty.ChannelOutbox;
+import org.gms.net.packet.InPacket;
+import org.gms.net.packet.Packet;
+import org.gms.support.OfflineGameContext;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
+
+import java.io.EOFException;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.channels.ServerSocketChannel;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 使用真实 NIO channel 和生产 PacketCodec 双向验收，不启动游戏、访问账号或加载资源。 */
+@ExtendWith(OfflineGameContext.class)
+@Timeout(30)
+class Encrypted083PeerTest {
+    private static final int[] LENGTHS = {2, 13, 24, 96, 13, 97, 255, 256, 1024, 4097, 24, 33};
+
+    private static byte[] packet(int sequence, int stream) {
+        byte[] bytes = new byte[LENGTHS[sequence % LENGTHS.length]];
+        for (int n = 0; n < bytes.length; n++) bytes[n] = (byte) (stream * 17 + sequence * 3 + n);
+        return bytes;
+    }
+
+    private static Socket connect(ServerSocketChannel listener) throws IOException {
+        Socket socket = new Socket();
+        try {
+            socket.setSoTimeout(5000);
+            socket.setTcpNoDelay(true);
+            socket.connect(listener.getLocalAddress(), 5000);
+            return socket;
+        } catch (IOException | RuntimeException failure) {
+            socket.close();
+            throw failure;
+        }
+    }
+
+    private static final class Link implements AutoCloseable {
+        final NioSocketChannel channel;
+        final ChannelOutbox outbox;
+        final ArrayBlockingQueue<byte[]> received = new ArrayBlockingQueue<>(32);
+        final AtomicReference<Throwable> failure = new AtomicReference<>();
+        final Encrypted083Peer wire;
+
+        Link(NioEventLoopGroup loop, ServerSocketChannel listener, Socket socket) throws Exception {
+            channel = new NioSocketChannel(listener.accept());
+            try {
+                assertEquals(socket.getLocalSocketAddress(), channel.remoteAddress());
+                var handshake = new Encrypted083Peer.Handshake();
+                outbox = new ChannelOutbox(channel);
+                channel.pipeline().addLast(handshake.codec(), outbox, new SimpleChannelInboundHandler<InPacket>() {
+                    @Override protected void channelRead0(ChannelHandlerContext ctx, InPacket incoming) {
+                        received.add(incoming.getBytes());
+                    }
+
+                    @Override public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
+                        failure.compareAndSet(null, cause);
+                        ctx.close();
+                    }
+                });
+                loop.register(channel).sync();
+                Client server = Client.createMock();
+                handshake.hello(channel, server);
+                wire = new Encrypted083Peer(socket);
+                assertThrows(IllegalStateException.class, () -> handshake.hello(channel, server));
+            } catch (Exception | Error e) {
+                close();
+                throw e;
+            }
+        }
+
+        @Override public void close() {
+            if (channel.isRegistered()) channel.close().syncUninterruptibly();
+            else channel.unsafe().closeForcibly();
+        }
+
+        void request(int index, int stream) throws IOException {
+            byte[] plain = packet(index, stream);
+            if ((index & 1) == 0) wire.send(plain);
+            else wire.send((Packet) () -> plain);
+            assertArrayEquals(packet(index, stream), plain);
+        }
+
+        void verifyRequest(int index, int stream) throws InterruptedException {
+            var actual = received.poll(5, TimeUnit.SECONDS);
+            assertNull(failure.get());
+            assertArrayEquals(packet(index, stream), actual);
+        }
+    }
+
+    @Test
+    void twoRealPipelinesReceiveIndependentInterleavedFramesInOrder() throws Exception {
+        var loop = new NioEventLoopGroup(1);
+        try (var listener = ServerSocketChannel.open()) {
+            listener.bind(new InetSocketAddress("127.0.0.1", 0));
+            try (var socketA = connect(listener);
+                 var a = new Link(loop, listener, socketA);
+                 var socketB = connect(listener);
+                 var b = new Link(loop, listener, socketB)) {
+                for (int index = 0; index < LENGTHS.length; index++) {
+                    a.request(index, 1);
+                    b.request(index + 1, 2);
+                    // 同一广播快照须经两个独立的生产编码器，不允许一侧修改另一侧的内容。
+                    byte[] plain = packet(index, 3);
+                    var frame = ChannelOutbox.Frame.of(() -> plain);
+                    assertTrue(a.outbox.offer(frame));
+                    assertTrue(b.outbox.offer(frame));
+                    assertTrue(b.outbox.offer(() -> plain));
+                }
+                byte[] retained = null;
+                for (int index = 0; index < LENGTHS.length; index++) {
+                    a.verifyRequest(index, 1);
+                    b.verifyRequest(index + 1, 2);
+                    var expected = packet(index, 3);
+                    byte[] bytes = a.wire.receive();
+                    assertArrayEquals(expected, bytes);
+                    if (index == 1) retained = bytes;
+                    assertArrayEquals(expected, b.wire.receiveReusable());
+                    assertArrayEquals(expected, b.wire.receiveReusable());
+                }
+                assertArrayEquals(packet(1, 3), retained);
+                assertTrue(a.received.isEmpty());
+                assertTrue(b.received.isEmpty());
+                assertNull(a.failure.get());
+                assertNull(b.failure.get());
+            }
+        } finally {
+            loop.shutdownGracefully(0, 5, TimeUnit.SECONDS).syncUninterruptibly();
+        }
+    }
+
+    @Test
+    void incompleteHelloCannotStartASession() throws Exception {
+        try (var listener = ServerSocketChannel.open()) {
+            listener.bind(new InetSocketAddress("127.0.0.1", 0));
+            try (Socket remote = connect(listener); var server = listener.accept()) {
+                assertEquals(remote.getLocalSocketAddress(), server.getRemoteAddress());
+                server.shutdownOutput();
+                assertThrows(EOFException.class, () -> new Encrypted083Peer(remote));
+            }
+        }
+    }
+}
