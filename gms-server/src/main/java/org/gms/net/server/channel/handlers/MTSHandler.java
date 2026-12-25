@@ -21,7 +21,10 @@
  */
 package org.gms.net.server.channel.handlers;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.GeneratedId;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.MTSDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.inventory.Equip;
@@ -45,14 +48,10 @@ import org.gms.server.ItemInformationProvider;
 import org.gms.server.MTSItemInfo;
 import org.gms.dao.BorrowedMapper;
 import org.gms.dao.mapper.MtsSearchMapper;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.Statement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -62,7 +61,7 @@ import java.util.List;
 public final class MTSHandler extends AbstractPacketHandler {
     private static final Logger log = LoggerFactory.getLogger(MTSHandler.class);
 
-    private static boolean receiveEquipment(Client c, Connection con, int listing, Equip item, PreparedStatement delete) {
+    private static boolean receiveEquipment(Client c, Connection con, int listing, Equip item) {
         Character chr = c.getPlayer();
         synchronized (chr) {
             return InventoryTransfer.withLocks(List.of(chr.getInventory(InventoryType.EQUIP)), () -> {
@@ -74,7 +73,7 @@ public final class MTSHandler extends AbstractPacketHandler {
                 try {
                     con.setAutoCommit(false);
                     try {
-                        if (delete.executeUpdate() != 1) throw new SQLException("Stale market listing");
+                        if (MTSDataService.using(con).handlePacketDeleteMtsItems(listing, chr.getId()) != 1) throw new SQLException("Stale market listing");
                         ItemMarket.MTS.deliver(con, listing, chr.getId(), target);
                     } catch (SQLException | RuntimeException | Error failure) {
                         con.rollback();
@@ -157,11 +156,9 @@ public final class MTSHandler extends AbstractPacketHandler {
                 InventoryType invType = ItemConstants.getInventoryType(itemid);
                 // 先查挂单数，不过10才继续（避免扣完物品后再回滚）
                 int currentListings;
-                try (Connection con = DatabaseConnection.getConnection();
-                        PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketSelectMtsItems"))) {
-                    ps.setInt(1, c.getPlayer().getId());
-                    ResultSet rs = ps.executeQuery();
-                    currentListings = (rs.next()) ? rs.getInt(1) : 0;
+                try (var store = MTSDataService.open()) {
+                    StoreRow rs = StoreRow.first(store.handlePacketSelectMtsItems(c.getPlayer().getId()));
+                    currentListings = (rs != null) ? rs.getInt(1) : 0;
                 } catch (SQLException e) {
                     e.printStackTrace();
                     return;
@@ -193,8 +190,7 @@ public final class MTSHandler extends AbstractPacketHandler {
                 }
                 if (i != null) {
                     boolean committingEquipment = false;
-                    try (Connection con = DatabaseConnection.getConnection()) {
-
+                    try (var store = MTSDataService.open()) {
                         LocalDate now = LocalDate.now();
                         LocalDate sellEnd = now.plusDays(7);
                         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
@@ -202,67 +198,24 @@ public final class MTSHandler extends AbstractPacketHandler {
 
                         if (!i.getInventoryType().equals(InventoryType.EQUIP)) {
                             Item item = i;
-                            try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketInsertMtsItems"))) {
-                                pse.setInt(1, 1);
-                                pse.setInt(2, invType.getType());
-                                pse.setInt(3, item.getItemId());
-                                pse.setInt(4, quantity);
-                                pse.setLong(5, item.getExpiration());
-                                pse.setString(6, item.getGiftFrom());
-                                pse.setInt(7, c.getPlayer().getId());
-                                pse.setInt(8, price);
-                                pse.setString(9, item.getOwner());
-                                pse.setString(10, c.getPlayer().getName());
-                                pse.setString(11, date);
-                                pse.executeUpdate();
-                            }
+                            store.handlePacketInsertMtsItems(1, invType.getType(), item.getItemId(), quantity, item.getExpiration(), item.getGiftFrom(), c.getPlayer().getId(), price, item.getOwner(), c.getPlayer().getName(), date);
                         } else {
                             Equip equip = (Equip) i;
-                            con.setAutoCommit(false);
-                            try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketInsertMtsItems2"), Statement.RETURN_GENERATED_KEYS)) {
-                                pse.setInt(1, 1);
-                                pse.setInt(2, invType.getType());
-                                pse.setInt(3, equip.getItemId());
-                                pse.setInt(4, quantity);
-                                pse.setLong(5, equip.getExpiration());
-                                pse.setString(6, equip.getGiftFrom());
-                                pse.setInt(7, c.getPlayer().getId());
-                                pse.setInt(8, price);
-                                pse.setInt(9, equip.getUpgradeSlots());
-                                pse.setInt(10, equip.getLevel());
-                                pse.setInt(11, equip.getStr());
-                                pse.setInt(12, equip.getDex());
-                                pse.setInt(13, equip.getInt());
-                                pse.setInt(14, equip.getLuk());
-                                pse.setInt(15, equip.getHp());
-                                pse.setInt(16, equip.getMp());
-                                pse.setInt(17, equip.getWatk());
-                                pse.setInt(18, equip.getMatk());
-                                pse.setInt(19, equip.getWdef());
-                                pse.setInt(20, equip.getMdef());
-                                pse.setInt(21, equip.getAcc());
-                                pse.setInt(22, equip.getAvoid());
-                                pse.setInt(23, equip.getHands());
-                                pse.setInt(24, equip.getSpeed());
-                                pse.setInt(25, equip.getJump());
-                                pse.setInt(26, 0);
-                                pse.setString(27, equip.getOwner());
-                                pse.setString(28, c.getPlayer().getName());
-                                pse.setString(29, date);
-                                pse.setInt(30, equip.getVicious());
-                                pse.setInt(31, equip.getFlag());
-                                pse.setInt(32, equip.getItemExp());
-                                pse.setByte(33, equip.getItemLevel()); // thanks Jefe for noticing missing itemlevel labels
-                                pse.setInt(34, equip.getRingId());
-                                if (pse.executeUpdate() != 1) throw new SQLException("MTS listing failed");
-                                try (ResultSet keys = pse.getGeneratedKeys()) {
-                                    if (!keys.next()) throw new SQLException("MTS listing missing");
-                                    ItemMarket.MTS.hold(con, keys.getLong(1), c.getPlayer().getId(), equip);
+                            store.connection().setAutoCommit(false);
+                            try {
+                                var generatedPse = new GeneratedId();
+
+                                 // thanks Jefe for noticing missing itemlevel labels
+
+                                if (store.handlePacketInsertMtsItems2(1, invType.getType(), equip.getItemId(), quantity, equip.getExpiration(), equip.getGiftFrom(), c.getPlayer().getId(), price, equip.getUpgradeSlots(), equip.getLevel(), equip.getStr(), equip.getDex(), equip.getInt(), equip.getLuk(), equip.getHp(), equip.getMp(), equip.getWatk(), equip.getMatk(), equip.getWdef(), equip.getMdef(), equip.getAcc(), equip.getAvoid(), equip.getHands(), equip.getSpeed(), equip.getJump(), 0, equip.getOwner(), c.getPlayer().getName(), date, equip.getVicious(), equip.getFlag(), equip.getItemExp(), equip.getItemLevel(), equip.getRingId(), generatedPse) != 1) throw new SQLException("MTS listing failed");
+                                {
+                                    if (generatedPse.getValue() == null) throw new SQLException("MTS listing missing");
+                                    ItemMarket.MTS.hold(store.connection(), generatedPse.required(), c.getPlayer().getId(), equip);
                                 }
                                 committingEquipment = true;
-                                con.commit();
+                                store.connection().commit();
                             } catch (SQLException | RuntimeException | Error failure) {
-                                con.rollback();
+                                store.connection().rollback();
                                 throw failure;
                             }
                         }
@@ -270,8 +223,8 @@ public final class MTSHandler extends AbstractPacketHandler {
                     } catch (SQLException e) {
                         if (committingEquipment) {
                             // 提交回执丢失时先用新连接核对持有链，不能盲目补发一份。
-                            try (Connection check = DatabaseConnection.getConnection()) {
-                                if (ItemMarket.MTS.stillHeldBySource(check, i)) {
+                            try (var store = MTSDataService.open()) {
+                                if (ItemMarket.MTS.stillHeldBySource(store.connection(), i)) {
                                     InventoryManipulator.addFromDrop(c, i, false);
                                     return;
                                 }
@@ -342,17 +295,10 @@ public final class MTSHandler extends AbstractPacketHandler {
             }
             case 7: { //cancel sale
                 int id = p.readInt(); // id of the item
-                try (Connection con = DatabaseConnection.getConnection()) {
-                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketUpdateMtsItems"))) {
-                        ps.setInt(1, id);
-                        ps.setInt(2, c.getPlayer().getId());
-                        ps.executeUpdate();
-                    }
+                try (var store = MTSDataService.open()) {
+                    store.handlePacketUpdateMtsItems(id, c.getPlayer().getId());
 
-                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketDeleteMtsCart"))) {
-                        ps.setInt(1, id);
-                        ps.executeUpdate();
-                    }
+                    store.handlePacketDeleteMtsCart(id);
                 } catch (SQLException e) {
                     e.printStackTrace();
                 }
@@ -365,12 +311,10 @@ public final class MTSHandler extends AbstractPacketHandler {
             }
             case 8: { // transfer item from transfer inv.
                 int id = p.readInt(); // id of the item
-                try (Connection con = DatabaseConnection.getConnection()) {
-                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketSelectMtsItems2"))) {
-                        ps.setInt(1, c.getPlayer().getId());
-                        ps.setInt(2, id);
-                        ResultSet rs = ps.executeQuery();
-                        if (rs.next()) {
+                try (var store = MTSDataService.open()) {
+                    {
+                        StoreRow rs = StoreRow.first(store.handlePacketSelectMtsItems2(c.getPlayer().getId(), id));
+                        if (rs != null) {
                             Item i;
                             if (rs.getInt("type") != 1) {
                                 Item ii = new Item(rs.getInt("itemid"), (short) 0, (short) rs.getInt("quantity"));
@@ -411,19 +355,16 @@ public final class MTSHandler extends AbstractPacketHandler {
                                         c.getPlayer().getInventory(ItemConstants.getInventoryType(rs.getInt("itemid")))
                                                 .getNextFreeSlot());
                                 if (equip.getPosition() <= 0) return;
-                                ItemMarket.MTS.restore(equip, ItemMarket.MTS.find(con, id, equip.getItemId()));
+                                ItemMarket.MTS.restore(equip, ItemMarket.MTS.find(store.connection(), id, equip.getItemId()));
                                 i = equip;
                             }
-                            try (PreparedStatement pse = con.prepareStatement(
-                                    JdbcStatements.sql(MTSHandler.class, "handlePacketDeleteMtsItems"))) {
-                                pse.setInt(1, id);
-                                pse.setInt(2, c.getPlayer().getId());
+                            {
                                 if (i instanceof Equip equip) {
-                                    if (!receiveEquipment(c, con, id, equip, pse)) {
+                                    if (!receiveEquipment(c, store.connection(), id, equip)) {
                                         c.enableCSActions();
                                         return;
                                     }
-                                } else if (pse.executeUpdate() != 1 || !InventoryManipulator.addFromDrop(c, i, false)) {
+                                } else if (store.handlePacketDeleteMtsItems(id, c.getPlayer().getId()) != 1 || !InventoryManipulator.addFromDrop(c, i, false)) {
                                     return;
                                 }
                             }
@@ -442,22 +383,17 @@ public final class MTSHandler extends AbstractPacketHandler {
             }
             case 9: { //add to cart
                 int id = p.readInt(); // id of the item
-                try (Connection con = DatabaseConnection.getConnection()) {
-                    try (PreparedStatement ps1 = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketSelectMtsItems3"))) {
-                        ps1.setInt(1, id); // Dummy query, prevents adding to cart self owned items
-                        ps1.setInt(2, c.getPlayer().getId());
-                        try (ResultSet rs1 = ps1.executeQuery()) {
-                            if (rs1.next()) {
-                                PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketSelectMtsCart"));
-                                ps.setInt(1, c.getPlayer().getId());
-                                ps.setInt(2, id);
-                                try (ResultSet rs = ps.executeQuery()) {
-                                    if (!rs.next()) {
-                                        try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketInsertMtsCart"))) {
-                                            pse.setInt(1, c.getPlayer().getId());
-                                            pse.setInt(2, id);
-                                            pse.executeUpdate();
-                                        }
+                try (var store = MTSDataService.open()) {
+                    {
+                         // Dummy query, prevents adding to cart self owned items
+
+                        {
+                            StoreRow rs1 = StoreRow.first(store.handlePacketSelectMtsItems3(id, c.getPlayer().getId()));
+                            if (rs1 != null) {
+                                {
+                                    StoreRow rs = StoreRow.first(store.handlePacketSelectMtsCart(c.getPlayer().getId(), id));
+                                    if (rs == null) {
+                                        store.handlePacketInsertMtsCart(c.getPlayer().getId(), id);
                                     }
                                 }
                             }
@@ -475,12 +411,8 @@ public final class MTSHandler extends AbstractPacketHandler {
             }
             case 10: { //delete from cart
                 int id = p.readInt(); // id of the item
-                try (Connection con = DatabaseConnection.getConnection()) {
-                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketDeleteMtsCart2"))) {
-                        ps.setInt(1, id);
-                        ps.setInt(2, c.getPlayer().getId());
-                        ps.executeUpdate();
-                    }
+                try (var store = MTSDataService.open()) {
+                    store.handlePacketDeleteMtsCart2(id, c.getPlayer().getId());
                 } catch (SQLException e) {
                     e.printStackTrace();
                 }
@@ -498,11 +430,9 @@ public final class MTSHandler extends AbstractPacketHandler {
                 break;
             case 16: { //buy
                 int id = p.readInt(); // id of the item
-                try (Connection con = DatabaseConnection.getConnection();
-                        PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketSelectMtsItems4"))) {
-                    ps.setInt(1, id);
-                    ResultSet rs = ps.executeQuery();
-                    if (rs.next()) {
+                try (var store = MTSDataService.open()) {
+                    StoreRow rs = StoreRow.first(store.handlePacketSelectMtsItems4(id));
+                    if (rs != null) {
                         int price = rs.getInt("price") + 100 + (int) (rs.getInt("price") * 0.1); // taxes
                         if (c.getPlayer().getCashShop().getCash(CashShop.NX_PREPAID) >= price) { // FIX
                             boolean alwaysnull = true;
@@ -514,27 +444,15 @@ public final class MTSHandler extends AbstractPacketHandler {
                                 }
                             }
                             if (alwaysnull) {
-                                try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketSelectCharacters"))) {
-                                    pse.setInt(1, rs.getInt("seller"));
-                                    ResultSet rse = pse.executeQuery();
-                                    if (rse.next()) {
-                                        try (PreparedStatement psee = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketUpdateAccounts"))) {
-                                            psee.setInt(1, rs.getInt("price"));
-                                            psee.setInt(2, rse.getInt("accountid"));
-                                            psee.executeUpdate();
-                                        }
+                                {
+                                    StoreRow rse = StoreRow.first(store.handlePacketSelectCharacters(rs.getInt("seller")));
+                                    if (rse != null) {
+                                        store.handlePacketUpdateAccounts(rs.getInt("price"), rse.getInt("accountid"));
                                     }
                                 }
                             }
-                            try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketUpdateMtsItems2"))) {
-                                pse.setInt(1, c.getPlayer().getId());
-                                pse.setInt(2, id);
-                                pse.executeUpdate();
-                            }
-                            try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketDeleteMtsCart"))) {
-                                pse.setInt(1, id);
-                                pse.executeUpdate();
-                            }
+                            store.handlePacketUpdateMtsItems2(c.getPlayer().getId(), id);
+                            store.handlePacketDeleteMtsCart(id);
                             c.getPlayer().getCashShop().gainCash(4, -price);
                             c.enableCSActions();
                             c.sendPacket(getMTS(c.getPlayer().getCurrentTab(), c.getPlayer().getCurrentType(),c.getPlayer().getCurrentPage()));
@@ -555,11 +473,9 @@ public final class MTSHandler extends AbstractPacketHandler {
             }
             case 17: { //buy from cart
                 int id = p.readInt(); // id of the item
-                try (Connection con = DatabaseConnection.getConnection();
-                        PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketSelectMtsItems4"))) {
-                    ps.setInt(1, id);
-                    ResultSet rs = ps.executeQuery();
-                    if (rs.next()) {
+                try (var store = MTSDataService.open()) {
+                    StoreRow rs = StoreRow.first(store.handlePacketSelectMtsItems4(id));
+                    if (rs != null) {
                         int price = rs.getInt("price") + 100 + (int) (rs.getInt("price") * 0.1);
                         if (c.getPlayer().getCashShop().getCash(CashShop.NX_PREPAID) >= price) {
                             // 2026-11-30 修复重复入账漏洞：旧实现在 for(Channel) 内，
@@ -576,27 +492,15 @@ public final class MTSHandler extends AbstractPacketHandler {
                                 }
                             }
                             if (alwaysnull) {
-                                try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketSelectCharacters"))) {
-                                    pse.setInt(1, rs.getInt("seller"));
-                                    ResultSet rse = pse.executeQuery();
-                                    if (rse.next()) {
-                                        try (PreparedStatement psee = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketUpdateAccounts"))) {
-                                            psee.setInt(1, rs.getInt("price"));
-                                            psee.setInt(2, rse.getInt("accountid"));
-                                            psee.executeUpdate();
-                                        }
+                                {
+                                    StoreRow rse = StoreRow.first(store.handlePacketSelectCharacters(rs.getInt("seller")));
+                                    if (rse != null) {
+                                        store.handlePacketUpdateAccounts(rs.getInt("price"), rse.getInt("accountid"));
                                     }
                                 }
                             }
-                            try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketUpdateMtsItems2"))) {
-                                pse.setInt(1, c.getPlayer().getId());
-                                pse.setInt(2, id);
-                                pse.executeUpdate();
-                            }
-                            try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketDeleteMtsCart"))) {
-                                pse.setInt(1, id);
-                                pse.executeUpdate();
-                            }
+                            store.handlePacketUpdateMtsItems2(c.getPlayer().getId(), id);
+                            store.handlePacketDeleteMtsCart(id);
                             c.getPlayer().getCashShop().gainCash(4, -price);
                             c.sendPacket(getCart(c.getPlayer().getId()));
                             c.enableCSActions();
@@ -625,11 +529,8 @@ public final class MTSHandler extends AbstractPacketHandler {
 
     public List<MTSItemInfo> getNotYetSold(int cid) {
         List<MTSItemInfo> items = new ArrayList<>();
-        try (Connection con = DatabaseConnection.getConnection();
-                PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "getNotYetSoldSelectMtsItems"))) {
-            ps.setInt(1, cid);
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
+        try (var store = MTSDataService.open()) {
+            for (StoreRow rs : store.getNotYetSoldSelectMtsItems(cid)) {
                 if (rs.getInt("type") != 1) {
                     Item i = new Item(rs.getInt("itemid"), (byte) 0, (short) rs.getInt("quantity"));
                     i.setOwner(rs.getString("owner"));
@@ -674,15 +575,12 @@ public final class MTSHandler extends AbstractPacketHandler {
     public Packet getCart(int cid) {
         List<MTSItemInfo> items = new ArrayList<>();
         int pages = 0;
-        try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "getCartSelectMtsCart"))) {
-                ps.setInt(1, cid);
-                ResultSet rs = ps.executeQuery();
-                while (rs.next()) {
-                    try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "getCartSelectMtsItems"))) {
-                        pse.setInt(1, rs.getInt("itemid"));
-                        ResultSet rse = pse.executeQuery();
-                        if (rse.next()) {
+        try (var store = MTSDataService.open()) {
+            {
+                for (StoreRow rs : store.getCartSelectMtsCart(cid)) {
+                    {
+                        StoreRow rse = StoreRow.first(store.getCartSelectMtsItems(rs.getInt("itemid")));
+                        if (rse != null) {
                             if (rse.getInt("type") != 1) {
                                 Item i = new Item(rse.getInt("itemid"), (short) 0, (short) rse.getInt("quantity"));
                                 i.setOwner(rse.getString("owner"));
@@ -723,10 +621,9 @@ public final class MTSHandler extends AbstractPacketHandler {
                     }
                 }
             }
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "getCartSelectMtsCart2"))) {
-                ps.setInt(1, cid);
-                ResultSet rs = ps.executeQuery();
-                if (rs.next()) {
+            {
+                StoreRow rs = StoreRow.first(store.getCartSelectMtsCart2(cid));
+                if (rs != null) {
                     pages = rs.getInt(1) / 16;
                     if (rs.getInt(1) % 16 > 0) {
                         pages += 1;
@@ -741,11 +638,8 @@ public final class MTSHandler extends AbstractPacketHandler {
 
     public List<MTSItemInfo> getTransfer(int cid) {
         List<MTSItemInfo> items = new ArrayList<>();
-        try (Connection con = DatabaseConnection.getConnection();
-                PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "getTransferSelectMtsItems"))) {
-            ps.setInt(1, cid);
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
+        try (var store = MTSDataService.open()) {
+            for (StoreRow rs : store.getTransferSelectMtsItems(cid)) {
                 if (rs.getInt("type") != 1) {
                     Item i = new Item(rs.getInt("itemid"), (short) 0, (short) rs.getInt("quantity"));
                     i.setOwner(rs.getString("owner"));
@@ -810,8 +704,8 @@ public final class MTSHandler extends AbstractPacketHandler {
         var filter = new MtsSearchMapper.Filter(tab, type, seller, ids, page * 16L);
         List<MTSItemInfo> items = new ArrayList<>();
         int pages = 0;
-        try (Connection con = DatabaseConnection.getConnection()) {
-            var rows = BorrowedMapper.call(con, MtsSearchMapper.class, mapper -> mapper.search(filter));
+        try (var store = MTSDataService.open()) {
+            var rows = BorrowedMapper.call(store.connection(), MtsSearchMapper.class, mapper -> mapper.search(filter));
             for (var row : rows) {
                 if (row.getType() != 1) {
                     Item i = new Item(row.getItemId(), (short) 0, (short) row.getQuantity());
@@ -848,7 +742,7 @@ public final class MTSHandler extends AbstractPacketHandler {
                     items.add(new MTSItemInfo(equip, row.getPrice(), row.getId(), row.getSeller(), row.getSellerName(), row.getSellEnds()));
                 }
             }
-            int count = BorrowedMapper.call(con, MtsSearchMapper.class, mapper -> mapper.count(filter));
+            int count = BorrowedMapper.call(store.connection(), MtsSearchMapper.class, mapper -> mapper.count(filter));
             pages = MtsSearchMapper.pages(count);
         } catch (SQLException e) {
             log.error("MTS listing query failed", e);

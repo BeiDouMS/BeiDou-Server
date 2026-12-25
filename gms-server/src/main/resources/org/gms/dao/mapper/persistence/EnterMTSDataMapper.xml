@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.EnterMTSDataMapper">
+    <select id="handlePacketSelectMtsItems" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM mts_items WHERE tab = 1 AND transfer = 0 ORDER BY id DESC LIMIT 16, 16
+    </select>
+    <select id="handlePacketSelectMtsItems2" resultType="org.gms.dao.model.StoreRow">
+        SELECT COUNT(*) FROM mts_items
+    </select>
+    <select id="getNotYetSoldSelectMtsItems" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM mts_items WHERE seller = #{seller} AND transfer = 0 ORDER BY id DESC
+    </select>
+    <select id="getTransferSelectMtsItems" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM mts_items WHERE transfer = 1 AND seller = #{seller} ORDER BY id DESC
+    </select>
+</mapper>

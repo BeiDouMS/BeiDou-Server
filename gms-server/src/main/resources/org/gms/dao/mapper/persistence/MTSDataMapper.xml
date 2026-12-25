@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.MTSDataMapper">
+    <delete id="handlePacketDeleteMtsItems">
+        DELETE FROM mts_items WHERE id = #{id} AND seller = #{seller} AND transfer = 1
+    </delete>
+    <select id="handlePacketSelectMtsItems" resultType="org.gms.dao.model.StoreRow">
+        SELECT COUNT(*) FROM mts_items WHERE seller = #{seller}
+    </select>
+    <insert id="handlePacketInsertMtsItems">
+        INSERT INTO mts_items (tab, type, itemid, quantity, expiration, giftFrom, seller, price, owner, sellername, sell_ends) VALUES (#{tab}, #{type}, #{itemid}, #{quantity}, #{expiration}, #{giftFrom}, #{seller}, #{price}, #{owner}, #{sellername}, #{sellEnds})
+    </insert>
+    <insert id="handlePacketInsertMtsItems2" useGeneratedKeys="true" keyProperty="generated.value">
+        INSERT INTO mts_items (tab, type, itemid, quantity, expiration, giftFrom, seller, price, upgradeslots, level, str, dex, `int`, luk, hp, mp, watk, matk, wdef, mdef, acc, avoid, hands, speed, jump, locked, owner, sellername, sell_ends, vicious, flag, itemexp, itemlevel, ringid) VALUES (#{tab}, #{type}, #{itemid}, #{quantity}, #{expiration}, #{giftFrom}, #{seller}, #{price}, #{upgradeslots}, #{level}, #{str}, #{dex}, #{fieldInt}, #{luk}, #{hp}, #{mp}, #{watk}, #{matk}, #{wdef}, #{mdef}, #{acc}, #{avoid}, #{hands}, #{speed}, #{jump}, #{locked}, #{owner}, #{sellername}, #{sellEnds}, #{vicious}, #{flag}, #{itemexp}, #{itemlevel}, #{ringid})
+    </insert>
+    <update id="handlePacketUpdateMtsItems">
+        UPDATE mts_items SET transfer = 1 WHERE id = #{id} AND seller = #{seller}
+    </update>
+    <delete id="handlePacketDeleteMtsCart">
+        DELETE FROM mts_cart WHERE itemid = #{itemid}
+    </delete>
+    <select id="handlePacketSelectMtsItems2" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM mts_items WHERE seller = #{seller} AND transfer = 1  AND id= #{id} ORDER BY id DESC
+    </select>
+    <select id="handlePacketSelectMtsItems3" resultType="org.gms.dao.model.StoreRow">
+        SELECT id FROM mts_items WHERE id = #{id} AND seller &lt;&gt; #{seller}
+    </select>
+    <select id="handlePacketSelectMtsCart" resultType="org.gms.dao.model.StoreRow">
+        SELECT cid FROM mts_cart WHERE cid = #{cid} AND itemid = #{itemid}
+    </select>
+    <insert id="handlePacketInsertMtsCart">
+        INSERT INTO mts_cart (cid, itemid) VALUES (#{cid}, #{itemid})
+    </insert>
+    <delete id="handlePacketDeleteMtsCart2">
+        DELETE FROM mts_cart WHERE itemid = #{itemid} AND cid = #{cid}
+    </delete>
+    <select id="handlePacketSelectMtsItems4" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM mts_items WHERE id = #{id} ORDER BY id DESC
+    </select>
+    <select id="handlePacketSelectCharacters" resultType="org.gms.dao.model.StoreRow">
+        SELECT accountid FROM characters WHERE id = #{id}
+    </select>
+    <update id="handlePacketUpdateAccounts">
+        UPDATE accounts SET nxPrepaid = nxPrepaid + #{value1} WHERE id = #{id}
+    </update>
+    <update id="handlePacketUpdateMtsItems2">
+        UPDATE mts_items SET seller = #{seller}, transfer = 1 WHERE id = #{id}
+    </update>
+    <select id="getNotYetSoldSelectMtsItems" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM mts_items WHERE seller = #{seller} AND transfer = 0 ORDER BY id DESC
+    </select>
+    <select id="getCartSelectMtsCart" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM mts_cart WHERE cid = #{cid} ORDER BY id DESC
+    </select>
+    <select id="getCartSelectMtsItems" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM mts_items WHERE id = #{id}
+    </select>
+    <select id="getCartSelectMtsCart2" resultType="org.gms.dao.model.StoreRow">
+        SELECT COUNT(*) FROM mts_cart WHERE cid = #{cid}
+    </select>
+    <select id="getTransferSelectMtsItems" resultType="org.gms.dao.model.StoreRow">
+        SELECT * FROM mts_items WHERE transfer = 1 AND seller = #{seller} ORDER BY id DESC
+    </select>
+</mapper>

@@ -21,7 +21,9 @@
 */
 package org.gms.net.server.channel.handlers;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.EnterMTSDataService;
+
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.inventory.Equip;
@@ -35,19 +37,13 @@ import org.gms.scripting.npc.NPCScriptManager;
 import org.gms.server.MTSItemInfo;
 import org.gms.server.maps.FieldLimit;
 import org.gms.server.maps.MiniDungeonInfo;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
-
 public final class EnterMTSHandler extends AbstractPacketHandler {
-
     @Override
     public void handlePacket(InPacket p, Client c) {
         Character chr = c.getPlayer();
@@ -119,10 +115,9 @@ public final class EnterMTSHandler extends AbstractPacketHandler {
         c.sendPacket(PacketCreator.showMTSCash(c.getPlayer()));
         List<MTSItemInfo> items = new ArrayList<>();
         int pages = 0;
-        try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(EnterMTSHandler.class, "handlePacketSelectMtsItems"));
-                 ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = EnterMTSDataService.open()) {
+            {
+                for (StoreRow rs : store.handlePacketSelectMtsItems()) {
                     if (rs.getInt("type") != 1) {
                         Item i = new Item(rs.getInt("itemid"), (short) 0, (short) rs.getInt("quantity"));
                         i.setOwner(rs.getString("owner"));
@@ -161,9 +156,9 @@ public final class EnterMTSHandler extends AbstractPacketHandler {
                 }
             }
 
-            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(EnterMTSHandler.class, "handlePacketSelectMtsItems2"));
-                 ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
+            {
+                StoreRow rs = StoreRow.first(store.handlePacketSelectMtsItems2());
+                if (rs != null) {
                     pages = (int) Math.ceil(rs.getInt(1) / 16);
                 }
             }
@@ -177,12 +172,9 @@ public final class EnterMTSHandler extends AbstractPacketHandler {
 
     private List<MTSItemInfo> getNotYetSold(int cid) {
         List<MTSItemInfo> items = new ArrayList<>();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(EnterMTSHandler.class, "getNotYetSoldSelectMtsItems"))) {
-            ps.setInt(1, cid);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = EnterMTSDataService.open()) {
+            {
+                for (StoreRow rs : store.getNotYetSoldSelectMtsItems(cid)) {
                     if (rs.getInt("type") != 1) {
                         Item i = new Item(rs.getInt("itemid"), (short) 0, (short) rs.getInt("quantity"));
                         i.setOwner(rs.getString("owner"));
@@ -227,12 +219,9 @@ public final class EnterMTSHandler extends AbstractPacketHandler {
 
     private List<MTSItemInfo> getTransfer(int cid) {
         List<MTSItemInfo> items = new ArrayList<>();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(EnterMTSHandler.class, "getTransferSelectMtsItems"))) {
-            ps.setInt(1, cid);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = EnterMTSDataService.open()) {
+            {
+                for (StoreRow rs : store.getTransferSelectMtsItems(cid)) {
                     if (rs.getInt("type") != 1) {
                         Item i = new Item(rs.getInt("itemid"), (short) 0, (short) rs.getInt("quantity"));
                         i.setOwner(rs.getString("owner"));
