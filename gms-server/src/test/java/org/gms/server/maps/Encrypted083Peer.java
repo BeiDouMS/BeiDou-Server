@@ -1,5 +1,7 @@
 package org.gms.server.maps;
 
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.socket.SocketChannel;
 import org.gms.client.Client;
 import org.gms.constants.net.ServerConstants;
@@ -90,15 +92,23 @@ final class Encrypted083Peer {
 
     /** 客户端发送方向对应服务端 PacketDecoder。原始数据永不交给原地变换的组件。 */
     void send(byte[] plain) throws IOException {
+        var frame = encode(plain);
+        try {
+            frame.readBytes(output, frame.readableBytes());
+            output.flush();
+        } finally {
+            frame.release();
+        }
+    }
+
+    ByteBuf encode(byte[] plain) throws IOException {
         Objects.requireNonNull(plain);
         if (plain.length < 2 || plain.length > MAX_LENGTH) throw new ProtocolException("Invalid 083 frame size");
         byte[] bytes = plain.clone();
         byte[] header = outbound.getPacketHeader(bytes.length);
         MapleCustomEncryption.encryptData(bytes);
         outbound.crypt(bytes);
-        output.write(header);
-        output.write(bytes);
-        output.flush();
+        return Unpooled.wrappedBuffer(header, bytes);
     }
 
     /** 返回独立明文，包含 2 字节操作码，不含 4 字节传输头。 */
@@ -112,10 +122,29 @@ final class Encrypted083Peer {
     }
 
     private byte[] read(boolean reuse) throws IOException {
-        int header = input.readInt();
+        byte[] bytes = buffer(length(input.readInt()), reuse);
+        input.readFully(bytes);
+        return decode(bytes);
+    }
+
+    /** 累积区未收齐一帧时保持游标和协议状态不变。 */
+    byte[] tryReceive(ByteBuf input) throws IOException {
+        if (input.readableBytes() < 4) return null;
+        int length = length(input.getInt(input.readerIndex()));
+        if (input.readableBytes() < 4 + length) return null;
+        byte[] bytes = buffer(length, true);
+        input.skipBytes(4).readBytes(bytes);
+        return decode(bytes);
+    }
+
+    private int length(int header) throws ProtocolException {
         if (!inbound.isValidHeader(header)) throw new ProtocolException("Unexpected 083 frame header");
         int length = MapleAESOFB.getPacketLength(header);
         if (length < 2 || length > MAX_LENGTH) throw new ProtocolException("Invalid 083 frame size");
+        return length;
+    }
+
+    private byte[] buffer(int length, boolean reuse) {
         byte[] bytes;
         if (reuse && length <= REUSE_LIMIT) {
             bytes = small[length];
@@ -123,7 +152,10 @@ final class Encrypted083Peer {
         } else {
             bytes = new byte[length];
         }
-        input.readFully(bytes);
+        return bytes;
+    }
+
+    private byte[] decode(byte[] bytes) {
         inbound.crypt(bytes);
         MapleCustomEncryption.decryptData(bytes);
         return bytes;

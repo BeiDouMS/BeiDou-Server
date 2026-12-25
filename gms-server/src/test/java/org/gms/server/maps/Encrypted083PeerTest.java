@@ -1,5 +1,6 @@
 package org.gms.server.maps;
 
+import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.nio.NioEventLoopGroup;
@@ -156,6 +157,36 @@ class Encrypted083PeerTest {
                 assertNull(b.failure.get());
             }
         } finally {
+            loop.shutdownGracefully(0, 5, TimeUnit.SECONDS).syncUninterruptibly();
+        }
+    }
+
+    @Test
+    void partialHeadersBodiesAndBatchedFramesAdvanceOnlyAfterACompletePacket() throws Exception {
+        var loop = new NioEventLoopGroup(1);
+        var pending = Unpooled.buffer();
+        try (var listener = ServerSocketChannel.open()) {
+            listener.bind(new InetSocketAddress("127.0.0.1", 0));
+            try (Socket remote = connect(listener); var peer = new Link(loop, listener, remote)) {
+                byte[] first = packet(1, 7);
+                byte[] next = packet(9, 7);
+                assertTrue(peer.outbox.offer(() -> first));
+                assertTrue(peer.outbox.offer(() -> next));
+                int size = 8 + first.length + next.length;
+                byte[] frames = remote.getInputStream().readNBytes(size);
+                assertEquals(size, frames.length);
+                for (int i = 0; i < first.length + 3; i++) {
+                    pending.writeByte(frames[i]);
+                    assertNull(peer.wire.tryReceive(pending));
+                    assertEquals(0, pending.readerIndex());
+                }
+                pending.writeBytes(frames, first.length + 3, size - first.length - 3);
+                assertArrayEquals(first, peer.wire.tryReceive(pending));
+                assertArrayEquals(next, peer.wire.tryReceive(pending));
+                assertFalse(pending.isReadable());
+            }
+        } finally {
+            pending.release();
             loop.shutdownGracefully(0, 5, TimeUnit.SECONDS).syncUninterruptibly();
         }
     }

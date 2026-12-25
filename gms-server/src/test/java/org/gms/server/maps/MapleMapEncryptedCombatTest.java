@@ -1,8 +1,10 @@
 package org.gms.server.maps;
 
+import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioSocketChannel;
+import io.netty.handler.codec.ByteToMessageDecoder;
 import org.apache.ibatis.datasource.pooled.PooledDataSource;
 import org.gms.client.Character;
 import org.gms.client.Client;
@@ -32,11 +34,13 @@ import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.ServerSocketChannel;
+import java.nio.channels.SocketChannel;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -64,6 +68,8 @@ class MapleMapEncryptedCombatTest {
     private static final int SECONDS = Integer.getInteger("maple.seconds", 120);
     private static final int SLOW = Integer.getInteger("maple.slow", 5);
     private static final int LANES = 4, SAVES = 2;
+    // 旧模式用于复现同 JVM 中 1000 个压测端与服务端竞争同一虚拟线程调度器的影响。
+    private static final boolean SHARED = Boolean.getBoolean("maple.sharedReaders");
     private static final int PER_CLIENT = ROUNDS * (2 * (PLAYERS - 1) + 4);
 
     @Test @Timeout(value = 10, unit = TimeUnit.MINUTES)
@@ -104,6 +110,7 @@ class MapleMapEncryptedCombatTest {
     private static final class Run implements AutoCloseable {
         final EncryptedSkillScene skills;
         final NioEventLoopGroup loop = new NioEventLoopGroup(LANES);
+        final NioEventLoopGroup readers = SHARED ? null : new NioEventLoopGroup(LANES);
         final List<Peer> peers = new ArrayList<>();
         final AtomicReference<Throwable> failure = new AtomicReference<>();
         final int count = PLAYERS * ROUNDS;
@@ -148,6 +155,8 @@ class MapleMapEncryptedCombatTest {
                     loop.register(peer.channel).sync();
                     hello.hello(peer.channel, peer);
                     peer.wire = new Encrypted083Peer(peer.remote);
+                    // 握手之后才发游戏包，握手读取器不会提前缓冲后续帧。
+                    if (!SHARED && i < PLAYERS) peer.attachReader();
                 }
             }
         }
@@ -155,8 +164,10 @@ class MapleMapEncryptedCombatTest {
         @Override public void close() throws Exception {
             for (var peer : peers) {
                 if (peer.channel != null) peer.channel.close();
+                if (peer.reader != null) peer.reader.close();
                 try { peer.remote.close(); } catch (IOException ignored) {}
             }
+            if (readers != null) readers.shutdownGracefully(0, 10, TimeUnit.SECONDS).sync();
             loop.shutdownGracefully(0, 10, TimeUnit.SECONDS).sync();
         }
 
@@ -170,6 +181,10 @@ class MapleMapEncryptedCombatTest {
             List<Future<?>> probes = new ArrayList<>();
             try {
                 for (var peer : peers.subList(0, PLAYERS)) {
+                    if (!SHARED) {
+                        tasks.add(peer.done);
+                        continue;
+                    }
                     tasks.add(clients.submit(() -> {
                         try {
                             peer.receive();
@@ -288,10 +303,11 @@ class MapleMapEncryptedCombatTest {
             }
             long overlap = Arrays.stream(saveEnd).filter(t -> t >= firstCast.get() && t <= lastCast.get()).count();
             assertTrue(overlap > 0, "No saves completed during combat");
-            System.out.printf(Locale.ROOT, "WIRE083 players=%d slowClosed=%d seconds=%d rounds=%d inputs=%d "
+            System.out.printf(Locale.ROOT, "WIRE083 readers=%s readerThreads=%d players=%d slowClosed=%d seconds=%d rounds=%d inputs=%d "
                     + "casts=%d frames=%d saves=%d savesDuringBattle=%d battleMs=%.2f receiptEndMs=%.2f saveEndMs=%.2f "
                     + "peakIn=%d peakOut=%d peakBytes=%d sampledQueued=%d %s %s %s %s %s %s%n",
-                    PLAYERS, SLOW, SECONDS, ROUNDS, count * 2, count, writes, save.length, overlap,
+                    SHARED ? "shared" : "nio", SHARED ? 0 : LANES, PLAYERS, SLOW, SECONDS, ROUNDS,
+                    count * 2, count, writes, save.length, overlap,
                     (lastCast.get() - firstCast.get()) / 1e6, (lastReceipt.get() - start) / 1e6,
                     (lastSave.get() - start) / 1e6, peakIn, peakOut, peakBytes, sampled,
                     percentiles("eventLoopLag", lag.stream().mapToLong(Long::longValue).toArray()),
@@ -301,7 +317,11 @@ class MapleMapEncryptedCombatTest {
     }
 
     private static final class Peer extends Client {
-        final Socket remote = new Socket();
+        final Socket remote;
+        final CompletableFuture<Void> done = new CompletableFuture<>();
+        final int[] moves = new int[PLAYERS + 1], attacks = new int[PLAYERS + 1];
+        int stats, hp, targets, frames;
+        NioSocketChannel reader;
         final Run run;
         final ChannelIngress ingress;
         final int id;
@@ -310,8 +330,9 @@ class MapleMapEncryptedCombatTest {
         Encrypted083Peer wire;
         int requests;
 
-        Peer(Run run, Character player, PacketProcessor processor) {
+        Peer(Run run, Character player, PacketProcessor processor) throws IOException {
             super(Type.CHANNEL, player.getId(), "127.0.0.1", processor, 0, 1);
+            remote = SHARED ? new Socket() : SocketChannel.open().socket();
             this.run = run;
             id = player.getId();
             setPlayer(player);
@@ -356,45 +377,85 @@ class MapleMapEncryptedCombatTest {
             }
         }
 
+        void attachReader() throws Exception {
+            reader = new NioSocketChannel(remote.getChannel());
+            reader.pipeline().addLast(new ByteToMessageDecoder() {
+                @Override protected void decode(ChannelHandlerContext ctx, ByteBuf input, List<Object> ignored)
+                        throws IOException {
+                    byte[] plain = wire.tryReceive(input);
+                    if (plain == null) return;
+                    accept(plain);
+                    if (++frames == PER_CLIENT) {
+                        verify();
+                        run.lastReceipt.accumulateAndGet(System.nanoTime(), Math::max);
+                        done.complete(null);
+                    } else if (frames > PER_CLIENT) {
+                        throw new IOException("Unexpected trailing frame");
+                    }
+                }
+
+                @Override public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
+                    run.failure.compareAndSet(null, cause);
+                    ctx.close();
+                }
+
+                @Override public void channelInactive(ChannelHandlerContext ctx) throws Exception {
+                    super.channelInactive(ctx);
+                    if (!done.isDone()) run.failure.compareAndSet(null, new IOException("Early disconnect " + id));
+                }
+            });
+            run.readers.register(reader).sync();
+        }
+
+        private void transmit(byte[] packet) throws IOException {
+            if (SHARED) wire.send(packet);
+            else reader.writeAndFlush(wire.encode(packet)).addListener(sent -> {
+                if (!sent.isSuccess()) run.failure.compareAndSet(null, sent.cause());
+            });
+        }
+
         void send(int round) throws IOException {
             var motion = ByteBuffer.allocate(26).order(ByteOrder.LITTLE_ENDIAN);
             motion.putShort((short) RecvOpcode.MOVE_PLAYER.getValue());
             motion.position(11).put((byte) 1).put((byte) 0).putShort((short) (id % 101 + round)).putShort((short) 40);
             motion.position(23).put((byte) 2).putShort((short) 100);
-            wire.send(motion.array());
+            transmit(motion.array());
             var attack = run.skills.request(id, round);
             run.sent.set(round * PLAYERS + id - 1, System.nanoTime());
-            wire.send(attack);
+            transmit(attack);
         }
 
         void receive() throws IOException {
-            int[] moves = new int[PLAYERS + 1], attacks = new int[PLAYERS + 1];
-            int stats = 0, hp = 0, targets = 0;
-            for (int n = 0; n < PER_CLIENT; n++) {
-                var bytes = wire.receiveReusable();
-                var packet = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
-                int opcode = Short.toUnsignedInt(packet.getShort());
-                if (opcode == SendOpcode.MOVE_PLAYER.getValue()) {
-                    int actor = packet.getInt();
-                    if (moves[actor]++ != attacks[actor]) throw new AssertionError("Movement order");
-                } else if (opcode == SendOpcode.MAGIC_ATTACK.getValue()) {
-                    int actor = packet.getInt();
-                    if (moves[actor] != attacks[actor] + 1) throw new AssertionError("Attack order");
-                    run.skills.verifyAttack(bytes, actor, attacks[actor]++);
-                } else if (opcode == SendOpcode.STAT_CHANGED.getValue()) {
-                    run.skills.verifyStats(bytes, id, stats++);
-                } else if (opcode == SendOpcode.SHOW_MONSTER_HP.getValue()) {
-                    targets |= run.skills.verifyHp(packet.getInt(), Byte.toUnsignedInt(packet.get()));
-                    if (++hp % 3 == 0) {
-                        assertEquals(7, targets);
-                        targets = 0;
-                        int index = (hp / 3 - 1) * PLAYERS + id - 1;
-                        run.reply[index] = System.nanoTime() - run.sent.get(index);
-                    }
-                } else {
-                    throw new IOException("Unexpected opcode " + opcode + " for actor " + id);
+            for (int n = 0; n < PER_CLIENT; n++) accept(wire.receiveReusable());
+            verify();
+        }
+
+        private void accept(byte[] bytes) throws IOException {
+            var packet = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+            int opcode = Short.toUnsignedInt(packet.getShort());
+            if (opcode == SendOpcode.MOVE_PLAYER.getValue()) {
+                int actor = packet.getInt();
+                if (moves[actor]++ != attacks[actor]) throw new AssertionError("Movement order");
+            } else if (opcode == SendOpcode.MAGIC_ATTACK.getValue()) {
+                int actor = packet.getInt();
+                if (moves[actor] != attacks[actor] + 1) throw new AssertionError("Attack order");
+                run.skills.verifyAttack(bytes, actor, attacks[actor]++);
+            } else if (opcode == SendOpcode.STAT_CHANGED.getValue()) {
+                run.skills.verifyStats(bytes, id, stats++);
+            } else if (opcode == SendOpcode.SHOW_MONSTER_HP.getValue()) {
+                targets |= run.skills.verifyHp(packet.getInt(), Byte.toUnsignedInt(packet.get()));
+                if (++hp % 3 == 0) {
+                    assertEquals(7, targets);
+                    targets = 0;
+                    int index = (hp / 3 - 1) * PLAYERS + id - 1;
+                    run.reply[index] = System.nanoTime() - run.sent.get(index);
                 }
+            } else {
+                throw new IOException("Unexpected opcode " + opcode + " for actor " + id);
             }
+        }
+
+        private void verify() {
             assertEquals(ROUNDS, stats);
             assertEquals(ROUNDS * 3, hp);
             for (int actor = 1; actor <= PLAYERS; actor++) {
