@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.security.NoSuchAlgorithmException;
 import java.util.Map;
+import java.util.HashMap;
+import org.gms.management.AccessService;
 
 @RestController
 @RequestMapping("/account")
@@ -20,8 +22,11 @@ public class AccountController {
     private final AccountService accountService;
     private final CharacterService characterService;
 
+    private final AccessService access;
+
     @Autowired
-    public AccountController(AccountService accountService, CharacterService characterService) {
+    public AccountController(AccountService accountService, CharacterService characterService, AccessService access) {
+        this.access = access;
         this.accountService = accountService;
         this.characterService = characterService;
     }
@@ -29,8 +34,19 @@ public class AccountController {
     @Tag(name = "/account/" + ApiConstant.LATEST)
     @Operation(summary = "获取我的信息")
     @GetMapping("/" + ApiConstant.LATEST + "/info")
-    public ResultBody<AccountsDO> info() {
-        return ResultBody.success(accountService.getCurrentUser());
+    public ResultBody<Map<String, Object>> info() {
+        var account = accountService.getCurrentUser();
+        var policy = access.permissions(account.getId());
+        Map<String, Object> info = new HashMap<>();
+        info.put("id", account.getId());
+        info.put("name", account.getName());
+        info.put("nick", account.getNick());
+        info.put("language", account.getLanguage());
+        info.put("webadmin", account.getWebadmin());
+        info.put("roles", policy.roles());
+        info.put("permissions", policy.permissions());
+        info.put("menus", policy.menus());
+        return ResultBody.success(info);
     }
 
     @Tag(name = "/account/" + ApiConstant.LATEST)
@@ -44,7 +60,17 @@ public class AccountController {
                                                        @RequestParam(name = "lastLoginEnd", required = false) String lastLoginEnd,
                                                        @RequestParam(name = "createdAtStart", required = false) String createdAtStart,
                                                        @RequestParam(name = "createdAtEnd", required = false) String createdAtEnd) {
-        return ResultBody.success(accountService.getAccountList(page, size, id, name, lastLoginStart, lastLoginEnd, createdAtStart, createdAtEnd));
+        var result = accountService.getAccountList(page, size, id, name, lastLoginStart, lastLoginEnd, createdAtStart, createdAtEnd);
+        result.getRecords().forEach(account -> {
+            account.setPassword(null);
+            account.setPic(null);
+            account.setPin(null);
+            account.setMacs(null);
+            account.setHwid(null);
+            account.setIp(null);
+            account.setSitelogged(null);
+        });
+        return ResultBody.success(result);
     }
 
     @Tag(name = "/account/" + ApiConstant.LATEST)

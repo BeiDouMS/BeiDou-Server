@@ -72,8 +72,9 @@ public class AccountService {
         if (createdAtStart != null) queryWrapper.ge(AccountsDO::getCreatedat, createdAtStart);
         if (createdAtEnd != null) queryWrapper.le(AccountsDO::getCreatedat, createdAtEnd);
 
-        if (page == null) page = 1;
-        if (size == null) size = Integer.MAX_VALUE;
+        page = page == null ? 1 : Math.clamp(page, 1, 1000000);
+        size = size == null ? 20 : Math.clamp(size, 1, 100);
+        queryWrapper.orderBy("id", false);
         return accountsMapper.paginateWithRelations(page, size, queryWrapper);
     }
 
@@ -84,6 +85,13 @@ public class AccountService {
     public void addAccount(AddAccountDTO submitData) throws NoSuchAlgorithmException {
         // 防止swagger调用，后续的语言路由都受影响
         RequireUtil.requireNotNull(submitData.getLanguage(), I18nUtil.getExceptionMessage("LANGUAGE_NOT_SUPPORT"));
+        RequireUtil.requireTrue(submitData.getName() != null && submitData.getName().length() >= 6 &&
+                submitData.getName().length() <= 13 && !submitData.getName().isBlank() &&
+                submitData.getName().equals(submitData.getName().strip()) && submitData.getBirthday() != null &&
+                (submitData.getLanguage() == 2 || submitData.getLanguage() == 3) &&
+                submitData.getPassword() != null && submitData.getPassword().length() >= 6 &&
+                submitData.getPassword().length() <= 72 && !submitData.getPassword().isBlank(),
+                I18nUtil.getExceptionMessage("adminweb.account"));
         RequireUtil.requireNull(findByName(submitData.getName()), I18nUtil.getExceptionMessage("AccountService.addAccount.exception1"));
         AccountsDO account = AccountsDO.builder()
                 .name(submitData.getName())
@@ -127,8 +135,8 @@ public class AccountService {
         if (submitData.getNewPwd() != null && submitData.getNewPwd().length() >= 6) {
             account.setPassword(encryptPassword(submitData.getNewPwd()));
         }
-        account.setPin(submitData.getPin());
-        account.setPic(submitData.getPic());
+        if (submitData.getPin() != null && !submitData.getPin().isBlank()) account.setPin(submitData.getPin());
+        if (submitData.getPic() != null && !submitData.getPic().isBlank()) account.setPic(submitData.getPic());
         account.setBirthday(submitData.getBirthday());
         account.setNxCredit(submitData.getNxCredit());
         account.setMaplePoint(submitData.getMaplePoint());
@@ -138,7 +146,9 @@ public class AccountService {
             account.setCharacterslots(Math.max(0, Math.min(GameConstants.MAX_CHARACTER_SLOTS, submitData.getCharacterslots())));
         }
         account.setGender(submitData.getGender());
-        account.setWebadmin(submitData.getWebadmin());
+        RequireUtil.requireTrue(submitData.getWebadmin() == null || submitData.getWebadmin().equals(account.getWebadmin()),
+                I18nUtil.getExceptionMessage("adminweb.useAccess"));
+        account.setWebadmin(null); // Prevent stale generic GM writes from overriding role changes.
         account.setNick(submitData.getNick());
         account.setMute(submitData.getMute());
         account.setEmail(submitData.getEmail());

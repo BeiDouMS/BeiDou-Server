@@ -28,7 +28,8 @@ public class UserDetailsServiceImpl implements UserDetailsService {
     @Transactional
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
         AccountsDO user = userDao.selectOneByName(username);
-        if (user == null) {return null;}
+        if (user == null || !Boolean.FALSE.equals(user.getBanned()) ||
+                (user.getTempban() != null && user.getTempban().getTime() > System.currentTimeMillis())) return null;
 
         if (user.getWebadmin() != null && user.getWebadmin() == 1) {
             List<GrantedAuthority> authorities = new ArrayList<>();

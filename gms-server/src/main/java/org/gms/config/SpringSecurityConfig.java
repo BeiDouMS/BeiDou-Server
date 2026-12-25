@@ -1,6 +1,8 @@
 package org.gms.config;
 
 import org.gms.aop.AuthEntryPointJwt;
+import org.springframework.http.HttpMethod;
+import org.gms.constants.api.ApiConstant;
 import org.gms.aop.AuthTokenFilter;
 import org.gms.service.UserDetailsServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -66,7 +68,9 @@ public class SpringSecurityConfig {
                 .exceptionHandling((config) -> config.authenticationEntryPoint(unauthorizedHandler))
                 .sessionManagement((config) -> config.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests((config) -> config
-                        .requestMatchers("/auth/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/auth/v1/login", "/portal/v1/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/portal/v1/public/articles").permitAll()
+                        .requestMatchers("/portal/**").hasRole("PORTAL")
                         .requestMatchers("/swagger-ui/**").permitAll()
                         .requestMatchers("/v3/api-docs/**").permitAll()
                         // 允许访问前端web
@@ -75,9 +79,9 @@ public class SpringSecurityConfig {
                         // 2026-12-08：/icon 拆分——只读解析/info 免鉴权；写接口 /icon/v1/cache 需登录，
                         // 防恶意脚本 POST force:true 反复打服务端提图/CDN。
                         .requestMatchers("/game-assets/**").permitAll()
-                        .requestMatchers("/icon/" + org.gms.constants.api.ApiConstant.LATEST + "/resolve/**",
-                                "/icon/" + org.gms.constants.api.ApiConstant.LATEST + "/info").permitAll()
-                        .anyRequest().authenticated())
+                        .requestMatchers("/icon/" + ApiConstant.LATEST + "/resolve/**",
+                                "/icon/" + ApiConstant.LATEST + "/info").permitAll()
+                        .anyRequest().hasRole("ADMIN"))
                 .authenticationProvider(authenticationProvider())
                 .addFilterBefore(authenticationJwtTokenFilter(), UsernamePasswordAuthenticationFilter.class);
 
