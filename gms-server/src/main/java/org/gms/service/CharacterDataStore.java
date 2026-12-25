@@ -7,6 +7,7 @@ import org.gms.dao.mapper.CharacterSaveMapper;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.ToIntFunction;
 
@@ -55,7 +56,6 @@ public final class CharacterDataStore {
     private static <T> void batches(List<T> rows, ToIntFunction<List<T>> insert) {
         for (int from = 0; from < rows.size(); from += BATCH_SIZE) {
             var batch = rows.subList(from, Math.min(from + BATCH_SIZE, rows.size()));
-            // REPLACE 替换已有技能可能影响两行。
             if (insert.applyAsInt(batch) < batch.size()) throw new IllegalStateException();
         }
     }
@@ -95,8 +95,19 @@ public final class CharacterDataStore {
 
     public static void skills(Connection con, int id, List<CharacterSaveRows.Skill> skills, boolean creating) throws SQLException {
         if (skills.isEmpty()) return;
+        // skillpair 的首列是技能号。不同角色也按相同的索引顺序写，避免重建相邻索引项。
+        var ordered = new ArrayList<>(skills);
+        ordered.sort(Comparator.comparingInt(CharacterSaveRows.Skill::skillId));
         BorrowedMapper.call(con, CharacterSaveMapper.class, mapper -> {
-            batches(skills, batch -> creating ? mapper.insertSkills(id, batch) : mapper.replaceSkills(id, batch));
+            if (creating) {
+                batches(ordered, batch -> mapper.insertSkills(id, batch));
+            } else {
+                for (int from = 0; from < ordered.size(); from += BATCH_SIZE) {
+                    var batch = ordered.subList(from, Math.min(from + BATCH_SIZE, ordered.size()));
+                    // 未变化的行在 useAffectedRows=true 时返回 0，不能按插入行数判断成功。
+                    if (mapper.upsertSkills(id, batch) < 0) throw new IllegalStateException();
+                }
+            }
             return null;
         });
     }

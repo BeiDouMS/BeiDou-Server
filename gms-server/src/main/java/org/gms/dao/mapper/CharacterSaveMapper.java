@@ -27,7 +27,7 @@ public interface CharacterSaveMapper {
     int deleteKeys(@Param("id") int id);
     int insertKeys(@Param("id") int id, @Param("rows") List<CharacterSaveRows.Key> rows);
     int insertSkills(@Param("id") int id, @Param("rows") List<CharacterSaveRows.Skill> rows);
-    int replaceSkills(@Param("id") int id, @Param("rows") List<CharacterSaveRows.Skill> rows);
+    int upsertSkills(@Param("id") int id, @Param("rows") List<CharacterSaveRows.Skill> rows);
 
     int deleteMacros(@Param("id") int id);
     int insertMacros(@Param("id") int id, @Param("rows") List<CharacterSaveRows.Macro> rows);

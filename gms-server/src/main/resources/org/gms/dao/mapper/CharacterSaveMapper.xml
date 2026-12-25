@@ -95,11 +95,15 @@
             (#{id}, #{row.skillId}, #{row.skillLevel}, #{row.masterLevel}, #{row.expiration})
         </foreach>
     </insert>
-    <insert id="replaceSkills">
-        REPLACE INTO skills (`characterid`, `skillid`, `skilllevel`, `masterlevel`, `expiration`) VALUES
+    <insert id="upsertSkills">
+        INSERT INTO skills (`characterid`, `skillid`, `skilllevel`, `masterlevel`, `expiration`) VALUES
         <foreach collection="rows" item="row" separator=",">
             (#{id}, #{row.skillId}, #{row.skillLevel}, #{row.masterLevel}, #{row.expiration})
         </foreach>
+        ON DUPLICATE KEY UPDATE
+            skilllevel = VALUES(skilllevel),
+            masterlevel = VALUES(masterlevel),
+            expiration = VALUES(expiration)
     </insert>
 
     <delete id="deleteMacros">
