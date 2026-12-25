@@ -409,6 +409,17 @@ AND (SELECT COUNT(*) FROM sys_menu WHERE menu_id=8300 AND path='maple') = 1);
     } elseif ($hash -ne [IO.File]::ReadAllText($marker)) {
         throw 'Game menu migration changed. Use a separate incremental migration.'
     }
+    $buttons = Join-Path $sql 'maple-native-actions.sql'
+    $buttonMarker = Join-Path $work 'native-actions.ready'
+    $checksum = (Get-FileHash -LiteralPath $buttons -Algorithm SHA256).Hash
+    if (!(Test-Path -LiteralPath $buttonMarker)) {
+        $null = Invoke-Database ([IO.File]::ReadAllText($buttons, $utf8))
+        $installed = Invoke-Database "SELECT COUNT(*) FROM sys_menu WHERE menu_id BETWEEN 8801 AND 8929 AND parent_id BETWEEN 8301 AND 8313 AND menu_type='F' AND perms LIKE 'maple:%';"
+        if ($installed -ne '37') { throw 'Native game action permissions incomplete.' }
+        [IO.File]::WriteAllText($buttonMarker, $checksum, $utf8)
+    } elseif ($checksum -ne [IO.File]::ReadAllText($buttonMarker)) {
+        throw 'Native action migration changed. Use an incremental upgrade.'
+    }
 }
 
 function Start-Backend {

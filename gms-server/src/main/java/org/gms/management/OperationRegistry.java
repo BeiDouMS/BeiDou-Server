@@ -36,6 +36,23 @@ final class OperationRegistry {
         }
     }
 
+    // The first 13 pages predate the generated game:* permission namespace.
+    // Load their existing keys without implicitly making owner-only keys assignable.
+    static {
+        var stream = OperationRegistry.class.getResourceAsStream("/management/native-actions.tsv");
+        if (stream == null) throw new IllegalStateException("Missing native action contract");
+        try (var rows = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+            for (String line : rows.lines().toList()) {
+                String[] row = line.split("\t");
+                if (row.length != 5) throw new IllegalStateException("Invalid native action contract");
+                String key = "-".equals(row[4]) ? "" : row[4];
+                ROUTES.computeIfAbsent(row[2] + " " + row[3], ignored -> new ArrayList<>()).add(key);
+            }
+        } catch (IOException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
     static Set<String> grants(Set<String> original) {
         Set<String> result = new HashSet<>(original);
         result.addAll(GRANTS);

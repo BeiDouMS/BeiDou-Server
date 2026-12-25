@@ -11,7 +11,7 @@ class ArtisanApiPolicyTest
     void onlyTheQuestMenuMayForwardExplicitMethods()
     {
         String path = "/management/v1/artisan/";
-        Set<String> quests = Set.of("maple:quests:open");
+        Set<String> quests = Set.of("maple:quests:open","maple:quests:artisan","maple:quests:retry");
         Set<String> players = Set.of("maple:players:open");
         for (String op : Set.of("rules", "snapshot", "audit", "simulate"))
         {

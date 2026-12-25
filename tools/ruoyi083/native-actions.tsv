@@ -1,0 +1,65 @@
+workplace	list	GET	/server/v1/version	-
+workplace	list	GET	/server/v1/online	-
+workplace	list	GET	/server/v1/listeners	-
+workplace	start	POST	/server/v1/listeners/start	system:listener:start	开启游戏连接
+workplace	stop	POST	/server/v1/listeners/stop	system:listener:stop	停止游戏接入
+workplace	stop	POST	/server/v1/listeners/schedule	system:listener:stop	停止游戏接入
+workplace	stop	POST	/server/v1/listeners/cancel	system:listener:stop	停止游戏接入
+accounts	list	GET	/account/v1	game:account:list
+accounts	list	GET	/management/v1/accounts/{id}	game:account:list
+accounts	query	GET	/character/v1/account/{accountId}	game:character:query	查询账号角色
+accounts	add	POST	/account/v1	game:account:add	新增账号
+accounts	edit	POST	/management/v1/accounts/edit	game:account:edit	修改账号
+accounts	reset	POST	/management/v1/accounts/reset	game:account:reset	恢复登录状态
+accounts	ban	POST	/management/v1/accounts/ban	game:account:ban	封禁账号
+accounts	unban	POST	/management/v1/accounts/unban	game:account:unban	解除封禁
+accounts	remove	POST	/management/v1/accounts/remove	game:account:remove	删除空账号
+players	list	POST	/character/v1/online/list	game:player:list
+players	grant	GET	/management/v1/grants/latest	system:player:grant	发放资源
+players	grant	POST	/management/v1/grants	system:player:grant	发放资源
+players	grant	POST	/management/v1/grants/check	system:player:grant	发放资源
+players	grant	POST	/common/v1/getEquipmentInfoByItemId	system:player:grant	发放资源
+inventory	list	GET	/management/v1/inventory/characters	game:inventory:list
+inventory	list	GET	/management/v1/inventory/items	game:inventory:list
+inventory	edit	POST	/management/v1/inventory/edit	game:inventory:edit	编辑普通物品
+inventory	equipment	POST	/management/v1/inventory/equipment	game:equipment:edit	维护装备属性
+inventory	remove	POST	/management/v1/inventory/remove	game:inventory:remove	删除物品装备
+commands	list	POST	/command/v1/getCommandListFromDB	game:command:list
+commands	edit	POST	/command/v1/updateCommand	game:command:edit	编辑指令
+quests	list	GET	/partyQuest/v1/getChains	game:quest:list
+quests	list	GET	/partyQuest/v1/getTargetList	game:quest:list
+quests	list	POST	/partyQuest/v1/getVisits	game:quest:list
+quests	edit	POST	/partyQuest/v1/setConfig	game:quest:edit	修改副本配置
+quests	artisan	GET	/management/v1/artisan/rules	game:artisan:list	匠人街查询
+quests	artisan	GET	/management/v1/artisan/snapshot	game:artisan:list	匠人街查询
+quests	artisan	GET	/management/v1/artisan/audit	game:artisan:list	匠人街查询
+quests	artisan	GET	/management/v1/artisan/simulate	game:artisan:list	匠人街查询
+quests	retry	POST	/management/v1/artisan/retry	game:artisan:retry	匠人街重试
+gifts	list	GET	/management/v1/giftbags/list	game:gift:list
+gifts	add	POST	/management/v1/giftbags/create	game:gift:add	创建礼包
+gifts	edit	POST	/management/v1/giftbags/edit	game:gift:edit	修改礼包
+gifts	toggle	POST	/management/v1/giftbags/toggle	game:gift:toggle	启停礼包
+gifts	remove	POST	/management/v1/giftbags/remove	game:gift:remove	删除礼包
+cdk	list	POST	/management/v1/cdk/list	game:cdk:list
+cdk	add	POST	/management/v1/cdk/bags	game:cdk:add	创建批次
+cdk	add	POST	/management/v1/cdk/create	game:cdk:add	创建批次
+cdk	remove	POST	/management/v1/cdk/remove	game:cdk:remove	删除批次
+cdk	codes	POST	/management/v1/cdk/codes	game:cdk:codes	查看卡密
+cdk	export	POST	/management/v1/cdk/export	game:cdk:export	导出卡密
+content	list	GET	/management/v1/content/list	game:content:list
+content	edit	POST	/management/v1/content/save	game:content:edit	保存内容
+content	remove	POST	/management/v1/content/delete	game:content:remove	删除内容
+content	publish	POST	/management/v1/content/publish	game:content:publish	上下架内容
+products	list	GET	/management/v1/commerce/products	game:product:list
+products	edit	POST	/management/v1/commerce/products	game:product:edit	保存商品草稿
+products	publish	POST	/management/v1/commerce/products/publish	game:product:publish	编辑在售商品及上下架
+orders	list	GET	/management/v1/commerce/orders	game:order:list
+orders	list	GET	/management/v1/commerce/orders/{orderNo}/audit	game:order:list
+orders	receive	POST	/management/v1/commerce/orders/{orderNo}/receive	game:order:receive	登记收款
+orders	review	POST	/management/v1/commerce/orders/{orderNo}/review	game:order:review	复核收款
+orders	deliver	POST	/management/v1/commerce/orders/{orderNo}/deliver	game:order:deliver	执行发货
+orders	reconcile	GET	/management/v1/commerce/reconciliation	game:order:reconcile	查询对账
+access	list	GET	/management/v1/access/directory	system:access:directory
+access	roles	POST	/management/v1/access/roles	system:access:roles	维护岗位
+access	assign	POST	/management/v1/access/assign	system:access:assign	分配岗位
+audit	query	GET	/management/v1/access/audit	system:audit:list	查询操作审计

@@ -44,7 +44,7 @@ class AdminGrantTest {
 
     @Test void onlyAdminOwnerAndNoClientActor() {
         for (String path : List.of("GET /management/v1/grants/latest", "POST /management/v1/grants",
-                "POST /management/v1/grants/check")) assertEquals(AdminPermissions.INTERNAL, AdminPolicy.required(path));
+                "POST /management/v1/grants/check")) assertEquals("system:player:grant", AdminPolicy.required(path));
         var service = mock(PlayerGrantService.class);
         var controller = new PlayerGrantController(service);
         var admin = new UserDetailsImpl(25, "owner", "", List.of());

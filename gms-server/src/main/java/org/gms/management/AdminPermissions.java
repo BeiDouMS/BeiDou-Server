@@ -21,11 +21,12 @@ public record AdminPermissions(Set<String> roles, Set<String> permissions) {
         "game:cdk:remove",
         "game:cdk:codes",
         "game:cdk:export",
+        "game:account:edit", "game:account:reset", "game:account:ban", "game:account:unban", "game:account:remove",
         "game:account:list", "game:account:add", "game:character:query", "game:player:list",
         "game:command:list", "game:quest:list", "game:quest:edit",
         "game:artisan:list", "game:artisan:retry",
-        "game:content:list", "game:content:edit", "game:content:publish",
-        "game:product:list", "game:product:edit", "game:order:list",
+        "game:content:list", "game:content:edit", "game:content:remove", "game:content:publish",
+        "game:product:list", "game:product:edit", "game:product:publish", "game:order:list",
         "game:order:receive", "game:order:review", "game:order:deliver",
         "game:order:reconcile", "system:audit:list"
     ));
@@ -68,6 +69,7 @@ public record AdminPermissions(Set<String> roles, Set<String> permissions) {
 
     private static Set<String> prerequisites(String key) {
         return switch (key) {
+            case "game:product:publish" -> Set.of("game:product:list", "game:product:edit");
             case "game:character:query" -> Set.of("game:account:list");
             case "game:artisan:list" -> Set.of("game:quest:list");
             case "game:artisan:retry" -> Set.of("game:quest:list", "game:artisan:list");

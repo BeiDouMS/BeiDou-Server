@@ -26,8 +26,16 @@ final class GameOperations
         boolean allowed(Collection<String> permissions)
         {
             String prefix = "maple:" + slug + ":";
-            return SecurityUtils.hasPermi(permissions, prefix + "open")
-                    && ("list".equals(action) || SecurityUtils.hasPermi(permissions, prefix + action));
+            if (permissions == null || !SecurityUtils.hasPermi(permissions, prefix + "open")) return false;
+            if ("list".equals(action)) return true;
+            if (!SecurityUtils.hasPermi(permissions, prefix + action)) return false;
+            return switch (slug + ":" + action)
+            {
+                case "products:publish" -> SecurityUtils.hasPermi(permissions, prefix + "edit");
+                case "cdk:export" -> SecurityUtils.hasPermi(permissions, prefix + "codes");
+                case "quests:retry" -> SecurityUtils.hasPermi(permissions, prefix + "artisan");
+                default -> true;
+            };
         }
 
         int businessType()
@@ -35,7 +43,9 @@ final class GameOperations
             return switch (action)
             {
                 case "remove" -> 3;
-                case "edit" -> 2;
+                case "add" -> 1;
+                case "edit", "equipment", "toggle", "start", "stop", "ban", "unban", "reset",
+                     "grant", "retry", "receive", "review", "deliver", "roles", "assign" -> 2;
                 case "publish" -> path.endsWith("/importYml") ? 6 : 2;
                 case "export" -> 5;
                 default -> 0;
@@ -45,7 +55,13 @@ final class GameOperations
 
     static
     {
-        var stream = GameOperations.class.getResourceAsStream("/maple/operations.tsv");
+        load("/maple/operations.tsv");
+        load("/maple/native-actions.tsv");
+    }
+
+    private static void load(String resource)
+    {
+        var stream = GameOperations.class.getResourceAsStream(resource);
         if (stream == null) throw new IllegalStateException("Missing game operation contract");
         try (var rows = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8)))
         {
@@ -63,6 +79,8 @@ final class GameOperations
                     {
                         pattern.append('/').append(switch (part)
                         {
+                            case "{accountId}" -> "[1-9][0-9]{0,9}";
+                            case "{orderNo}" -> "[A-Za-z0-9_-]{1,64}";
                             case "{category}" -> "[a-zA-Z][a-zA-Z0-9_-]{0,39}";
                             case "{taskId}" -> "[a-zA-Z0-9_-]{1,80}";
                             case "{id}", "{configId}", "{schemeId}", "{rewardId}", "{itemId}", "{skillId}",

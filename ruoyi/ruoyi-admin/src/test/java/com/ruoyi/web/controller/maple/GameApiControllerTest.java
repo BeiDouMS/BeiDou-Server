@@ -83,6 +83,59 @@ class GameApiControllerTest
     }
 
     @Test
+    void firstThirteenPagesRequireLiveButtonGrantsAndRecordBothResults() throws Exception
+    {
+        var seen = new java.util.HashSet<String>();
+        var buttons = new java.util.HashSet<String>();
+        try (var stream = getClass().getResourceAsStream("/maple/native-actions.tsv"))
+        {
+            assertNotNull(stream);
+            for (String row : new String(stream.readAllBytes(), StandardCharsets.UTF_8).lines().toList())
+            {
+                String[] fields = row.split("\t");
+                String base = "maple:" + fields[0] + ":";
+                String method = fields[2];
+                String path = fields[3].replaceAll("[{][A-Za-z]+[}]", "17");
+                var mine = new java.util.HashSet<>(Set.of(base + "open"));
+                seen.add(fields[0]);
+                assertEquals(fields[1].equals("list"), GameApiPolicy.allowed(mine, method, path), path);
+                assertFalse(GameApiPolicy.allowed(Set.of(base + fields[1]), method, path), path);
+                if (!fields[1].equals("list")) buttons.add(base + fields[1]);
+                mine.add(base + fields[1]);
+                if (fields[1].equals("export") || fields[1].equals("retry"))
+                {
+                    assertFalse(GameApiPolicy.allowed(mine, method, path), path);
+                    mine.add(base + (fields[1].equals("export") ? "codes" : "artisan"));
+                }
+                assertTrue(GameApiPolicy.allowed(mine, method, path), path);
+                assertFalse(GameApiPolicy.allowed(Set.of("*:*:*"), method, path + "/x"), path);
+            }
+        }
+        assertEquals(13, seen.size());
+        assertEquals(36, buttons.size());
+        for (String old : List.of("stopServer", "startServer", "shutdown", "restartServer"))
+            assertFalse(GameApiPolicy.allowed(Set.of("*:*:*"), "GET", "/server/v1/" + old));
+        var trace = new AtomicReference<String>();
+        backend(exchange -> {
+            trace.set(exchange.getRequestHeaders().getFirst("X-Maple-Trace"));
+            exchange.getResponseHeaders().add("X-Maple-Result", "20000");
+            exchange.sendResponseHeaders(200, -1);
+        });
+        String op = "/management/v1/accounts/reset";
+        assertEquals(403, forward(request("POST", op, "maple:accounts:open")).getStatus());
+        assertEquals(0, calls.get());
+        assertEquals(1, log.get(0).getStatus());
+        var send = request("POST", op, "*:*:*");
+        send.addHeader("X-Game-Authorization", GAME);
+        send.setContentType("application/json");
+        send.setContent("{\"sensitive\":true}".getBytes(StandardCharsets.UTF_8));
+        assertEquals(200, forward(send).getStatus());
+        assertEquals(0, log.get(1).getStatus());
+        assertEquals("maple:accounts:reset", log.get(1).getMethod());
+        assertEquals("ref=" + trace.get(), log.get(1).getOperParam());
+    }
+
+    @Test
     void putAndDenialRecordOnlyAttributableMetadata() throws Exception
     {
         var body = new AtomicReference<String>();
@@ -222,7 +275,12 @@ class GameApiControllerTest
     void eachMenuOwnsItsOperationsAndSharesSessionRoutes(String menu, String method, String path)
     {
         var mine = Set.of("maple:" + menu + ":open");
-        assertTrue(GameApiPolicy.allowed(mine, method, path));
+        var lookup = path.startsWith("/common/") && "players".equals(menu)
+                ? Set.of("maple:players:open", "maple:players:grant") : mine;
+        var rule = GameOperations.match(lookup, method, path);
+        assertNotNull(rule);
+        assertEquals(menu, rule.slug());
+        assertEquals("list".equals(rule.action()), GameApiPolicy.allowed(mine, method, path));
         assertTrue(GameApiPolicy.allowed(Set.of("*:*:*"), method, path));
         assertTrue(GameApiPolicy.allowed(mine, "POST", "/auth/v1/login"));
         assertTrue(GameApiPolicy.allowed(mine, "DELETE", "/auth/v1/logout"));
@@ -271,7 +329,7 @@ class GameApiControllerTest
             exchange.sendResponseHeaders(403, result.length);
             exchange.getResponseBody().write(result);
         });
-        var req = request("POST", "/management/v1/grants", "maple:players:open");
+        var req = request("POST", "/management/v1/grants", "*:*:*");
         req.addHeader("X-Game-Authorization", GAME);
         req.setContentType("application/json;charset=UTF-8");
         req.setQueryString(query);
@@ -324,9 +382,13 @@ class GameApiControllerTest
                 exchange.sendResponseHeaders(503, -1);
             }
         });
-        assertEquals(503, forward(request("GET", "/account/v1", "*:*:*")).getStatus());
+        var first = request("GET", "/account/v1", "*:*:*");
+        first.addHeader("X-Game-Authorization", GAME);
+        assertEquals(503, forward(first).getStatus());
         assertEquals(1, calls.get());
-        assertEquals(502, forward(request("GET", "/account/v1", "*:*:*")).getStatus());
+        var second = request("GET", "/account/v1", "*:*:*");
+        second.addHeader("X-Game-Authorization", GAME);
+        assertEquals(502, forward(second).getStatus());
         assertEquals(2, calls.get());
     }
 
@@ -347,7 +409,9 @@ class GameApiControllerTest
         var fragment = request("GET", "/account/v1", "*:*:*");
         fragment.setQueryString("x=1#ignored");
         assertEquals(400, forward(fragment).getStatus());
-        assertEquals(415, forward(request("POST", "/account/v1", "*:*:*")).getStatus());
+        var unsupported = request("POST", "/account/v1", "*:*:*");
+        unsupported.addHeader("X-Game-Authorization", GAME);
+        assertEquals(415, forward(unsupported).getStatus());
         assertEquals(0, calls.get());
     }
 

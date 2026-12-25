@@ -21,7 +21,7 @@ class OperationMappingTest {
             var scanner = new ClassPathScanningCandidateComponentProvider(false);
             scanner.addIncludeFilter(new AnnotationTypeFilter(Controller.class));
             var handlers = new TreeSet<String>();
-            for (var bean : scanner.findCandidateComponents("org.gms.controller")) {
+            for (var bean : scanner.findCandidateComponents("org.gms")) {
                 Class<?> type = Class.forName(bean.getBeanClassName(), false, getClass().getClassLoader());
                 for (var method : type.getDeclaredMethods()) {
                     var mapping = getMappingForMethod(method, type);
@@ -54,6 +54,30 @@ class OperationMappingTest {
             }
         }
         assertTrue(missing.isEmpty(), missing::toString);
+    }
+
+    @Test void nativeContractsReachRealHandlersAndProtectOwnerActions() throws Exception {
+        var handlers = new Mappings().registeredHandlers();
+        var missing = new TreeSet<String>();
+        var owner = AdminPermissions.from(java.util.List.of(Map.of("roleKey", "root")));
+        var viewer = new AdminPermissions(Set.of("ops"), Set.of("game:command:list", "game:player:list"));
+        try (var rows = new BufferedReader(new InputStreamReader(
+                getClass().getResourceAsStream("/management/native-actions.tsv"), StandardCharsets.UTF_8))) {
+            for (String row : rows.lines().toList()) {
+                String[] fields = row.split("\t");
+                String op = fields[2] + " " + fields[3];
+                if (!handlers.contains(op)) missing.add(op);
+                assertTrue(OperationRegistry.contains(op), op);
+                assertTrue(owner.can(OperationRegistry.required(op, owner)), op);
+                if (!fields[1].equals("list")) assertFalse(viewer.can(OperationRegistry.required(op, viewer)), op);
+                if (!op.contains("/common/")) assertEquals(fields[4].equals("-") ? "" : fields[4], AdminPolicy.required(op), op);
+            }
+        }
+        assertTrue(missing.isEmpty(), missing::toString);
+        assertFalse(AdminPermissions.ASSIGNABLE.contains("game:command:edit"));
+        assertFalse(AdminPermissions.ASSIGNABLE.contains("system:listener:stop"));
+        assertFalse(AdminPermissions.valid(Set.of("game:account:ban")));
+        assertTrue(AdminPermissions.valid(Set.of("game:account:list", "game:account:ban")));
     }
 
     @Test void onlyTheKnownVersionIsNormalized() {
