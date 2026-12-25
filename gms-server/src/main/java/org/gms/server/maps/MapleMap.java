@@ -802,6 +802,9 @@ public class MapleMap {
         final List<MonsterDropEntry> otherQuestEntry = new ArrayList<>();
 
         List<MonsterDropEntry> lootEntry = GameConfig.getServerBoolean("use_spawn_relevant_loot") ? mob.retrieveRelevantDrops() : mi.retrieveEffectiveDrop(mob.getId());
+        if (!useBaseRate) {
+            lootEntry = org.gms.server.SoulBossDrops.forKill(chr, getId(), mob.getId(), lootEntry);
+        }
         sortDropEntries(lootEntry, dropEntry, visibleQuestEntry, otherQuestEntry, chr);     // thanks Articuno, Limit, Rohenn for noticing quest loots not showing up in only-quest item drops scenario
 
         if (lootEntry.isEmpty()) {   // thanks resinate
