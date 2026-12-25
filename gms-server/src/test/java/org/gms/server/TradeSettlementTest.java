@@ -19,6 +19,7 @@ import java.lang.reflect.Field;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -91,6 +92,22 @@ class TradeSettlementTest {
             PreparedStatement statement = mock(PreparedStatement.class);
             db.when(DatabaseConnection::getConnection).thenReturn(connection);
             when(connection.prepareStatement(anyString())).thenReturn(statement);
+            // 验证两个方向的毛额和手续费，兼容逐条写入及双向一条语句。
+            List<Long> amounts = new ArrayList<>();
+            doAnswer(call -> {
+                amounts.add(call.getArgument(1));
+                return null;
+            }).when(statement).setLong(anyInt(), anyLong());
+            AtomicLong written = new AtomicLong();
+            when(statement.executeUpdate()).thenAnswer(call -> {
+                written.incrementAndGet();
+                return 1;
+            });
+            when(statement.execute()).thenAnswer(call -> {
+                written.addAndGet(2);
+                return false;
+            });
+            when(statement.getUpdateCount()).thenReturn(2);
             Side a = new Side(1, 7, Long.MAX_VALUE);
             Side b = new Side(2, 9, 180);
             a.offer(b, 100000);
@@ -107,13 +124,15 @@ class TradeSettlementTest {
             assertNull(a.chr.getTrade());
             assertNull(b.chr.getTrade());
             if (changeBeforeConfirmation) {
-                verify(statement, never()).executeUpdate();
+                assertTrue(amounts.isEmpty());
+                assertEquals(0, written.get());
                 assertSame(a.original, a.bag.getItem((short) 1));
                 assertSame(b.original, b.bag.getItem((short) 1));
                 assertEquals(Long.MAX_VALUE, a.wallet.get());
                 assertEquals(180, b.wallet.get());
             } else {
-                verify(statement, times(2)).executeUpdate();
+                assertEquals(List.of(100L, 0L, 100000L, 800L), amounts);
+                assertEquals(2, written.get());
                 assertEquals(2000002, a.bag.getItem((short) 1).getItemId());
                 assertEquals(9, a.bag.getItem((short) 1).getQuantity());
                 assertEquals(2000001, b.bag.getItem((short) 1).getItemId());
