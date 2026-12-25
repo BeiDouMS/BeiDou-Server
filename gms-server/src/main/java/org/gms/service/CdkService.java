@@ -59,6 +59,13 @@ public class CdkService {
     public List<CdkBatchDO> createBatch(String batchName, int rechargeAmount, String rewardJson,
                                         Long giftBagId, Date exchangeStart, Date exchangeEnd,
                                         int maxExchange, int count, String remark, String createBy) {
+        // 与新版礼包编辑和删除共用行锁，保留到批次及卡密写入事务结束。
+        if (giftBagId != null && giftBagId > 0) {
+            GiftBagDO bag = commerceGameMapper.lockBag(giftBagId);
+            if (bag == null || !Integer.valueOf(1).equals(bag.getEnabled())) {
+                throw new IllegalStateException(I18nUtil.getExceptionMessage("CdkAdmin.bag"));
+            }
+        }
         // 严格包含校验：CDK 不能绑定不在自己兑换区间内的礼包
         giftBagService.validateBagWithinRange(giftBagId, exchangeStart, exchangeEnd);
         CdkBatchDO batch = CdkBatchDO.builder()

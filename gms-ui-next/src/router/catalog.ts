@@ -1,5 +1,6 @@
 // Server grants select routes from this fixed module registry.
 const native = new Map([
+  ['/game/cdk', { name: 'CdkManagement', component: () => import('@/views/game/cdk/index.vue') }],
   ['/game/giftBag', { name: 'GiftBagManagement', component: () => import('@/views/game/giftBag/index.vue') }],
   ['/game/inventory', { name: 'InventoryManagement', component: () => import('@/views/game/inventory/index.vue') }],
   ['/account/player', { name: 'PlayerManagement', component: () => import('@/views/account/player/index.vue') }],

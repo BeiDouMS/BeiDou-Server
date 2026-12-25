@@ -26,7 +26,7 @@ test('production bundle boots and falls back to the old root without history sup
   await page.locator('#password').fill('mock-password')
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page.getByText('已停止', { exact: true })).toBeVisible()
-  await expect(page.locator('.entries a[target=_blank]')).toHaveCount(28)
+  await expect(page.locator('.entries a[target=_blank]')).toHaveCount(27)
   const links = await page.locator('.entries a[target=_blank]').evaluateAll(rows => rows.map(row => row.getAttribute('href')))
   expect([...new Set(links)]).toEqual([baseURL + '/'])
   await expect(page.getByText(/旧版站点未启用直达链接/)).toBeVisible()
