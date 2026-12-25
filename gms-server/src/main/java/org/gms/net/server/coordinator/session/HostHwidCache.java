@@ -3,46 +3,54 @@ package org.gms.net.server.coordinator.session;
 import org.gms.net.server.Server;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
 
 class HostHwidCache {
-    private final ConcurrentHashMap<String, HostHwid> hostHwidCache = new ConcurrentHashMap<>(); // Key: remoteHost
+    private final ConcurrentHashMap<String, HostHwid> entries = new ConcurrentHashMap<>();
+    private final LongSupplier clock;
+
+    HostHwidCache() {
+        this(() -> Server.getInstance().getCurrentTime());
+    }
+
+    HostHwidCache(LongSupplier clock) {
+        this.clock = clock;
+    }
 
     void clearExpired() {
+        purgeExpired();
         SessionDAO.deleteExpiredHwidAccounts();
+    }
 
-        Instant now = Instant.ofEpochMilli(Server.getInstance().getCurrentTime());
-        List<String> remoteHostsToRemove = new ArrayList<>();
-        for (Map.Entry<String, HostHwid> entry : hostHwidCache.entrySet()) {
-            if (now.isAfter(entry.getValue().expiry())) {
-                remoteHostsToRemove.add(entry.getKey());
-            }
-        }
-
-        for (String remoteHost : remoteHostsToRemove) {
-            hostHwidCache.remove(remoteHost);
-        }
+    void purgeExpired() {
+        long now = clock.getAsLong();
+        entries.forEach((host, entry) -> {
+            if (entry.expiry().toEpochMilli() <= now) entries.remove(host, entry);
+        });
     }
 
     void addEntry(String remoteHost, Hwid hwid) {
-        hostHwidCache.put(remoteHost, HostHwid.createWithDefaultExpiry(hwid));
+        entries.put(remoteHost, HostHwid.createWithDefaultExpiry(hwid, Instant.ofEpochMilli(clock.getAsLong())));
     }
 
     HostHwid getEntry(String remoteHost) {
-        return hostHwidCache.get(remoteHost);
+        HostHwid current;
+        while ((current = entries.get(remoteHost)) != null) {
+            if (current.expiry().toEpochMilli() > clock.getAsLong()) return current;
+            // 清理过程中登录线程可能已写入新条目，只能删除刚才观察到的旧值。
+            if (entries.remove(remoteHost, current)) return null;
+        }
+        return null;
     }
 
     Hwid removeEntryAndGetItsHwid(String remoteHost) {
-        HostHwid hostHwid = hostHwidCache.remove(remoteHost);
-        return hostHwid == null ? null : hostHwid.hwid();
+        HostHwid removed = entries.remove(remoteHost);
+        return removed != null && removed.expiry().toEpochMilli() > clock.getAsLong() ? removed.hwid() : null;
     }
 
     Hwid getEntryHwid(String remoteHost) {
-        HostHwid hostHwid = hostHwidCache.get(remoteHost);
-        return hostHwid == null ? null : hostHwid.hwid();
+        HostHwid current = getEntry(remoteHost);
+        return current == null ? null : current.hwid();
     }
-
 }
