@@ -26,7 +26,6 @@ import org.gms.client.Client;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
-import org.gms.client.inventory.Pet;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.constants.id.ItemId;
 import org.gms.constants.inventory.ItemConstants;
@@ -54,8 +53,6 @@ public class Shop {
     private final int id;
     private final int npcId;
     private final List<ShopItem> items;
-    private final int tokenvalue = 1000000000;
-    private final int token = ItemId.GOLDEN_MAPLE_LEAF;
 
     static {
         for (int throwingStarId : ItemId.allThrowingStarIds()) {
@@ -89,18 +86,25 @@ public class Shop {
     public void buy(Client c, short slot, int itemId, short quantity) {
         // 原生回购分支：position = items.size() + index（NATIVE-REPURCHASE-PLAN.md 锁定的 wire 规范），
         // slot >= items.size() 即为回购项，与 197 MapleShop.java:121 同构。
-        // 负 slot 仍走原 findBySlot(items.get(slot)) 路径，普通 shop 买入逻辑零改动。
+        if (slot < 0 || quantity <= 0) {
+            c.sendPacket(PacketCreator.shopTransaction((byte) 1));
+            return;
+        }
         if (slot >= items.size()) {
             buyRepurchased(c, slot, itemId);
             return;
         }
         ShopItem item = findBySlot(slot);
-        if (item != null) {
-            if (item.getItemId() != itemId) {
-                log.warn("Wrong slot number in shop {}", id);
-                return;
-            }
-        } else {
+        if (item == null || item.getItemId() != itemId || quantity > item.getBuyable()
+                || ((ItemConstants.getInventoryType(itemId) == InventoryType.EQUIP
+                     || ItemConstants.isRechargeable(itemId) || ItemConstants.isPet(itemId)) && quantity != 1)) {
+            c.sendPacket(PacketCreator.shopTransaction((byte) 1));
+            return;
+        }
+        // 无售价且无兑换价的是充能展示项。单笔计价不能截断或按浮点数舍入。
+        int amount = transactionPrice(item.getPrice() > 0 ? item.getPrice() : item.getPitch(), quantity);
+        if (amount < 1) {
+            c.sendPacket(PacketCreator.shopTransaction((byte) 1));
             return;
         }
         ItemInformationProvider ii = ItemInformationProvider.getInstance();
@@ -110,7 +114,6 @@ public class Shop {
         inv.lockInventory();
         try {
             if (item.getPrice() > 0) {
-                int amount = (int) Math.min((float) item.getPrice() * quantity, Integer.MAX_VALUE);
                 if (c.getPlayer().getMeso() >= amount) {
                     if (InventoryManipulator.checkSpace(c, itemId, quantity, "")) {
                         if (!ItemConstants.isRechargeable(itemId)) { //Pets can't be bought from shops
@@ -131,7 +134,6 @@ public class Shop {
                 }
 
             } else if (item.getPitch() > 0) {
-                int amount = (int) Math.min((float) item.getPitch() * quantity, Integer.MAX_VALUE);
 
                 if (c.getPlayer().getInventory(InventoryType.ETC).countById(ItemId.PERFECT_PITCH) >= amount) {
                     if (InventoryManipulator.checkSpace(c, itemId, quantity, "")) {
@@ -148,27 +150,6 @@ public class Shop {
                     } else {
                         c.sendPacket(PacketCreator.shopTransaction((byte) 3));
                     }
-                }
-
-            } else if (c.getPlayer().getInventory(InventoryType.CASH).countById(token) != 0) {
-                int amount = c.getPlayer().getInventory(InventoryType.CASH).countById(token);
-                int value = amount * tokenvalue;
-                int cost = item.getPrice() * quantity;
-                if (c.getPlayer().getMeso() + value >= cost) {
-                    int cardreduce = value - cost;
-                    long diff = cardreduce + c.getPlayer().getMeso();
-                    if (InventoryManipulator.checkSpace(c, itemId, quantity, "")) {
-                        if (ItemConstants.isPet(itemId)) {
-                            int petid = Pet.createPet(itemId);
-                            InventoryManipulator.addById(c, itemId, quantity, "", petid, -1);
-                        } else {
-                            InventoryManipulator.addById(c, itemId, quantity, "", -1, -1);
-                        }
-                        c.getPlayer().gainMeso(diff, false);
-                    } else {
-                        c.sendPacket(PacketCreator.shopTransaction((byte) 3));
-                    }
-                    c.sendPacket(PacketCreator.shopTransaction((byte) 0));
                 } else {
                     c.sendPacket(PacketCreator.shopTransaction((byte) 2));
                 }
@@ -177,6 +158,17 @@ public class Shop {
             inv.unlockInventory();
         }
 
+    }
+
+    static int transactionPrice(int unit, int quantity) {
+        long total = (long) unit * quantity;
+        return unit > 0 && quantity > 0 && total <= Integer.MAX_VALUE ? (int) total : -1;
+    }
+
+    static Item soldStack(Item original, short quantity) {
+        Item copy = original.copy();
+        copy.setQuantity(quantity);
+        return copy;
     }
 
     private static boolean canSell(Item item, short quantity) {
@@ -209,30 +201,35 @@ public class Shop {
         return quantity;
     }
 
-    public void sell(Client c, InventoryType type, short slot, short quantity) {
-        if (quantity == 0xFFFF || quantity == 0) {
-            quantity = 1;
-        } else if (quantity < 0) {
+    public void sell(Client c, InventoryType type, short slot, short quantity, int expectedItemId) {
+        if (slot <= 0 || type == InventoryType.UNDEFINED || quantity < 0) {
+            c.sendPacket(PacketCreator.shopTransaction((byte) 5));
             return;
         }
-
         Inventory inventory = c.getPlayer().getInventory(type);
-        Item item = inventory.getItem(slot);
         inventory.lockInventory();
         try {
-            if (canSell(item, quantity)) {
+            Item item = inventory.getItem(slot);
+            if (item != null && item.getItemId() == expectedItemId
+                    && (quantity > 0 || ItemConstants.isRechargeable(expectedItemId)) && canSell(item, quantity)) {
                 quantity = getSellingQuantity(item, quantity);
                 // 原生回购：卖出前先 copy 实际丢失的 Item 一份（197 MapleShop.java:270/273 new MapleShopItem(item.copy())），
                 // 之后 removeFromSlot 删掉的是背包里的实例，副本留在回购列表用于原样还给玩家（保留卷轴/旗标/宠物ID）。
-                Item soldCopy = item.copy();
+                Item soldCopy = soldStack(item, quantity);
                 // 结算价格与玩家实收枫币一致，回购按此价扣回（197 MapleShop.java 回购按 ShopItem.price）。
                 ItemInformationProvider ii = ItemInformationProvider.getInstance();
-                int recvMesos = ii.getPrice(item.getItemId(), quantity);
-                // 2026-12-09：回购价 = 出售价 × 2。recvMesos 是玩家出售实收（下方 gainMeso 不动），
-                // 回购列表存 2 倍价，PacketCreator 发包、Shop.buyRepurchased 买回扣款均沿此值，显示/实扣一致。
-                // 2026-12-14：回购价最低 1 金币，绝不为负（WZ info/price 可能为负 → *2 仍为负，真机出现 -2）。
+                int base = ii.getWholePrice(item.getItemId());
+                double proceeds = ItemConstants.isRechargeable(expectedItemId)
+                        ? base + Math.ceil(ii.getUnitPrice(expectedItemId) * quantity)
+                        : (long) base * quantity;
+                // 回购价沿用售价的两倍，拒绝无售价及无法按协议表示的交易。
+                if (base < 0 || !Double.isFinite(proceeds) || proceeds < 0 || proceeds > Integer.MAX_VALUE / 2) {
+                    c.sendPacket(PacketCreator.shopTransaction((byte) 5));
+                    return;
+                }
+                int recvMesos = (int) proceeds;
                 int repurchasePrice = Math.max(1, recvMesos * 2);
-                InventoryManipulator.removeFromSlot(c, type, (byte) slot, quantity, false);
+                InventoryManipulator.removeFromSlot(c, type, slot, quantity, false);
 
                 // 存入 per-character 回购列表：上限 MAX_REPURCHASE_ITEMS（2026-12-14 由原生 10 调为 50），满则淘汰最早一条。
                 addRepurchaseItem(c, new RepurchaseItem(item.getItemId(), quantity, repurchasePrice, soldCopy));
@@ -254,18 +251,21 @@ public class Shop {
     public void recharge(Client c, short slot) {
         ItemInformationProvider ii = ItemInformationProvider.getInstance();
         Inventory inventory = c.getPlayer().getInventory(InventoryType.USE);
-        Item item = inventory.getItem(slot);
-        if (item == null || !ItemConstants.isRechargeable(item.getItemId())) {
-            return;
-        }
-        short slotMax = ii.getSlotMax(c, item.getItemId());
-        if (item.getQuantity() < 0) {
-            return;
-        }
         inventory.lockInventory();
         try {
+            Item item = inventory.getItem(slot);
+            if (item == null || !ItemConstants.isRechargeable(item.getItemId()) || item.getQuantity() < 0) {
+                c.sendPacket(PacketCreator.shopTransaction((byte) 9));
+                return;
+            }
+            short slotMax = ii.getSlotMax(c, item.getItemId());
             if (item.getQuantity() < slotMax) {
-                int price = (int) Math.ceil(ii.getUnitPrice(item.getItemId()) * (slotMax - item.getQuantity()));
+                double cost = Math.ceil(ii.getUnitPrice(item.getItemId()) * (slotMax - item.getQuantity()));
+                if (!Double.isFinite(cost) || cost < 0 || cost > Integer.MAX_VALUE) {
+                    c.sendPacket(PacketCreator.shopTransaction((byte) 9));
+                    return;
+                }
+                int price = (int) cost;
                 if (c.getPlayer().getMeso() >= price) {
                     item.setQuantity(slotMax);
                     c.getPlayer().forceUpdateItem(item);
@@ -274,11 +274,12 @@ public class Shop {
                 } else {
                     c.sendPacket(PacketCreator.shopTransaction((byte) 0x2));
                 }
+            } else {
+                c.sendPacket(PacketCreator.shopTransaction((byte) 9));
             }
         } finally {
             inventory.unlockInventory();
         }
-
     }
 
     private ShopItem findBySlot(short slot) {
@@ -300,6 +301,7 @@ public class Shop {
         List<RepurchaseItem> repurchases = chr.getRepurchaseItems();
         if (repurchases == null) {
             log.warn("[Repurchase] chr {} repurchaseItems is null on buy, slot {}", chr.getName(), slot);
+            c.sendPacket(PacketCreator.shopTransaction((byte) 1));
             return;
         }
         int index = slot - items.size();
@@ -307,12 +309,14 @@ public class Shop {
             // 越界：客户端回传了非法 position，可能是包编辑或列表已变更（197 同位置直接忽略）
             log.warn("[Repurchase] chr {} buy out-of-range position {} (items={}, repurchases={}), itemId {}",
                     chr.getName(), slot, items.size(), repurchases.size(), itemId);
+            c.sendPacket(PacketCreator.shopTransaction((byte) 1));
             return;
         }
         RepurchaseItem entry = repurchases.get(index);
         if (entry.getItemId() != itemId) {
             log.warn("[Repurchase] chr {} itemId mismatch at position {}: expect {}, got {}",
                     chr.getName(), slot, entry.getItemId(), itemId);
+            c.sendPacket(PacketCreator.shopTransaction((byte) 1));
             return;
         }
         int price = entry.getPrice();
@@ -322,7 +326,7 @@ public class Shop {
             return;
         }
         // 给回原 Item 副本（保留卷轴/旗标/宠物ID等实例属性，197 MapleShop.java:270/273 潜在能力不丢）
-        if (!InventoryManipulator.addFromDrop(c, entry.getItem(), true)) {
+        if (!InventoryManipulator.addFromDrop(c, entry.getItem().copy(), true)) {
             // 背包满：03 = 请检查背包（沿用既有结构）
             c.sendPacket(PacketCreator.shopTransaction((byte) 0x3));
             return;

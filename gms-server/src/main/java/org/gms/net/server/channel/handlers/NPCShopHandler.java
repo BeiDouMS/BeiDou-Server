@@ -37,6 +37,9 @@ public final class NPCShopHandler extends AbstractPacketHandler {
 
     @Override
     public void handlePacket(InPacket p, Client c) {
+        if (c.getPlayer().getShop() == null) {
+            return;
+        }
         byte bmode = p.readByte();
         switch (bmode) {
         case 0: { // mode 0 = buy :)
@@ -58,16 +61,12 @@ public final class NPCShopHandler extends AbstractPacketHandler {
             short slot = p.readShort();
             int itemId = p.readInt();
             short quantity = p.readShort();
-            c.getPlayer().getShop().sell(c, ItemConstants.getInventoryType(itemId), slot, quantity);
-            // 原生回购：卖出时 Shop.sell 已把实际丢失的 Item 副本入 per-character 回购列表（上限10、session-only）。
-            log.info("[Repurchase] chr {} sold itemId {} qty {} from slot {}, repurchaseSize {}",
-                    c.getPlayer().getName(), itemId, quantity, slot,
-                    c.getPlayer().getRepurchaseItems() == null ? 0 : c.getPlayer().getRepurchaseItems().size());
+            c.getPlayer().getShop().sell(c, ItemConstants.getInventoryType(itemId), slot, quantity, itemId);
             break;
         }
         case 2: { // recharge ;)
 
-            byte slot = (byte) p.readShort();
+            short slot = p.readShort();
             c.getPlayer().getShop().recharge(c, slot);
             break;
         }
