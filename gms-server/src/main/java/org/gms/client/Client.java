@@ -38,6 +38,7 @@ import org.gms.net.netty.InvalidPacketHeaderException;
 import org.gms.net.opcodes.RecvOpcode;
 import org.gms.net.packet.InPacket;
 import org.gms.net.packet.Packet;
+import org.gms.net.netty.ChannelOutbox;
 import org.gms.net.packet.logging.LoggingUtil;
 import org.gms.net.packet.logging.MonitoredChrLogger;
 import org.gms.net.server.Server;
@@ -143,6 +144,7 @@ public class Client extends ChannelInboundHandlerAdapter {
     private final Semaphore actionsSemaphore = new Semaphore(7);
     private final Lock lock = new ReentrantLock(true);
     private final Lock encoderLock = new ReentrantLock(true);
+    private volatile ChannelOutbox outbox;
     private final Lock announcerLock = new ReentrantLock(true);
     // thanks Masterrulax & try2hack for pointing out a bottleneck issue with shared locks, shavit for noticing an opportunity for improvement
     private Calendar tempBanCalendar;
@@ -194,6 +196,11 @@ public class Client extends ChannelInboundHandlerAdapter {
 
         this.remoteAddress = getRemoteAddress(channel);
         this.ioChannel = channel;
+        if (type == Type.CHANNEL) {
+            var queue = new ChannelOutbox(channel);
+            ctx.pipeline().addBefore(ctx.name(), "ChannelOutbox", queue);
+            outbox = queue;
+        }
 
         // 2026-12-10：握手完成、ioChannel 绑定后立刻下发登录配置（CLIENT_CONFIG 0x37A0）。
         // 此时 pipeline 已装好 PacketCodec（initChannel 早于 channelActive），包会被正常加密；
@@ -313,7 +320,9 @@ public class Client extends ChannelInboundHandlerAdapter {
     }
 
     public void closeSession() {
-        ioChannel.close();
+        var queue = outbox;
+        if (queue != null) queue.finish();
+        else ioChannel.close();
     }
 
     public void disconnectSession() {
@@ -1311,6 +1320,11 @@ public class Client extends ChannelInboundHandlerAdapter {
     }
 
     public void sendPacket(Packet packet) {
+        var queue = outbox;
+        if (queue != null) {
+            queue.offer(packet);
+            return;
+        }
         announcerLock.lock();
         try {
             ioChannel.writeAndFlush(packet);

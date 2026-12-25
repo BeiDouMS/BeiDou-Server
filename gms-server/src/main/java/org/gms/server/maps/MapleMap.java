@@ -37,6 +37,8 @@ import org.gms.constants.id.MapId;
 import org.gms.constants.id.MobId;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.packet.Packet;
+import org.gms.net.netty.ChannelOutbox;
+import org.gms.net.packet.ByteBufOutPacket;
 import org.gms.net.server.Server;
 import org.gms.net.server.channel.Channel;
 import org.gms.net.server.coordinator.world.MonsterAggroCoordinator;
@@ -2958,6 +2960,9 @@ public class MapleMap {
         chrRLock.lock();
         try {
             Character[] audience = recipientsLocked();
+            if (audience.length > 1 && packet instanceof ByteBufOutPacket) {
+                packet = ChannelOutbox.Frame.of(packet);
+            }
             // 大图并发移动若总从首位依次发包，多个线程容易在同一连接的发送队列前排队。
             // 分两向遍历只改变不同收件人间的访问顺序，保留同一发送线程的逐包顺序与换图屏障。
             if (source != null && rangeSq == Double.POSITIVE_INFINITY && audience.length >= 32

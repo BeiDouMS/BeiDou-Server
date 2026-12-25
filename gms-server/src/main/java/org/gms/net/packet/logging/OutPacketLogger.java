@@ -6,7 +6,6 @@ import io.netty.channel.ChannelHandler.Sharable;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
-import org.gms.net.packet.OutPacket;
 import org.gms.net.packet.Packet;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,11 +18,11 @@ public class OutPacketLogger extends ChannelOutboundHandlerAdapter implements Pa
 
     @Override
     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
-        if (GameConfig.getServerBoolean("use_debug_show_packet") && msg instanceof OutPacket packet) {
+        if (GameConfig.getServerBoolean("use_debug_show_packet") && msg instanceof Packet packet) {
             log(packet);
         }
 
-        ctx.write(msg);
+        ctx.write(msg, promise);
     }
 
     @Override
