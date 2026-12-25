@@ -1,0 +1,15 @@
+.ops .ops-heading,.ops .filters,.ops-form .fields {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ops .ops-heading {justify-content:space-between;margin-bottom:18px}
+.ops .ops-heading h2 {font-size:18px;margin:0}
+.ops .filters {margin:15px 0}
+.ops .filters .el-select,.ops .filters .el-input{width:180px;max-width:100%}
+.ops .el-pagination {margin-top:18px;overflow:auto}
+.ops .muted,.ops-form .muted {color:var(--muted);font-size:13px;line-height:1.6}
+.ops-form .fields>* {flex:1;min-width:142px}
+.ops-form .el-input-number {width:100%}
+.ops-form .el-form-item {margin-bottom:14px}
+.ops .el-button+.el-button {margin-left:6px}
+.ops-summary {border:1px solid var(--line);background:var(--soft);padding:12px;border-radius:6px;overflow-wrap:anywhere;line-height:1.7}
+.ops .el-alert {margin-bottom:12px}
+.ops-dialog.el-dialog {width:min(640px,94vw);max-height:88dvh;overflow:auto;margin:6dvh auto}
+@media(max-width:640px){.ops .filters>*{flex:1 1 125px}.ops .filters .el-button{margin:0}}
