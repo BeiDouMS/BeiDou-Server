@@ -318,6 +318,7 @@ public class PartySearchCoordinator {
 
         LeaderSearchMetadata settings = searchSettings.get(leader.getId());
         if (settings == null || !settings.canInvite(leader)) {
+            chr.updatePartySearchAvailability(chr.getParty() == null);
             return false;
         }
 

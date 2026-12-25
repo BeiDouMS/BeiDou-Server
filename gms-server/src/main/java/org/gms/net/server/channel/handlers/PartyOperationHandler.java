@@ -67,28 +67,29 @@ public final class PartyOperationHandler extends AbstractPacketHandler {
                 InviteResult inviteRes = InviteCoordinator.answerInvite(InviteType.PARTY, player.getId(), partyid, true);
                 InviteResultType res = inviteRes.result;
                 if (res == InviteResultType.ACCEPTED) {
-                    // A timeout racing the reply may have already removed the parameters.
-                    if (inviteRes.params == null) {
-                        c.sendPacket(PacketCreator.partyStatusMessage(17));
+                    if (inviteRes.params != null && inviteRes.params.length == 0) {
+                        Party.joinParty(player, partyid, false);
                         break;
                     }
-                    if (inviteRes.params.length > 0) {
-                        Party target = world.getParty(partyid);
-                        if (target == null || inviteRes.from == null) {
-                            c.sendPacket(PacketCreator.partyStatusMessage(17));
-                            break;
-                        }
+
+                    Party target = world.getParty(partyid);
+                    if (target != null && inviteRes.params != null) {
                         synchronized (target) {
-                            if (!world.getPartySearchCoordinator().canAcceptSearchInvite(
+                            if (world.getPartySearchCoordinator().canAcceptSearchInvite(
                                     inviteRes.from, target, inviteRes.params[0])) {
-                                c.sendPacket(PacketCreator.partyStatusMessage(17));
+                                Party.joinParty(player, partyid, false);
                                 break;
                             }
-                            Party.joinParty(player, partyid, false);
                         }
-                    } else {
-                        Party.joinParty(player, partyid, false);
                     }
+
+                    // The token expired or its party filled while the player decided.
+                    // Search removes a candidate from the pool before sending the invite.
+                    if (inviteRes.from != null) {
+                        player.getDisabledPartySearchInvites().remove(inviteRes.from.getId());
+                    }
+                    player.updatePartySearchAvailability(player.getParty() == null);
+                    c.sendPacket(PacketCreator.partyStatusMessage(0x16));
                 } else {
                     c.sendPacket(PacketCreator.serverNotice(5, "You couldn't join the party due to an expired invitation request."));
                 }
