@@ -2893,11 +2893,6 @@ public class PacketCreator {
         return p;
     }
 
-    // someone thought it was a good idea to handle floating point representation through packets ROFL
-    private static int doubleToShortBits(double d) {
-        return (int) (Double.doubleToLongBits(d) >> 48);
-    }
-
     /**
      * OPEN_NPC_SHOP(0x131)：商品列表 + 原生回购列表。
      *
@@ -2926,9 +2921,9 @@ public class PacketCreator {
                 p.writeShort(1); // stacksize o.o
                 p.writeShort(item.getBuyable());
             } else {
-                p.writeShort(0);
-                p.writeInt(0);
-                p.writeShort(doubleToShortBits(ii.getUnitPrice(item.getItemId())));
+                // Preserve all eight bytes of the double consumed by the v83 shop.
+                // Truncating the mantissa can change ceil(unitPrice * count).
+                p.writeLong(Double.doubleToLongBits(ii.getUnitPrice(item.getItemId())));
                 p.writeShort(ii.getSlotMax(c, item.getItemId()));
             }
         }
