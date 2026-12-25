@@ -560,6 +560,9 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
             player.changeSkillLevel(SkillFactory.getSkill(10000000 * player.getJobType() + 12), (byte) (player.getLinkedLevel() / 10), 20, -1);
             player.checkBerserk(player.isHidden());
 
+            // A full character load also rebuilds the quest log after changing channels.
+            // Only a freshly loaded character needs its server deadlines registered.
+            player.syncQuestExpirations(newcomer);
             if (newcomer) {
                 for (Pet pet : player.getPets()) {
                     if (pet != null) {
@@ -571,8 +574,6 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
                 if (mount.getItemId() != 0) {
                     player.sendPacket(PacketCreator.updateMount(player.getId(), mount, false));
                 }
-
-                player.reloadQuestExpirations();
 
                     /*
                     if (!c.hasVotedAlready()){

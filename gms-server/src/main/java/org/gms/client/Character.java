@@ -7532,6 +7532,10 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void reloadQuestExpirations() {
+        syncQuestExpirations(true);
+    }
+
+    public void syncQuestExpirations(boolean restoreDeadlines) {
         for (QuestStatus mqs : getStartedQuests()) {
             long expires = mqs.getExpirationTime();
             if (expires <= 0) {
@@ -7539,7 +7543,9 @@ public class Character extends AbstractCharacterObject {
             }
 
             Quest quest = mqs.getQuest();
-            questTimeLimit2(quest, expires);
+            if (restoreDeadlines) {
+                questTimeLimit2(quest, expires);
+            }
             // Only timeLimit has a visible countdown on initial acceptance.
             // Keep the saved deadline and the server-only timeLimit2 behaviour.
             long remaining = expires - System.currentTimeMillis();
