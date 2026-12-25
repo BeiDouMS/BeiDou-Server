@@ -572,14 +572,25 @@ public class Trade {
 
         InviteResultType res = inviteRes.result;
         if (res == InviteResultType.ACCEPTED) {
-            if (c1.getTrade() != null && c1.getTrade().getPartner() == c2.getTrade() && c2.getTrade() != null && c2.getTrade().getPartner() == c1.getTrade()) {
-                c2.sendPacket(PacketCreator.getTradePartnerAdd(c1));
-                c1.sendPacket(PacketCreator.getTradeStart(c1.getClient(), c1.getTrade(), (byte) 1));
-                c1.getTrade().setFullTrade(true);
-                c2.getTrade().setFullTrade(true);
-            } else {
-                c1.message(I18nUtil.getMessage("Trade.inviteTrade.visitTrade.msg1"));
+            Trade guest = c1.getTrade();
+            Trade host = c2.getTrade();
+            if (guest != null && host != null) {
+                // 与确认和取消共用小角色 ID 一侧的锁。双方均可报价后才通知客户端，
+                // 否则收到入场包后立即确认会被 canOffer 拒绝，客户端却已锁定。
+                synchronized (c1.getId() < c2.getId() ? guest : host) {
+                    if (guest == c1.getTrade() && host == c2.getTrade()
+                            && guest.partner == host && host.partner == guest) {
+                        var start = PacketCreator.getTradeStart(c1.getClient(), guest, (byte) 1);
+                        var joined = PacketCreator.getTradePartnerAdd(c1);
+                        guest.fullTrade = true;
+                        host.fullTrade = true;
+                        c1.sendPacket(start);
+                        c2.sendPacket(joined);
+                        return;
+                    }
+                }
             }
+            c1.message(I18nUtil.getMessage("Trade.inviteTrade.visitTrade.msg1"));
         } else {
             c1.message(I18nUtil.getMessage("Trade.inviteTrade.visitTrade.msg2"));
             cancelTrade(c1, TradeResult.NO_RESPONSE);
