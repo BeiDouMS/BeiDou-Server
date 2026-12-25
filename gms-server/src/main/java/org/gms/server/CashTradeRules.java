@@ -17,7 +17,7 @@ import java.util.zip.CRC32;
 public final class CashTradeRules {
     private CashTradeRules() {}
 
-    static final int SLOTS = 5;
+    static final int SLOTS = TradeOffer.SLOT_COUNT;
     // 沿用不可再剪的永久绑定组合。原合成系统不接受现金道具，两个来源不会互相命中。
     private static final int BOUND = ItemConstants.UNTRADEABLE | ItemConstants.MERGE_UNTRADEABLE;
     private static final int BLOCKED = BOUND | ItemConstants.LOCK | ItemConstants.SANDBOX

@@ -46,7 +46,7 @@ class CashTradeTest {
         final int id = next.incrementAndGet();
         final Character chr = mock(Character.class);
         final Client client = mock(Client.class);
-        final Inventory bag = new Inventory(chr, InventoryType.CASH, (short) 5);
+        final Inventory bag = new Inventory(chr, InventoryType.CASH, (short) 18);
         final AtomicLong wallet = new AtomicLong(100_000);
 
         private void field(String name, Object value) {
@@ -104,7 +104,7 @@ class CashTradeTest {
         }
 
         void fill(int id, short count) {
-            for (short slot = 1; slot <= 5; slot++) {
+            for (short slot = 1; slot <= 18; slot++) {
                 Item item = new Item(id, slot, count);
                 item.setSN(200 + slot);
                 bag.addItem(item);
@@ -114,7 +114,7 @@ class CashTradeTest {
         void confirm(int own, int other, long payment, long income, boolean corrupt) {
             send(17, p -> {
                 p.writeByte(Integer.bitCount(own));
-                for (short slot = 1; slot <= 5; slot++) {
+                for (short slot = 1; slot <= 18; slot++) {
                     if ((own & (1 << (slot - 1))) == 0) continue;
                     Item item = bag.getItem(slot);
                     var bytes = ByteBuffer.allocate(7).order(ByteOrder.LITTLE_ENDIAN)
@@ -237,32 +237,49 @@ class CashTradeTest {
     }
 
     @Test
-    void fiveWholeStacksOnBothSidesSettleOnceWithBoundCopiesAndTax() throws Exception {
+    void eighteenWholeStacksOnBothSidesSettleOnceWithBoundCopiesAndTax() throws Exception {
         try (Room r = new Room()) {
             r.join();
             r.a.fill(5072000, (short) 2);
             r.b.fill(5130000, (short) 3);
             r.a.offer(1, 1, 1);
-            r.a.offer(1, 2, 6);
+            r.a.offer(1, 2, 0);
+            r.a.offer(1, 2, 19);
             assertTrue(r.a.chr.getTrade().getItems().isEmpty());
-            for (int i = 5; i > 0; i--) {
+            for (int i = 18; i > 0; i--) {
                 r.a.offer(i, 2, i);
                 r.b.offer(i, 3, i);
             }
             r.a.send(16, p -> p.writeLongLE(100_000));
-            r.a.confirm(31, 31, 100_000, 0, false);
+            int all = (1 << 18) - 1;
+            r.a.confirm(all, all, 100_000, 0, false);
             r.b.send(16, p -> p.writeLongLE(1));
-            r.b.confirm(31, 31, 0, 100_000, false);
+            r.b.confirm(all, all, 0, 100_000, false);
             r.closed(1);
             assertEquals(0, r.a.wallet.get());
             assertEquals(199_200, r.b.wallet.get());
-            for (short pos = 1; pos <= 5; pos++) {
+            for (short pos = 1; pos <= 18; pos++) {
                 var incoming = r.a.bag.getItem(pos);
                 assertEquals(5130000, incoming.getItemId());
                 assertTrue(CashTradeRules.bound(incoming));
                 assertFalse(CashTradeRules.allowed(incoming, 3, 0));
                 assertTrue(CashTradeRules.bound(r.b.bag.getItem(pos)));
             }
+        }
+    }
+
+    @Test
+    void omittingLastPageFromCashConfirmationDoesNotTransfer() throws Exception {
+        try (Room r = new Room()) {
+            r.join();
+            r.a.fill(5072000, (short) 2);
+            r.a.offer(18, 2, 18);
+            r.a.offer(1, 2, 1);
+            assertEquals(2, r.a.chr.getTrade().getItems().size());
+            r.a.confirm(1, 0, 0, 0, false);
+            r.closed(0);
+            assertEquals(2, r.a.bag.getItem((short) 18).getQuantity());
+            assertNull(r.b.bag.getItem((short) 1));
         }
     }
 
