@@ -259,7 +259,15 @@ class DueyScratchMysqlTest {
 
     private void rollbackAndRetry() throws Exception {
         var player = new Actor("parcelA");
+        long second = 1_700_000_000_000L;
+        for (long fraction : new long[]{0, 499, 500, 999}) {
+            assertEquals(second, DueySettlement.sentTime(second + fraction).getTime());
+        }
         int id = parcel(player.id, stack(12), 71);
+        assertEquals(1, scalar("SELECT COUNT(*) FROM dueypackages WHERE PackageId=" + id
+                + " AND ReceiverId=" + player.id + " AND `Timestamp` <= NOW(3)"));
+        assertEquals(1, scalar("SELECT COUNT(*) FROM inventoryitems WHERE type=9 AND characterid=" + id
+                + " AND itemid=4000000 AND inventorytype=4 AND quantity=12 AND petid=-1 AND expiration=-1"));
         assertFalse(DueySettlement.discard(id, player.id + 1, null));
         assertEquals(UNKNOWN, new Actor("parcelB").claim(id));
         assertEquals(1, pending(id));
@@ -271,7 +279,8 @@ class DueyScratchMysqlTest {
             }
         };
         assertEquals(UNKNOWN, player.claim(id));
-        assertNotNull(player.conflict);
+        assertNull(player.before, "The owner must reach the save hook before the conflict check");
+        assertNotNull(player.conflict, "A changed parcel must fail inside the transaction");
         assertEquals(10000, player.wallet());
         assertEquals(1, contents(id));
         player.conflict = null;
@@ -312,6 +321,10 @@ class DueyScratchMysqlTest {
         assertEquals(0, pending(stale));
         assertEquals(0, contents(stale));
         assertEquals(1, pending(fresh));
+        execute("UPDATE dueypackages SET `Timestamp`=NOW() + INTERVAL 1 DAY WHERE PackageId=" + fresh);
+        assertEquals(UNKNOWN, player.claim(fresh));
+        assertEquals(1, pending(fresh));
+        execute("UPDATE dueypackages SET `Timestamp`=NOW() WHERE PackageId=" + fresh);
         execute("UPDATE inventoryitems SET expiration=1 WHERE type=9 AND characterid=" + fresh);
         assertEquals(UNKNOWN, player.claim(fresh));
         assertTrue(DueySettlement.discard(fresh, player.id, null));

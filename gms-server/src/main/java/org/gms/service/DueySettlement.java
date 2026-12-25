@@ -55,6 +55,10 @@ public final class DueySettlement implements InventorySettlement {
         return new Timestamp(now.getTimeInMillis());
     }
 
+    static Timestamp sentTime(long now) {
+        return new Timestamp(now - Math.floorMod(now, 1000L));
+    }
+
     private static boolean arrived(StoreRow header) throws SQLException {
         Timestamp sent = header.getTimestamp("Timestamp");
         int type = header.getInt("Type");
@@ -159,8 +163,10 @@ public final class DueySettlement implements InventorySettlement {
                                String message, boolean quick, Item item) throws SQLException {
         if (con.getAutoCommit() || receiver <= 0 || coins < 0 || (coins == 0 && item == null)) throw new SQLException();
         var key = new GeneratedId();
+        // dueypackages.Timestamp 只有秒精度。显式向下取整，避免 MySQL 把 .500 以后
+        // 的即时投递舍入到下一秒，收件后立即领取被误判为尚未送达。
         if (DueyDataService.using(con).createPackageInsertDueypackages(receiver, sender, coins,
-                new Timestamp(System.currentTimeMillis()), message, quick ? 1 : 0, key) != 1) throw new SQLException();
+                sentTime(System.currentTimeMillis()), message, quick ? 1 : 0, key) != 1) throw new SQLException();
         int id = Math.toIntExact(key.required());
         if (id <= 0) throw new SQLException();
         if (item != null) {
