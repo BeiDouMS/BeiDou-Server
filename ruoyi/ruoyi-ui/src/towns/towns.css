@@ -56,9 +56,10 @@
   box-shadow: inset 0 -2px var(--m83-rose);
   font-weight: 600;
 }
+.town-song button, .town-song input { flex-shrink: 0; }
 .town-song { gap: 4px; padding: 7px 10px; }
 .town-song .town-play { font-size: 25px; }
-.town-title { margin-right: auto; font-size: 13px; white-space: nowrap; }
+.town-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-right: auto; font-size: 13px; white-space: nowrap; }
 .town-deck input { accent-color: var(--m83-accent); cursor: pointer; margin: 0; }
 .town-deck input[type=range] { width: 30%; height: 28px; min-width: 42px; }
 .town-options { padding: 6px 14px 10px; border-top: 1px solid var(--m83-line); }

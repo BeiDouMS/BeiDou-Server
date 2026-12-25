@@ -1,6 +1,6 @@
 import { computed, inject, onBeforeUnmount, provide, reactive, ref, watch, watchEffect } from 'vue'
 import type { InjectionKey, Ref } from 'vue'
-import { findTown, type Town } from './catalog'
+import { findTown, findTrack, type Town } from './catalog'
 
 const key = 'bd.towns.v1'
 interface Preferences {
@@ -23,7 +23,7 @@ function readPreferences(): Preferences {
   } catch { /* 禁用存储时只使用当前页面的偏好。 */ }
   return {
     town: findTown(saved.town).id,
-    track: findTown(saved.track).id,
+    track: findTrack(saved.track).id,
     follow: saved.follow !== false,
     muted: saved.muted === true,
     volume: clamp(saved.volume, 30, 100),
@@ -36,7 +36,7 @@ const townKey: InjectionKey<ReturnType<typeof createPlayer>> = Symbol('town-play
 function createPlayer(audio: Ref<HTMLAudioElement | undefined>) {
   const preferences = reactive(readPreferences())
   const town = computed(() => findTown(preferences.town))
-  const track = computed(() => preferences.follow ? town.value : findTown(preferences.track))
+  const track = computed(() => preferences.follow ? town.value : findTrack(preferences.track))
   const active = ref(false)
   const error = ref('')
   let request = 0

@@ -13,7 +13,7 @@
       <button type="button" class="town-play" :aria-label="playLabel" :title="playLabel" @click="player.toggle">
         <el-icon><VideoPause v-if="player.active" /><VideoPlay v-else /></el-icon>
       </button>
-      <span class="town-title" aria-live="polite">{{ player.track.track }}</span>
+      <span class="town-title" aria-live="polite" :title="player.track.track">{{ player.track.track }}</span>
       <button type="button" :aria-label="muteLabel" :title="muteLabel" @click="player.toggleMute">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
           <path d="M3 9h4l5-4v14l-5-4H3z" />
@@ -34,7 +34,7 @@
       </label>
       <label v-if="!prefs.follow">固定曲目
         <select v-model="prefs.track" aria-label="固定曲目">
-          <option v-for="item of towns" :key="item.id" :value="item.id">{{ item.track }} · {{ item.name }}</option>
+          <option v-for="item of tracks" :key="item.id" :value="item.id">{{ item.track }} · {{ item.name }}</option>
         </select>
       </label>
       <label>后台背景浓度
@@ -48,7 +48,7 @@
 
 <script setup lang="ts">
 import { Location, Setting, VideoPause, VideoPlay } from '@element-plus/icons-vue'
-import { towns } from './catalog'
+import { towns, tracks } from './catalog'
 import { useTownPlayer } from './player'
 import './towns.css'
 

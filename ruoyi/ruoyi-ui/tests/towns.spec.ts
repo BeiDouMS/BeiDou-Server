@@ -52,6 +52,13 @@ test('登录前按需播放，进入后台保留同一个播放器，可固定�
   await button('魔法密林').click()
   await expect(audio).toHaveAttribute('data-track', 'harbor')
   await expect(page.locator('.app-main')).toHaveCSS('background-image', /grove/)
+  await page.getByLabel('固定曲目').selectOption('title')
+  await expect(audio).toHaveAttribute('data-track', 'title')
+  await page.waitForFunction(() => {
+    const player = document.querySelector('audio')!
+    return !player.paused && player.currentTime > 0.1 && new URL(player.currentSrc).pathname.endsWith('/title.mp3')
+  })
+  await expect(page.locator('.app-main')).toHaveCSS('background-image', /grove/)
   await page.getByLabel('固定曲目').selectOption('meadow')
   await expect(audio).toHaveAttribute('data-track', 'meadow')
   await expect(page.locator('.app-main')).toHaveCSS('background-image', /grove/)
