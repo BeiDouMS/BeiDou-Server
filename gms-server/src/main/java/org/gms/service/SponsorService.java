@@ -592,14 +592,14 @@ public class SponsorService {
         if (name.isEmpty()) {
             name = "赞助满" + data.getAmount();
         }
-        int enabled = data.getEnabled() == null ? 1 : (data.getEnabled() != 0 ? 1 : 0);
+        // Activation is a separate, audited publish action. New tiers always start disabled.
         int sortOrder = data.getSortOrder() == null ? data.getAmount() : data.getSortOrder();
 
         if (data.getId() == null) {
             SponsorConfigDO row = SponsorConfigDO.builder()
                     .name(name)
                     .amount(data.getAmount())
-                    .enabled(enabled)
+                    .enabled(0)
                     .sortOrder(sortOrder)
                     .createTime(now)
                     .updateTime(now)
@@ -614,11 +614,11 @@ public class SponsorService {
         }
         existing.setName(name);
         existing.setAmount(data.getAmount());
-        existing.setEnabled(enabled);
+        existing.setEnabled(null); // MyBatis-Flex selective update leaves concurrent activation intact.
         existing.setSortOrder(sortOrder);
         existing.setUpdateTime(now);
         configMapper.update(existing);
-        return existing;
+        return configMapper.selectOneById(data.getId());
     }
 
     @Transactional
