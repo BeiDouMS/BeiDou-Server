@@ -1,0 +1,74 @@
+package org.gms.server;
+
+import org.gms.client.Character;
+import org.gms.client.Client;
+import org.gms.config.GameConfig;
+import org.gms.server.maps.MapleMap;
+import org.gms.util.DatabaseConnection;
+import org.gms.util.I18nUtil;
+import org.gms.util.PacketCreator;
+import org.junit.jupiter.api.Test;
+
+import java.awt.Point;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class TradeGuardTest {
+    private final MapleMap map = mock(MapleMap.class);
+
+    private Character participant(int id, long balance) {
+        Character chr = mock(Character.class);
+        Client client = mock(Client.class);
+        when(chr.getId()).thenReturn(id);
+        when(chr.getMap()).thenReturn(map);
+        when(chr.getPosition()).thenReturn(new Point());
+        when(chr.isLoggedInWorld()).thenReturn(true);
+        when(chr.getClient()).thenReturn(client);
+        when(client.getPlayer()).thenReturn(chr);
+        when(chr.getMeso()).thenReturn(balance);
+        when(chr.canHoldMeso(anyLong())).thenReturn(true);
+        Trade trade = new Trade((byte) (id - 1), chr);
+        trade.setFullTrade(true);
+        AtomicReference<Trade> active = new AtomicReference<>(trade);
+        when(chr.getTrade()).thenAnswer(call -> active.get());
+        doAnswer(call -> { active.set(call.getArgument(0)); return null; }).when(chr).setTrade(nullable(Trade.class));
+        return chr;
+    }
+
+    private void checkWalletLimit(boolean receiverFirst) {
+        try (var packets = mockStatic(PacketCreator.class);
+             var texts = mockStatic(I18nUtil.class);
+             var settings = mockStatic(GameConfig.class);
+             var db = mockStatic(DatabaseConnection.class)) {
+            texts.when(() -> I18nUtil.getMessage("Trade.message.Mesos.Player")).thenReturn("self");
+            texts.when(() -> I18nUtil.getMessage("Trade.message.Mesos.Partner")).thenReturn("peer");
+            Character payer = participant(1, 100000);
+            Character receiver = participant(2, Long.MAX_VALUE);
+            payer.getTrade().setPartner(receiver.getTrade());
+            receiver.getTrade().setPartner(payer.getTrade());
+            payer.getTrade().setMeso(100000);
+            receiver.getTrade().setMeso(99199); // 税后收到 99200，净多一枚金币。
+            Trade.completeTrade(receiverFirst ? receiver : payer);
+            Trade.completeTrade(receiverFirst ? payer : receiver);
+            assertNull(payer.getTrade());
+            assertNull(receiver.getTrade());
+            verify(payer).message("peer");
+            verify(receiver).message("self");
+            verify(payer, never()).settleTrade(anyLong(), anyLong(), any());
+            verify(receiver, never()).settleTrade(anyLong(), anyLong(), any());
+            db.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void overLimitPlayerReceivesOwnMessageWhenConfirmingFirst() {
+        checkWalletLimit(true);
+    }
+
+    @Test
+    void overLimitPlayerReceivesOwnMessageWhenConfirmingLast() {
+        checkWalletLimit(false);
+    }
+}

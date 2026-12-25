@@ -415,15 +415,11 @@ public class Trade {
                 return;
             }
 
-            if (!local.fitsMeso()) {
-                unlockAndCancel(local, TradeResult.UNSUCCESSFUL);
-                chr.message(I18nUtil.getMessage("Trade.message.Mesos.Player"));
-                partner.getChr().message(I18nUtil.getMessage("Trade.message.Mesos.Partner"));
-                return;
-            } else if (!partner.fitsMeso()) {
-                unlockAndCancel(partner, TradeResult.UNSUCCESSFUL);
-                chr.message(I18nUtil.getMessage("Trade.message.Mesos.Player"));
-                partner.getChr().message(I18nUtil.getMessage("Trade.message.Mesos.Partner"));
+            Trade overLimit = !local.fitsMeso() ? local : !partner.fitsMeso() ? partner : null;
+            if (overLimit != null) {
+                unlockAndCancel(overLimit, TradeResult.UNSUCCESSFUL);
+                overLimit.chr.message(I18nUtil.getMessage("Trade.message.Mesos.Player"));
+                overLimit.partner.chr.message(I18nUtil.getMessage("Trade.message.Mesos.Partner"));
                 return;
             }
 
