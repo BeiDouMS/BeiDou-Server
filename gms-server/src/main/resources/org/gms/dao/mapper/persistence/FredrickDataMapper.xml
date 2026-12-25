@@ -20,7 +20,10 @@
         SELECT * FROM fredstorage f LEFT JOIN (SELECT id, name, world, lastLogoutTime FROM characters) AS c ON c.id = f.cid
     </select>
     <delete id="runFredrickScheduleDeleteInventoryitems">
-        DELETE FROM `inventoryitems` WHERE `type` = #{type} AND `characterid` = #{characterid}
+        DELETE i, e, m FROM inventoryitems i
+        LEFT JOIN inventoryequipment e ON e.inventoryitemid = i.inventoryitemid
+        LEFT JOIN inventorymerchant m ON m.inventoryitemid = i.inventoryitemid
+        WHERE i.type = #{type} AND i.characterid = #{characterid}
     </delete>
     <update id="runFredrickScheduleUpdateCharacters">
         UPDATE `characters` SET `MerchantMesos` = 0 WHERE `id` = #{id}

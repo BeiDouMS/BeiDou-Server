@@ -23,7 +23,11 @@
 */
 package org.gms.client.processor.npc;
 
+import org.gms.dao.BorrowedMapper;
+import org.gms.dao.mapper.ItemStoreMapper;
 import org.gms.dao.model.StoreRow;
+import org.gms.service.CharacterDataStore;
+import org.gms.service.ItemContainerVersion;
 import org.gms.service.persistence.FredrickDataService;
 
 import org.gms.client.Character;
@@ -185,40 +189,32 @@ public class FredrickProcessor {
             }
 
             if (!expiredCids.isEmpty()) {
-                {
-                    var pending = new ArrayList<FredrickDataService.RunFredrickScheduleDeleteInventoryitemsRow>();
-
-                    for (Pair<Integer, Integer> cid : expiredCids) {
-                        pending.add(new FredrickDataService.RunFredrickScheduleDeleteInventoryitemsRow(ItemFactory.MERCHANT.getValue(), cid.getLeft()));
+                var cleared = new ArrayList<Pair<Integer, Integer>>();
+                for (Pair<Integer, Integer> entry : expiredCids) {
+                    int cid = entry.getLeft();
+                    long previousMeso;
+                    // 每个货架独立提交。按角色、容器、过期记录的顺序重锁，避免初筛后重开店铺被清空。
+                    try (var tx = new CharacterDataStore.SaveTransaction(store.connection())) {
+                        StoreRow role = StoreRow.first(store.writeSelectCharacters(cid));
+                        if (role == null || role.getBoolean(2)) continue;
+                        previousMeso = role.getLong(1);
+                        ItemContainerVersion.invalidate(store.connection(), ItemFactory.MERCHANT, cid);
+                        StoreRow history = StoreRow.first(store.netMesoSelectFredstorage(cid, true));
+                        if (history == null || history.getTimestamp(1) == null
+                                || timestampElapsedDays(history.getTimestamp(1), System.currentTimeMillis()) <= 100) continue;
+                        store.runFredrickScheduleDeleteInventoryitems(ItemFactory.MERCHANT.getValue(), cid);
+                        store.runFredrickScheduleUpdateCharacters(cid);
+                        removeFredrickLog(store.connection(), cid);
+                        tx.commit();
                     }
-                    store.runFredrickScheduleDeleteInventoryitemsBatch(pending);
-                }
-
-                {
-                    var pending = new ArrayList<FredrickDataService.RunFredrickScheduleUpdateCharactersRow>();
-                    for (Pair<Integer, Integer> cid : expiredCids) {
-                        pending.add(new FredrickDataService.RunFredrickScheduleUpdateCharactersRow(cid.getLeft()));
-
-                        World wserv = Server.getInstance().getWorld(cid.getRight());
-                        if (wserv != null) {
-                            Character chr = wserv.getPlayerStorage().getCharacterById(cid.getLeft());
-                            if (chr != null) {
-                                chr.setMerchantMeso(0);
-                            }
-                        }
+                    cleared.add(entry);
+                    World wserv = Server.getInstance().getWorld(entry.getRight());
+                    if (wserv != null) {
+                        Character chr = wserv.getPlayerStorage().getCharacterById(cid);
+                        if (chr != null) chr.expireMerchantMeso(previousMeso);
                     }
-                    store.runFredrickScheduleUpdateCharactersBatch(pending);
                 }
-
-                removeFredrickReminders(expiredCids);
-
-                {
-                    var pending = new ArrayList<FredrickDataService.RemoveFredrickLogDeleteFredstorageRow>();
-                    for (Pair<Integer, Integer> cid : expiredCids) {
-                        pending.add(new FredrickDataService.RemoveFredrickLogDeleteFredstorageRow(cid.getLeft()));
-                    }
-                    store.removeFredrickLogDeleteFredstorageBatch(pending);
-                }
+                if (!cleared.isEmpty()) removeFredrickReminders(cleared);
             }
 
             if (!notifCids.isEmpty()) {
@@ -239,7 +235,7 @@ public class FredrickProcessor {
     }
 
     // 每次保存货架均重建库存行。用行号和组数验证打开后未被重写/清理，不能只核对总件数。
-    record Row(long id, int bundles, int petId) {
+    record Row(long id, int bundles, int petId, boolean equipment) {
     }
 
     static List<Row> manifest(Connection con, int cid, boolean lock) throws SQLException {
@@ -255,7 +251,7 @@ public class FredrickProcessor {
                     long total = (long) bundles * quantity;
                     if (bundles <= 0 || quantity <= 0 || total > Short.MAX_VALUE || type < 1 || type > 5
                             || ((type == 1 || petId != -1) && total != 1)) throw new SQLException();
-                    result.add(new Row(rs.getLong(1), bundles, petId));
+                    result.add(new Row(rs.getLong(1), bundles, petId, type == InventoryType.EQUIP.getType()));
                 }
             }
             return result;
@@ -270,7 +266,11 @@ public class FredrickProcessor {
         private final List<Row> rows;
         private final InventoryTransfer transfer;
 
-        Claim(Character chr, long net, List<Row> rows, InventoryTransfer transfer) {
+        private final ItemContainerVersion version;
+        private Connection prepared;
+
+        Claim(Character chr, long net, List<Row> rows, InventoryTransfer transfer, ItemContainerVersion version) {
+            this.version = version;
             cid = chr.getId();
             gross = chr.getMerchantMeso();
             wallet = chr.getMeso();
@@ -293,16 +293,24 @@ public class FredrickProcessor {
                     && (!rows.isEmpty() || gross != 0) && checkBalance(wallet, net) == 0;
         }
 
+        /** 在角色背包投影前检查完整货架，锁和版本一直保留到外层事务结束。 */
+        public void beforeSave(Connection con, Character chr) throws SQLException {
+            if (!matches(chr) || !transfer.valid()) throw new SQLException();
+            StoreRow rs = StoreRow.first(FredrickDataService.using(con).writeSelectCharacters(cid));
+            if (rs == null || rs.getLong(1) != gross || rs.getBoolean(2)) throw new SQLException();
+            version.retire(con, ItemFactory.MERCHANT, cid);
+            if (!rows.equals(manifest(con, cid, true)) || netMeso(con, cid, gross, true) != net) throw new SQLException();
+            prepared = con;
+        }
+
         public void write(Connection con, Character chr) throws SQLException {
-            if (!matches(chr) || !transfer.valid() || !rows.equals(manifest(con, cid, true))) throw new SQLException();
-            {
-                {
-                    StoreRow rs = StoreRow.first(FredrickDataService.using(con).writeSelectCharacters(cid));
-                    if (rs == null || rs.getLong(1) != gross || rs.getBoolean(2)) throw new SQLException();
-                }
-            }
-            if (netMeso(con, cid, gross, true) != net) throw new SQLException();
-            if (FredrickDataService.using(con).writeDeleteInventoryitems(ItemFactory.MERCHANT.getValue(), cid) != rows.size()) throw new SQLException();
+            // 背包写入已逐件移交装备，原货架此时只允许剩下未经移交的非装备行。
+            if (prepared != con || !matches(chr) || !transfer.valid()) throw new SQLException();
+            prepared = null;
+            var remaining = rows.stream().filter(row -> !row.equipment()).toList();
+            if (!remaining.equals(manifest(con, cid, true))) throw new SQLException();
+            if (FredrickDataService.using(con).writeDeleteInventoryitems(ItemFactory.MERCHANT.getValue(), cid) != remaining.size()) throw new SQLException();
+            BorrowedMapper.call(con, ItemStoreMapper.class, mapper -> mapper.deleteMerchant(cid));
             FredrickDataService.using(con).writeUpdateCharacters(Math.addExact(wallet, net), cid);
             removeFredrickLog(con, cid);
         }
@@ -329,11 +337,13 @@ public class FredrickProcessor {
                 try {
                     List<Row> rows;
                     long net;
+                    var version = new ItemContainerVersion();
+                    List<Pair<Item, InventoryType>> items;
                     try (var store = FredrickDataService.open()) {
+                        items = ItemFactory.MERCHANT.loadItems(store.connection(), chr.getId(), false, version);
                         rows = manifest(store.connection(), chr.getId(), false);
                         net = netMeso(store.connection(), chr.getId(), chr.getMerchantMeso(), false);
                     }
-                    List<Pair<Item, InventoryType>> items = ItemFactory.MERCHANT.loadItems(chr.getId(), false);
                     if (items.size() != rows.size() || (items.isEmpty() && chr.getMerchantMeso() == 0)) {
                         chr.sendPacket(PacketCreator.enableActions());
                         return;
@@ -360,7 +370,7 @@ public class FredrickProcessor {
                         chr.sendPacket(PacketCreator.fredrickMessage((byte) 0x22));
                         return;
                     }
-                    Claim claim = new Claim(chr, net, rows, transfer);
+                    Claim claim = new Claim(chr, net, rows, transfer, version);
                     if (!chr.saveCharToDB(true, claim)) {
                         if (!chr.requiresMerchantReload()) chr.sendPacket(PacketCreator.enableActions());
                         return;

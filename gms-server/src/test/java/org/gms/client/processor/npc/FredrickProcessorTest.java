@@ -7,7 +7,9 @@ import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ItemFactory;
 import org.gms.client.inventory.manipulator.DropCapacity;
+import org.gms.dao.BorrowedMapper;
 import org.gms.dao.model.StoreRow;
+import org.gms.service.ItemContainerVersion;
 import org.gms.service.persistence.FredrickDataService;
 import org.gms.util.Pair;
 import org.junit.jupiter.api.Test;
@@ -72,10 +74,15 @@ class FredrickProcessorTest {
         Character player = mock(Character.class);
         when(player.getId()).thenReturn(42);
         when(player.getMerchantMeso()).thenReturn(5L);
+        var version = mock(ItemContainerVersion.class);
         FredrickProcessor.Claim claim = new FredrickProcessor.Claim(player, 5,
-                List.of(new FredrickProcessor.Row(101, 2, -1)), InventoryTransfer.receive(List.of()));
+                List.of(new FredrickProcessor.Row(101, 2, -1, false)), InventoryTransfer.receive(List.of()), version);
         Connection con = mock(Connection.class);
         var store = mock(FredrickDataService.class);
+        var role = new StoreRow();
+        role.put("MerchantMesos", 5L);
+        role.put("HasMerchant", false);
+        when(store.writeSelectCharacters(42)).thenReturn(List.of(role));
         var changed = new StoreRow();
         changed.put("inventoryitemid", 101L);
         changed.put("bundles", 1);
@@ -86,7 +93,9 @@ class FredrickProcessorTest {
         when(store.manifestSelectInventoryitems(merchant, 42, true)).thenReturn(List.of(changed));
         try (var source = mockStatic(FredrickDataService.class)) {
             source.when(() -> FredrickDataService.using(con)).thenReturn(store);
-            assertThrows(SQLException.class, () -> claim.write(con, player));
+            assertThrows(SQLException.class, () -> claim.beforeSave(con, player));
+            verify(store).writeSelectCharacters(42);
+            verify(version).retire(con, ItemFactory.MERCHANT, 42);
             verify(store).manifestSelectInventoryitems(merchant, 42, true);
             verifyNoMoreInteractions(store);
         }
@@ -95,11 +104,45 @@ class FredrickProcessorTest {
     }
 
     @Test
+    void equipmentIsCheckedBeforeProjectionAndCannotBeClaimedTwice() throws SQLException {
+        var player = mock(Character.class);
+        when(player.getId()).thenReturn(42);
+        var version = mock(ItemContainerVersion.class);
+        var claim = new FredrickProcessor.Claim(player, 0, List.of(new FredrickProcessor.Row(105, 1, -1, true)),
+                InventoryTransfer.receive(List.of()), version);
+        var con = mock(Connection.class);
+        var store = mock(FredrickDataService.class);
+        var role = new StoreRow();
+        role.put("MerchantMesos", 0L);
+        role.put("HasMerchant", false);
+        when(store.writeSelectCharacters(42)).thenReturn(List.of(role));
+        var gear = new StoreRow();
+        gear.put("inventoryitemid", 105L);
+        gear.put("bundles", 1);
+        gear.put("quantity", 1);
+        gear.put("inventorytype", 1);
+        gear.put("petid", -1);
+        int merchant = ItemFactory.MERCHANT.getValue();
+        when(store.manifestSelectInventoryitems(merchant, 42, true))
+                .thenReturn(List.of(gear)).thenReturn(List.of());
+        try (var source = mockStatic(FredrickDataService.class); var db = mockStatic(BorrowedMapper.class)) {
+            source.when(() -> FredrickDataService.using(con)).thenReturn(store);
+            assertThrows(SQLException.class, () -> claim.write(con, player));
+            claim.beforeSave(con, player);
+            claim.write(con, player);
+            assertThrows(SQLException.class, () -> claim.write(con, player));
+            verify(version).retire(con, ItemFactory.MERCHANT, 42);
+            verify(store, times(2)).manifestSelectInventoryitems(merchant, 42, true);
+            verify(store).writeUpdateCharacters(0, 42);
+        }
+    }
+
+    @Test
     void staleWalletAndOpenStoreRejectTheClaim() {
         Character player = mock(Character.class);
         when(player.getMerchantMeso()).thenReturn(15L);
         FredrickProcessor.Claim claim = new FredrickProcessor.Claim(player, 15,
-                List.of(), InventoryTransfer.receive(List.of()));
+                List.of(), InventoryTransfer.receive(List.of()), new ItemContainerVersion());
         assertTrue(claim.matches(player));
         when(player.hasMerchant()).thenReturn(true);
         assertFalse(claim.matches(player));

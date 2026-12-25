@@ -8684,6 +8684,7 @@ public class Character extends AbstractCharacterObject {
                 }
 
                 // Items
+                if (claim != null) claim.beforeSave(con, this);
                 if (claim != null && !claim.transfer().project(itemsWithType)) throw new SQLException();
                 if (settlement != null) {
                     settlement.beforeSave(con);
@@ -8928,6 +8929,11 @@ public class Character extends AbstractCharacterObject {
                 .merchantmesos(set)
                 .build());
         merchantmeso = set;
+    }
+
+    /** 过期领取事务已清零旧余额，仅同步仍属于该次关店的内存投影。 */
+    public synchronized void expireMerchantMeso(long expected) {
+        if (!hasMerchant() && merchantmeso == expected) merchantmeso = 0;
     }
 
     public synchronized void withdrawMerchantMesos() {
