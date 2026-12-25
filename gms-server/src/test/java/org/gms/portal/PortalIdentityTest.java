@@ -75,6 +75,26 @@ class PortalIdentityTest {
     }
 
     @Test
+    void revocationSurvivesAnUnobservedBanAndCoversConcurrentAuthentication() {
+        var first = sessions.login("player", "example", "test");
+        var second = sessions.login("player", "example", "test");
+        sessions.revokeAccount(42);
+        assertEquals(41, sessions.resolve(second.token()));
+        account.setBanned(true);
+        sessions.revokeAccount(41);
+        account.setBanned(false);
+        assertNull(sessions.resolve(first.token()));
+        assertNull(sessions.resolve(second.token()));
+        when(accounts.checkPassword("example", account)).thenAnswer(call -> {
+            sessions.revokeAccount(41);
+            return true;
+        }).thenReturn(true);
+        assertEquals(401, assertThrows(BizException.class,
+                () -> sessions.login("player", "example", "test")).getErrorCode());
+        assertEquals(41, sessions.resolve(sessions.login("player", "example", "test").token()));
+    }
+
+    @Test
     void loginFailuresDoNotDiscloseTheAccountAndAttemptsAreBounded() {
         BizException missing = assertThrows(BizException.class, () -> sessions.login("nobody", "bad", "test"));
         for (int n = 0; n < 8; n++) {

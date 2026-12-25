@@ -120,7 +120,8 @@ public class Client extends ChannelInboundHandlerAdapter {
     private Character player;
     private int channel = 1;
     private int accId = -4;
-    private boolean loggedIn = false;
+    private InitialLogin initialLogin;
+    private volatile boolean loggedIn = false;
     private boolean serverTransition = false;
     private Calendar birthday = null;
     private String accountName = null;
@@ -584,16 +585,43 @@ public class Client extends ChannelInboundHandlerAdapter {
     public int finishLogin() {
         encoderLock.lock();
         try {
-            if (getLoginState() > LOGIN_NOTLOGGEDIN) { // 0 = LOGIN_NOTLOGGEDIN, 1= LOGIN_SERVER_TRANSITION, 2 = LOGIN_LOGGEDIN
+            InitialLogin verified = initialLogin;
+            initialLogin = null;
+            var coordinator = SessionCoordinator.getInstance();
+            if (type != Type.LOGIN || verified == null || loggedIn || !coordinator.reserveInitialLogin(this)) return 7;
+            try (Connection con = DatabaseConnection.getConnection()) {
+                if (!verified.claim(con, accId, Server.getInstance().getCurrentTime())) return 7;
+                serverTransition = false;
+                loggedIn = true;
+                return 0;
+            } catch (SQLException e) {
+                log.warn("首次登录状态提交失败，SQLState={}", e.getSQLState());
                 loggedIn = false;
                 return 7;
+            } finally {
+                if (!loggedIn) coordinator.releaseOnlineClient(this);
             }
-            updateLoginState(Client.LOGIN_LOGGEDIN);
         } finally {
             encoderLock.unlock();
         }
+    }
 
-        return 0;
+    public boolean migrateLoginPassword(String newHash) {
+        InitialLogin verified = initialLogin;
+        initialLogin = null;
+        if (verified == null) return false;
+        try (Connection con = DatabaseConnection.getConnection()) {
+            initialLogin = verified.migrate(con, accId, newHash);
+            return initialLogin != null;
+        } catch (SQLException e) {
+            initialLogin = null;
+            log.warn("首次登录口令升级失败，SQLState={}", e.getSQLState());
+            return false;
+        }
+    }
+
+    public void cancelInitialLogin() {
+        initialLogin = null;
     }
 
     public void setPin(String pin) {
@@ -663,6 +691,8 @@ public class Client extends ChannelInboundHandlerAdapter {
     }
 
     public int login(String login, String pwd, Hwid hwid) {
+        initialLogin = null;
+        InitialLogin verified = null;
         int loginok = 5;
 
         loginattempt++;
@@ -673,7 +703,7 @@ public class Client extends ChannelInboundHandlerAdapter {
         }
 
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("SELECT id, password, gender, banned, pin, pic, characterslots, tos, language FROM accounts WHERE name = ?")) {
+             PreparedStatement ps = con.prepareStatement(InitialLogin.LOOKUP)) {
             ps.setString(1, login);
 
             try (ResultSet rs = ps.executeQuery()) {
@@ -699,29 +729,34 @@ public class Client extends ChannelInboundHandlerAdapter {
                         return 3;
                     }
 
-                    int priorState = getLoginState();
-                    if (priorState > LOGIN_NOTLOGGEDIN) {
-                        // 2026-12-20 幽灵在线修复：DB loggedin=2 但服务端内存无该账号活跃会话，
-                        // 说明上次异常退出/服务端重启前没走 disconnect，DB 状态残留。
-                        // 真在线账号（onlineClients 有记录）仍按 loginok=7 拒绝重复登录。
-                        if (priorState == LOGIN_LOGGEDIN
-                                && !SessionCoordinator.getInstance().isAccountOnline(accId)) {
-                            log.warn("检测到账号 {} 的幽灵登录态残留(DB loggedin=2, 无活跃会话)，自动清零", login);
-                            // updateLoginState(LOGIN_NOTLOGGEDIN) 会把 accId 置 0（:854），
-                            // 后续 finishLogin()/getLoginState() 仍要用 accId 查库，必须恢复。
-                            // 与 getLoginState() 内 :883-886 的清零后恢复 accId 同口径。
-                            int accountId = accId;
-                            updateLoginState(LOGIN_NOTLOGGEDIN);
-                            this.setAccID(accountId);
-                            priorState = LOGIN_NOTLOGGEDIN;
+                    // 首次登录不调用换线用的 getLoginState()，不能消费其他客户端正在使用的过渡状态。
+                    birthday = Calendar.getInstance();
+                    try {
+                        var birthDate = rs.getDate("birthday");
+                        if (birthDate != null) birthday.setTime(birthDate);
+                    } catch (SQLException invalidDate) {
+                        // 与换线的 getLoginState 一致，保留旧账号零日期兼容。
+                        if (!"S1009".equals(invalidDate.getSQLState()) && !"22007".equals(invalidDate.getSQLState())) {
+                            throw invalidDate;
                         }
+                    }
+                    int priorState = rs.getInt("loggedin");
+                    if (priorState != LOGIN_NOTLOGGEDIN
+                            && !SessionCoordinator.getInstance().isAccountOnline(accId)
+                            && !Server.getInstance().hasActiveLogin(accId)
+                            && InitialLogin.releaseStale(con, accId, priorState, rs.getTimestamp("lastlogin"),
+                                    Server.getInstance().getCurrentTime())) {
+                        priorState = LOGIN_NOTLOGGEDIN;
                     }
                     if (priorState > LOGIN_NOTLOGGEDIN) { // already loggedin
                         loggedIn = false;
                         loginok = 7;
+                    } else if (passhash == null || passhash.isEmpty()) {
+                        return 4;
                     } else if (GameConfig.getServerBoolean("use_debug") && GameConfig.getServerBoolean("no_password")) {
+                        initialLogin = new InitialLogin(accId, passhash, rs.getString("profile_version"));
                         return 0;
-                    } else if (passhash.charAt(0) == '$' && passhash.charAt(1) == '2' && BCrypt.checkpw(pwd, passhash)) {
+                    } else if (passhash.startsWith("$2") && BCrypt.checkpw(pwd, passhash)) {
                         loginok = (tos == 0) ? 23 : 0;
                     } else if (pwd.equals(passhash) || checkHash(passhash, "SHA-1", pwd) || checkHash(passhash, "SHA-512", pwd)) {
                         // thanks GabrielSin for detecting some no-bcrypt inconsistencies here
@@ -730,12 +765,17 @@ public class Client extends ChannelInboundHandlerAdapter {
                         loggedIn = false;
                         loginok = 4;
                     }
+                    if (loginok == 0 || loginok == 23 || loginok == -10 || loginok == -23) {
+                        verified = new InitialLogin(accId, passhash, rs.getString("profile_version"));
+                    }
                 } else {
                     accId = -3;
                 }
             }
         } catch (SQLException e) {
-            e.printStackTrace();
+            initialLogin = null;
+            log.warn("读取首次登录账号失败，SQLState={}", e.getSQLState());
+            return 8;
         }
 
         if (loginok == 0 || loginok == 4) {
@@ -745,6 +785,7 @@ public class Client extends ChannelInboundHandlerAdapter {
                 case SUCCESS -> {
                     if (loginok == 0) {
                         loginattempt = 0;
+                        initialLogin = verified;
                     }
                     yield loginok;
                 }
@@ -755,6 +796,7 @@ public class Client extends ChannelInboundHandlerAdapter {
                 default -> 8;
             };
         } else {
+            initialLogin = verified;
             return loginok;
         }
     }
@@ -773,7 +815,7 @@ public class Client extends ChannelInboundHandlerAdapter {
                 }
 
                 tempban = rs.getTimestamp("tempban");
-                if (tempban.toLocalDateTime().equals(DefaultDates.getTempban())) {
+                if (tempban == null || tempban.toLocalDateTime().equals(DefaultDates.getTempban())) {
                     return null;
                 }
             }
@@ -858,8 +900,12 @@ public class Client extends ChannelInboundHandlerAdapter {
             SessionCoordinator.getInstance().updateOnlineClient(this);
         }
 
+        // 登录/频道断开可能先收到 Netty 回调，再异步落盘。旧连接无权清掉新连接已取得的登录态。
+        boolean orphan = newState == LOGIN_NOTLOGGEDIN && !SessionCoordinator.getInstance().ownsOnlineClient(this);
+        String update = "UPDATE accounts SET loggedin = ?, lastlogin = ? WHERE id = ?";
+        if (orphan) update += " AND loggedin = 1"; // 换线过期仍可清理，但不能改写已完成的新登录。
         try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement("UPDATE accounts SET loggedin = ?, lastlogin = ? WHERE id = ?")) {
+             PreparedStatement ps = con.prepareStatement(update)) {
             // using sql currenttime here could potentially break the login, thanks Arnah for pointing this out
 
             ps.setInt(1, newState);
@@ -873,6 +919,7 @@ public class Client extends ChannelInboundHandlerAdapter {
         if (newState == LOGIN_NOTLOGGEDIN) {
             loggedIn = false;
             serverTransition = false;
+            SessionCoordinator.getInstance().releaseOnlineClient(this);
             setAccID(0);
         } else {
             serverTransition = (newState == LOGIN_SERVER_TRANSITION);
@@ -1153,7 +1200,8 @@ public class Client extends ChannelInboundHandlerAdapter {
 
             clear();
         } else {
-            if (!Server.getInstance().hasCharacteridInTransition(this)) {
+            // 未取得会话的登录端断开，不能把其他客户端已提交的登录状态清零。
+            if ((type != Type.LOGIN || serverTransition) && !Server.getInstance().hasCharacteridInTransition(this)) {
                 updateLoginState(Client.LOGIN_NOTLOGGEDIN);
             }
 
@@ -1306,32 +1354,14 @@ public class Client extends ChannelInboundHandlerAdapter {
     }
 
     public boolean acceptToS() {
-        if (accountName == null) {
-            return true;
-        }
-
-        boolean disconnect = false;
+        if (accountName == null || initialLogin == null) return true;
         try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement("SELECT `tos` FROM accounts WHERE id = ?")) {
-                ps.setInt(1, accId);
-
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        if (rs.getByte("tos") == 1) {
-                            disconnect = true;
-                        }
-                    }
-                }
-            }
-
-            try (PreparedStatement ps = con.prepareStatement("UPDATE accounts SET tos = 1 WHERE id = ?")) {
-                ps.setInt(1, accId);
-                ps.executeUpdate();
-            }
+            if (initialLogin.acceptTerms(con, accId)) return false;
         } catch (SQLException e) {
-            e.printStackTrace();
+            log.warn("首次登录确认条款失败，SQLState={}", e.getSQLState());
         }
-        return disconnect;
+        initialLogin = null;
+        return true;
     }
 
     public void checkChar(int accid) {  /// issue with multiple chars from same account login found by shavit, resinate

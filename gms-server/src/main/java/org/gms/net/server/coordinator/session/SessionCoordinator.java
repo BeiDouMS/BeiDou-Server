@@ -34,8 +34,6 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -66,8 +64,8 @@ public class SessionCoordinator {
 
     private final SessionInitialization sessionInit = new SessionInitialization();
     private final LoginStorage loginStorage = new LoginStorage();
-    private final Map<Integer, Client> onlineClients = new HashMap<>(); // Key: account id
-    private final Set<Hwid> onlineRemoteHwids = new HashSet<>(); // Hwid/nibblehwid
+    private final Map<Integer, Client> onlineClients = new ConcurrentHashMap<>(); // Key: account id
+    private final Set<Hwid> onlineRemoteHwids = ConcurrentHashMap.newKeySet(); // Hwid/nibblehwid
     private final Map<String, Client> loginRemoteHosts = new ConcurrentHashMap<>(); // Key: Ip (+ nibblehwid)
     private final HostHwidCache hostHwidCache = new HostHwidCache();
 
@@ -120,6 +118,25 @@ public class SessionCoordinator {
         }
     }
 
+    /** 先独占首次登录名额，数据库提交失败时只撤销自己的名额。原有换线使用 updateOnlineClient。 */
+    public boolean reserveInitialLogin(Client client) {
+        int id = client.getAccID();
+        if (id <= 0) return false;
+        Client previous = onlineClients.get(id);
+        if (previous != null && previous.isLoggedIn() && !isAccountOnline(id)) {
+            previous.forceDisconnect();
+        }
+        return onlineClients.putIfAbsent(id, client) == null;
+    }
+
+    public boolean ownsOnlineClient(Client client) {
+        return onlineClients.get(client.getAccID()) == client;
+    }
+
+    public void releaseOnlineClient(Client client) {
+        onlineClients.remove(client.getAccID(), client);
+    }
+
     private void disconnectClientIfOnline(int accountId) {
         Client ingameClient = onlineClients.get(accountId);
         if (ingameClient != null) {     // thanks MedicOP for finding out a loss of loggedin account uniqueness when using the CMS "Unstuck" feature
@@ -165,15 +182,7 @@ public class SessionCoordinator {
         client.setHwid(null);
         if (nibbleHwid != null) {
             onlineRemoteHwids.remove(nibbleHwid);
-
-            if (client != null) {
-                Client loggedClient = onlineClients.get(client.getAccID());
-
-                // do not remove an online game session here, only login session
-                if (loggedClient != null && loggedClient.getSessionId() == client.getSessionId()) {
-                    onlineClients.remove(client.getAccID());
-                }
-            }
+            if (!client.isLoggedIn()) releaseOnlineClient(client);
         }
     }
 
@@ -321,17 +330,8 @@ public class SessionCoordinator {
             onlineRemoteHwids.remove(hwid);
         }
 
-        final boolean isGameSession = hwid != null;
-        if (isGameSession) {
-            onlineClients.remove(client.getAccID());
-        } else {
-            Client loggedClient = onlineClients.get(client.getAccID());
-
-            // do not remove an online game session here, only login session
-            if (loggedClient != null && loggedClient.getSessionId() == client.getSessionId()) {
-                onlineClients.remove(client.getAccID());
-            }
-        }
+        // 已登录角色保留账号名额直至清零 SQL 完成。换线及认证失败仍即时释放自己的名额。
+        if (!client.isLoggedIn()) releaseOnlineClient(client);
 
         if (immediately != null && immediately) {
             client.closeSession();

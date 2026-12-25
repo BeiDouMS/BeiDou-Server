@@ -26,6 +26,10 @@ public class PortalSessions {
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
     private final SecureRandom random = new SecureRandom();
     private final LinkedHashMap<String, Session> sessions = new LinkedHashMap<>();
+    // 查询账号和校验口令期间不持锁。按账号记录失效序号，避免并发的旧校验在封禁后签发新票据。
+    private final LinkedHashMap<Integer, Long> lastRevoked = new LinkedHashMap<>();
+    private long revocation;
+    private long oldestRetained;
     private final PortalPlayerMapper players;
     private final AccountService accounts;
     private final PortalLimits limits;
@@ -56,6 +60,10 @@ public class PortalSessions {
             throw reject(401, "login");
         }
         limits.check("login-name:" + digest(name.toLowerCase(Locale.ROOT)), 8);
+        long started;
+        synchronized (sessions) {
+            started = revocation;
+        }
         AccountsDO account = players.credentialsByName(name);
         if (!usable(account) || !matches(password, account)) throw reject(401, "login");
 
@@ -65,6 +73,9 @@ public class PortalSessions {
         long now = clock.millis();
         var session = new Session(account.getId(), stamp(account), now + LIFETIME);
         synchronized (sessions) {
+            if (started < oldestRetained || lastRevoked.getOrDefault(session.accountId(), 0L) > started) {
+                throw reject(401, "login");
+            }
             while (!sessions.isEmpty() && sessions.firstEntry().getValue().expiresAt() <= now) {
                 sessions.pollFirstEntry();
             }
@@ -102,6 +113,17 @@ public class PortalSessions {
         if (rawToken == null) return;
         synchronized (sessions) {
             sessions.remove(digest(rawToken));
+        }
+    }
+
+    /** 仅在账号维护事务提交后调用，同时失效该账号的所有玩家端会话。 */
+    public void revokeAccount(int accountId) {
+        synchronized (sessions) {
+            sessions.values().removeIf(session -> session.accountId() == accountId);
+            lastRevoked.putLast(accountId, ++revocation);
+            if (lastRevoked.size() > MAX_SESSIONS) {
+                oldestRetained = lastRevoked.pollFirstEntry().getValue();
+            }
         }
     }
 

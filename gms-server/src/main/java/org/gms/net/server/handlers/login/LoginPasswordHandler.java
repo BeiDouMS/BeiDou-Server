@@ -83,25 +83,19 @@ public final class LoginPasswordHandler implements PacketHandler {
         }
 
         if (GameConfig.getServerBoolean("bcrypt_migration") && (loginok <= -10)) { // -10 means migration to bcrypt, -23 means TOS wasn't accepted
-            try (Connection con = DatabaseConnection.getConnection();
-                 PreparedStatement ps = con.prepareStatement("UPDATE accounts SET password = ? WHERE name = ?;")) {
-                ps.setString(1, BCrypt.hashpw(pwd, BCrypt.gensalt(12)));
-                ps.setString(2, login);
-                ps.executeUpdate();
-            } catch (SQLException e) {
-                e.printStackTrace();
-            } finally {
-                loginok = (loginok == -10) ? 0 : 23;
-            }
+            boolean migrated = c.migrateLoginPassword(BCrypt.hashpw(pwd, BCrypt.gensalt(12)));
+            loginok = migrated ? (loginok == -10 ? 0 : 23) : 7;
         }
 
         if (c.hasBannedIP() || c.hasBannedMac()) {
+            c.cancelInitialLogin();
             c.sendPacket(PacketCreator.getLoginFailed(3));
             return;
         }
         Calendar tempban = c.getTempBanCalendarFromDB();
         if (tempban != null) {
             if (tempban.getTimeInMillis() > Calendar.getInstance().getTimeInMillis()) {
+                c.cancelInitialLogin();
                 c.sendPacket(PacketCreator.getTempBan(tempban.getTimeInMillis(), c.getGReason()));
                 return;
             }
