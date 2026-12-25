@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.MtsSearchMapper">
+    <sql id="criteria">
+        FROM mts_items WHERE tab = #{tab} AND transfer = 0
+        <if test="type != 0">AND `type` = #{type}</if>
+        <choose>
+            <when test="itemIds != null">
+                AND itemid IN (SELECT item_id FROM JSON_TABLE(#{itemIds}, '$[*]'
+                    COLUMNS(item_id INT PATH '$')) AS matched_items)
+            </when>
+            <when test="seller != null">AND LOCATE(#{seller}, sellername) > 0</when>
+        </choose>
+    </sql>
+    <select id="search" resultType="org.gms.dao.mapper.MtsSearchMapper$Listing">
+        SELECT
+            `type`, `itemid` AS itemId, `quantity`, `owner`, `price`, `id`, `seller`, `sellername` AS
+            sellerName, `sell_ends` AS sellEnds, `position`, `acc`, `avoid`, `dex`, `hands`, `hp`, `int`
+            AS intStat, `jump`, `vicious`, `luk`, `matk`, `mdef`, `mp`, `speed`, `str`, `watk`, `wdef`,
+            `upgradeslots` AS upgradeSlots, `level`, `itemlevel` AS itemLevel, `itemexp` AS itemExp,
+            `ringid` AS ringId, `flag`, `expiration`, `giftFrom`
+        <include refid="criteria"/>
+        ORDER BY id DESC LIMIT #{offset}, 16
+    </select>
+    <select id="count" resultType="int">
+        SELECT COUNT(*) <include refid="criteria"/>
+    </select>
+</mapper>

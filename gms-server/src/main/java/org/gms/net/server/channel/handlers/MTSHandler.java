@@ -21,6 +21,7 @@
  */
 package org.gms.net.server.channel.handlers;
 
+import org.gms.dao.JdbcStatements;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.inventory.Equip;
@@ -39,6 +40,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.server.ItemInformationProvider;
 import org.gms.server.MTSItemInfo;
+import org.gms.dao.BorrowedMapper;
+import org.gms.dao.mapper.MtsSearchMapper;
 import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
@@ -113,7 +116,7 @@ public final class MTSHandler extends AbstractPacketHandler {
                 // 先查挂单数，不过10才继续（避免扣完物品后再回滚）
                 int currentListings;
                 try (Connection con = DatabaseConnection.getConnection();
-                        PreparedStatement ps = con.prepareStatement("SELECT COUNT(*) FROM mts_items WHERE seller = ?")) {
+                        PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketSelectMtsItems"))) {
                     ps.setInt(1, c.getPlayer().getId());
                     ResultSet rs = ps.executeQuery();
                     currentListings = (rs.next()) ? rs.getInt(1) : 0;
@@ -155,7 +158,7 @@ public final class MTSHandler extends AbstractPacketHandler {
 
                         if (!i.getInventoryType().equals(InventoryType.EQUIP)) {
                             Item item = i;
-                            try (PreparedStatement pse = con.prepareStatement("INSERT INTO mts_items (tab, type, itemid, quantity, expiration, giftFrom, seller, price, owner, sellername, sell_ends) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                            try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketInsertMtsItems"))) {
                                 pse.setInt(1, 1);
                                 pse.setInt(2, invType.getType());
                                 pse.setInt(3, item.getItemId());
@@ -171,7 +174,7 @@ public final class MTSHandler extends AbstractPacketHandler {
                             }
                         } else {
                             Equip equip = (Equip) i;
-                            try (PreparedStatement pse = con.prepareStatement("INSERT INTO mts_items (tab, type, itemid, quantity, expiration, giftFrom, seller, price, upgradeslots, level, str, dex, `int`, luk, hp, mp, watk, matk, wdef, mdef, acc, avoid, hands, speed, jump, locked, owner, sellername, sell_ends, vicious, flag, itemexp, itemlevel, ringid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                            try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketInsertMtsItems2"))) {
                                 pse.setInt(1, 1);
                                 pse.setInt(2, invType.getType());
                                 pse.setInt(3, equip.getItemId());
@@ -274,13 +277,13 @@ public final class MTSHandler extends AbstractPacketHandler {
             case 7: { //cancel sale
                 int id = p.readInt(); // id of the item
                 try (Connection con = DatabaseConnection.getConnection()) {
-                    try (PreparedStatement ps = con.prepareStatement("UPDATE mts_items SET transfer = 1 WHERE id = ? AND seller = ?")) {
+                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketUpdateMtsItems"))) {
                         ps.setInt(1, id);
                         ps.setInt(2, c.getPlayer().getId());
                         ps.executeUpdate();
                     }
 
-                    try (PreparedStatement ps = con.prepareStatement("DELETE FROM mts_cart WHERE itemid = ?")) {
+                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketDeleteMtsCart"))) {
                         ps.setInt(1, id);
                         ps.executeUpdate();
                     }
@@ -297,7 +300,7 @@ public final class MTSHandler extends AbstractPacketHandler {
             case 8: { // transfer item from transfer inv.
                 int id = p.readInt(); // id of the item
                 try (Connection con = DatabaseConnection.getConnection()) {
-                    try (PreparedStatement ps = con.prepareStatement("SELECT * FROM mts_items WHERE seller = ? AND transfer = 1  AND id= ? ORDER BY id DESC")) {
+                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketSelectMtsItems2"))) {
                         ps.setInt(1, c.getPlayer().getId());
                         ps.setInt(2, id);
                         ResultSet rs = ps.executeQuery();
@@ -344,7 +347,7 @@ public final class MTSHandler extends AbstractPacketHandler {
                                 i = equip.copy();
                             }
                             try (PreparedStatement pse = con.prepareStatement(
-                                    "DELETE FROM mts_items WHERE id = ? AND seller = ? AND transfer = 1")) {
+                                    JdbcStatements.sql(MTSHandler.class, "handlePacketDeleteMtsItems"))) {
                                 pse.setInt(1, id);
                                 pse.setInt(2, c.getPlayer().getId());
                                 pse.executeUpdate();
@@ -366,17 +369,17 @@ public final class MTSHandler extends AbstractPacketHandler {
             case 9: { //add to cart
                 int id = p.readInt(); // id of the item
                 try (Connection con = DatabaseConnection.getConnection()) {
-                    try (PreparedStatement ps1 = con.prepareStatement("SELECT id FROM mts_items WHERE id = ? AND seller <> ?")) {
+                    try (PreparedStatement ps1 = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketSelectMtsItems3"))) {
                         ps1.setInt(1, id); // Dummy query, prevents adding to cart self owned items
                         ps1.setInt(2, c.getPlayer().getId());
                         try (ResultSet rs1 = ps1.executeQuery()) {
                             if (rs1.next()) {
-                                PreparedStatement ps = con.prepareStatement("SELECT cid FROM mts_cart WHERE cid = ? AND itemid = ?");
+                                PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketSelectMtsCart"));
                                 ps.setInt(1, c.getPlayer().getId());
                                 ps.setInt(2, id);
                                 try (ResultSet rs = ps.executeQuery()) {
                                     if (!rs.next()) {
-                                        try (PreparedStatement pse = con.prepareStatement("INSERT INTO mts_cart (cid, itemid) VALUES (?, ?)")) {
+                                        try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketInsertMtsCart"))) {
                                             pse.setInt(1, c.getPlayer().getId());
                                             pse.setInt(2, id);
                                             pse.executeUpdate();
@@ -399,7 +402,7 @@ public final class MTSHandler extends AbstractPacketHandler {
             case 10: { //delete from cart
                 int id = p.readInt(); // id of the item
                 try (Connection con = DatabaseConnection.getConnection()) {
-                    try (PreparedStatement ps = con.prepareStatement("DELETE FROM mts_cart WHERE itemid = ? AND cid = ?")) {
+                    try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketDeleteMtsCart2"))) {
                         ps.setInt(1, id);
                         ps.setInt(2, c.getPlayer().getId());
                         ps.executeUpdate();
@@ -422,7 +425,7 @@ public final class MTSHandler extends AbstractPacketHandler {
             case 16: { //buy
                 int id = p.readInt(); // id of the item
                 try (Connection con = DatabaseConnection.getConnection();
-                        PreparedStatement ps = con.prepareStatement("SELECT * FROM mts_items WHERE id = ? ORDER BY id DESC")) {
+                        PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketSelectMtsItems4"))) {
                     ps.setInt(1, id);
                     ResultSet rs = ps.executeQuery();
                     if (rs.next()) {
@@ -437,11 +440,11 @@ public final class MTSHandler extends AbstractPacketHandler {
                                 }
                             }
                             if (alwaysnull) {
-                                try (PreparedStatement pse = con.prepareStatement("SELECT accountid FROM characters WHERE id = ?")) {
+                                try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketSelectCharacters"))) {
                                     pse.setInt(1, rs.getInt("seller"));
                                     ResultSet rse = pse.executeQuery();
                                     if (rse.next()) {
-                                        try (PreparedStatement psee = con.prepareStatement("UPDATE accounts SET nxPrepaid = nxPrepaid + ? WHERE id = ?")) {
+                                        try (PreparedStatement psee = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketUpdateAccounts"))) {
                                             psee.setInt(1, rs.getInt("price"));
                                             psee.setInt(2, rse.getInt("accountid"));
                                             psee.executeUpdate();
@@ -449,12 +452,12 @@ public final class MTSHandler extends AbstractPacketHandler {
                                     }
                                 }
                             }
-                            try (PreparedStatement pse = con.prepareStatement("UPDATE mts_items SET seller = ?, transfer = 1 WHERE id = ?")) {
+                            try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketUpdateMtsItems2"))) {
                                 pse.setInt(1, c.getPlayer().getId());
                                 pse.setInt(2, id);
                                 pse.executeUpdate();
                             }
-                            try (PreparedStatement pse = con.prepareStatement("DELETE FROM mts_cart WHERE itemid = ?")) {
+                            try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketDeleteMtsCart"))) {
                                 pse.setInt(1, id);
                                 pse.executeUpdate();
                             }
@@ -479,7 +482,7 @@ public final class MTSHandler extends AbstractPacketHandler {
             case 17: { //buy from cart
                 int id = p.readInt(); // id of the item
                 try (Connection con = DatabaseConnection.getConnection();
-                        PreparedStatement ps = con.prepareStatement("SELECT * FROM mts_items WHERE id = ? ORDER BY id DESC")) {
+                        PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketSelectMtsItems4"))) {
                     ps.setInt(1, id);
                     ResultSet rs = ps.executeQuery();
                     if (rs.next()) {
@@ -499,11 +502,11 @@ public final class MTSHandler extends AbstractPacketHandler {
                                 }
                             }
                             if (alwaysnull) {
-                                try (PreparedStatement pse = con.prepareStatement("SELECT accountid FROM characters WHERE id = ?")) {
+                                try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketSelectCharacters"))) {
                                     pse.setInt(1, rs.getInt("seller"));
                                     ResultSet rse = pse.executeQuery();
                                     if (rse.next()) {
-                                        try (PreparedStatement psee = con.prepareStatement("UPDATE accounts SET nxPrepaid = nxPrepaid + ? WHERE id = ?")) {
+                                        try (PreparedStatement psee = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketUpdateAccounts"))) {
                                             psee.setInt(1, rs.getInt("price"));
                                             psee.setInt(2, rse.getInt("accountid"));
                                             psee.executeUpdate();
@@ -511,12 +514,12 @@ public final class MTSHandler extends AbstractPacketHandler {
                                     }
                                 }
                             }
-                            try (PreparedStatement pse = con.prepareStatement("UPDATE mts_items SET seller = ?, transfer = 1 WHERE id = ?")) {
+                            try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketUpdateMtsItems2"))) {
                                 pse.setInt(1, c.getPlayer().getId());
                                 pse.setInt(2, id);
                                 pse.executeUpdate();
                             }
-                            try (PreparedStatement pse = con.prepareStatement("DELETE FROM mts_cart WHERE itemid = ?")) {
+                            try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "handlePacketDeleteMtsCart"))) {
                                 pse.setInt(1, id);
                                 pse.executeUpdate();
                             }
@@ -549,7 +552,7 @@ public final class MTSHandler extends AbstractPacketHandler {
     public List<MTSItemInfo> getNotYetSold(int cid) {
         List<MTSItemInfo> items = new ArrayList<>();
         try (Connection con = DatabaseConnection.getConnection();
-                PreparedStatement ps = con.prepareStatement("SELECT * FROM mts_items WHERE seller = ? AND transfer = 0 ORDER BY id DESC")) {
+                PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "getNotYetSoldSelectMtsItems"))) {
             ps.setInt(1, cid);
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
@@ -598,11 +601,11 @@ public final class MTSHandler extends AbstractPacketHandler {
         List<MTSItemInfo> items = new ArrayList<>();
         int pages = 0;
         try (Connection con = DatabaseConnection.getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement("SELECT * FROM mts_cart WHERE cid = ? ORDER BY id DESC")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "getCartSelectMtsCart"))) {
                 ps.setInt(1, cid);
                 ResultSet rs = ps.executeQuery();
                 while (rs.next()) {
-                    try (PreparedStatement pse = con.prepareStatement("SELECT * FROM mts_items WHERE id = ?")) {
+                    try (PreparedStatement pse = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "getCartSelectMtsItems"))) {
                         pse.setInt(1, rs.getInt("itemid"));
                         ResultSet rse = pse.executeQuery();
                         if (rse.next()) {
@@ -646,7 +649,7 @@ public final class MTSHandler extends AbstractPacketHandler {
                     }
                 }
             }
-            try (PreparedStatement ps = con.prepareStatement("SELECT COUNT(*) FROM mts_cart WHERE cid = ?")) {
+            try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "getCartSelectMtsCart2"))) {
                 ps.setInt(1, cid);
                 ResultSet rs = ps.executeQuery();
                 if (rs.next()) {
@@ -665,7 +668,7 @@ public final class MTSHandler extends AbstractPacketHandler {
     public List<MTSItemInfo> getTransfer(int cid) {
         List<MTSItemInfo> items = new ArrayList<>();
         try (Connection con = DatabaseConnection.getConnection();
-                PreparedStatement ps = con.prepareStatement("SELECT * FROM mts_items WHERE transfer = 1 AND seller = ? ORDER BY id DESC")) {
+                PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(MTSHandler.class, "getTransferSelectMtsItems"))) {
             ps.setInt(1, cid);
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
@@ -711,173 +714,70 @@ public final class MTSHandler extends AbstractPacketHandler {
     }
 
     private static Packet getMTS(int tab, int type, int page) {
-        List<MTSItemInfo> items = new ArrayList<>();
-        int pages = 0;
-        try (Connection con = DatabaseConnection.getConnection()) {
-            String sql;
-            if (type != 0) {
-                sql = "SELECT * FROM mts_items WHERE tab = ? AND type = ? AND transfer = 0 ORDER BY id DESC LIMIT ?, 16";
-            } else {
-                sql = "SELECT * FROM mts_items WHERE tab = ? AND transfer = 0 ORDER BY id DESC LIMIT ?, 16";
-            }
-            try (PreparedStatement ps = con.prepareStatement(sql)) {
-                ps.setInt(1, tab);
-                if (type != 0) {
-                    ps.setInt(2, type);
-                    ps.setInt(3, page * 16);
-                } else {
-                    ps.setInt(2, page * 16);
-                }
-                ResultSet rs = ps.executeQuery();
-                while (rs.next()) {
-                    if (rs.getInt("type") != 1) {
-                        Item i = new Item(rs.getInt("itemid"), (short) 0, (short) rs.getInt("quantity"));
-                        i.setOwner(rs.getString("owner"));
-                        items.add(new MTSItemInfo(i, rs.getInt("price"), rs.getInt("id"), rs.getInt("seller"),
-                                rs.getString("sellername"), rs.getString("sell_ends")));
-                    } else {
-                        Equip equip = new Equip(rs.getInt("itemid"), (byte) rs.getInt("position"), -1);
-                        equip.setOwner(rs.getString("owner"));
-                        equip.setQuantity((short) 1);
-                        equip.setAcc((short) rs.getInt("acc"));
-                        equip.setAvoid((short) rs.getInt("avoid"));
-                        equip.setDex((short) rs.getInt("dex"));
-                        equip.setHands((short) rs.getInt("hands"));
-                        equip.setHp((short) rs.getInt("hp"));
-                        equip.setInt((short) rs.getInt("int"));
-                        equip.setJump((short) rs.getInt("jump"));
-                        equip.setVicious((short) rs.getInt("vicious"));
-                        equip.setLuk((short) rs.getInt("luk"));
-                        equip.setMatk((short) rs.getInt("matk"));
-                        equip.setMdef((short) rs.getInt("mdef"));
-                        equip.setMp((short) rs.getInt("mp"));
-                        equip.setSpeed((short) rs.getInt("speed"));
-                        equip.setStr((short) rs.getInt("str"));
-                        equip.setWatk((short) rs.getInt("watk"));
-                        equip.setWdef((short) rs.getInt("wdef"));
-                        equip.setUpgradeSlots((byte) rs.getInt("upgradeslots"));
-                        equip.setLevel((byte) rs.getInt("level"));
-                        equip.setItemLevel(rs.getByte("itemlevel"));
-                        equip.setItemExp(rs.getInt("itemexp"));
-                        equip.setRingId(rs.getInt("ringid"));
-                        equip.setFlag((short) rs.getInt("flag"));
-                        equip.setExpiration(rs.getLong("expiration"));
-                        equip.setGiftFrom(rs.getString("giftFrom"));
-                        items.add(new MTSItemInfo(equip, rs.getInt("price"), rs.getInt("id"), rs.getInt("seller"), rs.getString("sellername"), rs.getString("sell_ends")));
-                    }
-                }
-            }
-            try (PreparedStatement ps = con.prepareStatement("SELECT COUNT(*) FROM mts_items WHERE tab = ? " + (type != 0 ? "AND type = ?" : "") + " AND transfer = 0")) {
-                ps.setInt(1, tab);
-                if (type != 0) {
-                    ps.setInt(2, type);
-                }
-                ResultSet rs = ps.executeQuery();
-                if (rs.next()) {
-                    pages = rs.getInt(1) / 16;
-                    if (rs.getInt(1) % 16 > 0) {
-                        pages++;
-                    }
-                }
-            }
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
-        return PacketCreator.sendMTS(items, tab, type, page, pages); // resniff
+        return listings(tab, type, page, null, null);
     }
 
     public Packet getMTSSearch(int tab, int type, int cOi, String search, int page) {
-        List<MTSItemInfo> items = new ArrayList<>();
-        ItemInformationProvider ii = ItemInformationProvider.getInstance();
-        String listaitems = "";
-        if (cOi != 0) {
-            List<String> retItems = new ArrayList<>();
-            for (Pair<Integer, String> itemPair : ii.getAllItems()) {
-                if (itemPair.getRight().toLowerCase().contains(search.toLowerCase())) {
-                    retItems.add(" itemid=" + itemPair.getLeft() + " OR ");
-                }
-            }
-            listaitems += " AND (";
-            if (retItems != null && retItems.size() > 0) {
-                for (String singleRetItem : retItems) {
-                    listaitems += singleRetItem;
-                }
-                listaitems += " itemid=0 )";
-            }
-        } else {
-            listaitems = " AND sellername LIKE CONCAT('%','" + search + "', '%')";
+        if (cOi == 0) {
+            return listings(tab, type, page, search, null);
         }
+        String keyword = search.toLowerCase(java.util.Locale.ROOT);
+        var ids = new java.util.StringJoiner(",", "[", "]");
+        for (Pair<Integer, String> item : ItemInformationProvider.getInstance().getAllItems()) {
+            if (item.getRight().toLowerCase(java.util.Locale.ROOT).contains(keyword)) {
+                ids.add(item.getLeft().toString());
+            }
+        }
+        return listings(tab, type, page, null, ids.toString());
+    }
+
+    private static Packet listings(int tab, int type, int page, String seller, String ids) {
+        page = Math.max(0, page);
+        var filter = new MtsSearchMapper.Filter(tab, type, seller, ids, page * 16L);
+        List<MTSItemInfo> items = new ArrayList<>();
         int pages = 0;
-        try (Connection con = DatabaseConnection.getConnection()){
-            String sql;
-            if (type != 0) {
-                sql = "SELECT * FROM mts_items WHERE tab = ? " + listaitems + " AND type = ? AND transfer = 0 ORDER BY id DESC LIMIT ?, 16";
-            } else {
-                sql = "SELECT * FROM mts_items WHERE tab = ? " + listaitems + " AND transfer = 0 ORDER BY id DESC LIMIT ?, 16";
-            }
-            try (PreparedStatement ps = con.prepareStatement(sql)) {
-                ps.setInt(1, tab);
-                if (type != 0) {
-                    ps.setInt(2, type);
-                    ps.setInt(3, page * 16);
+        try (Connection con = DatabaseConnection.getConnection()) {
+            var rows = BorrowedMapper.call(con, MtsSearchMapper.class, mapper -> mapper.search(filter));
+            for (var row : rows) {
+                if (row.getType() != 1) {
+                    Item i = new Item(row.getItemId(), (short) 0, (short) row.getQuantity());
+                    i.setOwner(row.getOwner());
+                    items.add(new MTSItemInfo(i, row.getPrice(), row.getId(), row.getSeller(), row.getSellerName(), row.getSellEnds()));
                 } else {
-                    ps.setInt(2, page * 16);
-                }
-                ResultSet rs = ps.executeQuery();
-                while (rs.next()) {
-                    if (rs.getInt("type") != 1) {
-                        Item i = new Item(rs.getInt("itemid"), (short) 0, (short) rs.getInt("quantity"));
-                        i.setOwner(rs.getString("owner"));
-                        items.add(new MTSItemInfo(i, rs.getInt("price"), rs.getInt("id"), rs.getInt("seller"), rs.getString("sellername"), rs.getString("sell_ends")));
-                    } else {
-                        Equip equip = new Equip(rs.getInt("itemid"), (byte) rs.getInt("position"), -1);
-                        equip.setOwner(rs.getString("owner"));
-                        equip.setQuantity((short) 1);
-                        equip.setAcc((short) rs.getInt("acc"));
-                        equip.setAvoid((short) rs.getInt("avoid"));
-                        equip.setDex((short) rs.getInt("dex"));
-                        equip.setHands((short) rs.getInt("hands"));
-                        equip.setHp((short) rs.getInt("hp"));
-                        equip.setInt((short) rs.getInt("int"));
-                        equip.setJump((short) rs.getInt("jump"));
-                        equip.setVicious((short) rs.getInt("vicious"));
-                        equip.setLuk((short) rs.getInt("luk"));
-                        equip.setMatk((short) rs.getInt("matk"));
-                        equip.setMdef((short) rs.getInt("mdef"));
-                        equip.setMp((short) rs.getInt("mp"));
-                        equip.setSpeed((short) rs.getInt("speed"));
-                        equip.setStr((short) rs.getInt("str"));
-                        equip.setWatk((short) rs.getInt("watk"));
-                        equip.setWdef((short) rs.getInt("wdef"));
-                        equip.setUpgradeSlots((byte) rs.getInt("upgradeslots"));
-                        equip.setLevel((byte) rs.getInt("level"));
-                        equip.setItemLevel(rs.getByte("itemlevel"));
-                        equip.setItemExp(rs.getInt("itemexp"));
-                        equip.setRingId(rs.getInt("ringid"));
-                        equip.setFlag((short) rs.getInt("flag"));
-                        equip.setExpiration(rs.getLong("expiration"));
-                        equip.setGiftFrom(rs.getString("giftFrom"));
-                        items.add(new MTSItemInfo(equip, rs.getInt("price"), rs.getInt("id"), rs.getInt("seller"), rs.getString("sellername"), rs.getString("sell_ends")));
-                    }
+                    Equip equip = new Equip(row.getItemId(), (byte) row.getPosition(), -1);
+                    equip.setOwner(row.getOwner());
+                    equip.setQuantity((short) 1);
+                    equip.setAcc((short) row.getAcc());
+                    equip.setAvoid((short) row.getAvoid());
+                    equip.setDex((short) row.getDex());
+                    equip.setHands((short) row.getHands());
+                    equip.setHp((short) row.getHp());
+                    equip.setInt((short) row.getIntStat());
+                    equip.setJump((short) row.getJump());
+                    equip.setVicious((short) row.getVicious());
+                    equip.setLuk((short) row.getLuk());
+                    equip.setMatk((short) row.getMatk());
+                    equip.setMdef((short) row.getMdef());
+                    equip.setMp((short) row.getMp());
+                    equip.setSpeed((short) row.getSpeed());
+                    equip.setStr((short) row.getStr());
+                    equip.setWatk((short) row.getWatk());
+                    equip.setWdef((short) row.getWdef());
+                    equip.setUpgradeSlots((byte) row.getUpgradeSlots());
+                    equip.setLevel((byte) row.getLevel());
+                    equip.setItemLevel(row.getItemLevel());
+                    equip.setItemExp(row.getItemExp());
+                    equip.setRingId(row.getRingId());
+                    equip.setFlag((short) row.getFlag());
+                    equip.setExpiration(row.getExpiration());
+                    equip.setGiftFrom(row.getGiftFrom());
+                    items.add(new MTSItemInfo(equip, row.getPrice(), row.getId(), row.getSeller(), row.getSellerName(), row.getSellEnds()));
                 }
             }
-            if (type == 0) {
-                try (PreparedStatement ps = con.prepareStatement("SELECT COUNT(*) FROM mts_items WHERE tab = ? " + listaitems + " AND transfer = 0")) {
-                    ps.setInt(1, tab);
-                    if (type != 0) {
-                        ps.setInt(2, type);
-                    }
-                    ResultSet rs = ps.executeQuery();
-                    if (rs.next()) {
-                        pages = rs.getInt(1) / 16;
-                        if (rs.getInt(1) % 16 > 0) {
-                            pages++;
-                        }
-                    }
-                }
-            }
+            int count = BorrowedMapper.call(con, MtsSearchMapper.class, mapper -> mapper.count(filter));
+            pages = MtsSearchMapper.pages(count);
         } catch (SQLException e) {
-            e.printStackTrace();
+            log.error("MTS listing query failed", e);
         }
         return PacketCreator.sendMTS(items, tab, type, page, pages);
     }

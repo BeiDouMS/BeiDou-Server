@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.jdbc.MTSHandler">
+    <sql id="handlePacketSelectMtsItems">SELECT COUNT(*) FROM mts_items WHERE seller = ?</sql>
+    <sql id="handlePacketInsertMtsItems">INSERT INTO mts_items (tab, type, itemid, quantity, expiration, giftFrom, seller, price, owner, sellername, sell_ends) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)</sql>
+    <sql id="handlePacketInsertMtsItems2">INSERT INTO mts_items (tab, type, itemid, quantity, expiration, giftFrom, seller, price, upgradeslots, level, str, dex, `int`, luk, hp, mp, watk, matk, wdef, mdef, acc, avoid, hands, speed, jump, locked, owner, sellername, sell_ends, vicious, flag, itemexp, itemlevel, ringid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)</sql>
+    <sql id="handlePacketUpdateMtsItems">UPDATE mts_items SET transfer = 1 WHERE id = ? AND seller = ?</sql>
+    <sql id="handlePacketDeleteMtsCart">DELETE FROM mts_cart WHERE itemid = ?</sql>
+    <sql id="handlePacketSelectMtsItems2">SELECT * FROM mts_items WHERE seller = ? AND transfer = 1  AND id= ? ORDER BY id DESC</sql>
+    <sql id="handlePacketDeleteMtsItems">DELETE FROM mts_items WHERE id = ? AND seller = ? AND transfer = 1</sql>
+    <sql id="handlePacketSelectMtsItems3">SELECT id FROM mts_items WHERE id = ? AND seller &lt;&gt; ?</sql>
+    <sql id="handlePacketSelectMtsCart">SELECT cid FROM mts_cart WHERE cid = ? AND itemid = ?</sql>
+    <sql id="handlePacketInsertMtsCart">INSERT INTO mts_cart (cid, itemid) VALUES (?, ?)</sql>
+    <sql id="handlePacketDeleteMtsCart2">DELETE FROM mts_cart WHERE itemid = ? AND cid = ?</sql>
+    <sql id="handlePacketSelectMtsItems4">SELECT * FROM mts_items WHERE id = ? ORDER BY id DESC</sql>
+    <sql id="handlePacketSelectCharacters">SELECT accountid FROM characters WHERE id = ?</sql>
+    <sql id="handlePacketUpdateAccounts">UPDATE accounts SET nxPrepaid = nxPrepaid + ? WHERE id = ?</sql>
+    <sql id="handlePacketUpdateMtsItems2">UPDATE mts_items SET seller = ?, transfer = 1 WHERE id = ?</sql>
+    <sql id="getNotYetSoldSelectMtsItems">SELECT * FROM mts_items WHERE seller = ? AND transfer = 0 ORDER BY id DESC</sql>
+    <sql id="getCartSelectMtsCart">SELECT * FROM mts_cart WHERE cid = ? ORDER BY id DESC</sql>
+    <sql id="getCartSelectMtsItems">SELECT * FROM mts_items WHERE id = ?</sql>
+    <sql id="getCartSelectMtsCart2">SELECT COUNT(*) FROM mts_cart WHERE cid = ?</sql>
+    <sql id="getTransferSelectMtsItems">SELECT * FROM mts_items WHERE transfer = 1 AND seller = ? ORDER BY id DESC</sql>
+</mapper>
