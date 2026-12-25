@@ -23,7 +23,6 @@ package org.gms.net.server.channel.handlers;
 
 import org.gms.client.Character;
 import org.gms.client.Client;
-import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
 import org.gms.client.inventory.Equip;
 import org.gms.client.inventory.Equip.ScrollResult;
@@ -31,7 +30,6 @@ import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ModifyInventory;
-import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.constants.id.ItemId;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.AbstractPacketHandler;
@@ -41,6 +39,7 @@ import org.gms.util.PacketCreator;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * @author Matze
@@ -48,149 +47,164 @@ import java.util.List;
  */
 public final class ScrollHandler extends AbstractPacketHandler {
 
+    record Request(short scrollSlot, short equipSlot, boolean white) {}
+    record Protection(boolean active, Item payment) {}
+
+    static Request read(InPacket packet) {
+        // ScrollEquipPacket 的背包和身上装备均为时间戳 + 三个 short。
+        if (packet.available() != Integer.BYTES + 3 * Short.BYTES) return null;
+        packet.readInt();
+        short src = packet.readShort();
+        short dst = packet.readShort();
+        short flags = packet.readShort();
+        if (src <= 0 || dst == 0 || (flags & ~3) != 0) return null;
+        return new Request(src, dst, (flags & 2) != 0);
+    }
+
+    static boolean original(Inventory inv, short slot, Item item, long now) {
+        return item != null && slot != 0 && (slot < 0 ? inv.getType() == InventoryType.EQUIPPED
+                : inv.getType() != InventoryType.EQUIPPED && slot <= inv.getSlotLimit())
+                && inv.getItem(slot) == item && item.getPosition() == slot && item.getQuantity() > 0
+                && (item.getExpiration() == -1 || item.getExpiration() > now);
+    }
+
+    // 请求只有白卷开关，没有白卷格号。锁内选择仍有效的一格，不能静默降级为无保护。
+    static Protection protection(Inventory use, int scrollId, boolean requested, boolean shield, long now) {
+        if (shield) return new Protection(true, null);
+        if (!requested || ItemConstants.isCleanSlate(scrollId) || ItemConstants.isModifierScroll(scrollId)) {
+            return new Protection(false, null);
+        }
+        for (Item candidate : use.listById(ItemId.WHITE_SCROLL)) {
+            if (candidate.getItemType() == 2 && original(use, candidate.getPosition(), candidate, now)) {
+                return new Protection(true, candidate);
+            }
+        }
+        return null;
+    }
+
+    private static boolean ordinary(int id) {
+        if (id / 10_000 != 204) return false;
+        return switch (id) {
+            case 2048400, 2048401, 2048402, 2048403, 2048406, 2048716, 2048717, 2048753 -> false;
+            default -> true;
+        };
+    }
+
+    static boolean applicable(int id, int equipId, int slots, short flags, Map<String, Integer> stats) {
+        // 只接收此处理器能真正应用的普通卷。白卷、火焰、合成机等不能按末两位冒充卷轴。
+        if (!ordinary(id) || stats == null) return false;
+        int rate = stats.getOrDefault("success", 0);
+        if (rate < 1 || rate > 100 || slots < 0) return false;
+        if (ItemConstants.isCleanSlate(id)) return true; // 由 canUseCleanSlate 再检查损失槽
+        if (slots == 0 || ItemConstants.isFlagModifier(id, flags)) return false;
+        if (id == ItemId.CHAOS_SCROll_60 || id == ItemId.LIAR_TREE_SAP || id == ItemId.MAPLE_SYRUP) return true;
+        if (!ItemConstants.isChaosScroll(id) && !canScroll(id, equipId)) return false;
+        if (ItemConstants.isModifierScroll(id)) return true;
+        // 与 ItemInformationProvider.improveEquipStats 的实际可写属性一致。
+        return stats.entrySet().stream().anyMatch(stat -> stat.getValue() != 0 && switch (stat.getKey()) {
+            case "STR", "DEX", "INT", "LUK", "PAD", "PDD", "MAD", "MDD",
+                    "ACC", "EVA", "Speed", "Jump", "MHP", "MMP" -> true;
+            default -> false;
+        });
+    }
+
+    static void consume(Inventory use, Item item, List<ModifyInventory> changes) {
+        use.removeItem(item.getPosition());
+        changes.add(new ModifyInventory(item.getQuantity() == 0 ? 3 : 1, item));
+    }
+
     @Override
     public final void handlePacket(InPacket p, Client c) {
-        if (c.tryacquireClient()) {
+        Request request = read(p);
+        if (request == null || !c.tryacquireClient()) {
+            c.enableActions();
+            return;
+        }
+        try {
+            Character chr = c.getPlayer();
+            if (chr == null || !chr.isAlive()) {
+                c.enableActions();
+                return;
+            }
+            short scrollSlot = request.scrollSlot();
+            short equipSlot = request.equipSlot();
+            Inventory use = chr.getInventory(InventoryType.USE);
+            Inventory equips = chr.getInventory(equipSlot > 0 ? InventoryType.EQUIP : InventoryType.EQUIPPED);
+            Item scroll = use.getItem(scrollSlot);
+            if (scroll == null || !(equips.getItem(equipSlot) instanceof Equip target)) {
+                announceCannotScroll(c, false);
+                return;
+            }
+            int id = scroll.getItemId();
+            boolean breakthrough = BreakthroughScrollSupport.isBreakthroughScroll(id);
+            boolean spirit = !breakthrough && equipSlot > 0 && chr.getSkillLevel(SkillFactory.getSkill(1003)) > 0;
+            List<ModifyInventory> changes = new ArrayList<>();
+            ScrollResult result;
+            boolean protectedSlot;
+            Inventory first = equipSlot > 0 ? equips : use;
+            Inventory second = first == use ? equips : use;
+            first.lockInventory();
             try {
-                p.readInt(); // 读取一个整数，但未使用
-                short scrollSlot = p.readShort(); // 读取卷轴所在的槽位
-                short equipSlot = p.readShort(); // 读取装备所在的槽位
-                byte ws = (byte) p.readShort(); // 读取一些标志位
-                boolean whiteScroll = false; // 是否使用白色卷轴
-                boolean legendarySpirit = false; // 是否使用传奇精神技能
-
-                if ((ws & 2) == 2) {
-                    whiteScroll = true;
-                }
-
-                ItemInformationProvider ii = ItemInformationProvider.getInstance(); // 获取物品信息提供者实例
-                Character chr = c.getPlayer(); // 获取当前玩家
-                Inventory useInventory = chr.getInventory(InventoryType.USE); // 获取玩家的使用栏库存
-                Item scroll = useInventory.getItem(scrollSlot); // 获取使用的卷轴
-
-                // 2026-12-21 关键修复：突破石拦截必须放在任何 toScroll.getLevel() 之前。
-                // 旧代码在 :75 先取 toScroll（无传奇精神技能时从 EQUIPPED 取正数槽=null）并 NPE，
-                // 导致本拦截永远走不到——这是"点确定没反应"的真正根因（服务端日志 NPE 铁证）。
-                // 高版本 197 ItemScrollHandler.java:68-75：dst>=0 取背包装备(EQUIP)，
-                // dst<0 取已穿装备(EQUIPPED)；且突破石不依赖传奇精神技能(1003)。
-                if (scroll != null && BreakthroughScrollSupport.isBreakthroughScroll(scroll.getItemId())) {
-                    Equip breakTarget = equipSlot >= 0
-                            ? (Equip) chr.getInventory(InventoryType.EQUIP).getItem(equipSlot)
-                            : (Equip) chr.getInventory(InventoryType.EQUIPPED).getItem(equipSlot);
-                    BreakthroughScrollSupport.handle(c, scrollSlot, breakTarget, scroll);
-                    return;
-                }
-
-                Equip toScroll = (Equip) chr.getInventory(InventoryType.EQUIPPED).getItem(equipSlot); // 获取要升级的装备
-                Skill LegendarySpirit = SkillFactory.getSkill(1003); // 获取传奇精神技能
-                if (chr.getSkillLevel(LegendarySpirit) > 0 && equipSlot >= 0) {
-                    legendarySpirit = true;
-                    toScroll = (Equip) chr.getInventory(InventoryType.EQUIP).getItem(equipSlot);
-                }
-
-                byte oldLevel = toScroll.getLevel(); // 记录装备的原始等级
-                byte oldSlots = toScroll.getUpgradeSlots(); // 记录装备的原始升级插槽数量
-                Item wscroll = null;
-
-                if (ItemConstants.isCleanSlate(scroll.getItemId()) && !ii.canUseCleanSlate(toScroll)) {
-                    announceCannotScroll(c, legendarySpirit); // 如果清洁卷轴不能用于该装备，通知客户端无法使用
-                    return;
-                } else if (!ItemConstants.isModifierScroll(scroll.getItemId()) && toScroll.getUpgradeSlots() < 1) {
-                    announceCannotScroll(c, legendarySpirit); // 如果不是修饰卷轴且没有升级插槽，通知客户端无法使用
-                    return;
-                }
-
-                List<Integer> scrollReqs = ii.getScrollReqs(scroll.getItemId()); // 获取卷轴的要求列表
-                if (scrollReqs.size() > 0 && !scrollReqs.contains(toScroll.getItemId())) {
-                    announceCannotScroll(c, legendarySpirit); // 如果装备不符合卷轴的要求，通知客户端无法使用
-                    return;
-                }
-                if (whiteScroll) {
-                    wscroll = useInventory.findById(ItemId.WHITE_SCROLL); // 查找白色卷轴
-                    if (wscroll == null) {
-                        whiteScroll = false; // 如果找不到白色卷轴，则不使用白色卷轴
-                    }
-                }
-
-                if (!ItemConstants.isChaosScroll(scroll.getItemId()) && !ItemConstants.isCleanSlate(scroll.getItemId())) {
-                    if (!canScroll(scroll.getItemId(), toScroll.getItemId())) {
-                        announceCannotScroll(c, legendarySpirit); // 如果卷轴不能用于该装备，通知客户端无法使用
-                        return;
-                    }
-                }
-
-                Equip scrolled = (Equip) ii.scrollEquipWithId(toScroll, scroll.getItemId(), whiteScroll, 0, chr.isGM()); // 使用卷轴升级装备
-                ScrollResult scrollSuccess = Equip.ScrollResult.FAIL; // 默认设置为失败
-                if (scrolled == null) {
-                    scrollSuccess = Equip.ScrollResult.CURSE; // 卷轴诅咒装备
-                } else if (scrolled.getLevel() > oldLevel || (ItemConstants.isCleanSlate(scroll.getItemId()) && scrolled.getUpgradeSlots() == oldSlots + 1) || ItemConstants.isFlagModifier(scroll.getItemId(), scrolled.getFlag())) {
-                    scrollSuccess = Equip.ScrollResult.SUCCESS; // 卷轴成功升级装备
-                }
-
-                useInventory.lockInventory(); // 锁定使用栏库存
+                second.lockInventory();
                 try {
-                    if (scroll.getQuantity() < 1) {
-                        announceCannotScroll(c, legendarySpirit); // 如果卷轴数量不足，通知客户端无法使用
+                    long now = System.currentTimeMillis();
+                    if (c.getPlayer() != chr || !original(use, scrollSlot, scroll, now) || scroll.getItemType() != 2
+                            || !original(equips, equipSlot, target, now) || target.getQuantity() != 1) {
+                        announceCannotScroll(c, spirit);
+                        return;
+                    }
+                    // 突破石优先处理，不需要传奇精神，也不参与普通卷的白卷结算。
+                    if (breakthrough) {
+                        BreakthroughScrollSupport.handle(c, scrollSlot, target, scroll);
                         return;
                     }
 
-                    if (whiteScroll && !ItemConstants.isCleanSlate(scroll.getItemId())) {
-                        if (wscroll.getQuantity() < 1) {
-                            announceCannotScroll(c, legendarySpirit); // 如果白色卷轴数量不足，通知客户端无法使用
-                            return;
-                        }
-
-                        InventoryManipulator.removeFromSlot(c, InventoryType.USE, wscroll.getPosition(), (short) 1, false, false); // 移除一个白色卷轴
+                    ItemInformationProvider ii = ItemInformationProvider.getInstance();
+                    if (!ordinary(id) || !applicable(id, target.getItemId(), target.getUpgradeSlots(), target.getFlag(), ii.getEquipStats(id))
+                            || (ItemConstants.isCleanSlate(id) && !ii.canUseCleanSlate(target))) {
+                        announceCannotScroll(c, spirit);
+                        return;
                     }
-
-                    InventoryManipulator.removeFromSlot(c, InventoryType.USE, scroll.getPosition(), (short) 1, false); // 移除一个卷轴
-                } finally {
-                    useInventory.unlockInventory(); // 解锁使用栏库存
-                }
-
-                final List<ModifyInventory> mods = new ArrayList<>(); // 创建修改库存的操作列表
-                if (scrollSuccess == Equip.ScrollResult.CURSE) {
-                    if (!ItemId.isWeddingRing(toScroll.getItemId())) {
-                        mods.add(new ModifyInventory(3, toScroll)); // 标记装备被移除
-                        if (equipSlot < 0) {
-                            Inventory inv = chr.getInventory(InventoryType.EQUIPPED);
-
-                            inv.lockInventory();
-                            try {
-                                chr.unequippedItem(toScroll); // 卸下装备
-                                inv.removeItem(toScroll.getPosition()); // 移除装备
-                            } finally {
-                                inv.unlockInventory();
-                            }
-                        } else {
-                            Inventory inv = chr.getInventory(InventoryType.EQUIP);
-
-                            inv.lockInventory();
-                            try {
-                                inv.removeItem(toScroll.getPosition()); // 移除装备
-                            } finally {
-                                inv.unlockInventory();
-                            }
-                        }
+                    List<Integer> requirements = ii.getScrollReqs(id);
+                    if (!requirements.isEmpty() && !requirements.contains(target.getItemId())) {
+                        announceCannotScroll(c, spirit);
+                        return;
+                    }
+                    Protection plan = protection(use, id, request.white(), false, now);
+                    if (plan == null) {
+                        announceCannotScroll(c, spirit);
+                        return;
+                    }
+                    protectedSlot = plan.active();
+                    byte oldLevel = target.getLevel();
+                    byte oldSlots = target.getUpgradeSlots();
+                    // scrollEquipWithId 原地改装备。所有材料和目标均在锁内核准后才可以掷骰。
+                    Item scrolled = ii.scrollEquipWithId(target, id, protectedSlot, 0, chr.isGM());
+                    if (plan.payment() != null) consume(use, plan.payment(), changes);
+                    consume(use, scroll, changes);
+                    changes.add(new ModifyInventory(3, target));
+                    if (scrolled == null && !ItemId.isWeddingRing(target.getItemId())) {
+                        result = ScrollResult.CURSE;
+                        if (equipSlot < 0) chr.unequippedItem(target);
+                        equips.removeItem(equipSlot);
                     } else {
-                        scrolled = toScroll;
-                        scrollSuccess = Equip.ScrollResult.FAIL;
-
-                        mods.add(new ModifyInventory(3, scrolled)); // 标记装备被移除
-                        mods.add(new ModifyInventory(0, scrolled)); // 标记装备被添加回库存
+                        boolean success = scrolled != null && (target.getLevel() > oldLevel
+                                || (ItemConstants.isCleanSlate(id) && target.getUpgradeSlots() == oldSlots + 1)
+                                || ItemConstants.isFlagModifier(id, target.getFlag()));
+                        result = success ? ScrollResult.SUCCESS : ScrollResult.FAIL;
+                        changes.add(new ModifyInventory(0, target));
                     }
-                } else {
-                    mods.add(new ModifyInventory(3, scrolled)); // 标记装备被移除
-                    mods.add(new ModifyInventory(0, scrolled)); // 标记装备被添加回库存
-                }
-                c.sendPacket(PacketCreator.modifyInventory(true, mods)); // 发送修改库存的封包
-                chr.getMap().broadcastMessage(PacketCreator.getScrollEffect(chr.getId(), scrollSuccess, legendarySpirit, whiteScroll)); // 广播卷轴效果
-                if (equipSlot < 0 && (scrollSuccess == Equip.ScrollResult.SUCCESS || scrollSuccess == Equip.ScrollResult.CURSE)) {
-                    chr.equipChanged(); // 通知客户端装备发生变化
+                } finally {
+                    second.unlockInventory();
                 }
             } finally {
-                c.releaseClient(); // 释放客户端资源
+                first.unlockInventory();
             }
+            c.sendPacket(PacketCreator.modifyInventory(true, changes));
+            chr.getMap().broadcastMessage(PacketCreator.getScrollEffect(chr.getId(), result, spirit, protectedSlot));
+            if (equipSlot < 0 && result != ScrollResult.FAIL) chr.equipChanged();
+        } finally {
+            c.releaseClient();
         }
     }
 
