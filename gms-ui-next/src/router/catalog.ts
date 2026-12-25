@@ -1,5 +1,7 @@
 // Server grants select routes from this fixed module registry.
 const native = new Map([
+  ['/system/access', { name: 'Access', component: () => import('@/views/management/Access.vue') }],
+  ['/system/audit', { name: 'Audit', component: () => import('@/views/management/Audit.vue') }],
   ['/dashboard/workplace', { name: 'Workplace', component: () => import('@/views/dashboard/workplace/index.vue') }],
   ['/account/list', { name: 'AccountList', component: () => import('@/views/account/list/index.vue') }],
   ['/game/partyQuest', { name: 'PartyQuest', component: () => import('@/views/game/partyQuest/index.vue') }],
@@ -55,6 +57,8 @@ const entries: [Group, string, string, string][] = [
   ['resources', '/client/windowCashShopSync', '新商城客户端同步', 'Cash Shop Client Sync'],
   ['resources', '/client/skillScheme', '技改方案', 'Skill Balance Schemes'],
   ['resources', '/game/sideMenu', '侧栏菜单', 'Side Menu'],
+  ['system','/system/access','角色与授权','Roles & access'],
+  ['system','/system/audit','操作审计','Audit log'],
 ]
 export const catalog = entries.map(([group, path, zh, en]) => ({
   path, zh, en, group, icon: groups[group].icon, key: path.slice(1).replaceAll('/', '_'), view: native.get(path)
