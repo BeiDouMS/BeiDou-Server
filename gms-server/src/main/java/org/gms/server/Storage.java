@@ -18,7 +18,9 @@
  */
 package org.gms.server;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.StorageDataService;
+
 import org.gms.client.Client;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.InventoryTransfer;
@@ -32,13 +34,10 @@ import org.gms.provider.DataProvider;
 import org.gms.provider.DataProviderFactory;
 import org.gms.provider.DataTool;
 import org.gms.provider.wz.WZFiles;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -73,11 +72,8 @@ public class Storage {
     }
 
     private static Storage create(int id, int world) throws SQLException {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Storage.class, "createInsertStorages"))) {
-            ps.setInt(1, id);
-            ps.setInt(2, world);
-            ps.executeUpdate();
+        try (var store = StorageDataService.open()) {
+            store.createInsertStorages(id, world);
         }
 
         return loadOrCreateFromDB(id, world);
@@ -85,13 +81,10 @@ public class Storage {
 
     public static Storage loadOrCreateFromDB(int id, int world) {
         Storage ret;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Storage.class, "loadOrCreateFromDBSelectStorages"))) {
-            ps.setInt(1, id);
-            ps.setInt(2, world);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
+        try (var store = StorageDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.loadOrCreateFromDBSelectStorages(id, world));
+                if (rs != null) {
                     ret = new Storage(rs.getInt("storageid"), (byte) rs.getInt("slots"), rs.getLong("meso"));
                     for (Pair<Item, InventoryType> item : ItemFactory.STORAGE.loadItems(ret.id, false)) {
                         ret.items.add(item.getLeft());
@@ -149,12 +142,7 @@ public class Storage {
         } finally {
             lock.unlock();
         }
-        try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(Storage.class, "saveToDBUpdateStorages"))) {
-            ps.setInt(1, capacity);
-            ps.setLong(2, amount);
-            ps.setInt(3, id);
-            ps.executeUpdate();
-        }
+        StorageDataService.using(con).saveToDBUpdateStorages(capacity, amount, id);
         ItemFactory.STORAGE.saveItems(itemsWithType, id, con);
     }
 

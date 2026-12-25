@@ -2,16 +2,17 @@ package org.gms.server;
 
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
+import org.gms.dao.BorrowedMapper;
+import org.gms.dao.mapper.ItemStoreMapper;
+import org.gms.service.persistence.StorageDataService;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Constructor;
 import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 class StorageTransferTest {
@@ -86,13 +87,19 @@ class StorageTransferTest {
     @Test
     void failureAfterHeaderUpdatePropagatesToCharacterTransaction() throws Exception {
         Connection con = mock(Connection.class);
-        PreparedStatement header = mock(PreparedStatement.class);
+        var header = mock(StorageDataService.class);
         when(con.getAutoCommit()).thenReturn(false);
-        when(con.prepareStatement(anyString())).thenReturn(header).thenThrow(new SQLException());
-        when(header.executeUpdate()).thenReturn(1);
+        when(header.saveToDBUpdateStorages(4, 0L, 10)).thenReturn(1);
         Storage vault = empty(0);
-        assertThrows(SQLException.class, () -> vault.saveToDB(con));
-        verify(header).executeUpdate();
+        SQLException failed = new SQLException("storage items");
+        try (var source = mockStatic(StorageDataService.class);
+             var items = mockStatic(BorrowedMapper.class)) {
+            source.when(() -> StorageDataService.using(con)).thenReturn(header);
+            items.when(() -> BorrowedMapper.call(same(con), eq(ItemStoreMapper.class), any())).thenThrow(failed);
+            assertSame(failed, assertThrows(SQLException.class, () -> vault.saveToDB(con)));
+            verify(header).saveToDBUpdateStorages(4, 0L, 10);
+            items.verify(() -> BorrowedMapper.call(same(con), eq(ItemStoreMapper.class), any()));
+        }
         verify(con, never()).commit();
         verify(con, never()).rollback();
     }

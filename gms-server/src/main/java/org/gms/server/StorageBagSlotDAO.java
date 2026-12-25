@@ -1,13 +1,11 @@
 package org.gms.server;
 
-import org.gms.dao.JdbcStatements;
-import org.gms.util.DatabaseConnection;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.StorageBagSlotDataService;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 
 /**
@@ -40,13 +38,10 @@ public final class StorageBagSlotDAO {
      * @return 库内 slotLimit（>0）；无行 / 表缺失 / 异常时返回 {@link #DEFAULT_SLOT_LIMIT}
      */
     public static int loadSlotLimit(int characterId, int kind) {
-        final String sql = JdbcStatements.sql(StorageBagSlotDAO.class, "loadSlotLimitSelectStorageBagSlot");
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setInt(1, characterId);
-            ps.setInt(2, kind);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
+        try (var store = StorageBagSlotDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.loadSlotLimitSelectStorageBagSlot(characterId, kind));
+                if (rs != null) {
                     int limit = rs.getInt("slotLimit");
                     if (limit > 0) {
                         return limit;
@@ -65,13 +60,8 @@ public final class StorageBagSlotDAO {
      * @return 写库成功 true；表缺失 / 异常时 WARN 并返回 false（调用方据此决定回滚点券）
      */
     public static boolean saveSlotLimit(int characterId, int kind, int slotLimit) {
-        final String sql = JdbcStatements.sql(StorageBagSlotDAO.class, "saveSlotLimitInsertStorageBagSlot");
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setInt(1, characterId);
-            ps.setInt(2, kind);
-            ps.setInt(3, slotLimit);
-            int affected = ps.executeUpdate();
+        try (var store = StorageBagSlotDataService.open()) {
+            int affected = store.saveSlotLimitInsertStorageBagSlot(characterId, kind, slotLimit);
             if (affected > 0) {
                 log.info("[StorageBag] slot limit persisted char={} kind={} slotLimit={}",
                         characterId, kind, slotLimit);

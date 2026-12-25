@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8" ?>
-<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="org.gms.dao.jdbc.Storage">
-    <sql id="createInsertStorages">INSERT INTO storages (accountid, world, slots, meso) VALUES (?, ?, 4, 0)</sql>
-    <sql id="loadOrCreateFromDBSelectStorages">SELECT storageid, slots, meso FROM storages WHERE accountid = ? AND world = ?</sql>
-    <sql id="saveToDBUpdateStorages">UPDATE storages SET slots = ?, meso = ? WHERE storageid = ?</sql>
-</mapper>
