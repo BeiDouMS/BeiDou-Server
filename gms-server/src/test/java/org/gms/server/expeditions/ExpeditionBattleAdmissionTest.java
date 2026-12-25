@@ -2,13 +2,13 @@ package org.gms.server.expeditions;
 
 import org.gms.client.Character;
 import org.gms.config.GameConfig;
+import org.gms.dao.model.StoreRow;
 import org.gms.server.expeditions.ExpeditionBossLog.BossLogEntry;
 import org.gms.server.maps.MapleMap;
+import org.gms.service.persistence.ExpeditionBossLogDataService;
 import org.junit.jupiter.api.Test;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.List;
@@ -17,8 +17,14 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-/** 仅使用模拟 JDBC，不启动数据库或服务进程。 */
+/** 使用模拟数据服务和事务连接，不启动数据库或服务进程。 */
 class ExpeditionBattleAdmissionTest {
+    private static List<StoreRow> count(int attempts) {
+        var row = new StoreRow();
+        row.put("attempts", attempts);
+        return List.of(row);
+    }
+
     @Test
     void admissionRequiresRegisteredCharacterOnThisMapWithTaskAndRightScript() {
         var run = mock(Expedition.class);
@@ -61,11 +67,15 @@ class ExpeditionBattleAdmissionTest {
     @Test
     void registrationFailureRollsBackEvenAfterSuccessfulQuotaChecks() throws SQLException {
         var db = mock(Connection.class);
-        var add = mock(PreparedStatement.class);
-        when(db.prepareStatement(startsWith("INSERT"))).thenReturn(add);
-        when(add.executeUpdate()).thenReturn(1);
-        assertFalse(ExpeditionBossLog.chargeParty(db, BossLogEntry.VONBON, List.of(1, 2), 0, () -> false));
-        verify(add, times(2)).executeUpdate();
+        var store = mock(ExpeditionBossLogDataService.class);
+        when(store.chargePartyInsertBosslogDaily(anyInt(), eq("VONBON"))).thenReturn(1);
+        try (var source = mockStatic(ExpeditionBossLogDataService.class)) {
+            source.when(() -> ExpeditionBossLogDataService.using(db)).thenReturn(store);
+            assertFalse(ExpeditionBossLog.chargeParty(db, BossLogEntry.VONBON, List.of(1, 2), 0, () -> false));
+            verify(store).chargePartyInsertBosslogDaily(1, "VONBON");
+            verify(store).chargePartyInsertBosslogDaily(2, "VONBON");
+            verifyNoMoreInteractions(store);
+        }
         verify(db).rollback();
         verify(db, never()).commit();
     }
@@ -73,41 +83,38 @@ class ExpeditionBattleAdmissionTest {
     @Test
     void wholeTeamChargedOnceAndCommittedOnlyAfterAllChecks() throws SQLException {
         var db = mock(Connection.class);
-        var query = mock(PreparedStatement.class);
-        var add = mock(PreparedStatement.class);
-        var rows = mock(ResultSet.class);
-        when(db.prepareStatement(startsWith("SELECT"))).thenReturn(query);
-        when(db.prepareStatement(startsWith("INSERT"))).thenReturn(add);
-        when(query.executeQuery()).thenReturn(rows);
-        when(rows.next()).thenReturn(true);
-        when(rows.getInt(1)).thenReturn(0, 1);
-        when(add.executeUpdate()).thenReturn(1);
-        assertTrue(ExpeditionBossLog.chargeParty(db, BossLogEntry.CQ, List.of(1, 2), 2, () -> true));
-        var order = inOrder(db, query, add);
+        var store = mock(ExpeditionBossLogDataService.class);
+        when(store.chargePartySelectBosslogDaily(eq(1), eq("CQ"), any(Timestamp.class))).thenReturn(count(0));
+        when(store.chargePartySelectBosslogDaily(eq(2), eq("CQ"), any(Timestamp.class))).thenReturn(count(1));
+        when(store.chargePartyInsertBosslogDaily(anyInt(), eq("CQ"))).thenReturn(1);
+        try (var source = mockStatic(ExpeditionBossLogDataService.class)) {
+            source.when(() -> ExpeditionBossLogDataService.using(db)).thenReturn(store);
+            assertTrue(ExpeditionBossLog.chargeParty(db, BossLogEntry.CQ, List.of(1, 2), 2, () -> true));
+        }
+        var order = inOrder(db, store);
         order.verify(db).setAutoCommit(false);
-        order.verify(query).setString(2, "CQ");
-        order.verify(query).setTimestamp(eq(3), any(Timestamp.class));
-        order.verify(query, times(2)).executeQuery();
-        order.verify(add).setString(2, "CQ");
-        order.verify(add).setInt(1, 1);
-        order.verify(add).executeUpdate();
-        order.verify(add).setInt(1, 2);
-        order.verify(add).executeUpdate();
+        order.verify(store).chargePartySelectBosslogDaily(eq(1), eq("CQ"), any(Timestamp.class));
+        order.verify(store).chargePartySelectBosslogDaily(eq(2), eq("CQ"), any(Timestamp.class));
+        order.verify(store).chargePartyInsertBosslogDaily(1, "CQ");
+        order.verify(store).chargePartyInsertBosslogDaily(2, "CQ");
         order.verify(db).commit();
+        verifyNoMoreInteractions(store);
         verify(db, never()).rollback();
     }
 
     @Test
     void exhaustedMemberStopsTeamBeforeAnyInsert() throws SQLException {
         var db = mock(Connection.class);
-        var query = mock(PreparedStatement.class);
-        var rows = mock(ResultSet.class);
-        when(db.prepareStatement(startsWith("SELECT"))).thenReturn(query);
-        when(query.executeQuery()).thenReturn(rows);
-        when(rows.next()).thenReturn(true);
-        when(rows.getInt(1)).thenReturn(0, 2);
-        assertFalse(ExpeditionBossLog.chargeParty(db, BossLogEntry.AKAYRUM, List.of(1, 2), 2, () -> fail("quota exhausted")));
-        verify(db, never()).prepareStatement(startsWith("INSERT"));
+        var store = mock(ExpeditionBossLogDataService.class);
+        when(store.chargePartySelectBosslogDaily(eq(1), eq("AKAYRUM"), any(Timestamp.class))).thenReturn(count(0));
+        when(store.chargePartySelectBosslogDaily(eq(2), eq("AKAYRUM"), any(Timestamp.class))).thenReturn(count(2));
+        try (var source = mockStatic(ExpeditionBossLogDataService.class)) {
+            source.when(() -> ExpeditionBossLogDataService.using(db)).thenReturn(store);
+            assertFalse(ExpeditionBossLog.chargeParty(db, BossLogEntry.AKAYRUM, List.of(1, 2), 2, () -> fail("quota exhausted")));
+        }
+        verify(store).chargePartySelectBosslogDaily(eq(1), eq("AKAYRUM"), any(Timestamp.class));
+        verify(store).chargePartySelectBosslogDaily(eq(2), eq("AKAYRUM"), any(Timestamp.class));
+        verifyNoMoreInteractions(store);
         verify(db).rollback();
         verify(db, never()).commit();
     }
@@ -115,12 +122,18 @@ class ExpeditionBattleAdmissionTest {
     @Test
     void unlimitedStillLogsAndFailedSecondInsertRollsBackAll() throws SQLException {
         var db = mock(Connection.class);
-        var add = mock(PreparedStatement.class);
-        when(db.prepareStatement(startsWith("INSERT"))).thenReturn(add);
-        when(add.executeUpdate()).thenReturn(1).thenThrow(new SQLException("test"));
-        assertThrows(SQLException.class,
-                () -> ExpeditionBossLog.chargeParty(db, BossLogEntry.VELLUM, List.of(1, 2), 0, () -> true));
-        verify(db, never()).prepareStatement(startsWith("SELECT"));
+        var store = mock(ExpeditionBossLogDataService.class);
+        var failed = new SQLException("second insert");
+        when(store.chargePartyInsertBosslogDaily(1, "VELLUM")).thenReturn(1);
+        when(store.chargePartyInsertBosslogDaily(2, "VELLUM")).thenThrow(failed);
+        try (var source = mockStatic(ExpeditionBossLogDataService.class)) {
+            source.when(() -> ExpeditionBossLogDataService.using(db)).thenReturn(store);
+            assertSame(failed, assertThrows(SQLException.class,
+                    () -> ExpeditionBossLog.chargeParty(db, BossLogEntry.VELLUM, List.of(1, 2), 0, () -> fail("insert failed"))));
+        }
+        verify(store).chargePartyInsertBosslogDaily(1, "VELLUM");
+        verify(store).chargePartyInsertBosslogDaily(2, "VELLUM");
+        verifyNoMoreInteractions(store);
         verify(db).rollback();
         verify(db, never()).commit();
     }

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.ExpeditionBossQueryDataMapper">
+    <select id="queryStats" resultType="org.gms.dao.model.StoreRow">
+        select <choose><when test="byBoss">boss_name</when><otherwise>expedition_type</otherwise></choose> as k, count(*) as cnt, avg(duration_ms) as avg_ms, min(duration_ms) as min_ms, max(duration_ms) as max_ms, avg(participant_count) as avg_p from expedition_boss_kill_log where 1=1
+        <if test="from != null"> and kill_at&gt;=#{from} </if>
+        <if test="to != null"> and kill_at&lt;=#{to} </if>
+         GROUP BY <choose><when test="byBoss">boss_name</when><otherwise>expedition_type</otherwise></choose> ORDER BY cnt DESC
+    </select>
+    <select id="queryOps" resultType="org.gms.dao.model.StoreRow">
+        select * from expedition_boss_op_log  where 1=1
+        <if test="operator != null and operator != ''"> and operator like CONCAT('%', #{operator}, '%') </if>
+        <if test="expeditionType != null and expeditionType != ''"> and expedition_type=#{expeditionType} </if>
+        <if test="from != null"> and op_at&gt;=#{from} </if>
+        <if test="to != null"> and op_at&lt;=#{to} </if>
+         order by op_at desc limit #{offset},#{limit}
+    </select>
+    <select id="queryEvents" resultType="org.gms.dao.model.StoreRow">
+        select * from expedition_boss_event_log  where 1=1
+        <if test="expeditionType != null and expeditionType != ''"> and expedition_type=#{expeditionType} </if>
+        <if test="characterId != null and characterId &gt; 0"> and character_id=#{characterId} </if>
+        <if test="characterName != null and characterName != ''"> and character_name like CONCAT('%', #{characterName}, '%') </if>
+        <if test="eventType != null and eventType != ''"> and event_type=#{eventType} </if>
+        <if test="from != null"> and event_at&gt;=#{from} </if>
+        <if test="to != null"> and event_at&lt;=#{to} </if>
+         order by event_at desc limit #{offset},#{limit}
+    </select>
+    <select id="queryKills" resultType="org.gms.dao.model.StoreRow">
+        select * from expedition_boss_kill_log  where 1=1
+        <if test="worldId != null"> and world_id=#{worldId} </if>
+        <if test="channelId != null"> and channel_id=#{channelId} </if>
+        <if test="expeditionType != null and expeditionType != ''"> and expedition_type=#{expeditionType} </if>
+        <if test="bossName != null and bossName != ''"> and boss_name like CONCAT('%', #{bossName}, '%') </if>
+        <if test="leaderCid != null and leaderCid &gt; 0"> and leader_cid=#{leaderCid} </if>
+        <if test="leaderName != null and leaderName != ''"> and leader_name like CONCAT('%', #{leaderName}, '%') </if>
+        <if test="killerCid != null and killerCid &gt; 0"> and killer_cid=#{killerCid} </if>
+        <if test="killerName != null and killerName != ''"> and killer_name like CONCAT('%', #{killerName}, '%') </if>
+        <if test="mvpCid != null and mvpCid &gt; 0"> and mvp_cid=#{mvpCid} </if>
+        <if test="from != null"> and kill_at&gt;=#{from} </if>
+        <if test="to != null"> and kill_at&lt;=#{to} </if>
+         order by kill_at desc limit #{offset},#{limit}
+    </select>
+    <select id="queryUsage" resultType="org.gms.dao.model.StoreRow">
+        select l.characterid, c.name, l.bosstype, count(*) as used from <choose><when test="weekly">bosslog_weekly</when><otherwise>bosslog_daily</otherwise></choose> l left join characters c on c.id = l.characterid where 1=1  and l.attempttime &gt;= #{cutoff}
+        <if test="bossType != null and bossType != ''"> and l.bosstype=#{bossType} </if>
+        <if test="cid != null and cid &gt; 0"> and l.characterid=#{cid} </if>
+        <if test="name != null and name != ''"> and c.name like CONCAT('%', #{name}, '%') </if>
+         group by l.characterid, l.bosstype order by used desc limit #{offset},#{limit}
+    </select>
+</mapper>

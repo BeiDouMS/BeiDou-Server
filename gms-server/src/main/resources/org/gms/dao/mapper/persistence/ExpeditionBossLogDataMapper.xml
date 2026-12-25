@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.ExpeditionBossLogDataMapper">
+    <delete id="resetEntries">
+        DELETE FROM <choose><when test="weekly">bosslog_weekly</when><otherwise>bosslog_daily</otherwise></choose> WHERE attempttime &lt; #{cutoff} AND bosstype = #{type}
+    </delete>
+    <select id="countEntries" resultType="org.gms.dao.model.StoreRow">
+        SELECT COUNT(*) FROM <choose><when test="weekly">bosslog_weekly</when><otherwise>bosslog_daily</otherwise></choose> WHERE characterid = #{cid} AND bosstype = #{type} AND attempttime &gt;= #{cutoff}
+    </select>
+    <insert id="insertEntry">
+        INSERT INTO <choose><when test="weekly">bosslog_weekly</when><otherwise>bosslog_daily</otherwise></choose> (characterid, bosstype) VALUES (#{cid},#{type})
+    </insert>
+    <select id="chargePartySelectBosslogDaily" resultType="org.gms.dao.model.StoreRow">
+        SELECT COUNT(*) FROM bosslog_daily WHERE characterid=#{characterid} AND bosstype=#{bosstype} AND attempttime&gt;=#{attempttime}
+    </select>
+    <insert id="chargePartyInsertBosslogDaily">
+        INSERT INTO bosslog_daily (characterid, bosstype) VALUES (#{characterid}, #{bosstype})
+    </insert>
+</mapper>

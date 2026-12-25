@@ -4,12 +4,9 @@
  */
 package org.gms.server.expeditions;
 
-import org.gms.dao.JdbcStatements;
-import org.gms.util.DatabaseConnection;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.ExpeditionBossQueryDataService;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
@@ -19,7 +16,6 @@ import java.util.Map;
 
 /** 远征管理端只读查询：次数使用 / 击杀审计 / 事件审计 / 操作审计 / 统计。 */
 public final class ExpeditionBossQueryStore {
-
     public record UsageRow(int characterId, String characterName, String bossType, boolean weekly,
                            int used, Integer limit) { }
 
@@ -43,23 +39,10 @@ public final class ExpeditionBossQueryStore {
     /** 玩家已用次数（支持 cid 精确 + 名称模糊；DB 无角色名表关联走 characterid，名称从 characters 表取）。 */
     public static List<UsageRow> queryUsage(Integer worldId, String bossType, Integer cid,
                                             String name, Boolean weekly, int offset, int limit) {
-        boolean w = Boolean.TRUE.equals(weekly);
-        String table = w ? JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageBosslogWeekly") : JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageBosslogDaily");
-        StringBuilder sql = new StringBuilder(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageSelectLCharacteridCName") + table + JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageLLeftJoin"));
-        List<Object> args = new ArrayList<>();
-        sql.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageAndLAttempttime"));
-        args.add(new Timestamp(ExpeditionBossLog.getCycleBoundary(w).getTimeInMillis()));
-        if (bossType != null && !bossType.isEmpty()) { sql.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageAndLBosstype")); args.add(bossType); }
-        if (cid != null && cid > 0) { sql.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageAndLCharacterid")); args.add(cid); }
-        if (name != null && !name.isEmpty()) { sql.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageAndCNameLike")); args.add("%" + name + "%"); }
-        sql.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryUsageGroupByLCharacterid"));
-        args.add(offset); args.add(limit);
         List<UsageRow> out = new ArrayList<>();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql.toString())) {
-            for (int i = 0; i < args.size(); i++) ps.setObject(i + 1, args.get(i));
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = ExpeditionBossQueryDataService.open()) {
+            {
+                for (StoreRow rs : store.queryUsage(worldId, bossType, cid, name, weekly, offset, limit, new Timestamp(ExpeditionBossLog.getCycleBoundary(Boolean.TRUE.equals(weekly)).getTimeInMillis()))) {
                     String type = rs.getString("bosstype");
                     int used = rs.getInt("used");
                     int lim = 0;
@@ -67,7 +50,7 @@ public final class ExpeditionBossQueryStore {
                         ExpeditionBossLog.BossLogEntry e = ExpeditionBossLog.BossLogEntry.valueOf(type);
                         lim = e.entries();
                     } catch (Exception ignored) { }
-                    out.add(new UsageRow(rs.getInt("characterid"), rs.getString("name"), type, w, used, lim));
+                    out.add(new UsageRow(rs.getInt("characterid"), rs.getString("name"), type, Boolean.TRUE.equals(weekly), used, lim));
                 }
             }
         } catch (SQLException e) {
@@ -81,27 +64,10 @@ public final class ExpeditionBossQueryStore {
                                            String bossName, Integer leaderCid, String leaderName,
                                            Integer killerCid, String killerName, Integer mvpCid,
                                            Timestamp from, Timestamp to, int offset, int limit) {
-        StringBuilder where = new StringBuilder(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsWhere11"));
-        List<Object> args = new ArrayList<>();
-        if (worldId != null) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndWorldId")); args.add(worldId); }
-        if (channelId != null) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndChannelId")); args.add(channelId); }
-        if (expeditionType != null && !expeditionType.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndExpeditionType")); args.add(expeditionType); }
-        if (bossName != null && !bossName.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndBossNameLike")); args.add("%" + bossName + "%"); }
-        if (leaderCid != null && leaderCid > 0) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndLeaderCid")); args.add(leaderCid); }
-        if (leaderName != null && !leaderName.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndLeaderNameLike")); args.add("%" + leaderName + "%"); }
-        if (killerCid != null && killerCid > 0) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndKillerCid")); args.add(killerCid); }
-        if (killerName != null && !killerName.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndKillerNameLike")); args.add("%" + killerName + "%"); }
-        if (mvpCid != null && mvpCid > 0) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndMvpCid")); args.add(mvpCid); }
-        if (from != null) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndKillAt")); args.add(from); }
-        if (to != null) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndKillAt2")); args.add(to); }
-        String sql = JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsSelectExpeditionBossKillLog") + where + JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsOrderByKillAtDescLimit");
-        args.add(offset); args.add(limit);
         List<KillRow> out = new ArrayList<>();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-            for (int i = 0; i < args.size(); i++) ps.setObject(i + 1, args.get(i));
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = ExpeditionBossQueryDataService.open()) {
+            {
+                for (StoreRow rs : store.queryKills(worldId, channelId, expeditionType, bossName, leaderCid, leaderName, killerCid, killerName, mvpCid, from, to, offset, limit)) {
                     out.add(new KillRow(rs.getLong("id"), rs.getInt("world_id"), rs.getInt("channel_id"),
                             rs.getString("expedition_type"), rs.getInt("boss_mob_id"), rs.getString("boss_name"),
                             (Integer) rs.getObject("leader_cid"), rs.getString("leader_name"),
@@ -121,22 +87,10 @@ public final class ExpeditionBossQueryStore {
     /** 事件审计查询。 */
     public static List<EventRow> queryEvents(String expeditionType, Integer characterId, String characterName,
                                              String eventType, Timestamp from, Timestamp to, int offset, int limit) {
-        StringBuilder where = new StringBuilder(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsWhere11"));
-        List<Object> args = new ArrayList<>();
-        if (expeditionType != null && !expeditionType.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndExpeditionType")); args.add(expeditionType); }
-        if (characterId != null && characterId > 0) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryEventsAndCharacterId")); args.add(characterId); }
-        if (characterName != null && !characterName.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryEventsAndCharacterNameLike")); args.add("%" + characterName + "%"); }
-        if (eventType != null && !eventType.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryEventsAndEventType")); args.add(eventType); }
-        if (from != null) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryEventsAndEventAt")); args.add(from); }
-        if (to != null) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryEventsAndEventAt2")); args.add(to); }
-        String sql = JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryEventsSelectExpeditionBossEventLog") + where + JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryEventsOrderByEventAtDescLimit");
-        args.add(offset); args.add(limit);
         List<EventRow> out = new ArrayList<>();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-            for (int i = 0; i < args.size(); i++) ps.setObject(i + 1, args.get(i));
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = ExpeditionBossQueryDataService.open()) {
+            {
+                for (StoreRow rs : store.queryEvents(expeditionType, characterId, characterName, eventType, from, to, offset, limit)) {
                     out.add(new EventRow(rs.getLong("id"), rs.getInt("world_id"), rs.getInt("channel_id"),
                             rs.getString("expedition_type"), rs.getInt("character_id"), rs.getString("character_name"),
                             rs.getString("event_type"), rs.getString("detail"), rs.getTimestamp("event_at")));
@@ -151,20 +105,10 @@ public final class ExpeditionBossQueryStore {
     /** GM 操作审计查询。 */
     public static List<OpRow> queryOps(String operator, String expeditionType, Timestamp from, Timestamp to,
                                        int offset, int limit) {
-        StringBuilder where = new StringBuilder(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsWhere11"));
-        List<Object> args = new ArrayList<>();
-        if (operator != null && !operator.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryOpsAndOperatorLike")); args.add("%" + operator + "%"); }
-        if (expeditionType != null && !expeditionType.isEmpty()) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndExpeditionType")); args.add(expeditionType); }
-        if (from != null) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryOpsAndOpAt")); args.add(from); }
-        if (to != null) { where.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryOpsAndOpAt2")); args.add(to); }
-        String sql = JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryOpsSelectExpeditionBossOpLog") + where + JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryOpsOrderByOpAtDescLimit");
-        args.add(offset); args.add(limit);
         List<OpRow> out = new ArrayList<>();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-            for (int i = 0; i < args.size(); i++) ps.setObject(i + 1, args.get(i));
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = ExpeditionBossQueryDataService.open()) {
+            {
+                for (StoreRow rs : store.queryOps(operator, expeditionType, from, to, offset, limit)) {
                     out.add(new OpRow(rs.getLong("id"), rs.getString("operator"), rs.getString("op_type"),
                             rs.getString("expedition_type"), (Integer) rs.getObject("target_cid"),
                             rs.getString("detail"), rs.getTimestamp("op_at")));
@@ -178,18 +122,10 @@ public final class ExpeditionBossQueryStore {
 
     /** 统计：按远征类型或 Boss 聚合击杀次数/耗时/参与人数。groupBy = type | boss。 */
     public static List<StatRow> queryStats(String groupBy, Timestamp from, Timestamp to) {
-        String keyExpr = "boss".equalsIgnoreCase(groupBy) ? JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryStatsBossName") : JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryStatsExpeditionType");
-        StringBuilder sql = new StringBuilder(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryStatsSelect") + keyExpr + JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryStatsAsExpeditionBossKillLog"));
-        List<Object> args = new ArrayList<>();
-        if (from != null) { sql.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndKillAt")); args.add(from); }
-        if (to != null) { sql.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryKillsAndKillAt2")); args.add(to); }
-        sql.append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryStatsGroupBy")).append(keyExpr).append(JdbcStatements.sql(ExpeditionBossQueryStore.class, "queryStatsOrderByCntDesc"));
         List<StatRow> out = new ArrayList<>();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql.toString())) {
-            for (int i = 0; i < args.size(); i++) ps.setObject(i + 1, args.get(i));
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
+        try (var store = ExpeditionBossQueryDataService.open()) {
+            {
+                for (StoreRow rs : store.queryStats("boss".equalsIgnoreCase(groupBy), from, to)) {
                     out.add(new StatRow(rs.getString("k"), rs.getLong("cnt"),
                             (long) rs.getDouble("avg_ms"), rs.getLong("min_ms"), rs.getLong("max_ms"),
                             (long) rs.getDouble("avg_p")));

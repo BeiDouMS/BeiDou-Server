@@ -1,6 +1,7 @@
 package org.gms.service;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.service.persistence.ExpeditionBossDataService;
+
 import lombok.AllArgsConstructor;
 import org.gms.config.GameConfig;
 import org.gms.dao.entity.GameConfigDO;
@@ -8,12 +9,9 @@ import org.gms.server.expeditions.ExpeditionBossLog;
 import org.gms.server.expeditions.ExpeditionBossQueryStore;
 import org.gms.server.expeditions.ExpeditionEventStore;
 import org.gms.server.expeditions.ExpeditionType;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.I18nUtil;
 import org.springframework.stereotype.Service;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
@@ -28,7 +26,6 @@ import java.util.Map;
 @Service
 @AllArgsConstructor
 public class ExpeditionBossService {
-
     private static final DateTimeFormatter DTF = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private final ConfigService configService;
 
@@ -162,14 +159,9 @@ public class ExpeditionBossService {
 
     /** GM 重置/增加玩家次数：删除当日(或本周)对应记录；delta>0 表示额外增加可进入次数（记负向补偿较复杂，本版仅支持清零）。 */
     public int resetUsage(int cid, String type, boolean weekly, String operator) {
-        String table = weekly ? JdbcStatements.sql(ExpeditionBossService.class, "resetUsageBosslogWeekly") : JdbcStatements.sql(ExpeditionBossService.class, "resetUsageBosslogDaily");
-        String sql = JdbcStatements.sql(ExpeditionBossService.class, "resetUsageDeleteFrom") + table + JdbcStatements.sql(ExpeditionBossService.class, "resetUsageWhereCharacteridAndBosstype");
         int n = 0;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setInt(1, cid);
-            ps.setString(2, type);
-            n = ps.executeUpdate();
+        try (var store = ExpeditionBossDataService.open()) {
+            n = store.resetUsage(cid, type, weekly);
         } catch (SQLException e) {
             throw new RuntimeException("expedition reset usage failed", e);
         }

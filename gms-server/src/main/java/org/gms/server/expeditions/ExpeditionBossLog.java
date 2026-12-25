@@ -19,18 +19,17 @@
 */
 package org.gms.server.expeditions;
 
-import org.gms.dao.JdbcStatements;
+import org.gms.dao.model.StoreRow;
+import org.gms.service.persistence.ExpeditionBossLogDataService;
+
 import org.gms.client.Character;
 import org.gms.config.GameConfig;
 import org.gms.util.I18nUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.Pair;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.Calendar;
@@ -44,7 +43,6 @@ import java.util.function.BooleanSupplier;
  * @author Ronan
  */
 public class ExpeditionBossLog {
-
     private static final Logger LOGGER = LoggerFactory.getLogger(ExpeditionBossLog.class);
 
     public enum BossLogEntry {
@@ -149,33 +147,21 @@ public class ExpeditionBossLog {
     private static void resetBossLogTable(boolean week, Calendar c) {
         List<Pair<Timestamp, BossLogEntry>> resetTimestamps = BossLogEntry.getBossLogResetTimestamps(c);
 
-        try (Connection con = DatabaseConnection.getConnection()) {
+        try (var store = ExpeditionBossLogDataService.open()) {
             for (Pair<Timestamp, BossLogEntry> p : resetTimestamps) {
-                try (PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ExpeditionBossLog.class, "resetBossLogTableDeleteFrom") + getBossLogTable(week) + JdbcStatements.sql(ExpeditionBossLog.class, "resetBossLogTableWhereAttempttimeAndBosstype"))) {
-                    ps.setTimestamp(1, p.getLeft());
-                    ps.setString(2, p.getRight().name());
-                    ps.executeUpdate();
-                }
+                store.resetEntries(p.getLeft(), p.getRight().name(), week);
             }
         } catch (SQLException e) {
             e.printStackTrace();
         }
     }
 
-    private static String getBossLogTable(boolean week) {
-        return week ? JdbcStatements.sql(ExpeditionBossLog.class, "getBossLogTableBosslogWeekly") : JdbcStatements.sql(ExpeditionBossLog.class, "getBossLogTableBosslogDaily");
-    }
-
     private static int countPlayerEntries(int cid, BossLogEntry boss) {
         int ret_count = 0;
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ExpeditionBossLog.class, "countPlayerEntriesSelectCountFrom") + getBossLogTable(boss.week) + JdbcStatements.sql(ExpeditionBossLog.class, "countPlayerEntriesWhereCharacterid"))) {
-            ps.setInt(1, cid);
-            ps.setString(2, boss.name());
-            ps.setTimestamp(3, new Timestamp(getCycleBoundary(boss.week).getTimeInMillis()));
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
+        try (var store = ExpeditionBossLogDataService.open()) {
+            {
+                StoreRow rs = StoreRow.first(store.countEntries(cid, boss.name(), new Timestamp(getCycleBoundary(boss.week).getTimeInMillis()), boss.week));
+                if (rs != null) {
                     ret_count = rs.getInt(1);
                 } else {
                     ret_count = -1;
@@ -189,11 +175,8 @@ public class ExpeditionBossLog {
     }
 
     private static void insertPlayerEntry(int cid, BossLogEntry boss) {
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(JdbcStatements.sql(ExpeditionBossLog.class, "insertPlayerEntryInsertInto") + getBossLogTable(boss.week) + JdbcStatements.sql(ExpeditionBossLog.class, "insertPlayerEntryCharacteridBosstypeValues"))) {
-            ps.setInt(1, cid);
-            ps.setString(2, boss.name());
-            ps.executeUpdate();
+        try (var store = ExpeditionBossLogDataService.open()) {
+            store.insertEntry(cid, boss.name(), boss.week);
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -223,8 +206,8 @@ public class ExpeditionBossLog {
         var boss = BossLogEntry.valueOf(type.name());
         // 各频道在同一 JVM。同一类型串行核验和写入，避免跨频道重复入场。
         synchronized (boss) {
-            try (Connection con = DatabaseConnection.getConnection()) {
-                return chargeParty(con, boss, registered.stream().sorted().toList(), boss.entries(), register);
+            try (var store = ExpeditionBossLogDataService.open()) {
+                return chargeParty(store.connection(), boss, registered.stream().sorted().toList(), boss.entries(), register);
             } catch (SQLException ex) {
                 LOGGER.error(I18nUtil.getLogMessage("Expedition.admission.error", type.name(), ex.getMessage()), ex);
                 return false;
@@ -240,13 +223,11 @@ public class ExpeditionBossLog {
         con.setAutoCommit(false);
         try {
             if (limit > 0) {
-                try (var check = con.prepareStatement(JdbcStatements.sql(ExpeditionBossLog.class, "chargePartySelectBosslogDaily"))) {
-                    check.setString(2, boss.name());
-                    check.setTimestamp(3, cutoff);
+                {
                     for (int id : ids) {
-                        check.setInt(1, id);
-                        try (var rows = check.executeQuery()) {
-                            if (!rows.next() || rows.getInt(1) >= limit) {
+                        {
+                            StoreRow rows = StoreRow.first(ExpeditionBossLogDataService.using(con).chargePartySelectBosslogDaily(id, boss.name(), cutoff));
+                            if (rows == null || rows.getInt(1) >= limit) {
                                 con.rollback();
                                 return false;
                             }
@@ -254,11 +235,9 @@ public class ExpeditionBossLog {
                     }
                 }
             }
-            try (var add = con.prepareStatement(JdbcStatements.sql(ExpeditionBossLog.class, "chargePartyInsertBosslogDaily"))) {
-                add.setString(2, boss.name());
+            {
                 for (int id : ids) {
-                    add.setInt(1, id);
-                    if (add.executeUpdate() != 1) throw new SQLException("bosslog_daily");
+                    if (ExpeditionBossLogDataService.using(con).chargePartyInsertBosslogDaily(id, boss.name()) != 1) throw new SQLException("bosslog_daily");
                 }
             }
             // 预写次数与实际传送共用一份快照。0 人、部分传送和注册报错都回滚整批。

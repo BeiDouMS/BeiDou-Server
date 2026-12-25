@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.gms.dao.mapper.persistence.ExpeditionBossAuditDataMapper">
+    <insert id="insertInsertExpeditionBossKillLog">
+        insert into expedition_boss_kill_log (world_id, channel_id, expedition_type, boss_mob_id, boss_name, leader_cid, leader_name, start_at, kill_at, duration_ms, participant_count, party_member_count, killer_cid, killer_name, mvp_cid, mvp_name, mvp_damage, total_damage, damage_detail) values (#{worldId},#{channelId},#{expeditionType},#{bossMobId},#{bossName},#{leaderCid},#{leaderName},#{startAt},#{killAt},#{durationMs},#{participantCount},#{partyMemberCount},#{killerCid},#{killerName},#{mvpCid},#{mvpName},#{mvpDamage},#{totalDamage},#{damageDetail})
+    </insert>
+</mapper>
