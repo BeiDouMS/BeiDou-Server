@@ -26,6 +26,7 @@ import org.gms.client.Character;
 import org.gms.client.Job;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
+import org.gms.client.VSkillUse;
 import org.gms.client.autoban.AutobanFactory;
 import org.gms.client.status.MonsterStatus;
 import org.gms.combat.damage.DamageCalculator;
@@ -94,15 +95,14 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                 mySkill = SkillFactory.getSkill(skill);
             }
 
-            int skillLevel = chr.getSkillLevel(mySkill);
-            if (skillLevel == 0 && GameConstants.isPqSkillMap(chr.getMapId()) && GameConstants.isPqSkill(mySkill.getId())) {
-                skillLevel = 1;
+            if (mySkill == null) {
+                return null;
             }
-            // [TMS282 2026-12-06 功能修复] 5/6转 VSkill/Hexa 等级靠"快速转职"脚本赋级，
-            // 未赋级的角色 getSkillLevel=0 → 本方法 return null → 整包丢弃 → 有特效无伤害。
-            // VSkill 伤害走 common 公式按等级生成 effects(getEffect(1) 必有值)，等级 0 时兜底为 1，
-            // 保证 1 级也有伤害（功能层面正确，不依赖 DB 塞满级测试数据）。普通技能不受影响。
-            if (skillLevel == 0 && Skill.isVSkill(mySkill.getId())) {
+            int skillLevel = VSkillUse.level(chr, mySkill);
+            if (skillLevel == 0 && !VSkillUse.isFifthJob(mySkill.getId())
+                    && (Skill.isVSkill(mySkill.getId())
+                    || GameConstants.isPqSkillMap(chr.getMapId()) && GameConstants.isPqSkill(mySkill.getId()))) {
+                // 保留原来的组队任务与 HEXA 兼容行为，五转必须有已学技能或合法母技。
                 skillLevel = 1;
             }
 
@@ -160,7 +160,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     return;
                 }
 
-                if (player.getMp() < attackEffect.getMpCon()) {
+                if (!VSkillUse.isFifthJob(attack.skill) && player.getMp() < attackEffect.getMpCon()) {
                     AutobanFactory.MPCON.addPoint(player.getAutoBanManager(), "技能: " + attack.skill + "; 玩家 MP: " + player.getMp() + "; MP 需要: " + attackEffect.getMpCon());
                 }
 
@@ -176,7 +176,10 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                         } else if (attack.skill == NightWalker.POISON_BOMB) {// Poison Bomb
                             attackEffect.applyTo(player, new Point(attack.position.x, attack.position.y));
                         } else {
-                            attackEffect.applyTo(player);
+                            if (!attackEffect.applyTo(player) && VSkillUse.isFifthJob(attack.skill)) {
+                                // 与预检之间还有其他耗蓝时，实际扣费失败也不能继续结算伤害。
+                                return;
+                            }
 
                             if (attack.skill == Page.FINAL_ATTACK_BW || attack.skill == Page.FINAL_ATTACK_SWORD || attack.skill == Fighter.FINAL_ATTACK_SWORD
                                     || attack.skill == Fighter.FINAL_ATTACK_AXE || attack.skill == Spearman.FINAL_ATTACK_SPEAR || attack.skill == Spearman.FINAL_ATTACK_POLEARM
@@ -820,21 +823,23 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         ret.ranged = ranged;
         ret.magic = magic;
 
-        detectionAttackInterval(chr, ret);
-
-
-        if (ret.skill > 0) {
-            ret.skilllevel = chr.getSkillLevel(ret.skill);
-            if (ret.skilllevel == 0 && GameConstants.isPqSkillMap(chr.getMapId()) && GameConstants.isPqSkill(ret.skill)) {
-                ret.skilllevel = 1;
+        if (VSkillUse.isFifthJob(ret.skill)) {
+            Skill fifthSkill = SkillFactory.getSkill(ret.skill);
+            ret.skilllevel = VSkillUse.level(chr, fifthSkill);
+            if (ret.skilllevel <= 0 || chr.skillIsCooling(ret.skill)
+                    || !fifthSkill.getEffect(ret.skilllevel).canPayVSkillCost(chr)) {
+                chr.sendPacket(PacketCreator.enableActions());
+                return null;
             }
-            // [TMS282 2026-12-06] 同 getAttackEffect：VSkill/Hexa 未赋级时等级 0，
-            // 后面 skill.getEffect(ret.skilllevel) 会取 effects.get(-1) 越界被 catch 吞掉 → 无伤害。
-            // 兜底为 1（common 公式 1 级有伤害），普通技能不受影响。
-            if (ret.skilllevel == 0 && Skill.isVSkill(ret.skill)) {
+        } else if (ret.skill > 0) {
+            ret.skilllevel = chr.getSkillLevel(ret.skill);
+            if (ret.skilllevel == 0 && (Skill.isVSkill(ret.skill)
+                    || GameConstants.isPqSkillMap(chr.getMapId()) && GameConstants.isPqSkill(ret.skill))) {
                 ret.skilllevel = 1;
             }
         }
+
+        detectionAttackInterval(chr, ret);
 
         if (ret.skill == Evan.ICE_BREATH || ret.skill == Evan.FIRE_BREATH || ret.skill == FPArchMage.BIG_BANG || ret.skill == ILArchMage.BIG_BANG || ret.skill == Bishop.BIG_BANG || ret.skill == Gunslinger.GRENADE || ret.skill == Brawler.CORKSCREW_BLOW || ret.skill == ThunderBreaker.CORKSCREW_BLOW || ret.skill == NightWalker.POISON_BOMB) {
             ret.charge = p.readInt();
@@ -948,7 +953,12 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     }
                 }
 
-                calcDmgMax *= effect.getMatk();
+                // 282 五转魔法以 common.damage 的百分比计，套用 083 的 mad 会把上限乘为 0。
+                if (VSkillUse.isFifthJob(ret.skill)) {
+                    calcDmgMax = calcDmgMax * effect.getDamage() / 100;
+                } else {
+                    calcDmgMax *= effect.getMatk();
+                }
                 if (ret.skill == Cleric.HEAL) {
                     // This formula is still a bit wonky, but it is fairly accurate.
                     calcDmgMax = (int) Math.round((chr.getTotalInt() * 4.8 + chr.getTotalLuk() * 4) * chr.getTotalMagic() / 1000);

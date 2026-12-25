@@ -28,6 +28,7 @@ import org.gms.client.Job;
 import org.gms.client.Mount;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
+import org.gms.client.VSkillUse;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
@@ -135,6 +136,7 @@ public class StatEffect {
     private short mhpRRate, mmpRRate, mobSkill, mobSkillLevel;
     private byte mhpR, mmpR;
     private short mpCon, hpCon;
+    private int mpRCon, hpRCon;
     private int duration, target, barrier, mob;
     private boolean overTime, repeatEffect;
     private int sourceid,expbuff;
@@ -264,17 +266,36 @@ public class StatEffect {
         // 公式字段：x 替换为 level 后交给 CaltechEval 求值；非公式字段走普通读取。
         ret.duration = DataTool.parseEval("time", common, level, -1);
         ret.mpCon = (short) DataTool.parseEval("mpCon", common, level, 0);
-        ret.hpCon = (short) DataTool.getInt("hpCon", common, 0);
-        int iprop = DataTool.getInt("prop", common, 100);
+        boolean fifthJob = VSkillUse.isFifthJob(sourceid);
+        ret.hpCon = (short) (fifthJob ? DataTool.parseEval("hpCon", common, level, 0)
+                : DataTool.getInt("hpCon", common, 0));
+        int iprop = fifthJob ? DataTool.parseEval("prop", common, level, 100)
+                : DataTool.getInt("prop", common, 100);
         ret.prop = iprop / 100.0;
-        ret.mobCount = DataTool.getInt("mobCount", common, 1);
-        ret.cooldown = DataTool.getInt("cooltime", common, 0);
+        ret.mobCount = fifthJob ? DataTool.parseEval("mobCount", common, level, 1)
+                : DataTool.getInt("mobCount", common, 1);
+        ret.cooldown = fifthJob ? DataTool.parseEval("cooltime", common, level, 0)
+                : DataTool.getInt("cooltime", common, 0);
         ret.x = DataTool.parseEval("x", common, level, 0);
-        ret.y = DataTool.getInt("y", common, 0);
+        ret.y = fifthJob ? DataTool.parseEval("y", common, level, 0)
+                : DataTool.getInt("y", common, 0);
         ret.damage = DataTool.parseEval("damage", common, level, 100);
         ret.fixdamage = DataTool.parseEval("fixdamage", common, level, -1);
         ret.attackCount = DataTool.parseEval("attackCount", common, level, 1);
         ret.bulletCount = (short) DataTool.parseEval("bulletCount", common, level, 1);
+        if (fifthJob) {
+            if (common != null && common.getChildByPath("bulletCount") == null) {
+                ret.bulletCount = (short) DataTool.parseEval("BulletCount", common, level, 1);
+            }
+            ret.bulletConsume = (short) Math.clamp(DataTool.parseEval("bulletConsume", common, level, 0), 0, 255);
+            ret.hpRCon = DataTool.parseEval("hpRCon", common, level, 0);
+            ret.mpRCon = DataTool.parseEval("mpRCon", common, level, 0);
+            // Tms282SkillService.cooldownSeconds：优先秒值，缺失时毫秒向上取整。
+            if (ret.cooldown <= 0) {
+                int ms = DataTool.parseEval("cooltimeMS", common, level, 0);
+                ret.cooldown = ms > 0 ? Math.ceilDiv(ms, 1000) : 0;
+            }
+        }
         // 2026-12-01 P0 真机根因修复：VSkill 专用加载器漏设 moveTo（Java int 默认 0），
         // 施放时 applyTo 把 0 当传送目标 → changeMap(0)=蘑菇村+地图资源缺失黑屏。
         // 对齐 loadFromData:530 的 -1 哨兵（moveTo==-1 才不 warp）。
@@ -1008,7 +1029,9 @@ public class StatEffect {
             affectedPlayers = applyBuff(applyfrom, useMaxRange);
         }
 
-        int hpchange = calcHPChange(applyfrom, primary, affectedPlayers);
+        // 五转 hpRCon 覆盖固定成本。同一次结算只取一次当前值，不能改写全服共用的技能模板。
+        int hpCost = primary && hpRCon > 0 ? vSkillHpCost(applyfrom) : hpCon;
+        int hpchange = primary && hpRCon > 0 ? -hpCost : calcHPChange(applyfrom, primary, affectedPlayers);
         int mpchange = calcMPChange(applyfrom, primary);
         if (primary) {
             if (itemConNo != 0) {
@@ -1037,7 +1060,7 @@ public class StatEffect {
          } */
 
         int beforeHeal = applyto.getHp();
-        if (!applyto.applyHpMpChange(hpCon, hpchange, mpchange)) {
+        if (!applyto.applyHpMpChange(hpCost, hpchange, mpchange)) {
             applyto.sendPacket(PacketCreator.enableActions());
             return false;
         }
@@ -1550,6 +1573,17 @@ public class StatEffect {
         return (int) ((Math.random() * ((int) (stat * upperfactor * rate) - (int) (stat * lowerfactor * rate) + 1)) + (int) (stat * lowerfactor * rate));
     }
 
+    private int vSkillHpCost(Character player) {
+        // TMS282 Job.applyHpCost 与 DemonicBlast.begin：按最大生命值计算，至少保留 1 HP。
+        return Math.clamp((long) player.getCurrentMaxHp() * hpRCon / 100, 0, Math.max(0, player.getHp() - 1));
+    }
+
+    /** 预检沿用实际扣费算法，避免五转受魔力削弱等影响时误报或空蓝造成伤害。 */
+    public boolean canPayVSkillCost(Character player) {
+        return player.isAlive() && (hpRCon > 0 || player.getHp() > hpCon)
+                && (long) player.getMp() + calcMPChange(player, true) >= 0;
+    }
+
     private int calcMPChange(Character applyfrom, boolean primary) {
         int mpchange = 0;
         if (mp != 0) {
@@ -1563,7 +1597,11 @@ public class StatEffect {
             mpchange += (int) (applyfrom.getCurrentMaxMp() * mpR);
         }
         if (primary) {
-            if (mpCon != 0) {
+            // TMS282 的 mpRCon 覆盖固定消耗，随后套用本服现有天赋及减耗效果。
+            int cost = mpRCon > 0
+                    ? Math.clamp((long) applyfrom.getCurrentMaxMp() * mpRCon / 100, 0, Integer.MAX_VALUE)
+                    : mpCon;
+            if (cost != 0) {
                 double mod = 1.0;
                 boolean isAFpMage = applyfrom.getJob().isA(Job.FP_MAGE);
                 boolean isCygnus = applyfrom.getJob().isA(Job.BLAZEWIZARD2);
@@ -1585,7 +1623,7 @@ public class StatEffect {
                 } catch (Throwable ignored) {
                     // 天赋未就绪时跳过
                 }
-                mpchange -= mpCon * mod;
+                mpchange -= cost * mod;
                 if (applyfrom.getBuffedValue(BuffStat.INFINITY) != null) {
                     mpchange = 0;
                 } else if (applyfrom.getBuffedValue(BuffStat.CONCENTRATE) != null) {
@@ -1754,7 +1792,7 @@ public class StatEffect {
     }
 
     public boolean isMonsterRiding() {
-        return skill && (sourceid % 10000000 == 1004 || sourceid == Corsair.BATTLE_SHIP || sourceid == Beginner.SPACESHIP || sourceid == Noblesse.SPACESHIP
+        return skill && !VSkillUse.isFifthJob(sourceid) && (sourceid % 10000000 == 1004 || sourceid == Corsair.BATTLE_SHIP || sourceid == Beginner.SPACESHIP || sourceid == Noblesse.SPACESHIP
                 || sourceid == Beginner.YETI_MOUNT1 || sourceid == Beginner.YETI_MOUNT2 || sourceid == Beginner.WITCH_BROOMSTICK || sourceid == Beginner.BALROG_MOUNT
                 || sourceid == Noblesse.YETI_MOUNT1 || sourceid == Noblesse.YETI_MOUNT2 || sourceid == Noblesse.WITCH_BROOMSTICK || sourceid == Noblesse.BALROG_MOUNT
                 || sourceid == Legend.YETI_MOUNT1 || sourceid == Legend.YETI_MOUNT2 || sourceid == Legend.WITCH_BROOMSTICK || sourceid == Legend.BALROG_MOUNT);

@@ -51,6 +51,9 @@ public final class MagicDamageHandler extends AbstractDealDamageHandler {
 		chr.getAutobanManager().spam(8);*/
 
         AttackInfo attack = parseDamage(p, chr, false, true);
+        if (attack == null) {
+            return;
+        }
 
         if (chr.getBuffEffect(BuffStat.MORPH) != null) {
             if (chr.getBuffEffect(BuffStat.MORPH).isMorphWithoutAttack()) {
@@ -65,21 +68,23 @@ public final class MagicDamageHandler extends AbstractDealDamageHandler {
             c.sendPacket(PacketCreator.getEnergy("energy", chr.getDojoEnergy()));
         }
 
+        StatEffect effect = attack.getAttackEffect(chr, null);
+        if (effect == null) {
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
+        if (effect.getCooldown() > 0) {
+            if (chr.skillIsCooling(attack.skill)) {
+                return;
+            }
+            c.sendPacket(PacketCreator.skillCooldown(attack.skill, effect.getCooldown()));
+            chr.addCooldown(attack.skill, currentServerTime(), SECONDS.toMillis(effect.getCooldown()));
+        }
+
         int charge = (attack.skill == Evan.FIRE_BREATH || attack.skill == Evan.ICE_BREATH || attack.skill == FPArchMage.BIG_BANG || attack.skill == ILArchMage.BIG_BANG || attack.skill == Bishop.BIG_BANG) ? attack.charge : -1;
         Packet packet = PacketCreator.magicAttack(chr, attack.skill, attack.skilllevel, attack.stance, attack.numAttackedAndDamage, attack.allDamage, charge, attack.speed, attack.direction, attack.display);
 
         chr.getMap().broadcastMessage(chr, packet, false, true);
-        StatEffect effect = attack.getAttackEffect(chr, null);
-        Skill skill = SkillFactory.getSkill(attack.skill);
-        StatEffect effect_ = skill.getEffect(chr.getSkillLevel(skill));
-        if (effect_.getCooldown() > 0) {
-            if (chr.skillIsCooling(attack.skill)) {
-                return;
-            } else {
-                c.sendPacket(PacketCreator.skillCooldown(attack.skill, effect_.getCooldown()));
-                chr.addCooldown(attack.skill, currentServerTime(), SECONDS.toMillis(effect_.getCooldown()));
-            }
-        }
         // [VSkill-6th] 段数走 chr 重载（非VSkill零回归）。
         applyAttack(attack, chr, effect.getAttackCount(chr));
         Skill eaterSkill = SkillFactory.getSkill((chr.getJob().getId() - (chr.getJob().getId() % 10)) * 10000);// MP Eater, works with right job

@@ -27,6 +27,7 @@ import org.gms.client.Client;
 import org.gms.client.Job;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
+import org.gms.client.VSkillUse;
 import org.gms.config.GameConfig;
 import org.gms.config.DamageLinesConfig;
 import org.gms.constants.game.GameConstants;
@@ -64,6 +65,9 @@ public final class CloseRangeDamageHandler extends AbstractDealDamageHandler {
         chr.getAutobanManager().spam(8);*/
 
         AttackInfo attack = parseDamage(p, chr, false, false);
+        if (attack == null) {
+            return;
+        }
         if (chr.getBuffEffect(BuffStat.MORPH) != null) {
             if (chr.getBuffEffect(BuffStat.MORPH).isMorphWithoutAttack()) {
                 // How are they attacking when the client won't let them?
@@ -184,7 +188,7 @@ public final class CloseRangeDamageHandler extends AbstractDealDamageHandler {
             c.sendPacket(PacketCreator.serverNotice(5, I18nUtil.getMessage("Dojo.secretSkill.energyReset")));
         } else if (attack.skill > 0) {
             Skill skill = SkillFactory.getSkill(attack.skill);
-            int skillLevel = pyramidSkill ? 1 : chr.getSkillLevel(skill);
+            int skillLevel = pyramidSkill ? 1 : attack.skilllevel;
             StatEffect effect_ = skill.getEffect(skillLevel);
             if (effect_.getCooldown() > 0) {
                 if (chr.skillIsCooling(attack.skill)) {
@@ -207,10 +211,10 @@ public final class CloseRangeDamageHandler extends AbstractDealDamageHandler {
     }
 
     private boolean isBambooRain(int skillId) {
-        return skillId % 10000000 == 1009;
+        return !VSkillUse.isFifthJob(skillId) && skillId % 10000000 == 1009;
     }
 
     private boolean isRageOfPharaoh(int skillId) {
-        return skillId % 10000000 == 1020;
+        return !VSkillUse.isFifthJob(skillId) && skillId % 10000000 == 1020;
     }
 }

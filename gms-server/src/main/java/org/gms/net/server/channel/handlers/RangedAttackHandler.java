@@ -24,8 +24,8 @@ package org.gms.net.server.channel.handlers;
 import org.gms.client.BuffStat;
 import org.gms.client.Character;
 import org.gms.client.Client;
-import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
+import org.gms.client.VSkillUse;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
@@ -68,6 +68,9 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
         chr.getAutobanManager().spam(8);*/
 
         AttackInfo attack = parseDamage(p, chr, true, false);
+        if (attack == null) {
+            return;
+        }
 
         if (chr.getBuffEffect(BuffStat.MORPH) != null) {
             if (chr.getBuffEffect(BuffStat.MORPH).isMorphWithoutAttack()) {
@@ -106,21 +109,27 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
             }
         } else {
             Item weapon = chr.getInventory(InventoryType.EQUIPPED).getItem((short) -11);
+            if (weapon == null) {
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
             WeaponType type = ItemInformationProvider.getInstance().getWeaponType(weapon.getItemId());
             if (type == WeaponType.NOT_A_WEAPON) {
                 return;
             }
             short slot = -1;
             int projectile = 0;
+            boolean fifthJob = VSkillUse.isFifthJob(attack.skill);
             short bulletCount = 1;
             short supplement = 0;   //用于补充平衡之怒的变量
             StatEffect effect = null;
             if (attack.skill != 0) {
                 effect = attack.getAttackEffect(chr, null);
-                bulletCount = effect.getBulletCount();
-                if (effect.getCooldown() > 0) {
-                    c.sendPacket(PacketCreator.skillCooldown(attack.skill, effect.getCooldown()));
+                if (effect == null || (effect.getCooldown() > 0 && chr.skillIsCooling(attack.skill))) {
+                    c.sendPacket(PacketCreator.enableActions());
+                    return;
                 }
+                bulletCount = fifthJob ? effect.getBulletConsume() : effect.getBulletCount();
 
                 if (attack.skill == 4111004) {   // shadow meso
                     bulletCount = 0;
@@ -141,8 +150,10 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
             if (hasShadowPartner) {
                 bulletCount *= 2;
             }
+            // XY SkillData 按 common.bulletConsume 判断弹药，未声明的五转技能不应扣箭或飞镖。
+            boolean noAmmoNeeded = fifthJob && effect.getBulletConsume() == 0;
             Inventory inv = chr.getInventory(InventoryType.USE);
-            for (short i = 1; i <= inv.getSlotLimit(); i++) {
+            for (short i = 1; !noAmmoNeeded && i <= inv.getSlotLimit(); i++) {
                 Item item = inv.getItem(i);
                 if (item != null) {
                     int id = item.getItemId();
@@ -200,7 +211,7 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                 }
             }
 
-            if (projectile != 0 || soulArrow || attack.skill == 11101004 || attack.skill == 15111007 || attack.skill == 14101006 || attack.skill == 4111004 || attack.skill == 13101005) {
+            if (noAmmoNeeded || projectile != 0 || soulArrow || attack.skill == 11101004 || attack.skill == 15111007 || attack.skill == 14101006 || attack.skill == 4111004 || attack.skill == 13101005) {
                 int visProjectile = projectile; //visible projectile sent to players
                 if (ItemConstants.isThrowingStar(projectile)) {
                     Inventory cash = chr.getInventory(InventoryType.CASH);
@@ -231,17 +242,9 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                 }
                 chr.getMap().broadcastMessage(chr, packet, false, true);
 
-                if (attack.skill != 0) {
-                    Skill skill = SkillFactory.getSkill(attack.skill);
-                    StatEffect effect_ = skill.getEffect(chr.getSkillLevel(skill));
-                    if (effect_.getCooldown() > 0) {
-                        if (chr.skillIsCooling(attack.skill)) {
-                            return;
-                        } else {
-                            c.sendPacket(PacketCreator.skillCooldown(attack.skill, effect_.getCooldown()));
-                            chr.addCooldown(attack.skill, currentServerTime(), SECONDS.toMillis(effect_.getCooldown()));
-                        }
-                    }
+                if (effect != null && effect.getCooldown() > 0) {
+                    c.sendPacket(PacketCreator.skillCooldown(attack.skill, effect.getCooldown()));
+                    chr.addCooldown(attack.skill, currentServerTime(), SECONDS.toMillis(effect.getCooldown()));
                 }
 
                 if (chr.getSkillLevel(SkillFactory.getSkill(NightWalker.VANISH)) > 0 && chr.getBuffedValue(BuffStat.DARKSIGHT) != null && attack.numAttacked > 0 && chr.getBuffSource(BuffStat.DARKSIGHT) != 9101004) {
@@ -252,7 +255,9 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                     chr.cancelBuffStats(BuffStat.WIND_WALK);
                 }
 
-                applyAttack(attack, chr, bulletCount);
+                // 五转技能的发射物数量与每个目标的打击段数是不同字段。
+                int lines = fifthJob ? effect.getAttackCount(chr) : bulletCount;
+                applyAttack(attack, chr, lines);
             }
         }
     }

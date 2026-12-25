@@ -25,6 +25,7 @@ import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
+import org.gms.client.VSkillUse;
 import org.gms.config.GameConfig;
 import org.gms.constants.skills.Brawler;
 import org.gms.constants.skills.Corsair;
@@ -73,6 +74,11 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         }
         // 轮回碑石专用技能（1021 系）：装备授予、可绑键、无冷却；须在任何冷却处理之前拦截。
         if (org.gms.reincarnation.ReincarnationSupport.tryHandleSkill(c, chr, skillid)) {
+            return;
+        }
+        if (VSkillUse.isFifthJob(skillid)) {
+            // 五转 400001010 等低位与武陵技能重叠，须先分流。服务器实际等级优先于客户端显示。
+            castFifthMove(p, c, chr, skill, currentServerTime());
             return;
         }
         int skillLevel = chr.getSkillLevel(skill);
@@ -169,5 +175,32 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         } else {
             c.sendPacket(PacketCreator.enableActions());
         }
+    }
+
+    static void castFifthMove(InPacket p, Client c, Character chr, Skill skill, long now) {
+        int skillid = skill.getId();
+        int skillLevel = VSkillUse.level(chr, skill);
+        // 恶魔爆炸的生命消耗和攻击绑定，不能通过非攻击施放包触发。
+        if (skillid == 400011038 || skillLevel <= 0 || chr.skillIsCooling(skillid)) {
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
+        StatEffect effect = skill.getEffect(skillLevel);
+        if (!effect.canPayVSkillCost(chr)) {
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
+        Point pos = p.available() == 5 ? new Point(p.readShort(), p.readShort()) : null;
+        if (!effect.applyTo(chr, pos)) {
+            return;
+        }
+        if (effect.getCooldown() > 0) {
+            c.sendPacket(PacketCreator.skillCooldown(skillid, effect.getCooldown()));
+            chr.addCooldown(skillid, now, SECONDS.toMillis(effect.getCooldown()));
+        }
+        // XY 本人已经播放。本服五转 common 无旧版 statups，成功后给同图其他角色一次施放特效。
+        chr.getMap().broadcastMessage(chr, PacketCreator.showEffect_SkillUse(chr.getId(), skillid,
+                chr.getLevel(), skillLevel, (byte) (chr.isFacingLeft() ? 1 : 0)), false);
+        VCoreSpecial.skill(chr);
     }
 }

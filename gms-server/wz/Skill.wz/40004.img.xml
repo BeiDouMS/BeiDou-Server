@@ -75,23 +75,10 @@
                 </canvas>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="300"/>
-                <string name="damage" value="500+20*x"/>
-                <string name="mobCount" value="12"/>
-                <string name="attackCount" value="6"/>
-                <string name="cooltime" value="8"/>
-                <vector name="lt" x="-500" y="-350"/>
-                <vector name="rb" x="500" y="350"/>
-                <string name="x" value="15"/>
-                <string name="range" value="350"/>
-                <string name="y" value="10"/>
-                <string name="dot" value="160+6*x"/>
-                <string name="dotInterval" value="1"/>
-                <string name="dotTime" value="8"/>
-                <string name="prop" value="50"/>
-                <string name="w" value="100"/>
-                <string name="z" value="5"/>
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="375+15*x" />
+                <string name="attackCount" value="2" />
+                <string name="mobCount" value="1" />
             </imgdir>
             <imgdir name="action">
                 <string name="0" value="5thVenomBust"/>
@@ -341,7 +328,6 @@
                 </imgdir>
             </imgdir>
             <int name="notIncBuffDuration" value="1"/>
-            <int name="notCooltimeReset" value="1"/>
             <int name="vSkill" value="1"/>
         </imgdir>
         <imgdir name="400041030">
@@ -405,12 +391,12 @@
                 <string name="_inlink" value="skill/400041000/iconDisabled"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="prop" value="50"/>
-                <string name="dot" value="160+6*x"/>
-                <string name="dotInterval" value="1"/>
-                <string name="dotTime" value="8"/>
+                <int name="maxLevel" value="30" />
+                <string name="u" value="30" />
+                <string name="x" value="375+15*x" />
+                <string name="y" value="2" />
             </imgdir>
+            <int name="vSkill" value="1" />
             <imgdir name="info">
                 <int name="type" value="51"/>
                 <int name="dot" value="1"/>
@@ -831,18 +817,14 @@
                 </canvas>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="hpRCon" value="10"/>
-                <string name="time" value="30"/>
-                <string name="cooltime" value="90-d(x/2)"/>
-                <string name="x" value="20"/>
-                <string name="y" value="10+d(x/10)"/>
-                <string name="z" value="10"/>
-                <string name="w" value="90"/>
-                <string name="q" value="30+d(x/5)"/>
-                <string name="s" value="40"/>
-                <string name="padX" value="x"/>
-                <string name="u" value="50"/>
+                <int name="maxLevel" value="30" />
+                <string name="hpCon" value="100" />
+                <string name="time" value="30" />
+                <string name="cooltime" value="75-d(x/2)" />
+                <string name="y" value="7+d(x/10)" />
+                <string name="q" value="18+d(x/5)" />
+                <string name="padX" value="x" />
+                <string name="u" value="50" />
             </imgdir>
             <imgdir name="action">
                 <string name="0" value="5thReadyToDie"/>
@@ -963,10 +945,14 @@
                 </canvas>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="cooltime" value="180"/>
-                <string name="mpCon" value="1000"/>
-                <string name="time" value="20+x"/>
+                <int name="maxLevel" value="30" />
+                <string name="cooltime" value="120" />
+                <string name="mpCon" value="1000" />
+                <string name="time" value="20+d(x/3)" />
+                <string name="damage" value="379" />
+                <string name="u" value="290" />
+                <string name="dummyStr" value="4" />
+                <string name="dummyStr2" value="4" />
             </imgdir>
             <int name="notRemoved" value="1"/>
             <imgdir name="action">
@@ -1466,12 +1452,14 @@
                 </canvas>
             </imgdir>
             <imgdir name="common">
-                <string name="mpCon" value="8+2*d(x/3)"/>
-                <string name="damage" value="210+4*x"/>
-                <string name="bulletCount" value="3"/>
-                <int name="maxLevel" value="20"/>
-                <string name="ballDelay" value="90"/>
-                <string name="ballDelay1" value="90"/>
+                <string name="mpCon" value="8+2*d(x/3)" />
+                <string name="damage" value="290" />
+                <string name="bulletCount" value="3" />
+                <int name="maxLevel" value="20" />
+                <string name="ballDelay" value="90" />
+                <string name="ballDelay1" value="90" />
+                <string name="cancelableTime" value="210" />
+                <string name="mobCount" value="4" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="2"/>
@@ -1688,13 +1676,12 @@
                 </canvas>
             </imgdir>
             <imgdir name="common">
-                <string name="mpCon" value="11+d(x/2)"/>
-                <string name="damage" value="(350+4*x)*80/100"/>
-                <string name="bulletCount" value="4"/>
-                <int name="maxLevel" value="30"/>
-                <string name="ballDelay" value="90"/>
-                <string name="ballDelay1" value="90"/>
-                <string name="ballDelay2" value="90"/>
+                <string name="mpCon" value="11+d(x/2)" />
+                <string name="damage" value="379" />
+                <string name="bulletCount" value="4" />
+                <int name="maxLevel" value="30" />
+                <string name="cancelableTime" value="210" />
+                <string name="mobCount" value="4" />
             </imgdir>
             <int name="combatOrders" value="1"/>
             <imgdir name="info">
@@ -1932,23 +1919,23 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="300"/>
-                <string name="damage" value="720+20*x"/>
-                <string name="attackCount" value="6"/>
-                <string name="mobCount" value="12"/>
-                <string name="range" value="600"/>
-                <vector name="lt2" x="-400" y="-350"/>
-                <vector name="rb2" x="0" y="200"/>
-                <string name="cooltime" value="60"/>
-                <string name="u2" value="0"/>
-                <string name="v2" value="270"/>
-                <string name="w2" value="300"/>
-                <string name="cr" value="25"/>
-                <string name="ignoreMobpdpR" value="100"/>
-                <vector name="lt" x="-300" y="-150"/>
-                <vector name="rb" x="50" y="50"/>
-                <string name="q2" value="175"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="300" />
+                <string name="damage" value="720+20*x" />
+                <string name="attackCount" value="6" />
+                <string name="mobCount" value="12" />
+                <string name="range" value="600" />
+                <vector name="lt2" x="-400" y="-350" />
+                <vector name="rb2" x="0" y="200" />
+                <string name="cooltime" value="60" />
+                <string name="u2" value="0" />
+                <string name="v2" value="270" />
+                <string name="w2" value="300" />
+                <string name="cr" value="25" />
+                <string name="ignoreMobpdpR" value="100" />
+                <vector name="lt" x="-300" y="-150" />
+                <vector name="rb" x="50" y="50" />
+                <string name="q2" value="175" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="12"/>
@@ -2201,20 +2188,20 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="300"/>
-                <string name="damage" value="720+20*x"/>
-                <string name="attackCount" value="6"/>
-                <string name="mobCount" value="12"/>
-                <string name="range" value="600"/>
-                <vector name="lt2" x="-400" y="-350"/>
-                <vector name="rb2" x="0" y="200"/>
-                <string name="u2" value="10"/>
-                <string name="v2" value="500"/>
-                <string name="w2" value="300"/>
-                <vector name="lt" x="-300" y="-150"/>
-                <vector name="rb" x="50" y="50"/>
-                <string name="q2" value="175"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="300" />
+                <string name="damage" value="720+20*x" />
+                <string name="attackCount" value="6" />
+                <string name="mobCount" value="12" />
+                <string name="range" value="600" />
+                <vector name="lt2" x="-400" y="-350" />
+                <vector name="rb2" x="0" y="200" />
+                <string name="u2" value="10" />
+                <string name="v2" value="500" />
+                <string name="w2" value="300" />
+                <vector name="lt" x="-300" y="-150" />
+                <vector name="rb" x="50" y="50" />
+                <string name="q2" value="175" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="12"/>
@@ -2432,20 +2419,20 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="300"/>
-                <string name="damage" value="720+20*x"/>
-                <string name="attackCount" value="6"/>
-                <string name="mobCount" value="12"/>
-                <string name="range" value="600"/>
-                <vector name="lt2" x="-400" y="-350"/>
-                <vector name="rb2" x="0" y="200"/>
-                <string name="u2" value="10"/>
-                <string name="v2" value="500"/>
-                <string name="w2" value="300"/>
-                <vector name="lt" x="-300" y="-150"/>
-                <vector name="rb" x="50" y="50"/>
-                <string name="q2" value="175"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="300" />
+                <string name="damage" value="720+20*x" />
+                <string name="attackCount" value="6" />
+                <string name="mobCount" value="12" />
+                <string name="range" value="600" />
+                <vector name="lt2" x="-400" y="-350" />
+                <vector name="rb2" x="0" y="200" />
+                <string name="u2" value="10" />
+                <string name="v2" value="500" />
+                <string name="w2" value="300" />
+                <vector name="lt" x="-300" y="-150" />
+                <vector name="rb" x="50" y="50" />
+                <string name="q2" value="175" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="12"/>
@@ -2663,20 +2650,20 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="300"/>
-                <string name="damage" value="720+20*x"/>
-                <string name="attackCount" value="6"/>
-                <string name="mobCount" value="12"/>
-                <string name="range" value="600"/>
-                <vector name="lt2" x="-400" y="-350"/>
-                <vector name="rb2" x="0" y="200"/>
-                <string name="u2" value="10"/>
-                <string name="v2" value="500"/>
-                <string name="w2" value="300"/>
-                <vector name="lt" x="-300" y="-150"/>
-                <vector name="rb" x="50" y="50"/>
-                <string name="q2" value="175"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="300" />
+                <string name="damage" value="720+20*x" />
+                <string name="attackCount" value="6" />
+                <string name="mobCount" value="12" />
+                <string name="range" value="600" />
+                <vector name="lt2" x="-400" y="-350" />
+                <vector name="rb2" x="0" y="200" />
+                <string name="u2" value="10" />
+                <string name="v2" value="500" />
+                <string name="w2" value="300" />
+                <vector name="lt" x="-300" y="-150" />
+                <vector name="rb" x="50" y="50" />
+                <string name="q2" value="175" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="12"/>
@@ -2872,21 +2859,22 @@
                 </canvas>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="20"/>
-                <string name="damage" value="565+12*x"/>
-                <string name="attackCount" value="5"/>
-                <string name="mobCount" value="10"/>
-                <vector name="lt" x="-515" y="-255"/>
-                <vector name="rb" x="20" y="50"/>
-                <string name="subTime" value="90"/>
-                <string name="time" value="5"/>
-                <string name="cooltime" value="90"/>
-                <string name="x" value="200"/>
-                <string name="y" value="580+23*x"/>
-                <string name="w" value="7"/>
-                <string name="z" value="10"/>
-                <string name="ignoreMobpdpR" value="100"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="20" />
+                <string name="damage" value="270+10*x" />
+                <string name="attackCount" value="7" />
+                <string name="mobCount" value="10" />
+                <vector name="lt" x="-515" y="-255" />
+                <vector name="rb" x="20" y="50" />
+                <string name="subTime" value="50" />
+                <string name="time" value="2" />
+                <string name="cooltime" value="60" />
+                <string name="x" value="200" />
+                <string name="y" value="580+23*x" />
+                <string name="w" value="7" />
+                <string name="z" value="10" />
+                <string name="ignoreMobpdpR" value="100" />
+                <string name="s5" value="50" />
             </imgdir>
             <imgdir name="hit">
                 <imgdir name="0">
@@ -3152,12 +3140,12 @@
                 <string name="_inlink" value="skill/400041006/iconDisabled"/>
             </canvas>
             <imgdir name="common">
-                <string name="damage" value="580+23*x"/>
-                <string name="attackCount" value="7"/>
-                <string name="mobCount" value="10"/>
-                <vector name="lt" x="-665" y="-250"/>
-                <vector name="rb" x="0" y="45"/>
-                <int name="maxLevel" value="25"/>
+                <string name="damage" value="580+23*x" />
+                <string name="attackCount" value="7" />
+                <string name="mobCount" value="10" />
+                <vector name="lt" x="-665" y="-250" />
+                <vector name="rb" x="0" y="45" />
+                <int name="maxLevel" value="30" />
             </imgdir>
             <imgdir name="hit">
                 <imgdir name="0">
@@ -3669,20 +3657,22 @@
                 <int name="time" value="720"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="1000"/>
-                <string name="damage" value="300+12*x"/>
-                <string name="attackCount" value="6"/>
-                <string name="mobCount" value="15"/>
-                <vector name="lt" x="-780" y="-265"/>
-                <vector name="rb" x="90" y="50"/>
-                <string name="subTime" value="120"/>
-                <string name="time" value="6"/>
-                <string name="y" value="3"/>
-                <string name="z" value="3+d(x/10)"/>
-                <string name="cooltime" value="165"/>
-                <string name="w" value="90"/>
-                <string name="q" value="1"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1000" />
+                <string name="damage" value="300+12*x" />
+                <string name="attackCount" value="6" />
+                <string name="mobCount" value="15" />
+                <vector name="lt" x="-780" y="-265" />
+                <vector name="rb" x="90" y="50" />
+                <string name="cooltime" value="120" />
+                <string name="u" value="25" />
+                <string name="updatableTime" value="3500" />
+                <string name="attackDelay" value="120" />
+                <string name="t" value="3.5" />
+                <string name="t2" value="4.5" />
+                <string name="dummyStr2" value="250+10*x" />
+                <string name="dummyStr3" value="5" />
+                <string name="s5" value="50" />
             </imgdir>
             <imgdir name="hit">
                 <imgdir name="0">
@@ -4308,23 +4298,17 @@
                 </imgdir>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="1000"/>
-                <string name="cooltime" value="192-d(x/2)"/>
-                <string name="time" value="57+x"/>
-                <string name="subTime" value="3900"/>
-                <string name="damage" value="100+4*x"/>
-                <string name="attackCount" value="4"/>
-                <string name="mobCount" value="8"/>
-                <string name="q" value="400+16*x"/>
-                <string name="y" value="6"/>
-                <string name="z" value="12"/>
-                <string name="w" value="3"/>
-                <vector name="lt" x="-150" y="-150"/>
-                <vector name="rb" x="150" y="1"/>
-                <string name="prop" value="100"/>
-                <string name="x" value="5"/>
-                <string name="nbdR" value="25"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1000" />
+                <string name="cooltime" value="60" />
+                <string name="time" value="30" />
+                <string name="damage" value="372+14*x" />
+                <string name="attackCount" value="2" />
+                <string name="q" value="828+34*x" />
+                <string name="y" value="6" />
+                <string name="nbdR" value="25" />
+                <string name="dummyStr" value="6" />
+                <string name="dummyStr2" value="75" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="4"/>
@@ -5047,12 +5031,12 @@
                 </imgdir>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="damage" value="400+16*x"/>
-                <string name="mobCount" value="12"/>
-                <vector name="lt" x="-85" y="-300"/>
-                <vector name="rb" x="85" y="1"/>
-                <string name="attackCount" value="6"/>
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="828+34*x" />
+                <string name="mobCount" value="1" />
+                <string name="attackCount" value="6" />
+                <string name="q" value="10" />
+                <string name="q2" value="0" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="4"/>
@@ -5441,26 +5425,27 @@
                 </canvas>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="1000"/>
-                <string name="cooltime" value="180"/>
-                <string name="time" value="6+d(x/25)"/>
-                <string name="y" value="15"/>
-                <string name="time2" value="3"/>
-                <string name="z" value="80"/>
-                <string name="w" value="25"/>
-                <string name="w2" value="30"/>
-                <string name="q" value="40"/>
-                <string name="q2" value="10"/>
-                <string name="x" value="50"/>
-                <string name="damage" value="350+14*x"/>
-                <string name="attackCount" value="1"/>
-                <string name="dotInterval" value="30"/>
-                <string name="u" value="1+d(x/25)"/>
-                <string name="v" value="5+d(x/10)"/>
-                <string name="s2" value="10+d(x/2)"/>
-                <string name="u2" value="20+d(x/10)*4"/>
-                <string name="v2" value="u(x/5)"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1000" />
+                <string name="cooltime" value="120" />
+                <string name="time" value="5" />
+                <string name="y" value="50" />
+                <string name="time2" value="3" />
+                <string name="z" value="80" />
+                <string name="w" value="25" />
+                <string name="w2" value="30" />
+                <string name="q" value="40" />
+                <string name="q2" value="10" />
+                <string name="damage" value="370+15*x" />
+                <string name="attackCount" value="1" />
+                <string name="dotInterval" value="30" />
+                <string name="u" value="1+d(x/25)" />
+                <string name="v" value="5+d(x/10)" />
+                <string name="s2" value="10+d(x/2)" />
+                <string name="u2" value="20+d(x/10)*4" />
+                <string name="v2" value="u(x/5)" />
+                <string name="subTime" value="110" />
+                <string name="mobCount" value="4" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -5492,15 +5477,16 @@
                 <string name="_inlink" value="skill/400041009/iconDisabled"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="damage" value="350+14*x"/>
-                <string name="attackCount" value="1"/>
-                <string name="x" value="12"/>
-                <vector name="lt" x="-550" y="-300"/>
-                <vector name="rb" x="10" y="150"/>
-                <string name="mpCon" value="120"/>
-                <string name="range" value="550"/>
-                <string name="y" value="3"/>
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="370+15*x" />
+                <string name="mobCount" value="4" />
+                <string name="attackCount" value="1" />
+                <string name="x" value="12" />
+                <vector name="lt" x="-550" y="-300" />
+                <vector name="rb" x="10" y="150" />
+                <string name="mpCon" value="120" />
+                <string name="range" value="550" />
+                <string name="y" value="3" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -5612,11 +5598,11 @@
                 <string name="_hash" value="0842193661a107599a82db2730863fb20fb63a9ce4d618acd9b75ae2cd3f1be6"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="time" value="30"/>
-                <vector name="lt" x="-400" y="-300"/>
-                <vector name="rb" x="400" y="300"/>
-                <string name="y" value="1+d(x/25)"/>
+                <int name="maxLevel" value="30" />
+                <string name="time" value="30" />
+                <vector name="lt" x="-400" y="-300" />
+                <vector name="rb" x="400" y="300" />
+                <string name="y" value="1+d(x/25)" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="10"/>
@@ -5711,12 +5697,12 @@
                 <string name="_hash" value="138e4395bff7e34d44be93f4b931c554027175afd748f309e65e82b2b0993224"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="time" value="30"/>
-                <vector name="lt" x="-400" y="-300"/>
-                <vector name="rb" x="400" y="300"/>
-                <string name="indieAsrR" value="10+d(x/2)"/>
-                <string name="z" value="5+d(x/10)"/>
+                <int name="maxLevel" value="30" />
+                <string name="time" value="30" />
+                <vector name="lt" x="-400" y="-300" />
+                <vector name="rb" x="400" y="300" />
+                <string name="indieAsrR" value="10+d(x/2)" />
+                <string name="z" value="5+d(x/10)" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="10"/>
@@ -5811,12 +5797,12 @@
                 <string name="_hash" value="8f05ba5c5a2dda2f9040264cc4a18d828e19e697662140844d1604030e110676"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="time" value="30"/>
-                <vector name="lt" x="-400" y="-300"/>
-                <vector name="rb" x="400" y="300"/>
-                <string name="indieCooltimeReduce" value="20+d(x/10)*4"/>
-                <string name="x" value="20+d(x/10)*4"/>
+                <int name="maxLevel" value="30" />
+                <string name="time" value="30" />
+                <vector name="lt" x="-400" y="-300" />
+                <vector name="rb" x="400" y="300" />
+                <string name="indieCooltimeReduce" value="20+d(x/10)*4" />
+                <string name="x" value="20+d(x/10)*4" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="10"/>
@@ -5911,11 +5897,11 @@
                 <string name="_hash" value="6cbfae2c8f2d30c0276c2d7b5db41eda5bf1834fdf74f3fd76cb40399d312472"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="time" value="30"/>
-                <vector name="lt" x="-400" y="-300"/>
-                <vector name="rb" x="400" y="300"/>
-                <string name="indiePMdR" value="u(x/5)"/>
+                <int name="maxLevel" value="30" />
+                <string name="time" value="30" />
+                <vector name="lt" x="-400" y="-300" />
+                <vector name="rb" x="400" y="300" />
+                <string name="indiePMdR" value="u(x/5)" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="10"/>
@@ -6010,16 +5996,16 @@
                 <string name="_hash" value="f3eccddbee4e05c2249e5d9c84d4ee1ee3275295ee4dff1b4428daa2f7616421"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="time" value="30"/>
-                <vector name="lt" x="-400" y="-300"/>
-                <vector name="rb" x="400" y="300"/>
-                <string name="indieMhpR" value="10+d(x/5)"/>
-                <string name="y" value="1+d(x/25)"/>
-                <string name="z" value="5+d(x/10)"/>
-                <string name="indieAsrR" value="10+d(x/2)"/>
-                <string name="indieCooltimeReduce" value="20+d(x/10)*4"/>
-                <string name="indiePMdR" value="u(x/5)"/>
+                <int name="maxLevel" value="30" />
+                <string name="time" value="30" />
+                <vector name="lt" x="-400" y="-300" />
+                <vector name="rb" x="400" y="300" />
+                <string name="indieMhpR" value="10+d(x/5)" />
+                <string name="y" value="1+d(x/25)" />
+                <string name="z" value="5+d(x/10)" />
+                <string name="indieAsrR" value="10+d(x/2)" />
+                <string name="indieCooltimeReduce" value="20+d(x/10)*4" />
+                <string name="indiePMdR" value="u(x/5)" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="10"/>
@@ -6117,16 +6103,17 @@
                 <string name="0" value="5thThrowingKnife"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="damage" value="250+10*x"/>
-                <string name="mobCount" value="6"/>
-                <string name="attackCount" value="5"/>
-                <string name="attackDelay" value="100"/>
-                <string name="mpCon" value="800"/>
-                <string name="cooltime" value="25"/>
-                <string name="subTime" value="180"/>
-                <string name="z" value="2"/>
-                <string name="w" value="40"/>
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="285+11*x" />
+                <string name="mobCount" value="6" />
+                <string name="attackCount" value="7" />
+                <string name="attackDelay" value="100" />
+                <string name="mpCon" value="800" />
+                <string name="cooltime" value="25" />
+                <string name="subTime" value="180" />
+                <string name="z" value="2" />
+                <string name="w" value="40" />
+                <string name="cancelableTime" value="210" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="2"/>
@@ -6799,18 +6786,18 @@
             <int name="subWeapon" value="34"/>
             <int name="masterLevel" value="10"/>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="500"/>
-                <vector name="lt" x="-460" y="-530"/>
-                <vector name="rb" x="460" y="60"/>
-                <string name="mobCount" value="12"/>
-                <string name="attackCount" value="7"/>
-                <string name="damage" value="400+16*x"/>
-                <string name="cooltime" value="10"/>
-                <string name="w" value="5"/>
-                <string name="subTime" value="180"/>
-                <string name="updatableTime" value="1800"/>
-                <string name="ignoreMobpdpR" value="30"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="500" />
+                <vector name="lt" x="-460" y="-530" />
+                <vector name="rb" x="460" y="60" />
+                <string name="mobCount" value="12" />
+                <string name="attackCount" value="7" />
+                <string name="damage" value="400+16*x" />
+                <string name="cooltime" value="10" />
+                <string name="w" value="5" />
+                <string name="subTime" value="180" />
+                <string name="updatableTime" value="1800" />
+                <string name="ignoreMobpdpR" value="30" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -7025,27 +7012,27 @@
                 <int name="z" value="-1"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="800"/>
-                <string name="damage" value="600+24*x"/>
-                <string name="attackCount" value="1"/>
-                <string name="mobCount" value="1"/>
-                <string name="bulletCount" value="3"/>
-                <string name="cooltime" value="15"/>
-                <string name="x" value="33"/>
-                <string name="z" value="6"/>
-                <vector name="lt" x="-500" y="-400"/>
-                <vector name="rb" x="10" y="200"/>
-                <string name="w" value="800+32*x"/>
-                <string name="q" value="12"/>
-                <string name="v" value="6"/>
-                <vector name="lt2" x="-700" y="-400"/>
-                <vector name="rb2" x="10" y="250"/>
-                <string name="y" value="700+28*x"/>
-                <string name="s" value="10"/>
-                <string name="u" value="1"/>
-                <string name="q2" value="21"/>
-                <string name="dot" value="3"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="800" />
+                <string name="damage" value="550+22*x" />
+                <string name="attackCount" value="1" />
+                <string name="mobCount" value="1" />
+                <string name="bulletCount" value="3" />
+                <string name="cooltime" value="15" />
+                <string name="x" value="33" />
+                <string name="z" value="6" />
+                <vector name="lt" x="-500" y="-400" />
+                <vector name="rb" x="10" y="200" />
+                <string name="w" value="700+28*x" />
+                <string name="q" value="12" />
+                <string name="v" value="6" />
+                <vector name="lt2" x="-700" y="-400" />
+                <vector name="rb2" x="10" y="250" />
+                <string name="y" value="575+23*x" />
+                <string name="s" value="10" />
+                <string name="u" value="1" />
+                <string name="q2" value="21" />
+                <string name="dot" value="3" />
             </imgdir>
             <imgdir name="action">
                 <string name="0" value="5thBlackJack"/>
@@ -7079,15 +7066,16 @@
                 <string name="_inlink" value="skill/400041022/iconDisabled"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="damage" value="600+24*x"/>
-                <string name="mobCount" value="1"/>
-                <string name="attackCount" value="1"/>
-                <string name="prop" value="100"/>
-                <string name="x" value="1"/>
-                <string name="z" value="6"/>
-                <string name="range" value="800"/>
-                <string name="y" value="74"/>
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="550+22*x" />
+                <string name="mobCount" value="1" />
+                <string name="attackCount" value="1" />
+                <string name="prop" value="100" />
+                <string name="x" value="1" />
+                <string name="z" value="6" />
+                <string name="range" value="800" />
+                <string name="y" value="74" />
+                <string name="u" value="3000" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="51"/>
@@ -7253,12 +7241,12 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="attackCount" value="6"/>
-                <string name="mobCount" value="12"/>
-                <string name="damage" value="800+32*x"/>
-                <vector name="lt" x="-180" y="-170"/>
-                <vector name="rb" x="180" y="150"/>
+                <int name="maxLevel" value="30" />
+                <string name="attackCount" value="6" />
+                <string name="mobCount" value="12" />
+                <string name="damage" value="700+28*x" />
+                <vector name="lt" x="-180" y="-170" />
+                <vector name="rb" x="180" y="150" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -7514,14 +7502,14 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="attackCount" value="1"/>
-                <string name="mobCount" value="10"/>
-                <string name="damage" value="700+28*x"/>
-                <vector name="lt" x="-390" y="-400"/>
-                <vector name="rb" x="390" y="300"/>
-                <string name="x" value="3"/>
-                <string name="updatableTime" value="3000"/>
+                <int name="maxLevel" value="30" />
+                <string name="attackCount" value="1" />
+                <string name="mobCount" value="10" />
+                <string name="damage" value="575+23*x" />
+                <vector name="lt" x="-390" y="-400" />
+                <vector name="rb" x="390" y="300" />
+                <string name="x" value="3" />
+                <string name="updatableTime" value="3000" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -7650,26 +7638,26 @@
                 <string name="_hash" value="e4344f6a24c44863fe92f03c626e24936ce5a6055cce378a5c88fd7282b25479"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="x" value="570"/>
-                <string name="cooltime" value="14"/>
-                <string name="mpCon" value="650"/>
-                <string name="s" value="1800"/>
-                <vector name="lt" x="-1300" y="-1300"/>
-                <vector name="rb" x="1300" y="1300"/>
-                <string name="range" value="1300"/>
-                <string name="w" value="675+27*x"/>
-                <string name="q2" value="5"/>
-                <string name="z" value="7"/>
-                <string name="y" value="550+22*x"/>
-                <string name="q" value="5"/>
-                <string name="v" value="10"/>
-                <string name="cr" value="100"/>
-                <string name="ignoreMobpdpR" value="100"/>
-                <string name="s2" value="3"/>
-                <string name="time" value="10"/>
-                <string name="u2" value="20"/>
-                <string name="t" value="1.8"/>
+                <int name="maxLevel" value="30" />
+                <string name="x" value="570" />
+                <string name="cooltime" value="14" />
+                <string name="mpCon" value="650" />
+                <string name="s" value="1800" />
+                <vector name="lt" x="-1300" y="-1300" />
+                <vector name="rb" x="1300" y="1300" />
+                <string name="range" value="1300" />
+                <string name="w" value="825+33*x" />
+                <string name="q2" value="5" />
+                <string name="z" value="7" />
+                <string name="y" value="675+27*x" />
+                <string name="q" value="5" />
+                <string name="v" value="10" />
+                <string name="cr" value="100" />
+                <string name="ignoreMobpdpR" value="100" />
+                <string name="s2" value="3" />
+                <string name="time" value="10" />
+                <string name="u2" value="20" />
+                <string name="t" value="1.8" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="33"/>
@@ -8082,13 +8070,13 @@
                 <string name="0" value="5thEviscerateSuccess"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="damage" value="675+27*x"/>
-                <string name="mobCount" value="1"/>
-                <string name="attackCount" value="7"/>
-                <string name="cooltime" value="20"/>
-                <string name="mpCon" value="650"/>
-                <string name="updatableTime" value="1200"/>
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="825+33*x" />
+                <string name="mobCount" value="1" />
+                <string name="attackCount" value="7" />
+                <string name="cooltime" value="20" />
+                <string name="mpCon" value="650" />
+                <string name="updatableTime" value="1200" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -8465,13 +8453,13 @@
                 </imgdir>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="damage" value="550+22*x"/>
-                <string name="mobCount" value="10"/>
-                <string name="attackCount" value="5"/>
-                <string name="range" value="350"/>
-                <string name="cooltime" value="14"/>
-                <string name="mpCon" value="650"/>
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="675+27*x" />
+                <string name="mobCount" value="10" />
+                <string name="attackCount" value="5" />
+                <string name="range" value="350" />
+                <string name="cooltime" value="14" />
+                <string name="mpCon" value="650" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -8510,13 +8498,12 @@
                 <int name="showFromTheOrigin" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <string name="mpCon" value="800"/>
-                <string name="x" value="25+x"/>
-                <string name="time" value="30+d(x/2)"/>
-                <int name="maxLevel" value="25"/>
-                <string name="y" value="0"/>
-                <string name="cooltime" value="60"/>
-                <string name="w" value="3"/>
+                <string name="mpCon" value="1000" />
+                <string name="cooltime" value="120" />
+                <string name="time" value="20" />
+                <string name="x" value="45+x" />
+                <int name="maxLevel" value="30" />
+                <string name="w" value="57" />
             </imgdir>
             <imgdir name="summon">
                 <imgdir name="summoned">
@@ -9092,18 +9079,19 @@
                 <int name="z" value="-1"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="250"/>
-                <string name="y" value="180"/>
-                <string name="x" value="1"/>
-                <string name="w" value="20"/>
-                <string name="z" value="2"/>
-                <string name="cooltime" value="180"/>
-                <string name="mobCount" value="12"/>
-                <string name="damage" value="180+7*x"/>
-                <string name="attackCount" value="6"/>
-                <string name="q" value="1"/>
-                <string name="s" value="4"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpRCon" value="35" />
+                <string name="cooltime" value="120" />
+                <string name="time" value="30" />
+                <string name="x" value="1" />
+                <string name="w" value="20" />
+                <string name="mobCount" value="12" />
+                <string name="damage" value="180+7*x" />
+                <string name="attackCount" value="6" />
+                <string name="s" value="2" />
+                <string name="dummyStr" value="20" />
+                <string name="dummyStr2" value="10" />
+                <string name="dummyStr3" value="30" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="15"/>
@@ -9281,16 +9269,16 @@
                 <string name="_inlink" value="skill/400041029/iconDisabled"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="subTime" value="10800"/>
-                <string name="x" value="3600"/>
-                <string name="mobCount" value="12"/>
-                <string name="damage" value="180+7*x"/>
-                <vector name="lt" x="-275" y="-285"/>
-                <vector name="rb" x="275" y="175"/>
-                <string name="attackCount" value="6"/>
-                <string name="y" value="1080"/>
-                <string name="updatableTime" value="480"/>
+                <int name="maxLevel" value="30" />
+                <string name="subTime" value="3600" />
+                <string name="x" value="3600" />
+                <string name="mobCount" value="12" />
+                <string name="damage" value="180+7*x" />
+                <vector name="lt" x="-275" y="-285" />
+                <vector name="rb" x="275" y="175" />
+                <string name="attackCount" value="6" />
+                <string name="y" value="1080" />
+                <string name="updatableTime" value="480" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="11"/>
@@ -9560,18 +9548,20 @@
                 <int name="ignoreCounter" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <string name="mpCon" value="1000"/>
-                <string name="time" value="15"/>
-                <int name="maxLevel" value="25"/>
-                <string name="cooltime" value="25"/>
-                <string name="x" value="8"/>
-                <string name="damage" value="225+9*x"/>
-                <string name="w" value="5"/>
-                <string name="s" value="15"/>
-                <string name="q" value="750+30*x"/>
-                <string name="u" value="8"/>
-                <string name="u2" value="38"/>
-                <string name="s2" value="10"/>
+                <string name="mpCon" value="1000" />
+                <string name="time" value="15" />
+                <int name="maxLevel" value="30" />
+                <string name="cooltime" value="25" />
+                <string name="x" value="8" />
+                <string name="damage" value="225+9*x" />
+                <string name="w" value="5" />
+                <string name="s" value="15" />
+                <string name="q" value="750+30*x" />
+                <string name="u" value="8" />
+                <string name="u2" value="38" />
+                <string name="s2" value="10" />
+                <string name="s4" value="0" />
+                <string name="z" value="1" />
             </imgdir>
             <imgdir name="summon">
                 <imgdir name="summoned">
@@ -9894,10 +9884,10 @@
                 <string name="_inlink" value="skill/400041033/iconDisabled"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mobCount" value="15"/>
-                <string name="damage" value="750+30*x"/>
-                <string name="attackCount" value="8"/>
+                <int name="maxLevel" value="30" />
+                <string name="mobCount" value="15" />
+                <string name="damage" value="750+30*x" />
+                <string name="attackCount" value="8" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="2"/>
@@ -10513,17 +10503,17 @@
                 </canvas>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="1000"/>
-                <vector name="lt" x="-600" y="-350"/>
-                <vector name="rb" x="600" y="350"/>
-                <string name="time" value="50+x"/>
-                <string name="cooltime" value="210-x"/>
-                <string name="x" value="10"/>
-                <string name="y" value="250+10*x"/>
-                <string name="w" value="6"/>
-                <string name="s" value="720"/>
-                <string name="w2" value="1"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1000" />
+                <vector name="lt" x="-600" y="-350" />
+                <vector name="rb" x="600" y="350" />
+                <string name="time" value="40" />
+                <string name="cooltime" value="120" />
+                <string name="x" value="10" />
+                <string name="y" value="475+19*x" />
+                <string name="w" value="6" />
+                <string name="s" value="720" />
+                <string name="w2" value="1" />
             </imgdir>
             <imgdir name="action">
                 <string name="0" value="5thChainFury"/>
@@ -10653,13 +10643,13 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="attackCount" value="6"/>
-                <string name="mobCount" value="10"/>
-                <vector name="lt" x="-600" y="-350"/>
-                <vector name="rb" x="600" y="350"/>
-                <string name="damage" value="250+10*x"/>
-                <string name="cooltimeMS" value="600"/>
+                <int name="maxLevel" value="30" />
+                <string name="attackCount" value="6" />
+                <string name="mobCount" value="10" />
+                <vector name="lt" x="-600" y="-350" />
+                <vector name="rb" x="600" y="350" />
+                <string name="damage" value="475+19*x" />
+                <string name="cooltimeMS" value="600" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -12258,21 +12248,19 @@
                 </imgdir>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="1500"/>
-                <vector name="lt" x="-450" y="-450"/>
-                <vector name="rb" x="450" y="150"/>
-                <string name="mobCount" value="15"/>
-                <string name="attackCount" value="14"/>
-                <string name="damage" value="400+16*x"/>
-                <string name="cooltime" value="15"/>
-                <string name="x" value="600+24*x"/>
-                <string name="y" value="2"/>
-                <string name="w" value="8+d(x/3)"/>
-                <string name="q" value="10+d(x/3)"/>
-                <string name="time" value="20"/>
-                <string name="s" value="780"/>
-                <string name="s2" value="1200"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1500" />
+                <vector name="lt" x="-450" y="-450" />
+                <vector name="rb" x="450" y="150" />
+                <string name="mobCount" value="15" />
+                <string name="attackCount" value="14" />
+                <string name="damage" value="450+18*x" />
+                <string name="cooltime" value="15" />
+                <string name="x" value="1233+48*x" />
+                <string name="time" value="20" />
+                <string name="s" value="780" />
+                <string name="s2" value="1200" />
+                <string name="pdR" value="10+d(x/3)" />
             </imgdir>
             <imgdir name="action">
                 <string name="0" value="5thShadowBite"/>
@@ -12397,23 +12385,25 @@
                 </canvas>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="1000"/>
-                <string name="time" value="12"/>
-                <string name="damage" value="350+14*x"/>
-                <string name="mobCount" value="7"/>
-                <string name="bulletCount" value="5"/>
-                <string name="x" value="7"/>
-                <string name="subTime" value="990"/>
-                <string name="cooltime" value="60"/>
-                <vector name="lt" x="-450" y="-650"/>
-                <vector name="rb" x="450" y="150"/>
-                <string name="selfDestruction" value="900+36*x"/>
-                <vector name="lt2" x="0" y="-315"/>
-                <vector name="rb2" x="0" y="0"/>
-                <string name="w" value="10"/>
-                <string name="z" value="12"/>
-                <string name="bdR" value="30"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1000" />
+                <string name="time" value="12" />
+                <string name="damage" value="700+27*x" />
+                <string name="mobCount" value="7" />
+                <string name="bulletCount" value="6" />
+                <string name="x" value="7" />
+                <string name="subTime" value="990" />
+                <string name="cooltime" value="60" />
+                <vector name="lt" x="-450" y="-650" />
+                <vector name="rb" x="450" y="150" />
+                <string name="selfDestruction" value="1570+62*x" />
+                <vector name="lt2" x="0" y="-315" />
+                <vector name="rb2" x="0" y="0" />
+                <string name="w" value="12" />
+                <string name="z" value="12" />
+                <string name="bdR" value="30" />
+                <vector name="lt3" x="-300" y="-50" />
+                <vector name="rb3" x="300" y="300" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="33"/>
@@ -13226,21 +13216,24 @@
                 <int name="z" value="-1"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="1000"/>
-                <string name="damage" value="500+20*x"/>
-                <string name="attackCount" value="7"/>
-                <string name="mobCount" value="8"/>
-                <vector name="lt" x="-500" y="-250"/>
-                <vector name="rb" x="120" y="50"/>
-                <string name="attackDelay" value="100"/>
-                <string name="updatableTime" value="2550"/>
-                <string name="t" value="2.5"/>
-                <string name="cooltime" value="45"/>
-                <string name="ignoreMobpdpR" value="100"/>
-                <string name="cancelableTime" value="500"/>
-                <string name="x" value="15"/>
-                <string name="y" value="3"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1000" />
+                <string name="damage" value="660+27*x" />
+                <string name="attackCount" value="7" />
+                <string name="mobCount" value="8" />
+                <vector name="lt" x="-500" y="-250" />
+                <vector name="rb" x="120" y="50" />
+                <string name="attackDelay" value="100" />
+                <string name="updatableTime" value="2000" />
+                <string name="t" value="3.3" />
+                <string name="cooltime" value="60" />
+                <string name="ignoreMobpdpR" value="100" />
+                <string name="cancelableTime" value="500" />
+                <string name="x" value="15" />
+                <string name="y" value="3" />
+                <string name="z" value="50" />
+                <string name="q" value="2" />
+                <string name="s5" value="50" />
             </imgdir>
             <imgdir name="hit">
                 <imgdir name="0">
@@ -13335,25 +13328,20 @@
                 <string name="_hash" value="f4bcd7565579ea07b50096980631d20a4809a66adfdd8155c03ee7f2f9d350ce"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="cooltime" value="30"/>
-                <string name="mpCon" value="1000"/>
-                <string name="q" value="7"/>
-                <string name="attackCount" value="6"/>
-                <string name="damage" value="300+12*x"/>
-                <string name="mobCount" value="10"/>
-                <string name="z" value="15"/>
-                <string name="s" value="485+19*x"/>
-                <string name="x" value="7"/>
-                <string name="y" value="7"/>
-                <string name="s2" value="7"/>
-                <vector name="lt" x="-650" y="-400"/>
-                <vector name="rb" x="100" y="400"/>
-                <string name="time" value="30"/>
-                <string name="cr" value="100"/>
-                <string name="subTime" value="2"/>
-                <string name="u" value="2"/>
-                <string name="w" value="5"/>
+                <int name="maxLevel" value="30" />
+                <string name="cooltime" value="30" />
+                <string name="mpCon" value="1000" />
+                <string name="q" value="7" />
+                <string name="attackCount" value="6" />
+                <string name="damage" value="425+17*x" />
+                <string name="mobCount" value="10" />
+                <string name="z" value="15" />
+                <string name="s" value="650+26*x" />
+                <vector name="lt" x="-650" y="-400" />
+                <vector name="rb" x="100" y="400" />
+                <string name="cr" value="100" />
+                <string name="subTime" value="2" />
+                <string name="u" value="2" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -14209,12 +14197,12 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="attackCount" value="6"/>
-                <string name="mobCount" value="10"/>
-                <string name="damage" value="300+12*x"/>
-                <vector name="lt" x="-40" y="-475"/>
-                <vector name="rb" x="650" y="120"/>
+                <int name="maxLevel" value="30" />
+                <string name="attackCount" value="6" />
+                <string name="mobCount" value="10" />
+                <string name="damage" value="425+17*x" />
+                <vector name="lt" x="-40" y="-475" />
+                <vector name="rb" x="650" y="120" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="2"/>
@@ -14313,12 +14301,12 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="attackCount" value="15"/>
-                <string name="mobCount" value="10"/>
-                <string name="damage" value="485+19*x"/>
-                <vector name="lt" x="-40" y="-475"/>
-                <vector name="rb" x="650" y="120"/>
+                <int name="maxLevel" value="30" />
+                <string name="attackCount" value="15" />
+                <string name="mobCount" value="10" />
+                <string name="damage" value="650+26*x" />
+                <vector name="lt" x="-40" y="-475" />
+                <vector name="rb" x="650" y="120" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="2"/>
@@ -14571,20 +14559,19 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="250"/>
-                <string name="damage" value="300+12*x"/>
-                <string name="attackCount" value="4"/>
-                <string name="mobCount" value="8"/>
-                <string name="time" value="8"/>
-                <string name="subTime" value="90"/>
-                <vector name="lt" x="-590" y="-265"/>
-                <vector name="rb" x="205" y="20"/>
-                <string name="attackDelay" value="360"/>
-                <string name="x" value="30"/>
-                <string name="prop" value="100"/>
-                <string name="z" value="-30"/>
-                <string name="s" value="6"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="250" />
+                <string name="damage" value="125+5*x" />
+                <string name="attackCount" value="2" />
+                <string name="mobCount" value="8" />
+                <string name="time" value="15" />
+                <string name="subTime" value="90" />
+                <vector name="lt" x="-590" y="-265" />
+                <vector name="rb" x="205" y="20" />
+                <string name="attackDelay" value="360" />
+                <string name="prop" value="100" />
+                <string name="z" value="-30" />
+                <string name="s" value="15" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -15067,19 +15054,19 @@
             <int name="weapon" value="33"/>
             <int name="subWeapon" value="34"/>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="750"/>
-                <vector name="lt" x="-270" y="-450"/>
-                <vector name="rb" x="270" y="5"/>
-                <string name="mobCount" value="10"/>
-                <string name="attackCount" value="7"/>
-                <string name="damage" value="600+24*x"/>
-                <string name="cooltime" value="12"/>
-                <string name="x" value="400+16*x"/>
-                <string name="y" value="6"/>
-                <string name="u" value="10"/>
-                <string name="ignoreMobpdpR" value="100"/>
-                <string name="w" value="6"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="750" />
+                <vector name="lt" x="-270" y="-450" />
+                <vector name="rb" x="270" y="5" />
+                <string name="mobCount" value="10" />
+                <string name="attackCount" value="7" />
+                <string name="damage" value="600+24*x" />
+                <string name="cooltime" value="12" />
+                <string name="x" value="400+16*x" />
+                <string name="y" value="6" />
+                <string name="u" value="10" />
+                <string name="ignoreMobpdpR" value="100" />
+                <string name="w" value="6" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -15131,11 +15118,12 @@
                 <string name="_inlink" value="skill/400041042/iconDisabled"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="damage" value="400+16*x"/>
-                <string name="mobCount" value="10"/>
-                <string name="attackCount" value="6"/>
-                <string name="attackDelay" value="120"/>
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="400+16*x" />
+                <string name="mobCount" value="10" />
+                <string name="attackCount" value="6" />
+                <string name="attackDelay" value="120" />
+                <string name="cooltimeMS" value="11380" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="2"/>
@@ -15830,22 +15818,20 @@
                 <string name="0" value="5thHologram"/>
             </imgdir>
             <imgdir name="common">
-                <string name="mpCon" value="1000"/>
-                <string name="damage" value="250+10*x"/>
-                <string name="mobCount" value="10"/>
-                <string name="attackCount" value="5"/>
-                <string name="bulletCount" value="1"/>
-                <string name="bulletSpeed" value="1"/>
-                <string name="z" value="15"/>
-                <string name="x" value="5+d(x/10)"/>
-                <string name="y" value="1"/>
-                <vector name="lt" x="-245" y="-465"/>
-                <vector name="rb" x="245" y="5"/>
-                <string name="time" value="30"/>
-                <string name="cooltime" value="90"/>
-                <int name="maxLevel" value="25"/>
-                <string name="w" value="150"/>
-                <string name="s" value="5+d(x/2)"/>
+                <string name="mpCon" value="1000" />
+                <string name="damage" value="225+9*x" />
+                <string name="mobCount" value="10" />
+                <string name="attackCount" value="3" />
+                <vector name="lt" x="-245" y="-465" />
+                <vector name="rb" x="245" y="5" />
+                <string name="time" value="20" />
+                <string name="cooltime" value="60" />
+                <int name="maxLevel" value="30" />
+                <string name="w" value="150" />
+                <string name="s" value="5+d(x/2)" />
+                <vector name="lt2" x="-300" y="-50" />
+                <vector name="rb2" x="300" y="500" />
+                <string name="dummyStr" value="3" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="33"/>
@@ -15883,10 +15869,10 @@
                 <string name="_inlink" value="skill/400041044/iconDisabled"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="time" value="4"/>
-                <string name="indieDamR" value="5+d(x/2)"/>
-                <string name="x" value="2"/>
+                <int name="maxLevel" value="30" />
+                <string name="time" value="4" />
+                <string name="indieDamR" value="5+d(x/2)" />
+                <string name="x" value="2" />
             </imgdir>
             <int name="notRemoved" value="1"/>
             <int name="weapon" value="24"/>
@@ -16069,15 +16055,15 @@
                 <string name="0" value="5thHyperCloneAttack"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="1000"/>
-                <string name="time" value="30"/>
-                <string name="subTime" value="1500"/>
-                <string name="t" value="1.5"/>
-                <string name="cooltime" value="200"/>
-                <string name="v2" value="10"/>
-                <string name="w2" value="200+8*x"/>
-                <string name="q2" value="4"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1000" />
+                <string name="time" value="20" />
+                <string name="subTime" value="1500" />
+                <string name="t" value="1.5" />
+                <string name="cooltime" value="120" />
+                <string name="v2" value="10" />
+                <string name="w2" value="200+8*x" />
+                <string name="q2" value="4" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="10"/>
@@ -16461,16 +16447,16 @@
                 </imgdir>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mobCount" value="1"/>
-                <string name="w" value="200+8*x"/>
-                <string name="attackCount" value="4"/>
-                <vector name="lt" x="-600" y="-450"/>
-                <vector name="rb" x="250" y="150"/>
-                <string name="prop" value="100"/>
-                <string name="bulletCount" value="10"/>
-                <string name="x" value="1"/>
-                <string name="y" value="10"/>
+                <int name="maxLevel" value="30" />
+                <string name="mobCount" value="1" />
+                <string name="w" value="200+8*x" />
+                <string name="attackCount" value="4" />
+                <vector name="lt" x="-600" y="-450" />
+                <vector name="rb" x="250" y="150" />
+                <string name="prop" value="100" />
+                <string name="bulletCount" value="10" />
+                <string name="x" value="1" />
+                <string name="y" value="10" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -17561,18 +17547,20 @@
                 <string name="0" value="5thTigerSummon"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="atGauge2Con" value="900"/>
-                <string name="time" value="45+d(x/2)"/>
-                <string name="mobCount" value="12"/>
-                <string name="damage" value="900+36*x"/>
-                <string name="attackCount" value="8"/>
-                <string name="x" value="3000"/>
-                <string name="y" value="350+14*x"/>
-                <string name="z" value="4"/>
-                <string name="subTime" value="3000"/>
-                <string name="cooltime" value="200"/>
-                <string name="s" value="3"/>
+                <int name="maxLevel" value="30" />
+                <string name="atGauge2Con" value="900" />
+                <string name="time" value="25+d(x/2)" />
+                <string name="mobCount" value="12" />
+                <string name="damage" value="900+36*x" />
+                <string name="attackCount" value="8" />
+                <string name="x" value="3000" />
+                <string name="y" value="350+14*x" />
+                <string name="z" value="4" />
+                <string name="subTime" value="3000" />
+                <string name="cooltime" value="120" />
+                <string name="s" value="3" />
+                <vector name="lt" x="-300" y="-50" />
+                <vector name="rb" x="300" y="500" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="33"/>
@@ -17615,10 +17603,10 @@
                 <string name="_inlink" value="skill/400041050/iconDisabled"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mobCount" value="12"/>
-                <string name="damage" value="350+14*x"/>
-                <string name="attackCount" value="4"/>
+                <int name="maxLevel" value="30" />
+                <string name="mobCount" value="12" />
+                <string name="damage" value="350+14*x" />
+                <string name="attackCount" value="4" />
             </imgdir>
             <imgdir name="info2">
                 <int name="type" value="1"/>
@@ -17656,25 +17644,25 @@
                 <string name="0" value="5thGodComing"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="1000"/>
-                <string name="time" value="30"/>
-                <string name="indieDamR" value="20+2*x"/>
-                <string name="mobCount" value="10"/>
-                <string name="damage" value="850+34*x"/>
-                <string name="attackCount" value="8"/>
-                <string name="x" value="12"/>
-                <string name="y" value="3"/>
-                <string name="w" value="1500"/>
-                <string name="t" value="1.5"/>
-                <string name="u" value="15"/>
-                <string name="v" value="1000+40*x"/>
-                <string name="u2" value="15"/>
-                <string name="v2" value="6"/>
-                <string name="cooltime" value="200"/>
-                <string name="damR" value="20+2*x"/>
-                <string name="q" value="30"/>
-                <string name="s" value="20"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1000" />
+                <string name="time" value="20" />
+                <string name="indieDamR" value="20+2*x" />
+                <string name="mobCount" value="10" />
+                <string name="damage" value="850+34*x" />
+                <string name="attackCount" value="8" />
+                <string name="x" value="12" />
+                <string name="y" value="3" />
+                <string name="w" value="1500" />
+                <string name="t" value="1.5" />
+                <string name="u" value="15" />
+                <string name="v" value="1000+40*x" />
+                <string name="u2" value="15" />
+                <string name="v2" value="6" />
+                <string name="cooltime" value="120" />
+                <string name="damR" value="20+2*x" />
+                <string name="q" value="20" />
+                <string name="s" value="20" />
             </imgdir>
             <imgdir name="summon">
                 <imgdir name="summoned">
@@ -18713,17 +18701,17 @@
                 </imgdir>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="w" value="2700"/>
-                <string name="x" value="6"/>
-                <string name="y" value="300"/>
-                <string name="updatableTime" value="5500"/>
-                <string name="damage" value="1000+40*x"/>
-                <string name="attackCount" value="15"/>
-                <string name="mobCount" value="15"/>
-                <vector name="lt" x="-1200" y="-800"/>
-                <vector name="rb" x="1200" y="800"/>
-                <string name="time" value="5000"/>
+                <int name="maxLevel" value="30" />
+                <string name="w" value="2700" />
+                <string name="x" value="6" />
+                <string name="y" value="300" />
+                <string name="updatableTime" value="5500" />
+                <string name="damage" value="1000+40*x" />
+                <string name="attackCount" value="15" />
+                <string name="mobCount" value="15" />
+                <vector name="lt" x="-1200" y="-800" />
+                <vector name="rb" x="1200" y="800" />
+                <string name="time" value="5000" />
             </imgdir>
             <imgdir name="action">
                 <string name="0" value="5thGodComingLast"/>
@@ -18991,9 +18979,9 @@
                 <string name="_inlink" value="skill/400041052/iconDisabled"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="time" value="30"/>
-                <string name="x" value="20"/>
+                <int name="maxLevel" value="30" />
+                <string name="time" value="20" />
+                <string name="x" value="20" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="10"/>
@@ -19038,23 +19026,23 @@
                 <string name="_hash" value="ed1851b00cb1a0884c6ab8d07572d7cd8a926ba03d412b453d40a2010f7d4d2d"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="1000"/>
-                <string name="x" value="7"/>
-                <string name="w" value="100"/>
-                <string name="y" value="20"/>
-                <string name="range" value="700"/>
-                <string name="mobCount" value="10"/>
-                <string name="attackCount" value="7"/>
-                <string name="cooltime" value="30"/>
-                <string name="updatableTime" value="10000"/>
-                <string name="damage" value="400+16*x"/>
-                <vector name="lt" x="-340" y="-220"/>
-                <vector name="rb" x="180" y="120"/>
-                <string name="q" value="750"/>
-                <int name="q2" value="-120"/>
-                <string name="z" value="3480"/>
-                <string name="t" value="3.5"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1000" />
+                <string name="x" value="7" />
+                <string name="w" value="100" />
+                <string name="y" value="20" />
+                <string name="range" value="700" />
+                <string name="mobCount" value="10" />
+                <string name="attackCount" value="7" />
+                <string name="cooltime" value="30" />
+                <string name="updatableTime" value="10000" />
+                <string name="damage" value="650+26*x" />
+                <vector name="lt" x="-340" y="-220" />
+                <vector name="rb" x="180" y="120" />
+                <string name="q" value="750" />
+                <int name="q2" value="-120" />
+                <string name="z" value="3480" />
+                <string name="t" value="3.5" />
             </imgdir>
             <imgdir name="prepare">
                 <canvas name="0" width="340" height="340">
@@ -19752,15 +19740,15 @@
                 <string name="0" value="5thPhantomIllusion2"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mobCount" value="10"/>
-                <string name="attackCount" value="7"/>
-                <string name="damage" value="400+16*x"/>
-                <vector name="lt" x="-630" y="-390"/>
-                <vector name="rb" x="230" y="170"/>
-                <string name="updatableTime" value="10000"/>
-                <string name="cooltime" value="30"/>
-                <string name="mpCon" value="1000"/>
+                <int name="maxLevel" value="30" />
+                <string name="mobCount" value="10" />
+                <string name="attackCount" value="7" />
+                <string name="damage" value="650+26*x" />
+                <vector name="lt" x="-630" y="-390" />
+                <vector name="rb" x="230" y="170" />
+                <string name="updatableTime" value="10000" />
+                <string name="cooltime" value="30" />
+                <string name="mpCon" value="1000" />
             </imgdir>
             <int name="notIncBuffDuration" value="1"/>
             <int name="notCooltimeReset" value="1"/>
@@ -20124,24 +20112,24 @@
                 <string name="0" value="5thBusterLaserPre"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="150"/>
-                <string name="range" value="2800"/>
-                <string name="cooltime" value="30"/>
-                <string name="x" value="15"/>
-                <string name="v" value="3"/>
-                <string name="subTime" value="390"/>
-                <string name="s" value="60"/>
-                <string name="y" value="15"/>
-                <string name="w" value="930"/>
-                <string name="z" value="930"/>
-                <vector name="lt" x="-650" y="-450"/>
-                <vector name="rb" x="15" y="250"/>
-                <string name="q" value="60"/>
-                <string name="time" value="20"/>
-                <string name="u2" value="350+14*x"/>
-                <string name="v2" value="4"/>
-                <string name="u" value="350"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="150" />
+                <string name="range" value="2800" />
+                <string name="cooltime" value="30" />
+                <string name="x" value="15" />
+                <string name="v" value="3" />
+                <string name="subTime" value="390" />
+                <string name="s" value="60" />
+                <string name="y" value="15" />
+                <string name="w" value="930" />
+                <string name="z" value="930" />
+                <vector name="lt" x="-650" y="-450" />
+                <vector name="rb" x="15" y="250" />
+                <string name="q" value="60" />
+                <string name="time" value="20" />
+                <string name="u2" value="400+16*x" />
+                <string name="v2" value="4" />
+                <string name="u" value="350" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="33"/>
@@ -21010,15 +20998,15 @@
                 <string name="0" value="5thBusterLaser"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="350"/>
-                <string name="damage" value="350+14*x"/>
-                <string name="attackCount" value="4"/>
-                <string name="mobCount" value="30"/>
-                <string name="bulletCount" value="30"/>
-                <string name="attackDelay" value="30"/>
-                <string name="x" value="0"/>
-                <string name="y" value="150"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="350" />
+                <string name="damage" value="400+16*x" />
+                <string name="attackCount" value="4" />
+                <string name="mobCount" value="30" />
+                <string name="bulletCount" value="30" />
+                <string name="attackDelay" value="30" />
+                <string name="x" value="0" />
+                <string name="y" value="150" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="51"/>
@@ -21635,23 +21623,27 @@
                 </imgdir>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="1000"/>
-                <string name="cooltime" value="90"/>
-                <string name="damage" value="475+19*x"/>
-                <string name="attackCount" value="5"/>
-                <string name="subTime" value="3000"/>
-                <string name="w" value="3"/>
-                <string name="updatableTime" value="1800"/>
-                <string name="t" value="1.8"/>
-                <string name="x" value="4"/>
-                <string name="y" value="300"/>
-                <string name="attackDelay" value="180"/>
-                <string name="time" value="180"/>
-                <string name="bulletCount" value="3"/>
-                <string name="z" value="10"/>
-                <string name="u" value="850+34*x"/>
-                <string name="v" value="13"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1000" />
+                <string name="cooltime" value="120" />
+                <string name="damage" value="378+16*x" />
+                <string name="attackCount" value="5" />
+                <string name="subTime" value="2400" />
+                <string name="t2" value="2.4" />
+                <string name="updatableTime" value="1200" />
+                <string name="t" value="1.2" />
+                <string name="x" value="3" />
+                <string name="y" value="300" />
+                <string name="attackDelay" value="120" />
+                <string name="time" value="120" />
+                <string name="q" value="3" />
+                <string name="z" value="10" />
+                <string name="u" value="900+36*x" />
+                <string name="v" value="13" />
+                <string name="mobCount" value="8" />
+                <string name="u2" value="150+5*x" />
+                <string name="v2" value="4" />
+                <string name="s5" value="50" />
             </imgdir>
             <imgdir name="action">
                 <string name="0" value="5thRapidLoop"/>
@@ -22034,12 +22026,12 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="damage" value="850+34*x"/>
-                <string name="attackCount" value="13"/>
-                <string name="mobCount" value="10"/>
-                <string name="attackDelay" value="120"/>
-                <string name="subTime" value="720"/>
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="900+36*x" />
+                <string name="attackCount" value="13" />
+                <string name="mobCount" value="10" />
+                <string name="attackDelay" value="120" />
+                <string name="subTime" value="720" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -22397,22 +22389,22 @@
                 </canvas>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="1000"/>
-                <string name="time" value="90"/>
-                <string name="cooltime" value="180"/>
-                <string name="x" value="68"/>
-                <string name="subTime" value="10000"/>
-                <string name="u" value="10"/>
-                <vector name="lt" x="-250" y="-250"/>
-                <vector name="rb" x="250" y="250"/>
-                <vector name="lt2" x="-100" y="-130"/>
-                <vector name="rb2" x="100" y="90"/>
-                <string name="w" value="4"/>
-                <string name="s" value="2"/>
-                <string name="z" value="475+19*x"/>
-                <string name="q" value="5"/>
-                <string name="v" value="6"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1000" />
+                <string name="time" value="60" />
+                <string name="cooltime" value="120" />
+                <string name="x" value="46" />
+                <string name="subTime" value="10000" />
+                <string name="u" value="10" />
+                <vector name="lt" x="-250" y="-250" />
+                <vector name="rb" x="250" y="250" />
+                <vector name="lt2" x="-100" y="-130" />
+                <vector name="rb2" x="100" y="90" />
+                <string name="w" value="4" />
+                <string name="s" value="2" />
+                <string name="z" value="475+19*x" />
+                <string name="q" value="5" />
+                <string name="v" value="6" />
             </imgdir>
             <imgdir name="action">
                 <string name="0" value="5thThrowBlasting"/>
@@ -23311,12 +23303,12 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <string name="mobCount" value="6"/>
-                <int name="maxLevel" value="25"/>
-                <string name="damage" value="475+19*x"/>
-                <string name="attackCount" value="5"/>
-                <vector name="lt" x="-200" y="-200"/>
-                <vector name="rb" x="200" y="200"/>
+                <string name="mobCount" value="6" />
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="475+19*x" />
+                <string name="attackCount" value="5" />
+                <vector name="lt" x="-200" y="-200" />
+                <vector name="rb" x="200" y="200" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="32"/>
@@ -23404,13 +23396,13 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <string name="mobCount" value="6"/>
-                <int name="maxLevel" value="25"/>
-                <string name="damage" value="475+19*x"/>
-                <string name="attackCount" value="5"/>
-                <vector name="lt" x="-200" y="-200"/>
-                <vector name="rb" x="200" y="200"/>
-                <string name="updatableTime" value="3000"/>
+                <string name="mobCount" value="6" />
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="475+19*x" />
+                <string name="attackCount" value="5" />
+                <vector name="lt" x="-200" y="-200" />
+                <vector name="rb" x="200" y="200" />
+                <string name="updatableTime" value="3000" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="32"/>
@@ -23588,16 +23580,16 @@
                 <string name="0" value="5thElementalCloneAttack"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="1250"/>
-                <string name="time" value="30"/>
-                <string name="cooltime" value="100"/>
-                <string name="y" value="2"/>
-                <string name="u" value="625+25*x"/>
-                <string name="v" value="6"/>
-                <string name="w" value="4"/>
-                <string name="q" value="5"/>
-                <string name="v2" value="2"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1250" />
+                <string name="time" value="20" />
+                <string name="cooltime" value="60" />
+                <string name="y" value="2" />
+                <string name="u" value="700+28*x" />
+                <string name="v" value="6" />
+                <string name="w" value="4" />
+                <string name="q" value="5" />
+                <string name="v2" value="2" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="10"/>
@@ -23807,13 +23799,13 @@
             <int name="weapon" value="29"/>
             <int name="subWeapon" value="35"/>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <vector name="lt" x="-135" y="-340"/>
-                <vector name="rb" x="135" y="5"/>
-                <string name="mobCount" value="4"/>
-                <string name="attackCount" value="6"/>
-                <string name="damage" value="625+25*x"/>
-                <string name="atSkillType" value="1"/>
+                <int name="maxLevel" value="30" />
+                <vector name="lt" x="-135" y="-340" />
+                <vector name="rb" x="135" y="5" />
+                <string name="mobCount" value="4" />
+                <string name="attackCount" value="6" />
+                <string name="damage" value="700+28*x" />
+                <string name="atSkillType" value="1" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -24029,13 +24021,13 @@
             <int name="weapon" value="29"/>
             <int name="subWeapon" value="35"/>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <vector name="lt" x="-170" y="-170"/>
-                <vector name="rb" x="170" y="5"/>
-                <string name="mobCount" value="4"/>
-                <string name="attackCount" value="6"/>
-                <string name="atSkillType" value="2"/>
-                <string name="damage" value="625+25*x"/>
+                <int name="maxLevel" value="30" />
+                <vector name="lt" x="-170" y="-170" />
+                <vector name="rb" x="170" y="5" />
+                <string name="mobCount" value="4" />
+                <string name="attackCount" value="6" />
+                <string name="atSkillType" value="2" />
+                <string name="damage" value="700+28*x" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -24298,13 +24290,13 @@
             <int name="weapon" value="29"/>
             <int name="subWeapon" value="35"/>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <vector name="lt" x="-185" y="-230"/>
-                <vector name="rb" x="155" y="5"/>
-                <string name="mobCount" value="4"/>
-                <string name="attackCount" value="6"/>
-                <string name="atSkillType" value="3"/>
-                <string name="damage" value="625+25*x"/>
+                <int name="maxLevel" value="30" />
+                <vector name="lt" x="-185" y="-230" />
+                <vector name="rb" x="155" y="5" />
+                <string name="mobCount" value="4" />
+                <string name="attackCount" value="6" />
+                <string name="atSkillType" value="3" />
+                <string name="damage" value="700+28*x" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -24351,9 +24343,9 @@
                 <string name="_inlink" value="skill/400041063/iconDisabled"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="x" value="5010"/>
-                <string name="y" value="2000"/>
+                <int name="maxLevel" value="30" />
+                <string name="x" value="5010" />
+                <string name="y" value="2000" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -24383,11 +24375,11 @@
                 <string name="_inlink" value="skill/400041063/iconDisabled"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="y" value="2"/>
-                <vector name="lt" x="-550" y="-350"/>
-                <vector name="rb" x="150" y="250"/>
-                <string name="damage" value="1"/>
+                <int name="maxLevel" value="30" />
+                <string name="y" value="2" />
+                <vector name="lt" x="-550" y="-350" />
+                <vector name="rb" x="150" y="250" />
+                <string name="damage" value="1" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="10"/>
@@ -24786,21 +24778,21 @@
                 <string name="0" value="5thSlashShadowFormation"/>
             </imgdir>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mpCon" value="1200"/>
-                <string name="cooltime" value="90"/>
-                <string name="damage" value="425+17*x"/>
-                <string name="attackCount" value="8"/>
-                <string name="mobCount" value="6"/>
-                <vector name="lt" x="-375" y="-335"/>
-                <vector name="rb" x="375" y="70"/>
-                <string name="x" value="12"/>
-                <string name="y" value="4"/>
-                <string name="w" value="15"/>
-                <string name="u" value="8"/>
-                <string name="v" value="625+25*x"/>
-                <string name="ignoreMobpdpR" value="100"/>
-                <string name="z" value="1000"/>
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1200" />
+                <string name="cooltime" value="120" />
+                <string name="damage" value="705+28*x" />
+                <string name="attackCount" value="11" />
+                <string name="mobCount" value="6" />
+                <vector name="lt" x="-375" y="-335" />
+                <vector name="rb" x="375" y="70" />
+                <string name="x" value="9" />
+                <string name="y" value="8" />
+                <string name="w" value="15" />
+                <string name="u" value="8" />
+                <string name="v" value="790+30*x" />
+                <string name="ignoreMobpdpR" value="100" />
+                <string name="z" value="1000" />
             </imgdir>
             <imgdir name="extraSkillInfo">
                 <imgdir name="0">
@@ -25366,12 +25358,12 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <string name="mobCount" value="6"/>
-                <int name="maxLevel" value="25"/>
-                <string name="damage" value="425+17*x"/>
-                <string name="attackCount" value="8"/>
-                <vector name="lt" x="-325" y="-400"/>
-                <vector name="rb" x="325" y="130"/>
+                <string name="mobCount" value="6" />
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="705+28*x" />
+                <string name="attackCount" value="11" />
+                <vector name="lt" x="-325" y="-400" />
+                <vector name="rb" x="325" y="130" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="32"/>
@@ -25624,12 +25616,12 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <string name="mobCount" value="6"/>
-                <int name="maxLevel" value="25"/>
-                <string name="damage" value="425+17*x"/>
-                <string name="attackCount" value="8"/>
-                <vector name="lt" x="-400" y="-180"/>
-                <vector name="rb" x="400" y="60"/>
+                <string name="mobCount" value="6" />
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="705+28*x" />
+                <string name="attackCount" value="11" />
+                <vector name="lt" x="-400" y="-180" />
+                <vector name="rb" x="400" y="60" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="32"/>
@@ -25795,12 +25787,12 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <string name="mobCount" value="6"/>
-                <int name="maxLevel" value="25"/>
-                <string name="damage" value="425+17*x"/>
-                <string name="attackCount" value="8"/>
-                <vector name="lt" x="-170" y="-560"/>
-                <vector name="rb" x="170" y="90"/>
+                <string name="mobCount" value="6" />
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="705+28*x" />
+                <string name="attackCount" value="11" />
+                <vector name="lt" x="-170" y="-560" />
+                <vector name="rb" x="170" y="90" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="32"/>
@@ -26043,13 +26035,13 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <string name="mobCount" value="8"/>
-                <int name="maxLevel" value="25"/>
-                <string name="damage" value="625+25*x"/>
-                <string name="attackCount" value="15"/>
-                <vector name="lt" x="-500" y="-550"/>
-                <vector name="rb" x="500" y="100"/>
-                <string name="updatableTime" value="1800"/>
+                <string name="mobCount" value="8" />
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="790+30*x" />
+                <string name="attackCount" value="15" />
+                <vector name="lt" x="-500" y="-550" />
+                <vector name="rb" x="500" y="100" />
+                <string name="updatableTime" value="1800" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="32"/>
@@ -26391,21 +26383,21 @@
                 <int name="randomHit" value="1"/>
             </imgdir>
             <imgdir name="common">
-                <string name="mobCount" value="7"/>
-                <int name="maxLevel" value="25"/>
-                <string name="damage" value="250+10*x"/>
-                <string name="attackCount" value="7"/>
-                <vector name="lt" x="-330" y="-390"/>
-                <vector name="rb" x="330" y="5"/>
-                <string name="mpCon" value="450"/>
-                <string name="x" value="11"/>
-                <string name="y" value="3"/>
-                <string name="w" value="4"/>
-                <string name="range" value="350"/>
-                <string name="updatableTime" value="2100"/>
-                <string name="s" value="4"/>
-                <string name="subTime" value="2"/>
-                <string name="z" value="1"/>
+                <string name="mobCount" value="7" />
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="300+12*x" />
+                <string name="attackCount" value="7" />
+                <vector name="lt" x="-390" y="-420" />
+                <vector name="rb" x="390" y="120" />
+                <string name="mpCon" value="450" />
+                <string name="x" value="11" />
+                <string name="y" value="3" />
+                <string name="w" value="4" />
+                <string name="range" value="350" />
+                <string name="updatableTime" value="2100" />
+                <string name="s" value="4" />
+                <string name="subTime" value="2" />
+                <string name="z" value="1" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="32"/>
@@ -26797,21 +26789,21 @@
                 <string name="_hash" value="502da100068a1f6356819dabd40cedf26cb5832b50f74c2aa07f721db834cee3"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="cooltime" value="12"/>
-                <string name="mpCon" value="750"/>
-                <string name="y" value="8"/>
-                <string name="z" value="345+11*x"/>
-                <string name="u" value="6"/>
-                <string name="v" value="3"/>
-                <string name="w" value="445+15*x"/>
-                <string name="q" value="6"/>
-                <string name="s" value="50"/>
-                <string name="u2" value="2"/>
-                <string name="v2" value="410+8*x"/>
-                <string name="s2" value="4"/>
-                <string name="q2" value="5"/>
-                <string name="ignoreMobpdpR" value="30"/>
+                <int name="maxLevel" value="30" />
+                <string name="cooltime" value="12" />
+                <string name="mpCon" value="750" />
+                <string name="y" value="8" />
+                <string name="z" value="475+19*x" />
+                <string name="u" value="6" />
+                <string name="v" value="3" />
+                <string name="w" value="500+20*x" />
+                <string name="q" value="6" />
+                <string name="s" value="50" />
+                <string name="u2" value="2" />
+                <string name="v2" value="435+17*x" />
+                <string name="s2" value="4" />
+                <string name="q2" value="5" />
+                <string name="ignoreMobpdpR" value="30" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -26853,15 +26845,15 @@
                 <string name="_inlink" value="skill/400041075/iconDisabled"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mobCount" value="8"/>
-                <string name="attackCount" value="6"/>
-                <string name="w" value="30"/>
-                <string name="damage" value="345+11*x"/>
-                <vector name="lt" x="-285" y="-300"/>
-                <vector name="rb" x="285" y="70"/>
-                <string name="updatableTime" value="1200"/>
-                <string name="y" value="6"/>
+                <int name="maxLevel" value="30" />
+                <string name="mobCount" value="8" />
+                <string name="attackCount" value="6" />
+                <string name="w" value="30" />
+                <string name="damage" value="475+19*x" />
+                <vector name="lt" x="-300" y="-300" />
+                <vector name="rb" x="300" y="80" />
+                <string name="updatableTime" value="1200" />
+                <string name="y" value="6" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -27055,16 +27047,16 @@
                 <string name="_inlink" value="skill/400041075/iconDisabled"/>
             </canvas>
             <imgdir name="common">
-                <string name="mobCount" value="1"/>
-                <string name="attackCount" value="3"/>
-                <string name="w" value="50"/>
-                <string name="damage" value="445+15*x"/>
-                <string name="u" value="30"/>
-                <vector name="lt" x="-550" y="-450"/>
-                <vector name="rb" x="550" y="300"/>
-                <int name="maxLevel" value="25"/>
-                <string name="y" value="6"/>
-                <string name="z" value="50"/>
+                <string name="mobCount" value="1" />
+                <string name="attackCount" value="3" />
+                <string name="w" value="50" />
+                <string name="damage" value="500+20*x" />
+                <string name="u" value="30" />
+                <vector name="lt" x="-550" y="-450" />
+                <vector name="rb" x="550" y="300" />
+                <int name="maxLevel" value="30" />
+                <string name="y" value="6" />
+                <string name="z" value="50" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="2"/>
@@ -27225,14 +27217,14 @@
                 <string name="_inlink" value="skill/400041075/iconDisabled"/>
             </canvas>
             <imgdir name="common">
-                <int name="maxLevel" value="25"/>
-                <string name="mobCount" value="2"/>
-                <string name="attackCount" value="4"/>
-                <string name="damage" value="410+8*x"/>
-                <string name="y" value="0"/>
-                <vector name="lt" x="-430" y="-205"/>
-                <vector name="rb" x="20" y="80"/>
-                <string name="updatableTime" value="2100"/>
+                <int name="maxLevel" value="30" />
+                <string name="mobCount" value="2" />
+                <string name="attackCount" value="4" />
+                <string name="damage" value="435+17*x" />
+                <string name="y" value="0" />
+                <vector name="lt" x="-430" y="-205" />
+                <vector name="rb" x="20" y="80" />
+                <string name="updatableTime" value="2100" />
             </imgdir>
             <imgdir name="info">
                 <int name="type" value="1"/>
@@ -27503,6 +27495,1044 @@
                 <imgdir name="0">
                     <int name="skill" value="500061004" />
                 </imgdir>
+            </imgdir>
+        </imgdir>
+        <imgdir name="400041081">
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+            </imgdir>
+            <int name="notCooltimeReset" value="1" />
+            <int name="invisible" value="1" />
+        </imgdir>
+        <imgdir name="400041082">
+            <imgdir name="action">
+                <string name="0" value="5thpandemonium" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="700" />
+                <vector name="lt" x="-275" y="-430" />
+                <vector name="rb" x="275" y="70" />
+                <string name="mobCount" value="10" />
+                <string name="attackCount" value="4" />
+                <string name="damage" value="325+13*x" />
+                <string name="updatableTime" value="3540" />
+                <string name="cooltime" value="30" />
+                <string name="cancelableTime" value="150" />
+                <string name="time" value="3" />
+                <string name="u" value="12" />
+                <string name="v" value="625+25*x" />
+                <string name="w" value="10" />
+                <string name="u2" value="5" />
+            </imgdir>
+            <imgdir name="info">
+                <int name="type" value="33" />
+            </imgdir>
+            <imgdir name="info2">
+                <int name="ignoreCounter" value="1" />
+            </imgdir>
+            <int name="notIncBuffDuration" value="1" />
+            <int name="notCooltimeReset" value="1" />
+            <int name="vSkill" value="1" />
+            <imgdir name="effect" />
+            <imgdir name="special">
+                <int name="fix" value="1" />
+                <int name="z" value="-2" />
+            </imgdir>
+            <imgdir name="special0">
+                <int name="fix" value="1" />
+                <int name="z" value="-3" />
+            </imgdir>
+            <int name="processtype" value="-1" />
+            <imgdir name="multiAttackInfo">
+                <imgdir name="0">
+                    <int name="attackTime" value="300" />
+                </imgdir>
+                <imgdir name="1">
+                    <int name="attackTime" value="240" />
+                </imgdir>
+                <imgdir name="2">
+                    <int name="attackTime" value="240" />
+                </imgdir>
+                <imgdir name="3">
+                    <int name="attackTime" value="240" />
+                </imgdir>
+                <imgdir name="4">
+                    <int name="attackTime" value="240" />
+                </imgdir>
+                <imgdir name="5">
+                    <int name="attackTime" value="240" />
+                </imgdir>
+                <imgdir name="6">
+                    <int name="attackTime" value="180" />
+                </imgdir>
+                <imgdir name="7">
+                    <int name="attackTime" value="180" />
+                </imgdir>
+                <imgdir name="8">
+                    <int name="attackTime" value="180" />
+                </imgdir>
+                <imgdir name="9">
+                    <int name="attackTime" value="180" />
+                </imgdir>
+                <imgdir name="10">
+                    <int name="attackTime" value="180" />
+                </imgdir>
+                <imgdir name="11">
+                    <int name="attackTime" value="180" />
+                </imgdir>
+                <imgdir name="12">
+                    <int name="attackTime" value="120" />
+                </imgdir>
+                <imgdir name="13">
+                    <int name="attackTime" value="120" />
+                </imgdir>
+                <imgdir name="14">
+                    <int name="attackTime" value="120" />
+                </imgdir>
+                <imgdir name="15">
+                    <int name="attackTime" value="120" />
+                </imgdir>
+                <imgdir name="16">
+                    <int name="attackTime" value="120" />
+                </imgdir>
+                <imgdir name="17">
+                    <int name="attackTime" value="120" />
+                </imgdir>
+                <imgdir name="18">
+                    <int name="attackTime" value="120" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="additional_process">
+                <int name="0" value="1" />
+                <int name="1" value="18" />
+                <int name="2" value="21" />
+                <int name="3" value="22" />
+                <int name="4" value="30" />
+                <int name="5" value="35" />
+                <int name="6" value="55" />
+                <int name="7" value="68" />
+                <int name="8" value="69" />
+                <int name="9" value="70" />
+                <int name="10" value="77" />
+            </imgdir>
+            <imgdir name="cancelableSkillID">
+                <int name="0" value="154101004" />
+                <int name="1" value="154111004" />
+                <int name="2" value="154111011" />
+                <int name="3" value="154121003" />
+                <int name="4" value="154121009" />
+                <int name="5" value="154121012" />
+                <int name="6" value="154141003" />
+                <int name="7" value="154141004" />
+                <int name="8" value="154141007" />
+            </imgdir>
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="randomHitOrigin" value="20" />
+                    <int name="useZ" value="1" />
+                    <int name="z" value="1" />
+                    <int name="randomHitAngle" value="1" />
+                </imgdir>
+            </imgdir>
+            <int name="ignoreResetDarkSightOnAttack" value="1" />
+            <int name="weapon" value="404" />
+            <int name="subWeapon" value="35" />
+            <int name="preloadEff" value="1" />
+        </imgdir>
+        <imgdir name="400041083">
+            <imgdir name="effect" />
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="randomHitOrigin" value="20" />
+                    <int name="useZ" value="1" />
+                    <int name="z" value="1" />
+                    <int name="randomHitAngle" value="1" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <vector name="lt" x="-350" y="-470" />
+                <vector name="rb" x="350" y="130" />
+                <string name="attackCount" value="10" />
+                <string name="mobCount" value="12" />
+                <string name="damage" value="625+25*x" />
+                <string name="updatableTime" value="1000" />
+            </imgdir>
+            <imgdir name="info">
+                <int name="type" value="2" />
+                <int name="areaAttack" value="1" />
+            </imgdir>
+            <int name="invisible" value="1" />
+            <imgdir name="info2">
+                <int name="ignoreCounter" value="1" />
+            </imgdir>
+            <int name="notIncBuffDuration" value="1" />
+            <int name="notCooltimeReset" value="1" />
+            <imgdir name="additional_process">
+                <int name="0" value="1" />
+                <int name="1" value="18" />
+                <int name="2" value="19" />
+                <int name="3" value="21" />
+                <int name="4" value="27" />
+                <int name="5" value="30" />
+                <int name="6" value="35" />
+                <int name="7" value="55" />
+                <int name="8" value="68" />
+                <int name="9" value="69" />
+                <int name="10" value="70" />
+                <int name="11" value="77" />
+            </imgdir>
+            <int name="processtype" value="-1" />
+            <imgdir name="multiAttackInfo">
+                <imgdir name="0">
+                    <int name="attackTime" value="720" />
+                </imgdir>
+                <imgdir name="1">
+                    <int name="attackTime" value="60" />
+                </imgdir>
+                <imgdir name="2">
+                    <int name="attackTime" value="60" />
+                </imgdir>
+                <imgdir name="3">
+                    <int name="attackTime" value="60" />
+                </imgdir>
+                <imgdir name="4">
+                    <int name="attackTime" value="60" />
+                </imgdir>
+            </imgdir>
+            <int name="notResetDarkSight" value="1" />
+            <int name="weapon" value="404" />
+            <int name="subWeapon" value="35" />
+        </imgdir>
+        <imgdir name="400041084">
+            <imgdir name="info">
+                <int name="pvp" value="0" />
+            </imgdir>
+            <imgdir name="info2">
+                <int name="ignoreCounter" value="1" />
+                <int name="ignoreImmune" value="1" />
+            </imgdir>
+            <imgdir name="action">
+                <string name="0" value="5thburst" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1000" />
+                <string name="time" value="4350" />
+                <string name="subTime" value="1800" />
+                <string name="cooltime" value="120" />
+                <string name="x" value="5" />
+                <string name="y" value="5" />
+                <string name="mobCount" value="12" />
+                <string name="damage" value="1000+40*x" />
+                <string name="attackCount" value="12" />
+                <string name="u" value="15" />
+                <string name="v" value="1050+42*x" />
+                <string name="w" value="15" />
+                <string name="q" value="7" />
+                <string name="t" value="4.3" />
+            </imgdir>
+            <imgdir name="rush">
+                <imgdir name="elem">
+                    <imgdir name="0">
+                        <int name="style" value="5" />
+                        <int name="time" value="6000" />
+                        <int name="vx" value="0" />
+                        <int name="vy" value="0" />
+                        <int name="ax" value="0" />
+                    </imgdir>
+                </imgdir>
+                <int name="ignoreFoothold" value="0" />
+                <int name="action" value="0" />
+            </imgdir>
+            <imgdir name="effect" />
+            <imgdir name="screen">
+                <int name="repeat" value="25" />
+            </imgdir>
+            <imgdir name="screen0">
+                <int name="repeat" value="25" />
+            </imgdir>
+            <int name="psd" value="1" />
+            <int name="notIncBuffDuration" value="1" />
+            <int name="notCooltimeReset" value="1" />
+            <int name="vSkill" value="1" />
+            <int name="notRemoved" value="1" />
+            <int name="processtype" value="-1" />
+            <imgdir name="additional_process">
+                <int name="0" value="6" />
+                <int name="1" value="9" />
+            </imgdir>
+            <int name="weapon" value="404" />
+            <int name="subWeapon" value="35" />
+            <int name="preloadEff" value="1" />
+            <int name="secondaryStatFreezeExcept" value="1" />
+        </imgdir>
+        <imgdir name="400041085">
+            <imgdir name="info">
+                <int name="type" value="4" />
+                <int name="areaAttack" value="1" />
+            </imgdir>
+            <imgdir name="info2">
+                <int name="ignoreCounter" value="1" />
+                <int name="ignoreImmune" value="1" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <vector name="lt" x="-512" y="-425" />
+                <vector name="rb" x="512" y="265" />
+                <string name="damage" value="1000+40*x" />
+                <string name="attackCount" value="12" />
+                <string name="mobCount" value="12" />
+                <string name="u" value="20" />
+                <string name="v" value="70" />
+                <string name="range" value="400" />
+                <string name="x" value="350" />
+                <string name="u2" value="1000" />
+                <string name="v2" value="1200" />
+                <string name="q" value="1400" />
+                <string name="w" value="1000" />
+                <vector name="lt2" x="-683" y="-430" />
+                <vector name="rb2" x="683" y="270" />
+                <string name="cooltimeMS" value="180" />
+            </imgdir>
+            <imgdir name="changeablePos">
+                <vector name="0" x="683" y="5" />
+                <vector name="1" x="683" y="-90" />
+                <vector name="2" x="683" y="-175" />
+                <vector name="3" x="683" y="-260" />
+                <vector name="4" x="683" y="-345" />
+                <vector name="5" x="683" y="-430" />
+                <vector name="6" x="342" y="-430" />
+                <vector name="7" x="0" y="-430" />
+                <vector name="8" x="-342" y="-430" />
+                <vector name="9" x="-683" y="-430" />
+                <vector name="10" x="-683" y="-345" />
+                <vector name="11" x="-683" y="-260" />
+                <vector name="12" x="-683" y="-175" />
+                <vector name="13" x="-683" y="-90" />
+                <vector name="14" x="-683" y="5" />
+                <vector name="15" x="-683" y="100" />
+                <vector name="16" x="-683" y="185" />
+                <vector name="17" x="-683" y="270" />
+                <vector name="18" x="-342" y="270" />
+                <vector name="19" x="0" y="270" />
+                <vector name="20" x="342" y="270" />
+                <vector name="21" x="683" y="270" />
+                <vector name="22" x="683" y="185" />
+                <vector name="23" x="683" y="100" />
+            </imgdir>
+            <imgdir name="special" />
+            <imgdir name="special2" />
+            <imgdir name="special3" />
+            <imgdir name="special4" />
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="randomHitOrigin" value="20" />
+                    <int name="randomHitAngle" value="1" />
+                    <int name="useZ" value="1" />
+                    <int name="z" value="1" />
+                </imgdir>
+            </imgdir>
+            <int name="invisible" value="1" />
+            <int name="processtype" value="-1" />
+            <imgdir name="additional_process">
+                <int name="0" value="1" />
+                <int name="1" value="22" />
+                <int name="2" value="27" />
+                <int name="3" value="35" />
+                <int name="4" value="36" />
+                <int name="5" value="68" />
+                <int name="6" value="69" />
+                <int name="7" value="70" />
+            </imgdir>
+            <int name="weapon" value="404" />
+            <int name="subWeapon" value="35" />
+            <int name="notIncBuffDuration" value="1" />
+            <int name="notCooltimeReset" value="1" />
+            <int name="preloadEff" value="1" />
+            <int name="secondaryStatFreezeExcept" value="1" />
+        </imgdir>
+        <imgdir name="400041086">
+            <imgdir name="info">
+                <int name="type" value="4" />
+                <int name="areaAttack" value="1" />
+                <int name="magicDamage" value="1" />
+            </imgdir>
+            <imgdir name="info2">
+                <int name="ignoreCounter" value="1" />
+            </imgdir>
+            <imgdir name="action">
+                <string name="0" value="5thburstEnd" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <vector name="lt" x="-1200" y="-800" />
+                <vector name="rb" x="1200" y="800" />
+                <string name="damage" value="1050+42*x" />
+                <string name="mobCount" value="15" />
+                <string name="attackCount" value="15" />
+                <string name="updatableTime" value="4200" />
+                <string name="subTime" value="3500" />
+            </imgdir>
+            <imgdir name="multiAttackInfo">
+                <imgdir name="0">
+                    <int name="attackTime" value="1050" />
+                </imgdir>
+                <imgdir name="1">
+                    <int name="attackTime" value="30" />
+                </imgdir>
+                <imgdir name="2">
+                    <int name="attackTime" value="30" />
+                </imgdir>
+                <imgdir name="3">
+                    <int name="attackTime" value="30" />
+                </imgdir>
+                <imgdir name="4">
+                    <int name="attackTime" value="30" />
+                </imgdir>
+                <imgdir name="5">
+                    <int name="attackTime" value="30" />
+                </imgdir>
+                <imgdir name="6">
+                    <int name="attackTime" value="30" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="actionCancelInfo">
+                <imgdir name="exceptActions">
+                    <string name="0" value="5thburst" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="rush">
+                <imgdir name="elem">
+                    <imgdir name="0">
+                        <int name="style" value="5" />
+                        <int name="time" value="1890" />
+                        <int name="vx" value="0" />
+                        <int name="vy" value="0" />
+                        <int name="ax" value="0" />
+                    </imgdir>
+                </imgdir>
+                <int name="ignoreFoothold" value="0" />
+                <int name="action" value="0" />
+            </imgdir>
+            <imgdir name="screen" />
+            <imgdir name="screen0" />
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="randomHitOrigin" value="45" />
+                    <int name="useZ" value="1" />
+                    <int name="z" value="1" />
+                    <int name="randomHitAngle" value="1" />
+                </imgdir>
+                <int name="randomHit" value="1" />
+            </imgdir>
+            <int name="invisible" value="1" />
+            <int name="canJobRidingUse" value="1" />
+            <int name="processtype" value="-1" />
+            <imgdir name="additional_process">
+                <int name="0" value="1" />
+                <int name="1" value="19" />
+                <int name="2" value="21" />
+                <int name="3" value="35" />
+                <int name="4" value="69" />
+                <int name="5" value="9" />
+            </imgdir>
+            <int name="weapon" value="404" />
+            <int name="subWeapon" value="35" />
+            <int name="notIncBuffDuration" value="1" />
+            <int name="notCooltimeReset" value="1" />
+            <int name="preloadEff" value="1" />
+            <int name="secondaryStatFreezeExcept" value="1" />
+        </imgdir>
+        <imgdir name="400041087">
+            <imgdir name="info">
+                <int name="type" value="2" />
+                <int name="areaAttack" value="1" />
+            </imgdir>
+            <imgdir name="info2">
+                <int name="ignoreCounter" value="1" />
+            </imgdir>
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="randomHitOrigin" value="20" />
+                    <int name="useZ" value="1" />
+                    <int name="z" value="1" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="500" />
+                <vector name="lt" x="-180" y="-600" />
+                <vector name="rb" x="180" y="20" />
+                <string name="damage" value="500+20*x" />
+                <string name="mobCount" value="8" />
+                <string name="attackCount" value="6" />
+                <string name="range" value="500" />
+                <string name="x" value="3" />
+                <string name="y" value="360" />
+                <string name="w" value="720" />
+                <string name="s" value="70" />
+                <string name="cooltime" value="14" />
+                <string name="u" value="360" />
+                <string name="subTime" value="840" />
+                <string name="updatableTime" value="3000" />
+                <string name="u2" value="10" />
+                <string name="v2" value="550+22*x" />
+                <string name="w2" value="8" />
+            </imgdir>
+            <imgdir name="tile">
+                <imgdir name="0" />
+                <imgdir name="1" />
+                <imgdir name="2" />
+                <imgdir name="3" />
+            </imgdir>
+            <imgdir name="skillList">
+                <int name="0" value="154001000" />
+                <int name="1" value="154101000" />
+                <int name="2" value="154101001" />
+                <int name="3" value="154101002" />
+                <int name="4" value="154111002" />
+                <int name="5" value="154121000" />
+                <int name="6" value="154141000" />
+                <int name="7" value="154141001" />
+                <int name="8" value="154141002" />
+            </imgdir>
+            <int name="notIncBuffDuration" value="1" />
+            <int name="notCooltimeReset" value="1" />
+            <imgdir name="effect" />
+            <imgdir name="additional_process">
+                <int name="0" value="21" />
+                <int name="1" value="22" />
+                <int name="2" value="27" />
+                <int name="4" value="69" />
+                <int name="5" value="19" />
+                <int name="6" value="68" />
+                <int name="7" value="76" />
+            </imgdir>
+            <int name="processtype" value="-1" />
+            <int name="vSkill" value="1" />
+            <int name="notResetDarkSight" value="1" />
+            <int name="weapon" value="404" />
+            <int name="subWeapon" value="35" />
+        </imgdir>
+        <imgdir name="400041088">
+            <imgdir name="effect" />
+            <imgdir name="hit">
+                <int name="randomHit" value="1" />
+                <imgdir name="0">
+                    <int name="useZ" value="1" />
+                    <int name="randomHitOrigin" value="20" />
+                    <int name="z" value="2" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <vector name="lt" x="-250" y="-250" />
+                <vector name="rb" x="250" y="20" />
+                <string name="attackCount" value="8" />
+                <string name="mobCount" value="10" />
+                <string name="damage" value="550+22*x" />
+                <string name="updatableTime" value="1500" />
+            </imgdir>
+            <imgdir name="info">
+                <int name="type" value="2" />
+                <int name="areaAttack" value="1" />
+            </imgdir>
+            <int name="invisible" value="1" />
+            <imgdir name="info2">
+                <int name="ignoreCounter" value="1" />
+            </imgdir>
+            <int name="notIncBuffDuration" value="1" />
+            <int name="notCooltimeReset" value="1" />
+            <imgdir name="additional_process">
+                <int name="0" value="19" />
+                <int name="1" value="27" />
+                <int name="2" value="21" />
+                <int name="3" value="1" />
+                <int name="4" value="30" />
+                <int name="5" value="55" />
+                <int name="6" value="68" />
+                <int name="7" value="69" />
+            </imgdir>
+            <int name="processtype" value="-1" />
+            <int name="notResetDarkSight" value="1" />
+            <int name="weapon" value="404" />
+            <int name="subWeapon" value="35" />
+        </imgdir>
+        <imgdir name="400041089">
+            <imgdir name="action">
+                <string name="0" value="5thultimatum" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <string name="mpCon" value="1000" />
+                <string name="cooltime" value="120" />
+                <string name="time" value="20+d(x/3)" />
+                <string name="damage" value="170+3*x" />
+                <string name="attackCount" value="3" />
+                <string name="bulletCount" value="2" />
+                <string name="v" value="4" />
+                <string name="w" value="150" />
+                <string name="w2" value="45" />
+                <string name="x" value="8" />
+            </imgdir>
+            <imgdir name="info">
+                <int name="type" value="10" />
+            </imgdir>
+            <imgdir name="additional_process">
+                <int name="0" value="6" />
+            </imgdir>
+            <int name="processtype" value="-1" />
+            <imgdir name="effect">
+                <int name="z" value="-2" />
+            </imgdir>
+            <int name="notIncBuffDuration" value="1" />
+            <int name="notCooltimeReset" value="1" />
+            <int name="vSkill" value="1" />
+            <int name="isFieldMovingLimit" value="1" />
+            <imgdir name="req">
+                <int name="154120010" value="20" />
+            </imgdir>
+            <int name="weapon" value="404" />
+            <int name="subWeapon" value="35" />
+            <int name="isSequenceOn" value="1" />
+        </imgdir>
+        <imgdir name="400041090">
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <string name="x" value="8" />
+                <string name="time" value="30" />
+                <vector name="lt" x="-200" y="-150" />
+                <vector name="rb" x="200" y="150" />
+                <string name="range" value="125" />
+                <string name="w" value="75" />
+                <string name="w2" value="45" />
+                <string name="prop" value="75" />
+                <string name="v" value="-32" />
+            </imgdir>
+            <imgdir name="info">
+                <int name="type" value="50" />
+            </imgdir>
+            <imgdir name="summon">
+                <imgdir name="stand">
+                    <int name="z" value="-1" />
+                </imgdir>
+                <imgdir name="summoned">
+                    <int name="z" value="-1" />
+                </imgdir>
+                <imgdir name="die">
+                    <int name="z" value="-1" />
+                </imgdir>
+                <imgdir name="special">
+                    <int name="z" value="-1" />
+                </imgdir>
+            </imgdir>
+            <int name="processtype" value="-1" />
+            <imgdir name="additional_process">
+                <int name="0" value="7" />
+                <int name="1" value="33" />
+                <int name="2" value="19" />
+                <int name="3" value="27" />
+                <int name="4" value="22" />
+            </imgdir>
+            <int name="footholdAffectedArea" value="1" />
+            <imgdir name="skillList">
+                <int name="0" value="154101004" />
+                <int name="1" value="154111004" />
+                <int name="2" value="154111011" />
+                <int name="3" value="154121003" />
+                <int name="4" value="154121009" />
+                <int name="5" value="154121011" />
+                <int name="6" value="154121012" />
+                <int name="7" value="154141003" />
+                <int name="8" value="154141004" />
+                <int name="9" value="154141007" />
+                <int name="10" value="154141008" />
+            </imgdir>
+            <imgdir name="skillList2">
+                <int name="0" value="154101004" />
+                <int name="1" value="154111004" />
+                <int name="2" value="154111011" />
+                <int name="3" value="154121003" />
+                <int name="4" value="154121009" />
+                <int name="5" value="154121011" />
+                <int name="6" value="154121012" />
+                <int name="7" value="154141003" />
+                <int name="8" value="154141004" />
+                <int name="9" value="154141007" />
+                <int name="10" value="154141008" />
+            </imgdir>
+            <imgdir name="skillList3">
+                <int name="0" value="154111006" />
+                <int name="1" value="154121001" />
+                <int name="2" value="154121002" />
+                <int name="3" value="400041082" />
+                <int name="4" value="400041085" />
+                <int name="5" value="400041086" />
+                <int name="6" value="154141009" />
+                <int name="7" value="154141010" />
+                <int name="8" value="154141011" />
+                <int name="9" value="154141500" />
+                <int name="10" value="154141501" />
+            </imgdir>
+            <int name="invisible" value="1" />
+            <int name="weapon" value="404" />
+            <int name="subWeapon" value="35" />
+            <int name="notIncBuffDuration" value="1" />
+            <int name="notCooltimeReset" value="1" />
+            <int name="secondaryStatFreezeExcept" value="1" />
+        </imgdir>
+        <imgdir name="400041091">
+            <imgdir name="info">
+                <int name="type" value="1" />
+                <int name="areaAttack" value="1" />
+            </imgdir>
+            <imgdir name="info2">
+                <int name="ignoreCounter" value="1" />
+                <int name="ignoreImmune" value="1" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <string name="attackCount" value="3" />
+                <string name="damage" value="170+3*x" />
+                <vector name="lt" x="-600" y="-450" />
+                <vector name="rb" x="600" y="425" />
+                <vector name="lt2" x="-600" y="-450" />
+                <vector name="rb2" x="600" y="450" />
+                <string name="subTime" value="5000" />
+                <string name="bulletCount" value="2" />
+                <string name="y" value="0" />
+                <string name="u" value="0" />
+                <string name="x" value="76" />
+            </imgdir>
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="randomHitOrigin" value="10" />
+                    <int name="z" value="1" />
+                    <int name="randomHitAngle" value="1" />
+                    <int name="useZ" value="1" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="hit2">
+                <imgdir name="0">
+                    <int name="randomHitOrigin" value="25" />
+                    <int name="z" value="1" />
+                    <int name="randomHitAngle" value="1" />
+                    <int name="useZ" value="1" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="SecondAtom">
+                <imgdir name="atom">
+                    <imgdir name="0">
+                        <int name="createDelay" value="60" />
+                        <int name="enableDelay" value="660" />
+                        <int name="expire" value="5000" />
+                        <int name="dataIndex" value="44" />
+                        <int name="attackableCount" value="4" />
+                        <vector name="pos" x="-30" y="0" />
+                    </imgdir>
+                    <imgdir name="1">
+                        <int name="createDelay" value="60" />
+                        <int name="enableDelay" value="660" />
+                        <int name="expire" value="5000" />
+                        <int name="dataIndex" value="44" />
+                        <int name="attackableCount" value="4" />
+                        <vector name="pos" x="30" y="0" />
+                    </imgdir>
+                    <imgdir name="2">
+                        <int name="expire" value="4000" />
+                        <vector name="pos" x="-105" y="-180" />
+                        <int name="createDelay" value="60" />
+                        <int name="enableDelay" value="660" />
+                        <int name="dataIndex" value="76" />
+                        <int name="attackableCount" value="4" />
+                    </imgdir>
+                    <imgdir name="3">
+                        <int name="rotate" value="0" />
+                        <int name="expire" value="4000" />
+                        <vector name="pos" x="0" y="-230" />
+                        <int name="createDelay" value="60" />
+                        <int name="enableDelay" value="660" />
+                        <int name="dataIndex" value="76" />
+                        <int name="attackableCount" value="4" />
+                    </imgdir>
+                    <imgdir name="4">
+                        <int name="rotate" value="0" />
+                        <int name="expire" value="4000" />
+                        <vector name="pos" x="105" y="-180" />
+                        <int name="createDelay" value="60" />
+                        <int name="enableDelay" value="660" />
+                        <int name="dataIndex" value="76" />
+                        <int name="attackableCount" value="4" />
+                    </imgdir>
+                    <imgdir name="5">
+                        <int name="rotate" value="0" />
+                        <int name="expire" value="4000" />
+                        <vector name="pos" x="-165" y="-100" />
+                        <int name="createDelay" value="120" />
+                        <int name="enableDelay" value="720" />
+                        <int name="dataIndex" value="76" />
+                        <int name="attackableCount" value="4" />
+                    </imgdir>
+                    <imgdir name="6">
+                        <int name="rotate" value="0" />
+                        <int name="expire" value="4000" />
+                        <vector name="pos" x="165" y="-100" />
+                        <int name="createDelay" value="120" />
+                        <int name="enableDelay" value="720" />
+                        <int name="dataIndex" value="76" />
+                        <int name="attackableCount" value="4" />
+                    </imgdir>
+                    <imgdir name="7">
+                        <int name="rotate" value="0" />
+                        <int name="expire" value="4000" />
+                        <vector name="pos" x="165" y="-2" />
+                        <int name="createDelay" value="180" />
+                        <int name="enableDelay" value="780" />
+                        <int name="dataIndex" value="76" />
+                        <int name="attackableCount" value="4" />
+                    </imgdir>
+                    <imgdir name="8">
+                        <int name="rotate" value="0" />
+                        <int name="expire" value="4000" />
+                        <vector name="pos" x="-165" y="-2" />
+                        <int name="createDelay" value="180" />
+                        <int name="enableDelay" value="780" />
+                        <int name="dataIndex" value="76" />
+                        <int name="attackableCount" value="4" />
+                    </imgdir>
+                    <imgdir name="9">
+                        <int name="rotate" value="0" />
+                        <int name="expire" value="4000" />
+                        <vector name="pos" x="105" y="80" />
+                        <int name="createDelay" value="240" />
+                        <int name="enableDelay" value="840" />
+                        <int name="dataIndex" value="76" />
+                        <int name="attackableCount" value="4" />
+                    </imgdir>
+                    <imgdir name="10">
+                        <int name="rotate" value="0" />
+                        <int name="expire" value="4000" />
+                        <vector name="pos" x="0" y="125" />
+                        <int name="createDelay" value="240" />
+                        <int name="enableDelay" value="840" />
+                        <int name="dataIndex" value="76" />
+                        <int name="attackableCount" value="4" />
+                    </imgdir>
+                    <imgdir name="11">
+                        <int name="rotate" value="0" />
+                        <int name="expire" value="4000" />
+                        <vector name="pos" x="-105" y="80" />
+                        <int name="createDelay" value="240" />
+                        <int name="enableDelay" value="840" />
+                        <int name="dataIndex" value="76" />
+                        <int name="attackableCount" value="4" />
+                    </imgdir>
+                </imgdir>
+                <imgdir name="custom">
+                    <int name="0" value="3" />
+                    <int name="1" value="38" />
+                    <int name="2" value="77" />
+                    <int name="3" value="121" />
+                    <int name="4" value="160" />
+                    <int name="5" value="199" />
+                    <int name="6" value="242" />
+                    <int name="7" value="280" />
+                    <int name="8" value="321" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="additional_process">
+                <int name="0" value="22" />
+                <int name="1" value="53" />
+                <int name="2" value="58" />
+                <int name="3" value="59" />
+            </imgdir>
+            <int name="processtype" value="-1" />
+            <int name="notCooltimeReset" value="1" />
+            <int name="invisible" value="1" />
+            <int name="notResetDarkSight" value="1" />
+            <int name="weapon" value="404" />
+            <int name="subWeapon" value="35" />
+            <int name="notIncBuffDuration" value="1" />
+        </imgdir>
+        <imgdir name="400041092">
+            <imgdir name="info">
+                <int name="type" value="1" />
+                <int name="areaAttack" value="1" />
+                <int name="rapidAttack" value="1" />
+                <int name="knockbackLimit" value="80" />
+            </imgdir>
+            <imgdir name="info2">
+                <int name="ignoreCounter" value="1" />
+            </imgdir>
+            <imgdir name="action">
+                <string name="0" value="5thMegaSmasherNew" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="250+10*x" />
+                <string name="attackCount" value="5" />
+                <string name="mobCount" value="15" />
+                <vector name="lt" x="-780" y="-265" />
+                <vector name="rb" x="90" y="50" />
+                <string name="cooltime" value="120" />
+                <string name="updatableTime" value="10000" />
+                <string name="subTime" value="90" />
+                <string name="x" value="2" />
+                <string name="w" value="240" />
+                <string name="q" value="4500" />
+                <string name="q2" value="8000" />
+            </imgdir>
+            <imgdir name="hit">
+                <imgdir name="0" />
+                <int name="randomHit" value="1" />
+                <imgdir name="1" />
+                <imgdir name="2" />
+                <imgdir name="3" />
+                <imgdir name="4" />
+            </imgdir>
+            <imgdir name="effect">
+                <int name="repeat" value="1" />
+                <int name="repeatIdx" value="10" />
+            </imgdir>
+            <imgdir name="effect2">
+                <int name="repeat" value="1" />
+            </imgdir>
+            <imgdir name="special" />
+            <int name="weapon" value="24" />
+            <int name="notIncBuffDuration" value="1" />
+            <int name="notCooltimeReset" value="1" />
+            <int name="vSkill" value="1" />
+            <int name="notRemoved" value="1" />
+            <int name="preloadEff" value="1" />
+            <int name="invisible" value="1" />
+            <int name="processtype" value="-1" />
+            <imgdir name="additional_process">
+                <int name="0" value="1" />
+                <int name="1" value="18" />
+                <int name="2" value="21" />
+                <int name="3" value="22" />
+                <int name="4" value="30" />
+                <int name="5" value="35" />
+                <int name="6" value="55" />
+                <int name="7" value="69" />
+            </imgdir>
+        </imgdir>
+        <imgdir name="400041093">
+            <imgdir name="info">
+                <int name="type" value="50" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <string name="time" value="20" />
+                <string name="indieDamR" value="10" />
+                <string name="indieIgnoreMobpdpR" value="30" />
+            </imgdir>
+            <int name="weapon" value="24" />
+            <int name="invisible" value="1" />
+            <int name="notRemoved" value="1" />
+            <int name="applyHyper" value="1" />
+        </imgdir>
+        <imgdir name="400041094">
+            <imgdir name="info">
+                <int name="type" value="4" />
+                <int name="areaAttack" value="1" />
+            </imgdir>
+            <imgdir name="info2">
+                <int name="ignoreCounter" value="1" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="372+14*x" />
+                <string name="mobCount" value="1" />
+                <string name="attackCount" value="2" />
+                <string name="x" value="75" />
+                <string name="y" value="6" />
+                <string name="q" value="50" />
+                <string name="q2" value="0" />
+            </imgdir>
+            <imgdir name="skillList">
+                <int name="0" value="14000027" />
+                <int name="1" value="14000028" />
+                <int name="2" value="14000029" />
+                <int name="3" value="14001027" />
+                <int name="4" value="14100027" />
+                <int name="5" value="14101021" />
+                <int name="6" value="14101028" />
+                <int name="7" value="14101029" />
+                <int name="8" value="14110029" />
+                <int name="9" value="14110033" />
+                <int name="10" value="14110034" />
+                <int name="11" value="14110035" />
+                <int name="12" value="14111021" />
+                <int name="13" value="14111036" />
+                <int name="14" value="14120008" />
+                <int name="15" value="14120017" />
+                <int name="16" value="14120018" />
+                <int name="17" value="14120019" />
+                <int name="18" value="14120020" />
+                <int name="19" value="14121002" />
+                <int name="20" value="14121004" />
+                <int name="21" value="14121016" />
+                <int name="22" value="14121052" />
+                <int name="23" value="14141001" />
+                <int name="24" value="14141003" />
+                <int name="25" value="14141004" />
+                <int name="26" value="14141005" />
+                <int name="27" value="14141006" />
+                <int name="28" value="14141007" />
+                <int name="29" value="14141008" />
+                <int name="30" value="14141009" />
+                <int name="31" value="14141010" />
+                <int name="32" value="14141011" />
+                <int name="33" value="14141012" />
+                <int name="34" value="14141013" />
+                <int name="35" value="14141014" />
+                <int name="36" value="14141015" />
+                <int name="37" value="14141016" />
+                <int name="38" value="14141018" />
+                <int name="39" value="400041037" />
+                <int name="40" value="400041060" />
+                <int name="41" value="14141500" />
+                <int name="42" value="14141501" />
+            </imgdir>
+            <string name="elemAttr" value="d" />
+            <imgdir name="effect" />
+            <imgdir name="hit">
+                <imgdir name="0" />
+                <int name="randomHit" value="1" />
+                <imgdir name="1" />
+                <imgdir name="2" />
+                <imgdir name="3" />
+                <imgdir name="4" />
+            </imgdir>
+            <int name="notRemoved" value="1" />
+            <int name="invisible" value="1" />
+            <int name="footholdAffectedArea" value="1" />
+            <imgdir name="extraSkillInfo">
+                <imgdir name="0">
+                    <string name="skill" value="400041094" />
+                </imgdir>
+            </imgdir>
+        </imgdir>
+        <imgdir name="400041096">
+            <imgdir name="action">
+                <string name="0" value="5thHologram" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <string name="cooltime" value="3" />
+                <vector name="lt2" x="-300" y="-50" />
+                <vector name="rb2" x="300" y="500" />
+            </imgdir>
+            <int name="weapon" value="24" />
+            <int name="invisible" value="1" />
+            <int name="notCooltimeReset" value="1" />
+            <int name="notIncBuffDuration" value="1" />
+            <int name="processtype" value="7" />
+            <imgdir name="additional_process">
+                <int name="0" value="22" />
             </imgdir>
         </imgdir>
     </imgdir>
