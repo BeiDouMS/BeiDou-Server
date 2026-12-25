@@ -79,6 +79,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static java.util.concurrent.TimeUnit.HOURS;
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -89,7 +90,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
  */
 public class Quest {
     private static final Logger log = LoggerFactory.getLogger(Quest.class);
-    private static volatile Map<Integer, Quest> quests = new HashMap<>();
+    private static volatile Map<Integer, Quest> quests = new ConcurrentHashMap<>();
     private static volatile Map<Integer, Integer> infoNumberQuests = new HashMap<>();
     private static final Map<Short, Integer> medals = new HashMap<>();
 
@@ -230,12 +231,16 @@ public class Quest {
     }
 
     public static Quest getInstance(int id) {
-        Quest ret = quests.get(id);
-        if (ret == null) {
-            ret = new Quest(id);
-            quests.put(id, ret);
+        // A reload publishes a new registry. Keep lookup and lazy insertion
+        // on the same generation while the map UI enumerates existing quests.
+        Map<Integer, Quest> registry = quests;
+        Quest existing = registry.get(id);
+        if (existing != null) {
+            return existing;
         }
-        return ret;
+        Quest created = new Quest(id);
+        existing = registry.putIfAbsent(id, created);
+        return existing == null ? created : existing;
     }
 
     public static Quest getInstanceFromInfoNumber(int infoNumber) {
@@ -715,7 +720,7 @@ public class Quest {
     }
 
     public static void loadAllQuests() {
-        final Map<Integer, Quest> loadedQuests = new HashMap<>();
+        final Map<Integer, Quest> loadedQuests = new ConcurrentHashMap<>();
         final Map<Integer, Integer> loadedInfoNumberQuests = new HashMap<>();
 
         for (Data quest : questInfo.getChildren()) {
