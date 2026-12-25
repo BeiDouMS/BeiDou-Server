@@ -194,17 +194,18 @@
     </insert>
 
     <!-- 兼容离线工具生成且尚未由游戏端持久化的真实物品行。 -->
+    <!-- 并发初次加载按物理行顺序插入，不在目标表先取共享间隙锁。重复登记不改归属或凭据，由重读复核。 -->
     <insert id="claimMissing">
         INSERT INTO bd_equipment_instance
             (instance_id, inventory_item_id, template_id, store_type, store_owner, claim_key)
         SELECT 8589934592 + i.inventoryitemid, i.inventoryitemid, i.itemid, i.type, #{ownerId}, UUID()
         FROM inventoryitems i
-        LEFT JOIN bd_equipment_instance s ON s.inventory_item_id = i.inventoryitemid
         WHERE <include refid="owner"/> AND i.inventorytype IN (-1, 1) AND i.quantity = 1 AND i.itemid > 0
-          AND s.instance_id IS NULL
           AND (SELECT COUNT(*) FROM inventoryequipment e WHERE e.inventoryitemid = i.inventoryitemid) = 1
           AND i.inventoryitemid IN
         <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY i.inventoryitemid
+        ON DUPLICATE KEY UPDATE instance_id = bd_equipment_instance.instance_id
     </insert>
 
     <sql id="instanceIds">

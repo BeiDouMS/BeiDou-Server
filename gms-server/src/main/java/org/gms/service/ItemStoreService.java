@@ -70,6 +70,19 @@ public final class ItemStoreService {
     public static List<ItemStoreRow> load(Connection con, ItemFactory factory, int owner, Integer filter,
                                            ItemContainerVersion version) throws SQLException {
         if (owner <= 0 || version != null && filter != null) throw ItemContainerVersion.conflict();
+        for (int attempt = 0; ; attempt++) {
+            try {
+                return loadOnce(con, factory, owner, filter, version);
+            } catch (SQLException failure) {
+                // 只重试自动提交下由 MySQL 选作死锁牺牲者的读取。外层事务必须由调用方整体回滚。
+                if (attempt >= 2 || failure.getErrorCode() != 1213 || !"40001".equals(failure.getSQLState())
+                        || !con.getAutoCommit()) throw failure;
+            }
+        }
+    }
+
+    private static List<ItemStoreRow> loadOnce(Connection con, ItemFactory factory, int owner, Integer filter,
+                                                ItemContainerVersion version) throws SQLException {
         int type = factory.getValue();
         boolean account = factory.isAccountStore();
         try {
@@ -94,7 +107,7 @@ public final class ItemStoreService {
                                           Integer filter, boolean merchant) {
         var rows = mapper.load(storeType, account, ownerId, filter, merchant);
         var missing = rows.stream().filter(r -> equipment(r) && r.getInstanceId() == 0)
-                .map(ItemStoreRow::getInventoryItemId).distinct().toList();
+                .map(ItemStoreRow::getInventoryItemId).distinct().sorted().toList();
         if (!missing.isEmpty()) {
             for (int from = 0; from < missing.size(); from += BATCH_SIZE) {
                 mapper.claimMissing(storeType, account, ownerId, missing.subList(from, Math.min(from + BATCH_SIZE, missing.size())));

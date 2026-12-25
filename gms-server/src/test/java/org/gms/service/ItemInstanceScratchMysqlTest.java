@@ -47,10 +47,47 @@ class ItemInstanceScratchMysqlTest {
                 long id = migrate(con);
                 verifyTransfers(con, id);
                 verifyMarkets(con, id);
+                concurrentRegistration(ds, con);
             } finally {
                 sql.execute("DROP DATABASE " + schema);
             }
         }
+    }
+
+    private static void concurrentRegistration(UnpooledDataSource ds, Connection check) throws Exception {
+        try (var sql = check.createStatement()) {
+            sql.execute("""
+                    INSERT INTO inventoryitems
+                        (inventoryitemid,type,characterid,itemid,inventorytype,position,quantity,owner,flag,giftFrom)
+                    VALUES (910001,1,701,1302000,1,1,1,'',0,''), (910002,1,701,1302000,1,2,1,'',0,'')
+                    """);
+            sql.execute("INSERT INTO inventoryequipment (inventoryitemid) VALUES (910001),(910002)");
+        }
+        var barrier = new java.util.concurrent.CyclicBarrier(8);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(8)) {
+            var results = new java.util.ArrayList<java.util.concurrent.Future<List<String>>>();
+            for (int n = 0; n < 8; n++) {
+                results.add(pool.submit(() -> {
+                    try (var con = ds.getConnection()) {
+                        // 模拟八个登录请求都已看见缺失映射，一起进入补登记语句。
+                        barrier.await(15, java.util.concurrent.TimeUnit.SECONDS);
+                        BorrowedMapper.call(con, ItemStoreMapper.class,
+                                m -> m.claimMissing(1, false, 701, List.of(910002L, 910001L)));
+                        var rows = ItemStoreService.load(con, ItemFactory.INVENTORY, 701, null, new ItemContainerVersion());
+                        assertEquals(2, rows.size());
+                        return rows.stream().map(r -> {
+                            assertNotNull(r.getClaimKey());
+                            assertEquals(8589934592L + r.getInventoryItemId(), r.getInstanceId());
+                            return r.getClaimKey();
+                        }).sorted().toList();
+                    }
+                }));
+            }
+            var first = results.getFirst().get(30, java.util.concurrent.TimeUnit.SECONDS);
+            assertNotEquals(first.get(0), first.get(1));
+            for (var result : results) assertEquals(first, result.get(30, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        assertEquals(2, scalar(check, "SELECT COUNT(*) FROM bd_equipment_instance WHERE store_owner=701"));
     }
 
     private static long migrate(Connection con) throws SQLException {

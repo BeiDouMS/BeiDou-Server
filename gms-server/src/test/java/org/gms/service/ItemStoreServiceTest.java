@@ -135,6 +135,24 @@ class ItemStoreServiceTest {
         verify(mapper, never()).deleteTransferred(anyList());
     }
 
+    @Test void onlyAutoCommitDeadlockVictimsRetryAndOnlyTwice() throws Exception {
+        for (boolean auto : List.of(false, true)) {
+            for (int code : List.of(1213, 1205, 0)) {
+                var connection = mock(Connection.class);
+                when(connection.getAutoCommit()).thenReturn(auto);
+                var failure = new SQLException("simulated", "40001", code);
+                when(connection.prepareStatement(anyString())).thenThrow(failure);
+                var version = new ItemContainerVersion();
+                assertSame(failure, assertThrows(SQLException.class, () ->
+                        ItemStoreService.load(connection, ItemFactory.INVENTORY, 41, null, version)));
+                verify(connection, times(auto && code == 1213 ? 3 : 1)).prepareStatement(anyString());
+                verify(connection, never()).commit();
+                verify(connection, never()).rollback();
+                assertEquals(0, version.revision());
+            }
+        }
+    }
+
     @Test void nestedFailureLeavesTransactionOwnershipWithCaller() throws Exception {
         var connection = mock(Connection.class);
         when(connection.getAutoCommit()).thenReturn(false);
