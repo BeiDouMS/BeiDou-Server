@@ -774,7 +774,8 @@ public class PacketCreator {
             p.writeLong(0);
         }
         p.writeLong(getTime(-2));
-        p.writeInt(-1);
+        // 同一保留位供登录、换装和背包刷新增量使用；旧版 ItemParser 跳过它，包长不变。
+        p.writeInt(anvilVisualWord(equip.getAnvilItemId()));
 
         // 095 潜能/魔方：equip 包尾部追加 5 个 int16 潜能行（3 主 + 2 bonus），与客户端 ItemParser.add_equip 严格对齐。
         p.writeShort(equip.getPotential1());
@@ -838,10 +839,10 @@ public class PacketCreator {
             }
         }
         p.writeByte(growthPct);
-        // NOTE: anvilItemId 不追加到装备块尾部——复合包中客户端无法用 length 可靠判断该字段是否存在，
-        // 强行 writeInt 会让旧客户端把下一项当 anvil 读 → 全装备错位（s9 exp 错位翻版）。
-        // 自己角色的视觉替换走独立 FUSION_ANVIL_SYNC 包；他人由 addCharEquips 视觉 id 替换覆盖。
+    }
 
+    static int anvilVisualWord(int id) {
+        return id >= 1_000_000 && id < 2_000_000 ? 0x58000000 | id : -1;
     }
 
     private static void addInventoryInfo(OutPacket p, Character chr) {
