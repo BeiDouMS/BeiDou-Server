@@ -10,38 +10,53 @@
 | G4 审计 | 记录若依操作人、游戏操作人、方法和受控目标、业务码、拒绝及异常。敏感内容、文件正文、凭据不写审计 | 允许和拒绝均可追溯，失败有记录，不自动重试写入。关注多权限长列表和三层菜单回显 |
 | G5 发布 | 若依独立开发环境增量应用菜单，无默认普通角色提权。后端编译、前端严格检查、生产打包、浏览器和独立复审 | 保留并发开发改动。按功能提交并记录测试边界 |
 
+[游戏工作台](http://127.0.0.1:8788/maple/dashboard/workplace) · [九组功能与历史边界](development-status.md) · [工作台预览](web083/ops-menu.png) · [侧栏编辑预览](web083/ops-sidebar.png)
+
+## 管理员授权示例
+
+1. 在若依「系统管理 → 角色管理」勾选「游戏管理 → 世界与副本 → 天气管理」，给管理人员分配角色。页面权限为 `maple:weather:open`。同时用游戏负责人账号在「游戏管理 → 游戏授权与审计 → 角色与授权」授予游戏岗位 `game:weather:list`。两个身份均生效后，成员可以在主站查看天气。
+2. 要让值班人员修改天气配置，增加 `maple:weather:edit` 和 `game:weather:edit`。实际广播或手动重载使用 `publish`。删除与重置使用 `remove`。每个岗位可按业务拆分，未分配写入的只读人员不能执行相应动作。部分配置保存即生效，`edit` 也可能改变线上行为。
+3. 修改授权后重新登录。若依后端重新查询账号与菜单，并取和当前登录权限的交集。游戏服务重新核对游戏岗位。普通职员不继承负责人的通配权限。脚本写入和部署可影响运行中的服务器，配置导入会在提交后请求重启，请单独授权并在维护窗口操作。
+4. 排查问题时打开若依「系统管理 → 日志管理 → 操作日志」查看 `Maple /` 开头的记录和 `ref`。在游戏「操作审计」中按时间、游戏操作人和权限核对同一编号。网关先拒绝的请求只出现在若依。游戏端对获准的管理操作先登记再执行。两端均不把脚本内容、配置文件、登录凭证或卡密写入这套记录。
+
 ## 页面台账
 
-| 菜单 ID | 页面 | 游戏路由 | 权限域 |
-|---|---|---|---|
-| 8401 | 资料查询 | `/dashboard/informationSearch` | `informationsearch` |
-| 8402 | 自动封禁 | `/game/autoban` | `autoban` |
-| 8403 | 游戏参数 | `/game/config` | `config` |
-| 8404 | 文件管理 | `/game/file` | `file` |
-| 8405 | 低代码脚本 | `/game/lowCodeScript` | `lowcodescript` |
-| 8406 | 野外BOSS | `/game/wildBoss` | `wildboss` |
-| 8407 | 远征BOSS | `/game/expeditionBoss` | `expeditionboss` |
-| 8408 | 天气管理 | `/game/weather` | `weather` |
-| 8409 | 天气元素规则 | `/game/weatherElement` | `weatherelement` |
-| 8410 | 元素系统热配置 | `/game/elemental` | `elemental` |
-| 8411 | 商城 | `/game/cashShop` | `cashshop` |
-| 8412 | NPC商店 | `/game/npcShop` | `npcshop` |
-| 8413 | 新商城数据 | `/game/windowCashShop` | `windowcashshop` |
-| 8414 | 怪物爆率 | `/game/drop` | `drop` |
-| 8415 | 全局爆率 | `/game/drop/global` | `globaldrop` |
-| 8416 | 百宝箱 | `/game/gachapon` | `gachapon` |
-| 8417 | 每日签到 | `/game/dailyCheckinConfig` | `dailycheckinconfig` |
-| 8418 | 每日礼物 | `/game/dailyGiftConfig` | `dailygiftconfig` |
-| 8419 | 魔女森林 | `/game/witchForest` | `witchforest` |
-| 8420 | 突破石 | `/game/breakthroughStone` | `breakthroughstone` |
-| 8421 | 赞助档位 | `/game/sponsorTiers` | `sponsortiers` |
-| 8422 | 赞助列表 | `/game/sponsorList` | `sponsorlist` |
-| 8423 | 游戏资源中心 | `/client/assetHub` | `assethub` |
-| 8424 | 客户端路径 | `/client/path` | `path` |
-| 8425 | 新商城客户端同步 | `/client/windowCashShopSync` | `windowcashshopsync` |
-| 8426 | 技改方案 | `/client/skillScheme` | `skillscheme` |
-| 8427 | 侧栏菜单 | `/game/sideMenu` | `sidemenu` |
+页面 ID 与权限域固定。表中列出查询之外的可分配动作。若依采用 `maple:权限域:open` 和对应按钮，游戏岗位采用 `game:权限域:list` 和对应动作。每行的提交为该功能页面的首次迁入，公共契约、权限、安全和回归另行提交。
 
-## 实施顺序
+| 菜单 ID | 页面 | 若依主站路径 | 权限域 | 可选动作 | 页面提交 |
+|---|---|---|---|---|---|
+| 8401 | 资料查询 | `/maple/dashboard/informationSearch` | `informationsearch` | 只读 | `2b0f2ec402` |
+| 8402 | 自动封禁 | `/maple/account/autoban` | `autoban` | edit | `5f9643dfdf` |
+| 8403 | 游戏参数 | `/maple/operations/config` | `config` | edit、remove、publish、export | `9b3ff4d84e` |
+| 8404 | 文件管理 | `/maple/operations/file` | `file` | publish | `7b8d9a14e1` |
+| 8405 | 低代码脚本 | `/maple/operations/lowCodeScript` | `lowcodescript` | remove、publish | `c6ff427b43` |
+| 8406 | 野外BOSS | `/maple/world/wildBoss` | `wildboss` | edit、publish | `514f0df5b3` |
+| 8407 | 远征BOSS | `/maple/world/expeditionBoss` | `expeditionboss` | edit、remove | `7e54b71c69` |
+| 8408 | 天气管理 | `/maple/world/weather` | `weather` | edit、remove、publish | `2f59afe1f2` |
+| 8409 | 天气元素规则 | `/maple/world/weatherElement` | `weatherelement` | edit、remove、publish | `e3b57a0c0f` |
+| 8410 | 元素系统热配置 | `/maple/world/elemental` | `elemental` | edit | `4660128fd5` |
+| 8411 | 商城 | `/maple/shops/cashShop` | `cashshop` | publish | `86b1eff07b` |
+| 8412 | NPC商店 | `/maple/shops/npcShop` | `npcshop` | edit、remove | `fc31bc47cf` |
+| 8413 | 新商城数据 | `/maple/shops/windowCashShop` | `windowcashshop` | edit、remove、publish | `dbef84a1be` |
+| 8414 | 怪物爆率 | `/maple/shops/drop` | `drop` | edit、remove | `a697f30472` |
+| 8415 | 全局爆率 | `/maple/shops/globalDrop` | `globaldrop` | edit、remove | `b3ae894376` |
+| 8416 | 百宝箱 | `/maple/shops/gachapon` | `gachapon` | edit、remove | `713f8e8077` |
+| 8417 | 每日签到 | `/maple/events/dailyCheckinConfig` | `dailycheckinconfig` | edit、publish | `f0375cdf6c` |
+| 8418 | 每日礼物 | `/maple/events/dailyGiftConfig` | `dailygiftconfig` | edit、publish | `3bebab0c5e` |
+| 8419 | 魔女森林 | `/maple/events/witchForest` | `witchforest` | edit、remove、publish | `13f3634b00` |
+| 8420 | 突破石 | `/maple/events/breakthroughStone` | `breakthroughstone` | edit、remove、publish | `f0505db4eb` |
+| 8421 | 赞助档位 | `/maple/management/sponsorTiers` | `sponsortiers` | edit、remove、publish | `394c43bb56` |
+| 8422 | 赞助列表 | `/maple/management/sponsorList` | `sponsorlist` | 只读 | `b22c5d6060` |
+| 8423 | 游戏资源中心 | `/maple/client/assetHub` | `assethub` | publish | `4315bbfdf1` |
+| 8424 | 客户端路径 | `/maple/client/path` | `path` | edit | `6176bea9af` |
+| 8425 | 新商城客户端同步 | `/maple/client/windowCashShopSync` | `windowcashshopsync` | edit、publish | `d93d2679ff` |
+| 8426 | 技改方案 | `/maple/client/skillScheme` | `skillscheme` | edit、publish | `24995d311e` |
+| 8427 | 侧栏菜单 | `/maple/client/sideMenu` | `sidemenu` | publish | `ed1c1ecb88` |
 
-先核对三组控制器清单，独立开发各业务页。集中实现请求与权限、审计、游戏岗位和若依动态菜单。使用新实例及浏览器隔离数据联测，按功能复审签入。检查当前常规实例的授权状态并保留已有管理数据。
+## 构建和验证
+
+- [若依菜单增量](../../ruoyi/sql/maple-operations.sql)保留原有 13 页标识。9 个目录、27 个新增页和 51 个按钮由三组清单生成。服务端仓库执行 `python tools/ruoyi083/operations.py --check` 核对 184 条页面与端点授权映射（84 条查看、41 条新增与修改、35 条发布与执行、23 条删除与重置、1 条导出），部分查询由多个页面复用。若依和游戏服务须同步升级。
+- 在独立若依测试实例登录，逐页打开 19 个系统入口、40 个游戏入口，在真实若依网关接入模拟游戏服务检查身份隔离、侧栏图标和操作日志。预览使用测试账号及示例数据。
+- 游戏服在独立构建目录运行 42 项管理相关测试，若依后端测试 31 项，主站浏览器回归 12 项。游戏模块全量浏览器回归 131 项，加入脚本补全后单独重跑工具页 16 项。两套前端均通过类型检查、生产构建，模块另有生产预览测试。
+- 配置导入使用参数绑定与事务，保留稀疏区服编号。脚本编辑仅适用于受管脚本目录，使用本地声明提供方法提示，写入和删除都校验读取版本。流程预览不运行实际脚本，方法提示不提供完整 IDE 的语义诊断。侧栏菜单按修订号提交，事务提交后再广播。
+- 验证未触发真实账号封禁、资金操作、发货、脚本部署、游戏配置导入、在线刷怪或客户端资源写入。部署后须使用隔离游戏数据核对实际写入、失败恢复及在线推送。本次没有千人负载或真实支付测试。

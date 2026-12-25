@@ -14,6 +14,8 @@ Web 主站在 [ruoyi/ruoyi-ui](../ruoyi/README.md)，通过 `@maple` 编译本�
 
 ### 管理功能
 
+40 个页面按九组装入若依。新增 27 页使用 [操作权限清单](../xy_docs/ruoyi-admin-refactor-20261225/operations.md)，对应脚本、世界和活动、商店与赞助、客户端资源等。下面列出先前接入的功能边界。
+
 | 模块 | 已在新后台实现 | 当前边界 |
 |---|---|---|
 | 布局和登录 | 登录、恢复会话、退出、401、导航、Ctrl/Cmd+K、标签页、中英文、暗色、全屏、窄屏抽屉 | webadmin=1 且有岗位。服务端返回允许的菜单与权限码，前端从本地组件白名单生成菜单。角色变更或会话到期后重新登录 |
@@ -46,14 +48,14 @@ npm.cmd run test:e2e
 npm.cmd run test:preview
 ```
 
-游戏模块仅展示已实现的站内路由。未迁移的游戏功能见进度表，不在页面内跳转其他管理端。
+游戏模块只展示已授权的站内路由。工作台支持分类、搜索和双语标题。
 
 E2E 使用 Playwright、已安装的 Chrome、独立端口 18788 和模拟数据。测试代理指向独立的本地临时服务。登录代理用例使用浏览器发起真实同源 POST，检查请求的 Host 和 Origin，其他未模拟的接口均返回 404。可设 BROWSER_CHANNEL=msedge 切换浏览器，GMS_SCREENSHOTS 设置截图输出目录。test:preview 要求先按默认生产配置构建，使用 18789 预览 dist，模拟同源 API，检查站内导航。两个测试均不连接真实游戏库。
 
-## 继续迁移
+## 扩展管理功能
 
 1. 按 [083 设计与预览](../xy_docs/ruoyi-admin-refactor-20261225/web083.md) 和目录中的九个业务组归类。核实旧菜单、角色、请求字段、分页口径、空值与执行副作用。先收敛服务端权限和敏感字段，再迁写操作。
 2. 在 src/views 下按领域建立页面、API 类型和中英文消息。通过 src/utils/request.ts 调用 v1，JSON 请求由公共层包装，返回值是成功响应的 data，FormData 直接发送，download 返回 Blob。
-3. 在 src/router/catalog.ts 的 native 映射增加本地懒加载模块，名称与 defineOptions 一致。目录、路由、检索和标签共用此表。不要按服务端任意字符串加载模块。
+3. 新页面在 src/views/ops 下按组维护 endpoints.tsv。对照 tools/ruoyi083/operations.py 注册路由和权限后执行 --check 校验。已发版的 SQL 保留原校验值，后续变化新增迁移。不要按服务端任意字符串加载模块。
 4. 在若依菜单增量 SQL、主站 `src/maple/index.ts` 和 `GameApiPolicy` 同步配置授权。为新页面补模拟契约、窄屏、无权、取消和失败用例，更新已迁移计数。含编辑弹窗的页面默认离开即销毁。若要缓存，评估跨页表单和权限变化后再加入 tagsView。
 5. 在隔离服务与测试库核对真实数据、审计和回滚。按页迁移，验收后再开放入口。后续方案见[服务端评估](../xy_docs/ruoyi-admin-refactor-20261225/server.md)。
