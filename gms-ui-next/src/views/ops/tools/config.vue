@@ -25,7 +25,9 @@ async function refresh() {
   total.value = Number(data.totalRow)
 }
 async function load() {
-  options.value = await api.get(base + 'getConfigTypeList')
+  const types = await api.get<typeof options.value>(base + 'getConfigTypeList')
+  if (!Array.isArray(types?.types) || !Array.isArray(types?.subTypes)) throw new Error('Invalid configuration types')
+  options.value = types
   await refresh()
 }
 function search(page = 1) {
