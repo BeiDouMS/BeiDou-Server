@@ -26,7 +26,7 @@ test('production bundle only offers same-site game pages', async ({ page, baseUR
   await page.locator('#password').fill('mock-password')
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page.getByText('已停止', { exact: true })).toBeVisible()
-  await expect(page.locator('.entries a')).toHaveCount(13)
+  await expect(page.locator('.entries a')).toHaveCount(40)
   await expect(page.locator('.entries a:not([href^="#/"])')).toHaveCount(0)
   await expect(page.locator('a[target="_blank"]')).toHaveCount(0)
   await page.getByRole('link', { name: '进入玩家中心' }).click()
