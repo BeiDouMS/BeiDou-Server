@@ -20,6 +20,8 @@
 package org.gms.net.server.coordinator.partysearch;
 
 import org.gms.client.Character;
+import org.gms.net.server.coordinator.world.InviteCoordinator;
+import org.gms.net.server.coordinator.world.InviteCoordinator.InviteType;
 
 import java.lang.ref.WeakReference;
 
@@ -46,7 +48,10 @@ public class PartySearchCharacter {
 
     public Character callPlayer(int leaderid, int callerMapid) {
         Character chr = player.get();
-        if (chr == null || !PartySearchCoordinator.isInVicinity(callerMapid, chr.getMapId())) {
+        // An ordinary invitation has no search timeout callback. Leave this entry
+        // queued until the pending invitation is resolved.
+        if (chr == null || InviteCoordinator.hasInvite(InviteType.PARTY, chr.getId())
+                || !PartySearchCoordinator.isInVicinity(callerMapid, chr.getMapId())) {
             return null;
         }
 

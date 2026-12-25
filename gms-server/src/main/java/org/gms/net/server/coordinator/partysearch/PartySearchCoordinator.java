@@ -24,7 +24,6 @@ import org.gms.client.Job;
 import org.gms.config.GameConfig;
 import org.gms.constants.id.MapId;
 import org.gms.net.server.coordinator.world.InviteCoordinator;
-import org.gms.net.server.coordinator.world.InviteCoordinator.InviteType;
 import org.gms.net.server.world.Party;
 import org.gms.provider.Data;
 import org.gms.provider.DataProviderFactory;
@@ -328,14 +327,19 @@ public class PartySearchCoordinator {
             chr.getDisabledPartySearchInvites().add(leaderId);
             chr.sendPacket(PacketCreator.partySearchInvite(leader));
             return true;
-        } else {
-            return false;
         }
+        // An ordinary invite can still win putIfAbsent after the candidate was claimed.
+        // A competing search invitation owns its own timeout and rejection handling.
+        if (chr.isLoggedInWorld() && chr.getParty() == null
+                && !InviteCoordinator.hasPartySearchInvite(chr.getId())) {
+            chr.updatePartySearchAvailability(true);
+        }
+        return false;
     }
 
     private static void restoreTimedOutCandidate(Character candidate, int leaderId) {
         if (!candidate.isLoggedInWorld() || candidate.getParty() != null
-                || InviteCoordinator.hasInvite(InviteType.PARTY, candidate.getId())) {
+                || InviteCoordinator.hasPartySearchInvite(candidate.getId())) {
             return;
         }
         candidate.getDisabledPartySearchInvites().remove(leaderId);

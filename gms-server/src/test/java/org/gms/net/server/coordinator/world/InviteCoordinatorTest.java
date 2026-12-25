@@ -1,6 +1,7 @@
 package org.gms.net.server.coordinator.world;
 
 import org.gms.client.Character;
+import org.gms.net.server.coordinator.partysearch.PartySearchCharacter;
 import org.gms.net.server.coordinator.world.InviteCoordinator.InviteResultType;
 import org.gms.net.server.coordinator.world.InviteCoordinator.InviteType;
 import org.junit.jupiter.api.AfterEach;
@@ -14,6 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -54,6 +56,25 @@ class InviteCoordinatorTest {
         }
         assertTrue(InviteCoordinator.createInvite(InviteType.PARTY, sender, PARTY_ID, CANDIDATE));
         assertEquals(0, InviteCoordinator.answerInvite(InviteType.PARTY, CANDIDATE, PARTY_ID, true).params.length);
+    }
+
+    @Test
+    void ordinaryPartyInviteDoesNotConsumeASearchCandidate() {
+        Character target = mock(Character.class);
+        when(target.getId()).thenReturn(CANDIDATE);
+        when(target.isLoggedInWorld()).thenReturn(true);
+        PartySearchCharacter entry = new PartySearchCharacter(target);
+        assertTrue(InviteCoordinator.createInvite(InviteType.PARTY, sender, PARTY_ID, CANDIDATE));
+        assertFalse(InviteCoordinator.hasPartySearchInvite(CANDIDATE));
+        assertNull(entry.callPlayer(42, 100000000));
+        assertTrue(entry.isQueued());
+        tick(7);
+        assertFalse(InviteCoordinator.hasInvite(InviteType.PARTY, CANDIDATE));
+        assertTrue(entry.isQueued());
+        assertTrue(InviteCoordinator.createPartySearchInvite(sender, PARTY_ID, CANDIDATE, new Object(), () -> {}));
+        assertTrue(InviteCoordinator.hasPartySearchInvite(CANDIDATE));
+        assertNull(entry.callPlayer(42, 100000000));
+        assertTrue(entry.isQueued());
     }
 
     @Test

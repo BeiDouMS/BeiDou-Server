@@ -76,6 +76,11 @@ public class InviteCoordinator {
         return InviteType.PARTY.invites.putIfAbsent(targetCid, invite) == null;
     }
 
+    public static boolean hasPartySearchInvite(int targetCid) {
+        PendingInvite invite = InviteType.PARTY.invites.get(targetCid);
+        return invite != null && invite.onTimeout != null;
+    }
+
     public static boolean hasInvite(InviteType type, int targetCid) {
         return type.invites.containsKey(targetCid);
     }
