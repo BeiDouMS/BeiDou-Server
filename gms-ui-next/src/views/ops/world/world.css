@@ -1,0 +1,19 @@
+.world-ops { min-width: 0; color: var(--ink, var(--el-text-color-primary)); }
+.world-ops .world-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+.world-ops .world-bar > .el-button { margin-left:0; }
+.world-ops .world-bar > :is(.el-input,.el-input-number,.el-select) { width:174px; max-width:100%; }
+.world-ops .world-bar .el-date-editor { max-width:100%; }
+.world-ops .world-bar > strong { margin-right:auto; }
+.world-ops .world-hint { margin: 6px 0 12px; color:var(--el-text-color-secondary); font-size:13px; line-height:1.6; }
+.world-ops .el-pagination { margin-top:12px; flex-wrap:wrap; }
+.world-ops .el-tabs { min-width:0; }
+.world-ops .world-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr)); gap:0 14px; }
+.world-ops .world-grid :is(.el-date-editor,.el-input-number,.el-select) { width:100%; }
+.world-ops .world-grid .el-form-item { margin-bottom:14px; }
+.world-ops .world-grid .el-form-item__label { line-height:1.3; }
+.world-ops .el-table { width:100%; }
+.world-ops .world-link { margin-inline:0 10px; }
+.world-ops .world-name { display:block; font-weight:600; }
+.world-ops .world-data { display:flex; flex-wrap:wrap; gap:8px 18px; padding:10px 0; font-size:13px; }
+.world-ops .world-data b { font-variant-numeric:tabular-nums; }
+@media (max-width:600px) { .world-ops .world-bar > :is(.el-input,.el-input-number,.el-select) { flex:1 1 138px; } }
