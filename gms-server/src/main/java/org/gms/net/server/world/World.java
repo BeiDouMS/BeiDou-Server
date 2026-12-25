@@ -351,19 +351,17 @@ public class World {
             return -1;
         }
 
+        // 仍在处理的封包或离线存档要按原编号取回频道。等待期间不持有世界频道锁。
+        // 超时由调用方处理，保留原引用和编号供重试。
+        ch.shutdown();
         chnWLock.lock();
         try {
-            if (chIdx == channels.size() - 1) {
-                channels.remove(chIdx);
-            } else {
-                return -1;
-            }
+            if (chIdx != channels.size() - 1 || channels.get(chIdx) != ch) return -1;
+            channels.remove(chIdx);
+            return ch.getId();
         } finally {
             chnWLock.unlock();
         }
-
-        ch.shutdown();
-        return ch.getId();
     }
 
     public boolean canUninstall() {
@@ -2119,7 +2117,10 @@ public class World {
     }
 
     public final void shutdown() {
-        for (Channel ch : getChannels()) {
+        // 动态删除世界也先等所有频道就绪，后面的频道超时不能让前面的频道提前销毁。
+        var snapshot = getChannels();
+        for (Channel ch : snapshot) ch.closeSessionsAndAwait();
+        for (Channel ch : snapshot) {
             ch.shutdown();
         }
 

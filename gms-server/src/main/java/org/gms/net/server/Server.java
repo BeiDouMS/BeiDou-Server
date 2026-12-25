@@ -167,6 +167,7 @@ public class Server {
      * 用 volatile 标志让重入调用在 synchronized 外直接返回。
      */
     private volatile boolean shuttingDown = false;
+    private volatile boolean changingChannel;
 
     private static final NpcService npcService = ServerManager.getApplicationContext().getBean(NpcService.class);
     private static final NxCouponService nxCouponService = ServerManager.getApplicationContext().getBean(NxCouponService.class);
@@ -338,7 +339,23 @@ public class Server {
         }
     }
 
+    /** 动态增删不能与另一项变更交错。等待频道收尾时不持有 Server 或 World 的锁。 */
+    private synchronized boolean beginChannelChange() {
+        if (shuttingDown || changingChannel) return false;
+        changingChannel = true;
+        return true;
+    }
+
     public int addChannel(int worldid) {
+        if (!beginChannelChange()) return -3;
+        try {
+            return addChannelInternal(worldid);
+        } finally {
+            changingChannel = false;
+        }
+    }
+
+    private int addChannelInternal(int worldid) {
         World world;
         Map<Integer, String> channelInfo;
         int channelid;
@@ -381,6 +398,16 @@ public class Server {
     }
 
     public int addWorld() {
+        if (!beginChannelChange()) return -2;
+        try {
+            // initWorld 在尚未发布的 World 上直接添加频道，不会重复申请变更名额。
+            return addWorldInternal();
+        } finally {
+            changingChannel = false;
+        }
+    }
+
+    private int addWorldInternal() {
         int newWorld = initWorld();
         if (newWorld > -1) {
             reloadWorldsPlayerRanking();
@@ -467,7 +494,16 @@ public class Server {
         }
     }
 
-    public boolean removeChannel(int worldid) {   //lol don't!
+    public boolean removeChannel(int worldid) {
+        if (!beginChannelChange()) return false;
+        try {
+            return removeChannelInternal(worldid);
+        } finally {
+            changingChannel = false;
+        }
+    }
+
+    private boolean removeChannelInternal(int worldid) {
         World world;
 
         wldRLock.lock();
@@ -498,7 +534,16 @@ public class Server {
         return false;
     }
 
-    public boolean removeWorld() {   //lol don't!
+    public boolean removeWorld() {
+        if (!beginChannelChange()) return false;
+        try {
+            return removeWorldInternal();
+        } finally {
+            changingChannel = false;
+        }
+    }
+
+    private boolean removeWorldInternal() {
         World w;
         int worldid;
 
@@ -1683,24 +1728,26 @@ public class Server {
                 log.warn("Server shutdownInternal skipped: already in progress (restart={})", restart);
                 return;
             }
+            if (changingChannel) throw new IllegalStateException();
             shuttingDown = true;
-            try {
-                doShutdownInternal(restart);
-            } finally {
-                // restart 路径在 doShutdownInternal 末尾重置 shuttingDown=false，
-                // 以便 init() 启动后能再次响应关停调用；非 restart 路径同样重置，
-                // 让后续手动 startServer() 不被旧标志挡住。
-                shuttingDown = false;
-            }
+        }
+        try {
+            doShutdownInternal(restart);
+        } finally {
+            // 会话等待超时不销毁地图，也不把后续重试挡在重入保护之外。
+            shuttingDown = false;
         }
     }
 
-    private synchronized void doShutdownInternal(boolean restart) {
+    private void doShutdownInternal(boolean restart) {
         log.info(I18nUtil.getLogMessage("Server.shutdownInternal.info1"), restart ?
                 I18nUtil.getLogMessage("Server.shutdownInternal.info2") : I18nUtil.getLogMessage("Server.shutdownInternal.info3"));
         if (getWorlds() == null) {
             return;//already shutdown
         }
+        // 先冻结登录以及所有频道，全部收尾成功后才开始销毁。超时仍保有完整的世界列表。
+        if (loginServer != null) loginServer.closeSessionsAndAwait();
+        for (Channel ch : getAllChannels()) ch.closeSessionsAndAwait();
         for (World w : getWorlds()) {
             w.shutdown();
         }
@@ -1709,13 +1756,7 @@ public class Server {
         hpMpAlertService.clear();
 
         for (Channel ch : getAllChannels()) {
-            while (!ch.finishedShutdown()) {
-                try {
-                    Thread.sleep(1000);
-                } catch (InterruptedException ie) {
-                    log.error(I18nUtil.getLogMessage("Server.shutdownInternal.error1"), ie);
-                }
-            }
+            if (!ch.finishedShutdown()) throw new IllegalStateException();
         }
 
         resetServerWorlds();
@@ -1729,8 +1770,6 @@ public class Server {
         if (restart) {
             log.info(I18nUtil.getLogMessage("Server.shutdownInternal.info5"));
             instance = null;
-            // 重置标志，让 init() 重新启动后能再次响应关停调用
-            shuttingDown = false;
             getInstance().init();
         }
     }
@@ -1754,6 +1793,7 @@ public class Server {
     }
 
     public synchronized void shutdownWithMsgAndInternal(ServerShutdownDTO serverShutdownDTO) {
+        if (shuttingDown) return;
         int time = 60000;
         // 原来就支持立即停止，不能忽视本地用户
         if (serverShutdownDTO.getMinutes() >= 0) {

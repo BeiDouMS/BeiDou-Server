@@ -193,6 +193,30 @@ class ChannelIngressTest {
         }
     }
 
+    @Test void rebindKeepsExistingSessionsUntilPermanentShutdown() throws Exception {
+        var login = new LoginServer(0);
+        var game = new ChannelServer(0, 0, 1);
+        var first = ((LoginServerInitializer) login.initializer()).sessions();
+        var second = ((ChannelServerInitializer) game.initializer()).sessions();
+        assertSame(first, ((LoginServerInitializer) login.initializer()).sessions());
+        assertSame(second, ((ChannelServerInitializer) game.initializer()).sessions());
+        assertNotSame(first, second);
+        try (var net = new Network()) {
+            var loginInput = new ChannelIngress(new Recorder(null)).trackedBy(first);
+            var channelInput = new ChannelIngress(new Recorder(null)).trackedBy(second);
+            var a = net.open(loginInput);
+            var b = net.open(channelInput);
+            onLoop(a, () -> {});
+            login.closeSessionsAndAwait();
+            assertTrue(loginInput.stats().stopped());
+            assertFalse(a.isActive());
+            assertTrue(b.isActive());
+            game.closeSessionsAndAwait();
+            assertTrue(channelInput.stats().stopped());
+            assertFalse(b.isActive());
+        }
+    }
+
     @Test void channelShutdownWaitsForActiveSqlAndOfflineSaveAndCanBeRetried() throws Exception {
         try (var net = new Network()) {
             var sessions = new ChannelSessions();

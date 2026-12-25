@@ -11,6 +11,20 @@ import org.slf4j.LoggerFactory;
 public class LoginServerInitializer extends ServerChannelInitializer {
     private static final Logger log = LoggerFactory.getLogger(LoginServerInitializer.class);
 
+    private final ChannelSessions sessions;
+
+    public LoginServerInitializer() {
+        this(new ChannelSessions());
+    }
+
+    LoginServerInitializer(ChannelSessions sessions) {
+        this.sessions = sessions;
+    }
+
+    @Override ChannelSessions sessions() {
+        return sessions;
+    }
+
     @Override
     Client admit(String remoteAddress) {
         log.info(I18nUtil.getLogMessage("LoginServerInitializer.initChannel.info1"), remoteAddress);

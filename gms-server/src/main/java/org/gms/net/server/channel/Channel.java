@@ -188,6 +188,11 @@ public final class Channel {
         eventSM = new EventScriptManager(this, getEvents());
     }
 
+    /** 多世界关服在销毁首个世界前先等完所有频道，避免后续频道超时导致前一个世界无法重试。 */
+    public void closeSessionsAndAwait() {
+        if (!finishedShutdown && channelServer != null) channelServer.closeSessionsAndAwait();
+    }
+
     public void shutdown() {
         if (finishedShutdown) return;
         if (!shutdownInProgress.compareAndSet(false, true)) throw new IllegalStateException();
@@ -195,7 +200,7 @@ public final class Channel {
             if (finishedShutdown) return;
             log.info(I18nUtil.getLogMessage("Channel.shutdown.info1"), world, channel);
             // 频道监视器可能仍被在途业务使用。先在锁外等所有连接（含已移出玩家表的存档）结束。
-            if (channelServer != null) channelServer.closeSessionsAndAwait();
+            closeSessionsAndAwait();
             synchronized (this) {
                 closeAllMerchants();
                 disconnectAwayPlayers();
