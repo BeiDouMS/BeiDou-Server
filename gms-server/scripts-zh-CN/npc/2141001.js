@@ -33,9 +33,11 @@ var player;
 var em;
 const ExpeditionType = Java.type('org.gms.server.expeditions.ExpeditionType');
 var exped = ExpeditionType.PINKBEAN;
-var expedName = "Twilight of the Gods";
-var expedBoss = "Pink Bean";
-var expedMap = "Twilight of Gods";
+// 副本键必须和 PinkBeanBattle 的 setup 一致，不能拼接本地化显示名。
+var instancePrefix = "PinkBean";
+var expedName = "品克缤";
+var expedBoss = "品克缤";
+var expedMap = "神之黄昏";
 
 var list = "你想做什么？#b\r\n\r\n#L1#查看当前远征队成员#l\r\n#L2#开始战斗！#l\r\n#L3#退出远征队#l";
 
@@ -49,6 +51,11 @@ function action(mode, type, selection) {
     expedition = cm.getExpedition(exped);
     em = cm.getEventManager("PinkBeanBattle");
 
+    if (em == null && mode > 0) {
+        cm.sendOk("远征暂不可用，请稍后再试。");
+        cm.dispose();
+        return;
+    }
     if (mode == -1) {
         cm.dispose();
     } else {
@@ -82,11 +89,15 @@ function action(mode, type, selection) {
                 }
             } else if (expedition.isInProgress()) { //Only if the expedition is in progress
                 if (expedition.contains(player)) { //If you're registered, warp you in
-                    var eim = em.getInstance(expedName + player.getClient().getChannel());
-                    if (eim.getIntProperty("canJoin") == 1) {
+                    var eim = em.getInstance(instancePrefix + player.getClient().getChannel());
+                    if (eim != null && !eim.isEventCleared() && eim.getTimeLeft() > 0
+                            && player.isAlive() && player.getEventInstance() == null
+                            && eim.getLeaderId() == expedition.getLeader().getId()
+                            && eim.getIntProperty("admitted_" + player.getId()) == 1
+                            && eim.getIntProperty("canJoin") == 1) {
                         eim.registerPlayer(player);
                     } else {
-                        cm.sendOk("你的远征队已经开始对抗" + expedBoss + "的战斗。让我们为这些勇敢的灵魂祈祷。");
+                        cm.sendOk("当前场次无法重新进入。只有曾经入场的队员可在战斗结束前返回。");
                     }
 
                     cm.dispose();

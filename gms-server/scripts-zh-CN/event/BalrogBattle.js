@@ -123,7 +123,14 @@ function getEligibleParty(party) {      //selects, from the given party, the tea
 }
 
 function setup(level, lobbyid) {
+    // 远征传一个频道号，旧组队事件仍传难度和房间号。
+    var expedition = arguments.length == 1;
+    if (expedition) {
+        lobbyid = level;
+        level = 1;
+    }
     var eim = em.newInstance("Balrog" + lobbyid);
+    if (expedition) eim.setProperty("canJoin", 1);
     eim.setProperty("level", level);
     eim.setProperty("boss", "0");
 
@@ -167,6 +174,8 @@ function spawnSealedBalrog(eim) {
 function playerEntry(eim, player) {
     var map = eim.getMapInstance(entryMap);
     player.changeMap(map, map.getPortal(0));
+    // 只记录本场实际进图者，避免未入场的报名者在开战后绕过扣次。
+    if (player.getMapId() == entryMap) eim.setIntProperty("admitted_" + player.getId(), 1);
 }
 
 function scheduledTimeout(eim) {

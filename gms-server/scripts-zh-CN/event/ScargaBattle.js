@@ -116,6 +116,8 @@ function playerEntry(eim, player) {
     eim.dropMessage(5, "[远征队] " + player.getName() + " 已进入地图。");
     var map = eim.getMapInstance(entryMap);
     player.changeMap(map, map.getPortal(0));
+    // 只记录本场实际进图者，避免未入场的报名者在开战后绕过扣次。
+    if (player.getMapId() == entryMap) eim.setIntProperty("admitted_" + player.getId(), 1);
 }
 
 function scheduledTimeout(eim) {
