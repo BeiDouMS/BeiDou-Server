@@ -60,13 +60,15 @@ public class SkillSchemeController {
     }
 
     @Tag(name = "/skillScheme/" + ApiConstant.LATEST)
-    @Operation(summary = "从客户端版本数据初始化第一版（已有需 force=true）")
+    @Operation(summary = "从客户端版本数据初始化首个只读基线")
     @PostMapping("/" + ApiConstant.LATEST + "/initBaseline")
     public ResultBody<SkillSchemeDO> initBaseline(@RequestBody SubmitBody<Map<String, Object>> request) {
         Map<String, Object> body = request.getData();
         String sourceDir = body == null ? null : (String) body.get("sourceDir");
-        boolean force = body != null && Boolean.TRUE.equals(body.get("force"));
-        return ResultBody.success(request, skillSchemeService.initBaseline(sourceDir, force));
+        if (body != null && Boolean.TRUE.equals(body.get("force"))) {
+            throw new org.gms.exception.BizException(org.gms.util.I18nUtil.getExceptionMessage("adminweb.invalid"));
+        }
+        return ResultBody.success(request, skillSchemeService.initBaseline(sourceDir, false));
     }
 
     @Tag(name = "/skillScheme/" + ApiConstant.LATEST)
