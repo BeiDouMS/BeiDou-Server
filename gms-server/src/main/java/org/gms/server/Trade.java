@@ -252,11 +252,21 @@ public class Trade {
         return current >= 0 && addition >= 0 && current <= limit && addition <= limit - current;
     }
 
-    private boolean fitsMeso() {
-        long net = exchangeMeso - getFee(exchangeMeso);
+    private boolean checkWallet() {
         long balance = chr.getMeso();
-        return balance >= meso && fitsAmount(balance - meso, net, Long.MAX_VALUE)
-                && chr.canHoldMeso(Math.max(0, net - meso));
+        if (balance < meso) {
+            // 报价后余额可能减少，不能把本金不足误报为携带超限。
+            unlockAndCancel(this, TradeResult.UNSUCCESSFUL);
+            return false;
+        }
+        long net = exchangeMeso - getFee(exchangeMeso);
+        if (fitsAmount(balance - meso, net, Long.MAX_VALUE) && chr.canHoldMeso(Math.max(0, net - meso))) {
+            return true;
+        }
+        unlockAndCancel(this, TradeResult.UNSUCCESSFUL);
+        chr.message(I18nUtil.getMessage("Trade.message.Mesos.Player"));
+        partner.chr.message(I18nUtil.getMessage("Trade.message.Mesos.Partner"));
+        return false;
     }
 
     private boolean exceedsDailyLimit(int level, int maximum) {
@@ -415,13 +425,7 @@ public class Trade {
                 return;
             }
 
-            Trade overLimit = !local.fitsMeso() ? local : !partner.fitsMeso() ? partner : null;
-            if (overLimit != null) {
-                unlockAndCancel(overLimit, TradeResult.UNSUCCESSFUL);
-                overLimit.chr.message(I18nUtil.getMessage("Trade.message.Mesos.Player"));
-                overLimit.partner.chr.message(I18nUtil.getMessage("Trade.message.Mesos.Partner"));
-                return;
-            }
+            if (!local.checkWallet() || !partner.checkWallet()) return;
 
             //默认限制15级以内的角色每天不可以交易超过100万金币
             int level = GameConfig.getServerInt("trade_limit_meso_under_level") ;

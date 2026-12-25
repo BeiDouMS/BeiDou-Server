@@ -63,6 +63,27 @@ class TradeGuardTest {
     }
 
     @Test
+    void depletedOfferCancelsWithoutBlamingTheReceiversCapacity() {
+        try (var packets = mockStatic(PacketCreator.class);
+             var db = mockStatic(DatabaseConnection.class)) {
+            Character payer = participant(1, 1);
+            Character receiver = participant(2, 0);
+            payer.getTrade().setPartner(receiver.getTrade());
+            receiver.getTrade().setPartner(payer.getTrade());
+            payer.getTrade().setMeso(1);
+            Trade.completeTrade(payer);
+            when(payer.getMeso()).thenReturn(0L);
+            Trade.completeTrade(receiver);
+            assertNull(payer.getTrade());
+            assertNull(receiver.getTrade());
+            verify(payer, never()).message(anyString());
+            verify(receiver, never()).message(anyString());
+            verify(payer, never()).settleTrade(anyLong(), anyLong(), any());
+            db.verifyNoInteractions();
+        }
+    }
+
+    @Test
     void overLimitPlayerReceivesOwnMessageWhenConfirmingFirst() {
         checkWalletLimit(true);
     }
