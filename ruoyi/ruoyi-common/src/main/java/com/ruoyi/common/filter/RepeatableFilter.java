@@ -29,6 +29,13 @@ public class RepeatableFilter implements Filter
             throws IOException, ServletException
     {
         ServletRequest requestWrapper = null;
+        // 游戏管理代理直接转发原始 JSON，不能缓冲、重组正文或清除换行。
+        if (request instanceof HttpServletRequest http
+                && http.getRequestURI().startsWith(http.getContextPath() + "/maple-api/"))
+        {
+            chain.doFilter(request, response);
+            return;
+        }
         if (request instanceof HttpServletRequest
                 && StringUtils.startsWithIgnoreCase(request.getContentType(), MediaType.APPLICATION_JSON_VALUE))
         {
