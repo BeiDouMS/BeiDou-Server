@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onDeactivated, ref } from 'vue'
-import { ElMessageBox, type InputInstance } from 'element-plus'
+import type { InputInstance } from 'element-plus'
 import ToolPane from './ToolPane.vue'
 import ScriptBrowser from './ScriptBrowser.vue'
 import { checkPath, confirmDiscard, isHash, keyOf, type ScriptFile } from './scripts'
 import { useTool } from './useTool'
 
 defineOptions({ name: 'MapleOpsFile' })
-const { t, api, can, busy, failed, run, done, warn } = useTool('file')
+const { t, api, can, busy, failed, run, done, warn, viewGuard } = useTool('file')
 const file = ref<ScriptFile>()
 const source = ref('')
 const content = ref('')
@@ -46,11 +46,12 @@ function save(auto = false) {
   const text = content.value
   if (!text.trim()) return warn(t('不能写入空脚本。', 'Cannot write an empty script.'))
   const expectedHash = hash.value
+  const sameView = viewGuard()
   clearTimeout(timer)
   void run(async () => {
     if (!can('publish') || (auto && !automatic.value)) return
     await checkPath(current)
-    if (!can('publish') || (auto && !automatic.value)) return
+    if (!sameView() || !can('publish') || (auto && !automatic.value)) return
     // Disable any further writes until the server echoes our exact content and a stable hash.
     hash.value = ''
     try {
@@ -68,17 +69,23 @@ function save(auto = false) {
     }
   }, auto ? undefined : 'publish', auto ? undefined : t('保存脚本并生成备份？运行中游戏可能在下次调用时执行新代码。', 'Save this script with a backup? The live game may execute the new code on the next call.') + ' ' + current.path)
 }
-async function toggleAuto() {
+function toggleAuto() {
   if (automatic.value) return stop()
   const current = file.value
   if (!writable.value || busy.value || !current) return
-  const yes = await ElMessageBox.confirm(t('本文件每次停止编辑 2 秒后自动写入并生成备份，直至切换文件。', 'Save and back up this file automatically two seconds after each edit until you switch files.') + ' ' + current.path,
-    t('启用自动保存？', 'Enable auto-save?'), { type: 'warning' }).then(() => true, () => false)
-  if (yes && current === file.value && writable.value) { automatic.value = true; schedule() }
+  // run checks the same activation before and after confirmation, including a round-trip to another tab.
+  void run(async () => {
+    if (current !== file.value || !writable.value) return
+    automatic.value = true
+    schedule()
+  }, 'publish', t('启用自动保存？每次停止编辑 2 秒后写入并备份，切页或切换文件时关闭。',
+    'Enable auto-save? Save and back up after two idle seconds until you switch files or pages.') + ' ' + current.path)
 }
 function schedule() {
   clearTimeout(timer)
-  if (automatic.value) timer = window.setTimeout(() => save(true), 2000)
+  if (!automatic.value) return
+  const sameView = viewGuard()
+  timer = window.setTimeout(() => { if (sameView()) save(true) }, 2000)
 }
 function insert(code: string) {
   const input = editor.value?.textarea

@@ -16,9 +16,14 @@ export function useTool(slug: Parameters<typeof useOperation>[0]) {
   onDeactivated(leave)
   onActivated(() => { active = true })
 
-  async function run(task: () => Promise<void>, action?: Action, prompt?: string) {
-    if (busy.value || !can('list') || (action && !can(action))) return
+  function viewGuard() {
     const started = generation
+    return () => active && started === generation
+  }
+
+  async function run(task: () => Promise<void>, action?: Action, prompt?: string) {
+    const current = viewGuard()
+    if (!current() || busy.value || !can('list') || (action && !can(action))) return
     busy.value = true
     let attempted = false
     try {
@@ -28,7 +33,7 @@ export function useTool(slug: Parameters<typeof useOperation>[0]) {
           type: 'warning', confirmButtonText: t('确认执行', 'Confirm'), cancelButtonText: t('取消', 'Cancel'),
           confirmButtonClass: action === 'remove' ? 'el-button--danger' : ''
         }).then(() => true, () => false)
-        if (!confirmed || started !== generation || !active || !can('list') || (action && !can(action))) return
+        if (!confirmed || !current() || !can('list') || (action && !can(action))) return
       }
       failed.value = ''
       attempted = true
@@ -47,5 +52,5 @@ export function useTool(slug: Parameters<typeof useOperation>[0]) {
     if (active) ElMessage.success(t('操作成功', 'Operation succeeded'))
   }
   function warn(message: string) { if (active) ElMessage.warning(message) }
-  return { ...op, busy, failed, run, done, warn }
+  return { ...op, busy, failed, run, done, warn, viewGuard }
 }
