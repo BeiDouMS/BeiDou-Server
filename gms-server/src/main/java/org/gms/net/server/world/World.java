@@ -214,6 +214,7 @@ public class World {
     private final Map<Character, Integer> fishingAttempters = Collections.synchronizedMap(new WeakHashMap<>());
     private final Map<Character, Integer> playerHpDec = Collections.synchronizedMap(new WeakHashMap<>());
 
+    private final CharacterAutosaverTask autosaver;
     private ScheduledFuture<?> charactersSchedule;
     private ScheduledFuture<?> marriagesSchedule;
     private ScheduledFuture<?> mapOwnershipSchedule;
@@ -260,7 +261,8 @@ public class World {
         mountsSchedule = tman.register(new MountTirednessTask(this), MINUTES.toMillis(1), MINUTES.toMillis(1));
         merchantSchedule = tman.register(new HiredMerchantTask(this), 10 * MINUTES.toMillis(1), 10 * MINUTES.toMillis(1));
         timedMapObjectsSchedule = tman.register(new TimedMapObjectTask(this), MINUTES.toMillis(1), MINUTES.toMillis(1));
-        charactersSchedule = tman.registerWithFixedDelay(new CharacterAutosaverTask(this), HOURS.toMillis(1), HOURS.toMillis(1));
+        autosaver = new CharacterAutosaverTask(this);
+        charactersSchedule = tman.registerWithFixedDelay(autosaver, HOURS.toMillis(1), HOURS.toMillis(1));
         marriagesSchedule = tman.register(new WeddingReservationTask(this), MINUTES.toMillis(GameConfig.getServerLong("wedding_reservation_interval")), MINUTES.toMillis(GameConfig.getServerLong("wedding_reservation_interval")));
         mapOwnershipSchedule = tman.register(new MapOwnershipTask(this), SECONDS.toMillis(20), SECONDS.toMillis(20));
         fishingSchedule = tman.register(new FishingTask(this), SECONDS.toMillis(10), SECONDS.toMillis(10));
@@ -2120,6 +2122,11 @@ public class World {
         // 动态删除世界也先等所有频道就绪，后面的频道超时不能让前面的频道提前销毁。
         var snapshot = getChannels();
         for (Channel ch : snapshot) ch.closeSessionsAndAwait();
+        if (charactersSchedule != null) {
+            charactersSchedule.cancel(false);
+            charactersSchedule = null;
+        }
+        autosaver.stopAndAwait();
         for (Channel ch : snapshot) {
             ch.shutdown();
         }
@@ -2147,11 +2154,6 @@ public class World {
         if (timedMapObjectsSchedule != null) {
             timedMapObjectsSchedule.cancel(false);
             timedMapObjectsSchedule = null;
-        }
-
-        if (charactersSchedule != null) {
-            charactersSchedule.cancel(false);
-            charactersSchedule = null;
         }
 
         if (marriagesSchedule != null) {

@@ -1998,6 +1998,7 @@ public class Character extends AbstractCharacterObject {
 
     public void changeSkillLevel(Skill skill, byte newLevel, int newMasterlevel, long expiration) {
         if (newLevel > -1) {
+            if (newLevel == 0) detailCheckpoint.invalidateSkills();
             skills.put(skill, new SkillEntry(newLevel, newMasterlevel, expiration));
             if (!GameConstants.isHiddenSkills(skill.getId())) {
                 sendPacket(PacketCreator.updateSkill(skill.getId(), newLevel, newMasterlevel, expiration));
@@ -2005,7 +2006,11 @@ public class Character extends AbstractCharacterObject {
         } else {
             skills.remove(skill);
             sendPacket(PacketCreator.updateSkill(skill.getId(), newLevel, newMasterlevel, -1)); //Shouldn't use expiration anymore :)
-            characterService.removeSkill(SkillsDO.builder().skillid(skill.getId()).characterid(getId()).build());
+            try {
+                characterService.removeSkill(SkillsDO.builder().skillid(skill.getId()).characterid(getId()).build());
+            } finally {
+                detailCheckpoint.invalidateSkills();
+            }
         }
     }
 
@@ -8520,8 +8525,25 @@ public class Character extends AbstractCharacterObject {
         return settlement != null && saveWithSettlement(true, null, settlement);
     }
 
+    private final CharacterDataStore.Checkpoint detailCheckpoint = new CharacterDataStore.Checkpoint();
+
+    public CharacterDataStore.SaveStats detailSaveStats() {
+        return detailCheckpoint.stats();
+    }
+
+    /** 仅自动保存可以复用上次提交的明细。交易、退出和手动存档仍完整写入。 */
+    public synchronized boolean saveIncremental() {
+        if (!loggedIn) return false;
+        return saveWithSettlement(false, null, null, true);
+    }
+
     private boolean saveWithSettlement(boolean notAutosave, FredrickProcessor.Claim claim,
                                        InventorySettlement settlement) {
+        return saveWithSettlement(notAutosave, claim, settlement, false);
+    }
+
+    private boolean saveWithSettlement(boolean notAutosave, FredrickProcessor.Claim claim,
+                                       InventorySettlement settlement, boolean incremental) {
         if (!loggedIn) {
             // 如果已经退出登录，取消自动保存当前角色任务
             CharacterSaveService service = getCharacterSaveService();
@@ -8539,6 +8561,7 @@ public class Character extends AbstractCharacterObject {
 
         try (Connection con = DatabaseConnection.getConnection()) {
             try (var transaction = new CharacterDataStore.SaveTransaction(con)) {
+                var details = transaction.details(detailCheckpoint, id, incremental);
                 CharacterSaveData row = new CharacterSaveData();
                 row.setLevel(level);    // thanks CanIGetaPR for noticing an unnecessary "level" limitation when persisting DB data
                 row.setFame(fame);
@@ -8694,7 +8717,7 @@ public class Character extends AbstractCharacterObject {
                                 macro.getName(), macro.getShout(), i));
                     }
                 }
-                CharacterDataStore.replaceActions(con, id, keys, macros);
+                details.actions(keys, macros);
 
                 List<Pair<Item, InventoryType>> itemsWithType = new ArrayList<>();
                 for (Inventory iv : inventory) {
@@ -8713,7 +8736,7 @@ public class Character extends AbstractCharacterObject {
                 ItemFactory.INVENTORY.saveItems(itemsWithType, id, con,
                         getInventory(InventoryType.EQUIP).storeVersion(), transaction.versions());
 
-                CharacterDataStore.skills(con, id, snapshotSkillsForSave(), false);
+                details.skills(snapshotSkillsForSave());
 
                 var locations = new ArrayList<CharacterSaveRows.Location>();
                 for (SavedLocationType type : SavedLocationType.values()) {
@@ -8753,7 +8776,7 @@ public class Character extends AbstractCharacterObject {
                             (int) (quest.getCompletionTime() / 1000), quest.getExpirationTime(), quest.getForfeited(),
                             quest.getCompleted(), new LinkedHashMap<>(quest.getProgress()), new ArrayList<>(quest.getMedalMaps())));
                 }
-                CharacterDataStore.replaceDetails(con, id, locations, rocks, buddies, areas, eventRows, questRows);
+                details.details(locations, rocks, buddies, areas, eventRows, questRows);
 
                 FamilyEntry familyEntry = getFamilyEntry(); //save family rep
                 if (familyEntry != null) {

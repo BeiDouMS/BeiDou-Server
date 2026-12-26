@@ -1,10 +1,12 @@
 package org.gms.service;
 
 import org.apache.ibatis.session.Configuration;
+import org.gms.dao.BorrowedMapper;
 import org.gms.dao.entity.CharacterSaveData;
 import org.gms.dao.entity.CharacterSaveRows;
 import org.gms.dao.mapper.CharacterSaveMapper;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -15,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -132,5 +135,88 @@ class CharacterDataStoreTest {
         assertThrows(IllegalStateException.class, () -> CharacterDataStore.replaceQuests(mapper, 41, rows));
         verify(mapper, never()).insertProgress(anyInt(), anyList());
         verify(mapper, never()).insertMedals(anyInt(), anyList());
+    }
+
+    private static Connection connection() throws SQLException {
+        var con = mock(Connection.class);
+        when(con.getAutoCommit()).thenReturn(true);
+        when(con.getTransactionIsolation()).thenReturn(Connection.TRANSACTION_REPEATABLE_READ);
+        return con;
+    }
+
+    private void route(MockedStatic<BorrowedMapper> bridge) {
+        bridge.when(() -> BorrowedMapper.call(any(Connection.class), eq(CharacterSaveMapper.class), any()))
+                .thenAnswer(call -> {
+                    Function<CharacterSaveMapper, Object> operation = call.getArgument(2);
+                    return operation.apply(mapper);
+                });
+    }
+
+    private static void empty(CharacterDataStore.SaveTransaction tx, CharacterDataStore.Checkpoint checkpoint,
+                              int id, boolean incremental) throws SQLException {
+        var detail = tx.details(checkpoint, id, incremental);
+        detail.actions(List.of(), List.of());
+        detail.skills(List.of());
+        detail.details(List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+    }
+
+    @Test void firstManualPeriodicAndChangedOwnerAllForceFullWrite() throws Exception {
+        var con = connection();
+        var checkpoint = new CharacterDataStore.Checkpoint();
+        try (var bridge = mockStatic(BorrowedMapper.class)) {
+            route(bridge);
+            for (int n = 0; n < 10; n++) {
+                try (var tx = new CharacterDataStore.SaveTransaction(con)) {
+                    empty(tx, checkpoint, 41, true);
+                    tx.commit();
+                }
+            }
+            assertEquals(new CharacterDataStore.SaveStats(1, 9, 17, 63), checkpoint.stats());
+            verify(mapper).deleteKeys(41);
+            verify(mapper).deleteQuests(41);
+            verify(mapper, times(10)).deleteBuddies(41);
+            for (int n = 0; n < 3; n++) {
+                try (var tx = new CharacterDataStore.SaveTransaction(con)) {
+                    empty(tx, checkpoint, n == 2 ? 42 : 41, n != 1);
+                    tx.commit();
+                }
+            }
+            assertEquals(new CharacterDataStore.SaveStats(4, 9, 41, 63), checkpoint.stats());
+            verify(mapper, times(3)).deleteKeys(41);
+            verify(mapper).deleteKeys(42);
+        }
+    }
+
+    @Test void partialOverlapOrUnknownCommitCannotInstallAnUnconfirmedBaseline() throws Exception {
+        var con = connection();
+        var checkpoint = new CharacterDataStore.Checkpoint();
+        try (var bridge = mockStatic(BorrowedMapper.class)) {
+            route(bridge);
+            try (var tx = new CharacterDataStore.SaveTransaction(con);
+                 var other = new CharacterDataStore.SaveTransaction(connection())) {
+                tx.details(checkpoint, 41, true).actions(List.of(), List.of());
+                assertThrows(IllegalStateException.class, tx::commit);
+                assertThrows(IllegalStateException.class, () -> other.details(checkpoint, 41, true));
+            }
+            verify(con, never()).commit();
+            try (var tx = new CharacterDataStore.SaveTransaction(con)) {
+                empty(tx, checkpoint, 41, true);
+                tx.commit();
+            }
+            var stats = checkpoint.stats();
+            assertEquals(1, stats.full());
+            doThrow(new SQLException()).doNothing().when(con).commit();
+            try (var tx = new CharacterDataStore.SaveTransaction(con)) {
+                empty(tx, checkpoint, 41, true);
+                assertThrows(SQLException.class, tx::commit);
+            }
+            assertEquals(stats, checkpoint.stats());
+            try (var tx = new CharacterDataStore.SaveTransaction(con)) {
+                empty(tx, checkpoint, 41, true);
+                tx.commit();
+            }
+            assertEquals(2, checkpoint.stats().full());
+            assertEquals(0, checkpoint.stats().incremental());
+        }
     }
 }
