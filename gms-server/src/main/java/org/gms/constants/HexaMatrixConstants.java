@@ -33,6 +33,7 @@ public final class HexaMatrixConstants {
     private static final Map<Integer, int[]> CONNECT_SKILLS = new HashMap<>();
     /** [VSkill-6th] 6转技能全量 ID 集合（来自 CONNECT_SKILLS 全部 value，启动期一次性构建）。 */
     private static final Set<Integer> SIXTH_JOB_SKILL_IDS = new HashSet<>();
+    private static final Map<Integer, Integer> ACTIVE_CORES = new HashMap<>();
     /** [VSkill-6th] 上线级日志：仅记录装载/命中异常，不打高频判定路径。 */
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(HexaMatrixConstants.class);
 
@@ -607,9 +608,14 @@ public final class HexaMatrixConstants {
 
         // [VSkill-6th] 上线日志：静态映射装载完成，供 isSixthJobSkill 精确判定使用。
         // 依据：TMS282 HexaMatrixConstants.java:34-72 全量 connectSkill；此处复用同一张表，避免段号误判。
-        for (int[] skills : CONNECT_SKILLS.values()) {
+        for (var entry : CONNECT_SKILLS.entrySet()) {
+            int[] skills = entry.getValue();
             for (int sid : skills) {
                 SIXTH_JOB_SKILL_IDS.add(sid);
+            }
+            // 只识别一对一主动技能核心，不将精通、强化、通用或辅助形态当作独立授予。
+            if (entry.getKey() / 1_000_000 == 10 && skills.length == 1) {
+                ACTIVE_CORES.merge(skills[0], entry.getKey(), (a, b) -> 0);
             }
         }
         log.info("[VSkill-6th] HEXA connectSkill 映射装载完成：core条目={}, 6转技能ID={}", CONNECT_SKILLS.size(), SIXTH_JOB_SKILL_IDS.size());
@@ -623,6 +629,11 @@ public final class HexaMatrixConstants {
      */
     public static boolean isSixthJobSkill(int skillId) {
         return SIXTH_JOB_SKILL_IDS.contains(skillId);
+    }
+
+    /** 唯一对应的六转主动核心。非主动技能或有歧义时返回 0。 */
+    public static int activeCoreId(int skillId) {
+        return ACTIVE_CORES.getOrDefault(skillId, 0);
     }
 
     /** 取 core 对应的全部 connectSkill；无映射返回空数组（防御：客户端可能发未登记 coreId）。 */

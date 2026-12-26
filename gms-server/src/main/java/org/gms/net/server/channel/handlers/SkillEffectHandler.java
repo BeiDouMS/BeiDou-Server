@@ -22,6 +22,7 @@
 package org.gms.net.server.channel.handlers;
 
 import org.gms.client.Client;
+import org.gms.client.HexaSkillUse;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
 import org.gms.client.VSkillUse;
@@ -95,6 +96,15 @@ public final class SkillEffectHandler extends AbstractPacketHandler {
 
     private void handleVSkillEffect(Client c, int skillId, int level, byte flags, int speed, byte aids) {
         var player = c.getPlayer();
+        Skill skill = SkillFactory.getSkill(skillId);
+        if (HexaSkillUse.isActive(skillId)) {
+            // 起手广播和实际效果必须使用同一份服务端有效等级。
+            level = HexaSkillUse.level(player, skill);
+            if (level == 0) {
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
+        }
         log.info("[VSkill] 释放路由 skillId={} level={} chr={} 6转={}",
                 skillId, level, player.getName(),
                 org.gms.constants.HexaMatrixConstants.isSixthJobSkill(skillId));
@@ -106,7 +116,6 @@ public final class SkillEffectHandler extends AbstractPacketHandler {
                 PacketCreator.showEffect_SkillUse(player.getId(), skillId, player.getLevel(), level, aids), false);
 
         // 保留现有 HEXA 释放逻辑。
-        Skill skill = SkillFactory.getSkill(skillId);
         if (skill == null) {
             log.warn("[VSkill] skillId={} 无 Skill 对象（WZ 未加载/空壳），跳过效果应用", skillId);
             return;

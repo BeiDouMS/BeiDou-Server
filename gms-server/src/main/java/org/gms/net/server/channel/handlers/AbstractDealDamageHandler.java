@@ -23,6 +23,7 @@ package org.gms.net.server.channel.handlers;
 
 import org.gms.client.BuffStat;
 import org.gms.client.Character;
+import org.gms.client.HexaSkillUse;
 import org.gms.client.Job;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
@@ -99,11 +100,12 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             if (mySkill == null) {
                 return null;
             }
-            int skillLevel = VSkillUse.level(chr, mySkill);
-            if (skillLevel == 0 && !VSkillUse.isFifthJob(mySkill.getId())
+            boolean activeHexa = HexaSkillUse.isActive(mySkill.getId());
+            int skillLevel = activeHexa ? HexaSkillUse.level(chr, mySkill) : VSkillUse.level(chr, mySkill);
+            if (skillLevel == 0 && !activeHexa && !VSkillUse.isFifthJob(mySkill.getId())
                     && (Skill.isVSkill(mySkill.getId())
                     || GameConstants.isPqSkillMap(chr.getMapId()) && GameConstants.isPqSkill(mySkill.getId()))) {
-                // 保留原来的组队任务与 HEXA 兼容行为，五转必须有已学技能或合法母技。
+                // 保留组队任务与非主动 HEXA 的兼容行为。
                 skillLevel = 1;
             }
 
@@ -838,6 +840,12 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             ret.skilllevel = VSkillUse.level(chr, fifthSkill);
             if (ret.skilllevel <= 0 || chr.skillIsCooling(ret.skill)
                     || !fifthSkill.getEffect(ret.skilllevel).canPayVSkillCost(chr)) {
+                chr.sendPacket(PacketCreator.enableActions());
+                return null;
+            }
+        } else if (HexaSkillUse.isActive(ret.skill)) {
+            ret.skilllevel = HexaSkillUse.level(chr, SkillFactory.getSkill(ret.skill));
+            if (ret.skilllevel == 0) {
                 chr.sendPacket(PacketCreator.enableActions());
                 return null;
             }
