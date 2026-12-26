@@ -56,7 +56,7 @@ public final class CreateCharHandler extends AbstractPacketHandler {
         return PathfinderTraining.ready(id -> {
             var skill = SkillFactory.getSkill(id);
             return skill == null ? 0 : skill.getMaxLevel();
-        }, id -> items.itemExists(id) && items.getReqLevel(id) <= 10);
+        }, id -> items.itemExists(id) && items.getEquipLevelReq(id) <= 10);
     }
 
     @Override
