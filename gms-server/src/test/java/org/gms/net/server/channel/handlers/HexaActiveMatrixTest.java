@@ -11,11 +11,14 @@ import org.gms.model.pojo.SkillEntry;
 import org.gms.net.opcodes.SendOpcode;
 import org.gms.net.packet.ByteBufInPacket;
 import org.gms.net.packet.Packet;
+import org.gms.provider.DataDirectoryEntry;
+import org.gms.provider.DataProvider;
+import org.gms.provider.DataProviderFactory;
 import org.gms.server.StatEffect;
 import org.gms.service.HexaMatrixService;
 import org.gms.service.persistence.HexaDataService;
 import org.gms.service.persistence.HexaDataService.SaveSkillsInsertHexaskillsRow;
-import org.gms.support.OfflineGameContext;
+import org.gms.support.OfflineSkillContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -33,7 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
 
-@ExtendWith(OfflineGameContext.class)
+@ExtendWith(OfflineSkillContext.class)
 class HexaActiveMatrixTest {
     private static final int SKILL = 1141500;
     private static final int CORE = 10000000;
@@ -58,7 +61,14 @@ class HexaActiveMatrixTest {
     @Test
     void activationUpdatesOnlyTheGrantedHeroAndSurvivesAColdQuery() throws SQLException {
         var client = mock(Client.class);
-        var hero = Character.getDefault(client);
+        // 首次创建角色会初始化 GameConstants，离线测试不依赖地图目录和 Spring 服务。
+        Character hero;
+        try (var providers = mockStatic(DataProviderFactory.class)) {
+            var empty = mock(DataProvider.class);
+            when(empty.getRoot()).thenReturn(mock(DataDirectoryEntry.class));
+            providers.when(() -> DataProviderFactory.getDataProvider(any())).thenReturn(empty);
+            hero = Character.getDefault(client);
+        }
         hero.setId(CID);
         when(client.getPlayer()).thenReturn(hero);
         var skill = new Skill(SKILL);
