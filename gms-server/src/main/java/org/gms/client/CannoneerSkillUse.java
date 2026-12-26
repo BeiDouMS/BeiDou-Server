@@ -83,7 +83,7 @@ public final class CannoneerSkillUse {
         int job = player.getJob().getId();
         int required = isBook(id) ? id / 10000 : 532;
         if (!Job.isCannoneer(job) || job < required || !active(id)) return 0;
-        if ((attack || ranged(id) || id == 5321052 || !isBook(id)) && !equipped(player)) return 0;
+        if ((attack || ranged(id) || summon(id) || !isBook(id)) && !equipped(player)) return 0;
         long expiration = player.getSkillExpiration(skill);
         if (expiration > 0 && expiration <= System.currentTimeMillis()) return 0;
         if (isBook(id)) return Math.clamp(player.getSkillLevel(id), 0, skill.getMaxLevel());

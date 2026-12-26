@@ -43,6 +43,8 @@ public final class DamageSummonHandler extends AbstractPacketHandler {
 
         if (mmo != null && mmo instanceof Summon) {
             Summon summon = (Summon) mmo;
+            // 火炮手的限时攻击召唤不是替身，不参与替身吸伤和血量扣减。
+            if (org.gms.client.CannoneerSkillUse.summon(summon.getSkill())) return;
 
             summon.addHP(-damage);
             if (summon.getHP() <= 0) {

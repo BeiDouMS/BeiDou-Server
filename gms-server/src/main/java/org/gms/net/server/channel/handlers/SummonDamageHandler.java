@@ -83,6 +83,16 @@ public final class SummonDamageHandler extends AbstractDealDamageHandler {
         if (summon == null) {
             return;
         }
+        if (org.gms.client.CannoneerSkillUse.summon(summon.getSkill())) {
+            var hits = new ArrayList<SummonAttackEntry>();
+            byte direction = CannonSummonAttack.apply(player, summon, p,
+                    (target, amount) -> hits.add(new SummonAttackEntry(target, amount)));
+            if (!hits.isEmpty() && player.getMap().getMapObject(oid) == summon) {
+                player.getMap().broadcastMessage(player,
+                        PacketCreator.summonAttack(player.getId(), oid, direction, hits), summon.getPosition());
+            }
+            return;
+        }
         Skill summonSkill = SkillFactory.getSkill(summon.getSkill());
         StatEffect summonEffect = summonSkill.getEffect(summon.getSkillLevel());
         p.skip(4);

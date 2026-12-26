@@ -22,6 +22,7 @@
 package org.gms.server.maps;
 
 import org.gms.client.Character;
+import org.gms.client.CannoneerSkillUse;
 import org.gms.client.Client;
 import org.gms.client.SkillFactory;
 import org.gms.util.PacketCreator;
@@ -37,11 +38,15 @@ public class Summon extends AbstractAnimatedMapObject {
     private final int skill;
     private int hp;
     private final SummonMovementType movementType;
+    private long lastCannonAttack = Long.MIN_VALUE;
 
     public Summon(Character owner, int skill, Point pos, SummonMovementType movementType) {
         this.owner = owner;
         this.skill = skill;
-        this.skillLevel = owner.getSkillLevel(SkillFactory.getSkill(skill));
+        var template = SkillFactory.getSkill(skill);
+        byte rank = owner.getSkillLevel(template);
+        this.skillLevel = CannoneerSkillUse.summon(skill) && template != null
+                ? (byte) Math.min(rank, template.getMaxLevel()) : rank;
         if (skillLevel == 0) {
             throw new RuntimeException();
         }
@@ -81,7 +86,16 @@ public class Summon extends AbstractAnimatedMapObject {
     }
 
     public boolean isStationary() {
-        return (skill == 3111002 || skill == 3211002 || skill == 5211001 || skill == 13111004);
+        return (skill == 3111002 || skill == 3211002 || skill == 5211001 || skill == 13111004
+                || skill == 5321003 || skill == 5321052);
+    }
+
+    /** 只允许一帧左右的到包抖动。后续仍按原计划的时刻推进，不能累积提前量。 */
+    public synchronized boolean beginCannonAttack(long now, int interval) {
+        if (interval <= 0 || !CannoneerSkillUse.summon(skill)) return false;
+        if (lastCannonAttack != Long.MIN_VALUE && now + 30 < lastCannonAttack + interval) return false;
+        lastCannonAttack = Math.max(now, lastCannonAttack + interval);
+        return true;
     }
 
     public byte getSkillLevel() {

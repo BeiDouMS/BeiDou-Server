@@ -211,6 +211,15 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
             return;
         }
         Point pos = p.available() == 5 ? new Point(p.readShort(), p.readShort()) : null;
+        if (CannoneerSkillUse.summon(skillid)) {
+            if (pos == null || !chr.isAlive() || chr.isChangingMaps() || effect.getDuration() <= 0
+                    || org.gms.server.maps.FieldLimit.SUMMON.check(chr.getMap().getFieldLimit())) {
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
+            // 四种召唤均从本人位置出现，坐标只作封包格式检查，不授权任意落点。
+            pos = new Point(chr.getPosition());
+        }
         if (!effect.applyTo(chr, pos)) {
             return;
         }

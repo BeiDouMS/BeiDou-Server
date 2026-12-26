@@ -360,6 +360,13 @@ public class StatEffect {
             addBuffStatPairToListIfNotZero(ret.statups, BuffStat.JUMP, (int) ret.jump);
             ret.overTime = !ret.statups.isEmpty();
         }
+        if (CannoneerSkillUse.summon(sourceid) && ret.duration > 0) {
+            // 召唤物使用原版两种独立槽。lt/rb 是攻击范围，不可传播给同图队友。
+            ret.overTime = false;
+            BuffStat slot = ret.getSummonMovementType() == SummonMovementType.STATIONARY
+                    ? BuffStat.PUPPET : BuffStat.SUMMON;
+            ret.statups.add(new Pair<>(slot, 1));
+        }
         ret.duration *= 1000; // 技能 time 单位为秒
         // [技改字段真实性] V 技能从 common 节点收集真实字段（公式字段在 common 下）
         collectRawFields(ret, common);
@@ -1449,6 +1456,9 @@ public class StatEffect {
         int localDuration = getBuffLocalDuration();
         int localsourceid = sourceid;
         int seconds = localDuration / 1000;
+        if (sourceid == 5321004 && applyfrom.getSkillLevel(5320044) > 0 && localDuration != Integer.MAX_VALUE) {
+            localDuration += 10_000;
+        }
         Mount givemount = null;
         if (isMonsterRiding()) {
             int ridingMountId = 0;
@@ -1978,6 +1988,8 @@ public class StatEffect {
             case WindArcher.PUPPET:
             case Outlaw.OCTOPUS:
             case Corsair.WRATH_OF_THE_OCTOPI:
+            case 5321003:
+            case 5321052:
                 return SummonMovementType.STATIONARY;
             case Ranger.SILVER_HAWK:
             case Sniper.GOLDEN_EAGLE:
@@ -1996,6 +2008,8 @@ public class StatEffect {
             case WindArcher.STORM:
             case NightWalker.DARKNESS:
             case ThunderBreaker.LIGHTNING:
+            case 5321004:
+            case 400051038:
                 return SummonMovementType.FOLLOW;
         }
         return null;

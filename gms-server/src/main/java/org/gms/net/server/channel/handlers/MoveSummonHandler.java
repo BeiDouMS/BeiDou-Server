@@ -46,6 +46,7 @@ public final class MoveSummonHandler extends AbstractMovementPacketHandler {
             }
         }
         if (summon != null) {
+            if (summon.isStationary() && org.gms.client.CannoneerSkillUse.summon(summon.getSkill())) return;
             try {
                 int movementDataStart = p.getPosition();
                 updatePosition(p, summon, 0);

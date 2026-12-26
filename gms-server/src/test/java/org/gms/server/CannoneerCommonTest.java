@@ -73,6 +73,18 @@ class CannoneerCommonTest {
     }
 
     @Test
+    void summonSlotsDistinguishStationaryAndFollowingAttackers() {
+        var fields = common(Map.of("time", "12", "damage", "800", "attackCount", "3"));
+        for (int id : new int[]{5321003, 5321004, 5321052, 400051038}) {
+            var effect = StatEffect.loadVSkillEffectFromCommon(fields, id, 1, false);
+            assertEquals(12000, effect.getDuration());
+            assertEquals(1, effect.getStatups().size());
+            assertEquals(id == 5321003 || id == 5321052
+                    ? org.gms.client.BuffStat.PUPPET : org.gms.client.BuffStat.SUMMON, effect.getStatups().getFirst().getLeft());
+        }
+    }
+
+    @Test
     void monkeyBuffUsesFlatValuesAndRegistersAllFourTimedAttributes() {
         Data fields = common(Map.of("time", "9*x", "indieMhp", "20*x", "indieMmp", "20*x",
                 "indieAllStat", "3*u(x/2)", "indieSpeed", "u(x/2)", "indieJump", "u(x/4)",
