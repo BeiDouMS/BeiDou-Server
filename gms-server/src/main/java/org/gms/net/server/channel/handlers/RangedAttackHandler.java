@@ -57,6 +57,11 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 
 
 public final class RangedAttackHandler extends AbstractDealDamageHandler {
+    static boolean canShootAncientBow(int jobId, int weapon, int secondary) {
+        return Job.isPathfinder(jobId) && ItemConstants.isAncientBow(weapon)
+                && ItemConstants.isPathfinderRelic(secondary);
+    }
+
     private static final Logger log = LoggerFactory.getLogger(RangedAttackHandler.class);
     private static final CannonAmmunition MINI_CANNON = new CannonAmmunition(5, 4_000);
 
@@ -120,6 +125,15 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
             if (type == WeaponType.NOT_A_WEAPON) {
                 return;
             }
+            boolean ancientBow = type == WeaponType.ANCIENT_BOW;
+            if (ancientBow || Job.isPathfinder(attack.skill / 10000)) {
+                Item secondary = chr.getInventory(InventoryType.EQUIPPED).getItem((short) -10);
+                if (!canShootAncientBow(chr.getJob().getId(), weapon.getItemId(),
+                        secondary == null ? 0 : secondary.getItemId())) {
+                    c.sendPacket(PacketCreator.enableActions());
+                    return;
+                }
+            }
             boolean cannon = type == WeaponType.HAND_CANNON;
             if (cannon && !Job.isCannoneer(chr.getJob().getId())) {
                 c.sendPacket(PacketCreator.enableActions());
@@ -160,7 +174,9 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
             }
             // XY SkillData 按 common.bulletConsume 判断弹药，未声明的五转技能不应扣箭或飞镖。
             // 153 自带炮弹，既不扫描也不扣除子弹、飞镖或箭，广播弹药 ID 保持 0。
-            boolean noAmmoNeeded = cannon || fifthJob && effect.getBulletConsume() == 0;
+            // 083 远古弓普攻使用 0 号虚拟箭矢。普通弓弩和技能的弹药规则不变。
+            boolean noAmmoNeeded = cannon || ancientBow && attack.skill == 0
+                    || fifthJob && effect.getBulletConsume() == 0;
             Inventory inv = noAmmoNeeded ? null : chr.getInventory(InventoryType.USE);
             for (short i = 1; inv != null && i <= inv.getSlotLimit(); i++) {
                 Item item = inv.getItem(i);
