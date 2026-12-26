@@ -58,6 +58,14 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         private static final long BUDGET = TimeUnit.MICROSECONDS.toNanos(500);
         private final EventLoop loop;
         private int connections;
+        // 上一轮实际到期的发送者足够多，才在短期内合并更多连续广播。
+        // 不按在线人数猜测活跃度。个人响应和到达提前发送阈值的连接仍立即唤醒。
+        static final int DENSE_SENDERS = 64;
+        static final int DENSE_MS = 14;
+        private static final long RECENT = TimeUnit.MILLISECONDS.toNanos(60);
+        private int expiredSenders;
+        private long lastExpiry;
+        private final LongSupplier clock;
         // 延后集合与连接一一对应。复用连接上的链接，提前唤醒和到期均按原顺序 O(1) 摘链。
         private ChannelOutbox first, last;
         private boolean timerArmed;
@@ -70,7 +78,12 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         private final ArrayDeque<ChannelOutbox> ready = new ArrayDeque<>();
 
         Window(EventLoop loop) {
+            this(loop, System::nanoTime);
+        }
+
+        Window(EventLoop loop, LongSupplier clock) {
             this.loop = loop;
+            this.clock = clock;
         }
 
         // 个人回包若先于广播线程到达，已撤销 deferred，迟到的广播直接走即时队列。
@@ -83,7 +96,9 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         synchronized void add(ChannelOutbox sender) {
             if (sender == first || sender.waitingPrev != null) return;
             if (!timerArmed) {
-                loop.schedule(this, WINDOW_MS, TimeUnit.MILLISECONDS);
+                int delay = expiredSenders >= DENSE_SENDERS && clock.getAsLong() - lastExpiry < RECENT
+                        ? DENSE_MS : WINDOW_MS;
+                loop.schedule(this, delay, TimeUnit.MILLISECONDS);
                 timerArmed = true;
             }
             sender.waitingPrev = last;
@@ -133,7 +148,10 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                 if (expired) {
                     timerArmed = false;
                     if (draining) takeImmediate();
+                    expiredSenders = 0;
+                    lastExpiry = clock.getAsLong();
                     while (first != null) {
+                        expiredSenders++;
                         ChannelOutbox sender = first;
                         unlink(sender);
                         sender.deferred = false;

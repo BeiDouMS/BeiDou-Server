@@ -181,6 +181,51 @@ class ChannelOutboxTest {
         }
     }
 
+    @Test void onlyRecentDenseExpirationsExtendTheNextBroadcastWindow() {
+        try (var probe = new WindowProbe()) {
+            var clock = new java.util.concurrent.atomic.AtomicLong(1);
+            var batch = new ChannelOutbox.Window(probe.loop, clock::get);
+            for (int n = 0; n < ChannelOutbox.Window.DENSE_SENDERS; n++) {
+                batch.add(probe.connect());
+            }
+            verify(probe.loop).schedule(any(Runnable.class), eq(6L), eq(TimeUnit.MILLISECONDS));
+            probe.timers.removeFirst().run();
+            probe.pump();
+            batch.add(probe.boxes.getFirst());
+            verify(probe.loop).schedule(any(Runnable.class), eq(14L), eq(TimeUnit.MILLISECONDS));
+            probe.timers.removeFirst().run();
+            probe.pump();
+            for (var sender : probe.boxes) batch.add(sender);
+            verify(probe.loop, times(2)).schedule(any(Runnable.class), eq(6L), eq(TimeUnit.MILLISECONDS));
+            probe.timers.removeFirst().run();
+            probe.pump();
+            clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(61));
+            batch.add(probe.boxes.getFirst());
+            verify(probe.loop, times(3)).schedule(any(Runnable.class), eq(6L), eq(TimeUnit.MILLISECONDS));
+            probe.timers.removeFirst().run();
+            probe.pump();
+        }
+    }
+
+    @Test void privateRepliesStillPromoteImmediatelyInDenseWindows() {
+        try (var probe = new WindowProbe()) {
+            for (int n = 0; n < ChannelOutbox.Window.DENSE_SENDERS; n++) assertTrue(probe.connect().offer(frame(n)));
+            probe.pump();
+            for (var sender : probe.boxes) assertTrue(sender.offer(frame(1)));
+            probe.timers.removeFirst().run();
+            probe.pump();
+            for (var sender : probe.boxes) assertTrue(sender.offer(frame(2)));
+            var last = probe.boxes.getLast();
+            assertTrue(last.offer(() -> new byte[]{3}));
+            probe.pump();
+            assertEquals(4, last.stats().written());
+            assertEquals(1, probe.boxes.getFirst().stats().queued());
+            probe.timers.removeFirst().run();
+            probe.pump();
+            assertTrue(probe.boxes.stream().allMatch(sender -> sender.stats().queued() == 0));
+        }
+    }
+
     @Test void delayedHeadMiddleTailCanBePromotedRemovedAndRequeuedWithoutReordering() {
         try (var probe = new WindowProbe()) {
             for (int i = 0; i < 6; i++) assertTrue(probe.connect().offer(frame(0)));
