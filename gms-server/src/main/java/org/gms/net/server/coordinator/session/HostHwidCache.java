@@ -44,6 +44,10 @@ class HostHwidCache {
         return null;
     }
 
+    void removeMatching(String remoteHost, Hwid hwid) {
+        entries.computeIfPresent(remoteHost, (host, value) -> value.hwid().equals(hwid) ? null : value);
+    }
+
     Hwid removeEntryAndGetItsHwid(String remoteHost) {
         HostHwid removed = entries.remove(remoteHost);
         return removed != null && removed.expiry().toEpochMilli() > clock.getAsLong() ? removed.hwid() : null;

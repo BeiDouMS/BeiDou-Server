@@ -115,7 +115,7 @@ public class Server {
     private final Map<Integer, Set<Integer>> accountChars = new HashMap<>();
     private final Map<Integer, Short> accountCharacterCount = new HashMap<>();
     private final Map<Integer, Integer> worldChars = new HashMap<>();
-    private final Map<String, Integer> transitioningChars = new HashMap<>();
+    private final CharacterTransitions transitioningChars = new CharacterTransitions();
 
     // 2026-11-29：GM 隐身意图随 session transition 跨频道/跨服传递。
     // hidden 是 Character 纯内存字段、不存 DB，换频道重建角色后丢失，导致
@@ -1577,19 +1577,8 @@ public class Server {
         }
     }
 
-    private static String getRemoteHost(Client client) {
-        return SessionCoordinator.getSessionRemoteHost(client);
-    }
-
     public void setCharacteridInTransition(Client client, int charId) {
-        String remoteIp = getRemoteHost(client);
-
-        lgnWLock.lock();
-        try {
-            transitioningChars.put(remoteIp, charId);
-        } finally {
-            lgnWLock.unlock();
-        }
+        transitioningChars.register(charId, client.getAccID(), client.getRemoteAddress(), client.getHwid(), getCurrentTime());
     }
 
     // 2026-11-29：记录/读取/消费 GM 隐身意图（跨频道传递，首次登录无记录）。
@@ -1602,50 +1591,14 @@ public class Server {
         return gmHiddenOnTransition.remove(charId);
     }
 
-    public boolean validateCharacteridInTransition(Client client, int charId) {
-        if (!GameConfig.getServerBoolean("use_ip_validation")) {
-            return true;
-        }
-
-        String remoteIp = getRemoteHost(client);
-
-        lgnWLock.lock();
-        try {
-            Integer cid = transitioningChars.remove(remoteIp);
-            return cid != null && cid.equals(charId);
-        } finally {
-            lgnWLock.unlock();
-        }
-    }
-
-    public Integer freeCharacteridInTransition(Client client) {
-        if (!GameConfig.getServerBoolean("use_ip_validation")) {
-            return null;
-        }
-
-        String remoteIp = getRemoteHost(client);
-
-        lgnWLock.lock();
-        try {
-            return transitioningChars.remove(remoteIp);
-        } finally {
-            lgnWLock.unlock();
-        }
+    public CharacterTransitions.Ticket takeCharacterTransition(Client client, int charId, boolean newcomer) {
+        return transitioningChars.take(charId, client.getRemoteAddress(),
+                newcomer || GameConfig.getServerBoolean("use_ip_validation"), getCurrentTime());
     }
 
     public boolean hasCharacteridInTransition(Client client) {
-        if (!GameConfig.getServerBoolean("use_ip_validation")) {
-            return true;
-        }
-
-        String remoteIp = getRemoteHost(client);
-
-        lgnRLock.lock();
-        try {
-            return transitioningChars.containsKey(remoteIp);
-        } finally {
-            lgnRLock.unlock();
-        }
+        return !GameConfig.getServerBoolean("use_ip_validation") || transitioningChars.contains(
+                client.getAccID(), client.getRemoteAddress(), getCurrentTime());
     }
 
     /** 选角页的连接可能尚未进入频道索引。后台持有数据库行锁时不得等待 srvLock。 */

@@ -50,7 +50,6 @@ import org.gms.net.server.PlayerBuffValueHolder;
 import org.gms.net.server.Server;
 import org.gms.net.server.channel.Channel;
 import org.gms.net.server.channel.CharacterIdChannelPair;
-import org.gms.net.server.coordinator.session.Hwid;
 import org.gms.net.server.coordinator.session.SessionCoordinator;
 import org.gms.net.server.coordinator.world.EventRecallCoordinator;
 import org.gms.net.server.guild.Alliance;
@@ -119,8 +118,9 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
         final Server server = Server.getInstance();
 
         if (!c.tryacquireClient()) {
-            // thanks MedicOP for assisting on concurrency protection here
+            // 未取得会话锁时不能继续领取选角凭据，也不能释放另一线程的锁。
             c.sendPacket(PacketCreator.getAfterLoginError(10));
+            return;
         }
 
         try {
@@ -143,26 +143,15 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
 
             Character player = wserv.getPlayerStorage().getCharacterById(cid);
 
-            final Hwid hwid;
-            if (player == null) {
-                hwid = SessionCoordinator.getInstance().pickLoginSessionHwid(c);
-                if (hwid == null) {
-                    c.disconnect(true, false);
-                    return;
-                }
-            } else {
-                hwid = player.getClient().getHwid();
-            }
-
-            c.setHwid(hwid);
-
-            if (!server.validateCharacteridInTransition(c, cid)) {
+            var transition = server.takeCharacterTransition(c, cid, player == null);
+            if (transition == null) {
                 c.disconnect(true, false);
                 return;
             }
 
             boolean newcomer = false;
             if (player == null) {
+                SessionCoordinator.getInstance().clearLoginHost(c, transition.hwid());
                 try {
                     player = Character.loadCharFromDB(cid, c, true);
                     newcomer = true;
@@ -175,6 +164,13 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
                     return;
                 }
             }
+            // 载入过慢时不可认领同账号后来发起的进图请求。
+            if (transition.expiresAt() < server.getCurrentTime()
+                    || player.getAccountId() != transition.accountId() || player.getId() != cid) {
+                c.disconnect(true, false);
+                return;
+            }
+            c.setHwid(transition.hwid());
             c.setPlayer(player);
             c.setAccID(player.getAccountId());
 

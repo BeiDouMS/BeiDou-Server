@@ -19,7 +19,6 @@
 */
 package org.gms.net.server.coordinator.session;
 
-import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.config.GameConfig;
 import org.gms.constants.id.NpcId;
@@ -193,8 +192,8 @@ public class SessionCoordinator {
 
     private void clearLoginRemoteHost(Client client) {
         String remoteHost = getSessionRemoteHost(client);
-        loginRemoteHosts.remove(client.getRemoteAddress());
-        loginRemoteHosts.remove(remoteHost);
+        loginRemoteHosts.remove(client.getRemoteAddress(), client);
+        loginRemoteHosts.remove(remoteHost, client);
     }
 
     public AntiMulticlientResult attemptLoginSession(Client client, Hwid hwid, int accountId, boolean routineCheck) {
@@ -288,26 +287,6 @@ public class SessionCoordinator {
         }
     }
 
-    private static Client fetchInTransitionSessionClient(Client client) {
-        Hwid hwid = SessionCoordinator.getInstance().getGameSessionHwid(client);
-        if (hwid == null) {   // maybe this session was currently in-transition?
-            return null;
-        }
-
-        Client fakeClient = Client.createMock();
-        fakeClient.setHwid(hwid);
-        Integer chrId = Server.getInstance().freeCharacteridInTransition(client);
-        if (chrId != null) {
-            try {
-                fakeClient.setAccID(Character.loadCharFromDB(chrId, client, false).getAccountId());
-            } catch (Exception sqle) {
-                sqle.printStackTrace();
-            }
-        }
-
-        return fakeClient;
-    }
-
     /**
      * 2026-12-20: 登录态幽灵残留修复。判断账号当前是否有活跃会话。
      * 用途：DB accounts.loggedin=2 但服务端内存无该账号会话时，视为上次异常退出/重启残留，
@@ -325,9 +304,7 @@ public class SessionCoordinator {
     }
 
     public void closeSession(Client client, Boolean immediately) {
-        if (client == null) {
-            client = fetchInTransitionSessionClient(client);
-        }
+        if (client == null) return;
 
         final Hwid hwid = client.getHwid();
         client.setHwid(null); // making sure to clean up calls to this function on login phase
@@ -343,15 +320,9 @@ public class SessionCoordinator {
         }
     }
 
-    public Hwid pickLoginSessionHwid(Client client) {
-        String remoteHost = client.getRemoteAddress();
-        // thanks BHB, resinate for noticing players from same network not being able to login
-        return hostHwidCache.removeEntryAndGetItsHwid(remoteHost);
-    }
-
-    public Hwid getGameSessionHwid(Client client) {
-        String remoteHost = getSessionRemoteHost(client);
-        return hostHwidCache.getEntryHwid(remoteHost);
+    /** 此处仅清理登录频控历史，频道身份由已选角色的独立凭据提供。 */
+    public void clearLoginHost(Client client, Hwid expected) {
+        hostHwidCache.removeMatching(client.getRemoteAddress(), expected);
     }
 
     public void clearExpiredHwidHistory() {
