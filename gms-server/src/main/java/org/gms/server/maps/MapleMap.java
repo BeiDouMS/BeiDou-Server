@@ -2895,27 +2895,15 @@ public class MapleMap {
     }
 
     public void removePlayer(Character chr) {
-        // 优先重分配该玩家控制的怪物 controller，防止后续步骤抛异常导致 leaveMap()->releaseControlledMonsters() 没执行，
-        // 怪物 controller 卡在已离线玩家身上（幽灵致怪物不动的根因之一）。
-        try {
-            chr.releaseControlledMonsters();
-        } catch (Throwable t) {
-            log.warn("removePlayer 重分配怪物 controller 异常 chr={}", chr.getName(), t);
-        }
-
-        Channel cserv = chr.getClient() != null ? chr.getClient().getChannelServer() : null;
-        chr.unregisterChairBuff();
-
         Party party = chr.getParty();
-        Packet remove = PacketCreator.removePlayerFromMap(chr.getId());
         chrWLock.lock();
         try {
+            if (characters.remove(chr)) recipients = null;
+            retireVisitLocked(chr);
             if (party != null && party.getMemberById(chr.getId()) != null) {
                 removePartyMemberInternal(chr, party.getId());
             }
 
-            if (characters.remove(chr)) recipients = null;
-            retireVisitLocked(chr);
             boolean published;
             objectWLock.lock();
             try {
@@ -2927,6 +2915,7 @@ public class MapleMap {
             // Queue REMOVE before a new visit can publish the same character id.
             // A late logout from a replaced session cannot remove its successor.
             if (published) {
+                Packet remove = PacketCreator.removePlayerFromMap(chr.getId());
                 boolean hidden = chr.isHidden();
                 for (FieldVisit other : visits.values()) {
                     if (other.visible && other.current() && (!hidden || other.player.isGM())) {
@@ -2936,7 +2925,16 @@ public class MapleMap {
             }
         } finally {
             chrWLock.unlock();
+            // 控制权重选会回读本图的角色列表。先移出候选并解锁，清理中途抛异常也要释放。
+            try {
+                chr.releaseControlledMonsters();
+            } catch (Throwable t) {
+                log.warn("removePlayer 重分配怪物 controller 异常 chr={}", chr.getName(), t);
+            }
         }
+
+        Channel cserv = chr.getClient() != null ? chr.getClient().getChannelServer() : null;
+        chr.unregisterChairBuff();
 
         nocturnal.onLeave(this);
         if (cserv != null && MiniDungeonInfo.isDungeonMap(mapid)) {
