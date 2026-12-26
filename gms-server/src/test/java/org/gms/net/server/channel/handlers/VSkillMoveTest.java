@@ -10,7 +10,7 @@ import org.gms.server.StatEffect;
 import org.gms.server.life.Monster;
 import org.gms.server.life.MonsterStats;
 import org.gms.server.maps.MapleMap;
-import org.gms.service.VCoreSpecial;
+import org.gms.service.VCoreEvents;
 import org.gms.util.PacketCreator;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -83,7 +83,7 @@ class VSkillMoveTest {
         when(effect.canPayVSkillCost(hero)).thenReturn(false, true, true);
         when(effect.applyTo(hero, null)).thenReturn(false, true);
         skill.addLevelEffect(effect);
-        try (var special = mockStatic(VCoreSpecial.class)) {
+        try (var special = mockStatic(VCoreEvents.class)) {
             for (int i = 0; i < 3; i++) {
                 InPacket packet = mock(InPacket.class);
                 SpecialMoveHandler.castFifthMove(packet, client, hero, skill, 567L);
@@ -93,7 +93,7 @@ class VSkillMoveTest {
                     verify(hero, never()).addCooldown(anyInt(), anyLong(), anyLong());
                 }
             }
-            special.verify(() -> VCoreSpecial.skill(hero));
+            special.verify(() -> VCoreEvents.skill(hero));
             verify(hero).addCooldown(skill.getId(), 567L, 3000L);
             verify(hero, never()).setDojoEnergy(anyInt());
             var broadcast = ArgumentCaptor.forClass(Packet.class);

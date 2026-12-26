@@ -11,7 +11,7 @@ import org.gms.client.status.MonsterStatus;
 import org.gms.config.DamageLinesConfig;
 import org.gms.server.life.Monster;
 import org.gms.server.maps.MapleMap;
-import org.gms.service.VCoreSpecial;
+import org.gms.service.VCoreEvents;
 import org.gms.util.PacketCreator;
 
 import java.awt.Point;
@@ -136,7 +136,7 @@ public final class BlessedHammer {
             announced = true;
             field.broadcastMessage(owner, PacketCreator.skillEffect(owner, SOURCE, level, (byte) 0,
                     4, (byte) (owner.isFacingLeft() ? 1 : 0)), true);
-            VCoreSpecial.skill(owner);
+            VCoreEvents.skill(owner);
             scheduleNext();
             ready = true;
         } finally {
@@ -235,7 +235,7 @@ public final class BlessedHammer {
             }
         }
         if (!landed.isEmpty() && valid()) {
-            VCoreSpecial.attack(owner, landed);
+            VCoreEvents.attack(owner, landed);
         }
     }
 }

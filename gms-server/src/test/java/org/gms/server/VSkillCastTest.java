@@ -15,8 +15,7 @@ import org.gms.server.life.Monster;
 import org.gms.server.life.MonsterStats;
 import org.gms.server.maps.FieldLimit;
 import org.gms.server.maps.MapleMap;
-import org.gms.service.VCoreRune;
-import org.gms.service.VCoreSpecial;
+import org.gms.service.VCoreEvents;
 import org.gms.util.PacketCreator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,13 +56,13 @@ class VSkillCastTest {
     private final List<byte[]> packets = new ArrayList<>();
     private MockedStatic<SkillFactory> skills;
     private MockedStatic<TimerManager> timers;
-    private MockedStatic<VCoreSpecial> special;
+    private MockedStatic<VCoreEvents> special;
 
     @BeforeEach
     void setup() {
         skills = mockStatic(SkillFactory.class);
         timers = mockStatic(TimerManager.class);
-        special = mockStatic(VCoreSpecial.class);
+        special = mockStatic(VCoreEvents.class);
         timers.when(TimerManager::getInstance).thenReturn(timer);
         doAnswer(call -> {
             queue.add(new Callback(time.get() + (long) call.getArgument(1), call.getArgument(0)));
@@ -221,8 +220,8 @@ class VSkillCastTest {
         assertEquals(21,buf.getShort());
         assertTrue(buf.getInt()>0);
         assertEquals(0,buf.get());
-        VCoreRune.leave(owner);
-        VCoreRune.leave(owner);
+        VSkillCast.leave(owner);
+        VSkillCast.leave(owner);
         long saved = hp.get();
         advance(125_000);
         assertEquals(saved,hp.get());

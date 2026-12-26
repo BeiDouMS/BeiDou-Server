@@ -21,7 +21,7 @@ import org.gms.net.opcodes.SendOpcode;
 import org.gms.net.packet.OutPacket;
 import org.gms.server.maps.FieldLimit;
 import org.gms.server.maps.MapleMap;
-import org.gms.service.VCoreSpecial;
+import org.gms.service.VCoreEvents;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 
@@ -222,7 +222,7 @@ public final class VSkillCast {
             }
             announced = true;
             send(START, anchor, left, List.of());
-            VCoreSpecial.skill(owner);
+            VCoreEvents.skill(owner);
             // 282 Tms282BladeTempest 使用起手一次付费额度，后续每次攻击再收 MP。
             if (pattern == TEMPEST) strike(OPEN, child, false);
             arm();

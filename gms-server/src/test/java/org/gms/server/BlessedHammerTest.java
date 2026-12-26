@@ -14,8 +14,7 @@ import org.gms.server.life.Monster;
 import org.gms.server.life.MonsterStats;
 import org.gms.server.maps.MapObject;
 import org.gms.server.maps.MapleMap;
-import org.gms.service.VCoreRune;
-import org.gms.service.VCoreSpecial;
+import org.gms.service.VCoreEvents;
 import org.gms.util.PacketCreator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,13 +46,13 @@ class BlessedHammerTest {
     private final AtomicLong time = new AtomicLong();
     private MockedStatic<SkillFactory> skills;
     private MockedStatic<TimerManager> timers;
-    private MockedStatic<VCoreSpecial> special;
+    private MockedStatic<VCoreEvents> special;
 
     @BeforeEach
     void setup() {
         skills = mockStatic(SkillFactory.class);
         timers = mockStatic(TimerManager.class);
-        special = mockStatic(VCoreSpecial.class);
+        special = mockStatic(VCoreEvents.class);
         timers.when(TimerManager::getInstance).thenReturn(timer);
         doAnswer(call -> {
             ticks.add(call.getArgument(0));
@@ -126,7 +125,7 @@ class BlessedHammerTest {
         assertArrayEquals(PacketCreator.skillEffect(owner, MAIN, 25, (byte) 0, 4, (byte) 0).getBytes(),
                 packet.getAllValues().get(0).getBytes());
         assertArrayEquals(PacketCreator.skillCancel(owner, MAIN).getBytes(), packet.getValue().getBytes());
-        special.verify(() -> VCoreSpecial.skill(owner));
+        special.verify(() -> VCoreEvents.skill(owner));
         ticks.getFirst().run();
         verify(field, never()).getMonsters();
     }
@@ -172,8 +171,8 @@ class BlessedHammerTest {
     @Test
     void leavingTwiceOrAnOldTimerCannotStopANewCast() {
         press();
-        VCoreRune.leave(owner);
-        VCoreRune.leave(owner);
+        BlessedHammer.leave(owner);
+        BlessedHammer.leave(owner);
         press();
         ticks.getFirst().run();
         assertEquals(2, ticks.size());
@@ -216,7 +215,7 @@ class BlessedHammerTest {
         press();
         ticks.getFirst().run();
         verify(field, times(4)).damageMonster(eq(owner), eq(monster), anyLong());
-        special.verify(() -> VCoreSpecial.attack(eq(owner), any()), never());
+        special.verify(() -> VCoreEvents.attack(eq(owner), any()), never());
         verify(task).cancel(false);
     }
 

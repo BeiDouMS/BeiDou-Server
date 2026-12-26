@@ -17,7 +17,7 @@ import org.gms.server.life.MobSkillFactory;
 import org.gms.server.life.MobSkillType;
 import org.gms.server.life.Monster;
 import org.gms.server.maps.MapleMap;
-import org.gms.service.VCoreSpecial;
+import org.gms.service.VCoreEvents;
 import org.gms.util.PacketCreator;
 import org.gms.util.Randomizer;
 
@@ -157,7 +157,7 @@ final class VSkillHit {
                 owner.addHP(owner.getCurrentMaxHp() / (end ? 10 : 100));
             }
             owner.dptOnDamage(effect.getSourceId(), total);
-            VCoreSpecial.attack(owner, landed);
+            VCoreEvents.attack(owner, landed);
         }
         return points;
     }

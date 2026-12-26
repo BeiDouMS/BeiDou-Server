@@ -41,6 +41,7 @@ import org.gms.server.BlessedHammer;
 import org.gms.server.VSkillCast;
 import org.gms.server.StatEffect;
 import org.gms.server.life.Monster;
+import org.gms.service.VCoreEvents;
 import org.gms.util.I18nUtil;
 import org.gms.util.PacketCreator;
 
@@ -213,6 +214,6 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         // XY 本人已经播放。本服五转 common 无旧版 statups，成功后给同图其他角色一次施放特效。
         chr.getMap().broadcastMessage(chr, PacketCreator.showEffect_SkillUse(chr.getId(), skillid,
                 chr.getLevel(), skillLevel, (byte) (chr.isFacingLeft() ? 1 : 0)), false);
-        VCoreSpecial.skill(chr);
+        VCoreEvents.skill(chr);
     }
 }
