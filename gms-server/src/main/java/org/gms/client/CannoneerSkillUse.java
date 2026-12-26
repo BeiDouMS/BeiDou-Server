@@ -17,7 +17,31 @@ public final class CannoneerSkillUse {
         return switch (id) {
             // VCoreCatalog 532 的四项和快速转职脚本明确授予的两项。
             case 400051008, 400051024, 400051038, 400051074, 5341500, 5341502 -> true;
+            // 衍生段也需走专用加载与拦截，不能按通用技能单独施放。
+            case 400051039, 5341501, 5341503 -> true;
             default -> isBook(id);
+        };
+    }
+
+    /** 282 手炮有多项隐藏追击，不能仅凭末四位或有伤害字段就允许直接施放。 */
+    public static boolean ranged(int id) {
+        return switch (id) {
+            case 5011000, 5011001, 5011002, 5011008, 5301000, 5301001, 5301010,
+                    5311000, 5311010, 5311013, 5321000, 5321001, 5321012 -> true;
+            default -> false;
+        };
+    }
+
+    public static boolean summon(int id) {
+        return id == 5321003 || id == 5321004 || id == 5321052 || id == 400051038;
+    }
+
+    private static boolean active(int id) {
+        return switch (id) {
+            case 5011006, 5301003, 5311004, 5311005, 5311016, 5320007, 5320008,
+                    5321005, 5321006, 5321053, 5321054,
+                    400051008, 400051024, 400051074, 5341500, 5341502 -> true;
+            default -> ranged(id) || summon(id);
         };
     }
 
@@ -32,7 +56,8 @@ public final class CannoneerSkillUse {
         int id = skill.getId();
         int job = player.getJob().getId();
         int required = isBook(id) ? id / 10000 : 532;
-        if (!Job.isCannoneer(job) || job < required || attack && !equipped(player)) return 0;
+        if (!Job.isCannoneer(job) || job < required || !active(id)) return 0;
+        if ((attack || ranged(id) || id == 5321052 || !isBook(id)) && !equipped(player)) return 0;
         long expiration = player.getSkillExpiration(skill);
         if (expiration > 0 && expiration <= System.currentTimeMillis()) return 0;
         if (isBook(id)) return Math.clamp(player.getSkillLevel(id), 0, skill.getMaxLevel());
@@ -42,7 +67,7 @@ public final class CannoneerSkillUse {
 
     /** 在广播和冷却之前核对资源。真正结算时再执行原有 applyTo 扣费。 */
     public static int attackLevel(Character player, Skill skill, boolean magic) {
-        if (magic) return 0;
+        if (magic || skill == null || !ranged(skill.getId())) return 0;
         int level = level(player, skill, true);
         if (level <= 0 || player.skillIsCooling(skill.getId())) return 0;
         StatEffect effect = skill.getEffect(level);

@@ -289,6 +289,10 @@ public class StatEffect {
             if (common != null && common.getChildByPath("bulletCount") == null) {
                 ret.bulletCount = (short) DataTool.parseEval("BulletCount", common, level, 1);
             }
+            if (sourceid == 5321012 && common != null && common.getChildByPath("attackCount") == null) {
+                // 加农炮连击按炮弹计段，手炮不消耗背包弹药。
+                ret.attackCount = ret.bulletCount;
+            }
             ret.bulletConsume = (short) Math.clamp(DataTool.parseEval("bulletConsume", common, level, 0), 0, 255);
             // 五转攻击盒沿用 083 的朝向与怪物包围盒判定。不合并 lt2 等后续阶段的范围。
             Data left = common == null ? null : common.getChildByPath("lt");

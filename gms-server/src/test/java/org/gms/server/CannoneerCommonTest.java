@@ -28,7 +28,7 @@ class CannoneerCommonTest {
     void formulaDamageAndTargetCountsAreIndependentOfProjectileCount() {
         Data fields = common(Map.of("attackCount", "2+x", "mobCount", "3+x", "damage", "100+10*x",
                 "mpCon", "4+x", "cooltimeMS", "2500", "bulletCount", "1"));
-        for (int id : new int[]{5011000, 5301000, 5311002, 5321000, 400051008, 5341500, 5341502}) {
+        for (int id : new int[]{5011000, 5301000, 5311013, 5321000, 400051008, 5341500, 5341502}) {
             var effect = StatEffect.loadVSkillEffectFromCommon(fields, id, 2, false);
             assertEquals(4, effect.getAttackCount());
             assertEquals(5, effect.getMobCount());
@@ -38,6 +38,15 @@ class CannoneerCommonTest {
             assertEquals(1, effect.getBulletCount());
             assertEquals(0, effect.getBulletConsume());
         }
+    }
+
+    @Test
+    void barrageUsesProjectileCountOnlyWhenLinesAreNotSpecified() {
+        Data fields = common(Map.of("bulletCount", "4"));
+        assertEquals(4, StatEffect.loadVSkillEffectFromCommon(fields, 5321012, 1, false).getAttackCount());
+        assertEquals(1, StatEffect.loadVSkillEffectFromCommon(fields, 5321000, 1, false).getAttackCount());
+        fields = common(Map.of("bulletCount", "4", "attackCount", "5"));
+        assertEquals(5, StatEffect.loadVSkillEffectFromCommon(fields, 5321012, 1, false).getAttackCount());
     }
 
     @Test

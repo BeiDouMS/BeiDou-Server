@@ -52,7 +52,8 @@ class CannoneerSkillUseTest {
             var player = player(532, weapon);
             Skill skill = learned(player, 5011000);
             assertEquals(0, CannoneerSkillUse.attackLevel(player, skill, false));
-            assertEquals(1, CannoneerSkillUse.level(player, skill, false));
+            assertEquals(0, CannoneerSkillUse.level(player, skill, false));
+            assertEquals(1, CannoneerSkillUse.level(player, learned(player, 5301003), false));
         }
         var other = player(522, 1532000);
         assertEquals(0, CannoneerSkillUse.level(other, learned(other, 5011000), false));
@@ -62,9 +63,26 @@ class CannoneerSkillUseTest {
     }
 
     @Test
+    void passiveAndDependentFormsDoNotBecomeStandaloneCasts() {
+        var player = player(532, 1532000);
+        for (int id : new int[]{5010003, 5011007, 5300007, 5311002, 5311014, 5311015,
+                5320013, 5320048, 400051039, 5341501, 5341503}) {
+            var skill = learned(player, id);
+            assertTrue(CannoneerSkillUse.handles(id));
+            assertEquals(0, CannoneerSkillUse.level(player, skill, false));
+            assertEquals(0, CannoneerSkillUse.attackLevel(player, skill, false));
+        }
+        for (int id : new int[]{5320007, 5320008, 5321003, 5321004, 5321052}) {
+            var skill = learned(player, id);
+            assertEquals(1, CannoneerSkillUse.level(player, skill, false));
+            assertEquals(0, CannoneerSkillUse.attackLevel(player, skill, false));
+        }
+    }
+
+    @Test
     void invalidCostsCooldownUnlearnedAndExpiredSkillsStopBeforeDamage() {
         var player = player(531, 1532000);
-        int id = 5311002;
+        int id = 5311013;
         Skill skill = learned(player, id);
         var attack = new AbstractDealDamageHandler.AttackInfo();
         attack.skill = id;
@@ -91,8 +109,9 @@ class CannoneerSkillUseTest {
                 var player = player(532, 1532000);
                 Skill skill = learned(player, id);
                 when(player.getSkillLevel(id)).thenReturn(30, 0);
-                assertEquals(1, CannoneerSkillUse.attackLevel(player, skill, false));
                 assertEquals(0, CannoneerSkillUse.attackLevel(player, skill, false));
+                assertEquals(1, CannoneerSkillUse.level(player, skill, false));
+                assertEquals(0, CannoneerSkillUse.level(player, skill, false));
                 var early = player(531, 1532000);
                 assertEquals(0, CannoneerSkillUse.attackLevel(early, learned(early, id), false));
             }

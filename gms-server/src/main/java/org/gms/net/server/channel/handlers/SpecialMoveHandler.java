@@ -200,7 +200,8 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         int skillLevel = CannoneerSkillUse.handles(skillid) ? CannoneerSkillUse.level(chr, skill, false)
                 : VSkillUse.level(chr, skill);
         // 恶魔爆炸和空间斩的消耗与攻击绑定，不能通过非攻击施放包触发。
-        if (skillid == 400011038 || skillid == 400011027 || skillLevel <= 0 || chr.skillIsCooling(skillid)) {
+        if (skillid == 400011038 || skillid == 400011027 || CannoneerSkillUse.ranged(skillid)
+                || skillLevel <= 0 || chr.skillIsCooling(skillid)) {
             c.sendPacket(PacketCreator.enableActions());
             return;
         }
