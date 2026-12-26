@@ -1,0 +1,203 @@
+package org.gms.server.expeditions;
+
+import org.gms.client.Character;
+import org.gms.net.packet.Packet;
+import org.gms.scripting.event.EventInstanceManager;
+import org.gms.server.expeditions.ExpeditionBossAuditStore.AuditRow;
+import org.gms.server.life.Monster;
+import org.gms.server.maps.MapleMap;
+import org.gms.service.persistence.ExpeditionBossAuditDataService;
+import org.gms.support.OfflineGameContext;
+import org.gms.util.PacketCreator;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.gms.server.expeditions.Expedition.isFinalBoss;
+import static org.gms.server.expeditions.ExpeditionType.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+/** 仅模拟事件、玩家、持久层与发包，不启动服务或访问数据库。 */
+@ExtendWith(OfflineGameContext.class)
+class ExpeditionKillSettlementTest {
+    @Test
+    void onlyFinalFormsInTheRightFieldCanBeCandidates() {
+        assertTrue(isFinalBoss(BALROG_NORMAL, 105100300, 8830000));
+        assertTrue(isFinalBoss(BALROG_EASY, 105100400, 8830007));
+        for (int i = 1; i <= 6; i++) {
+            assertFalse(isFinalBoss(BALROG_NORMAL, 105100300, 8830000 + i));
+            assertFalse(isFinalBoss(BALROG_EASY, 105100400, 8830007 + i));
+        }
+        for (var type : List.of(ZAKUM, CHAOS_ZAKUM)) {
+            for (int id = 8800000; id <= 8800010; id++) {
+                assertEquals(id == 8800002, isFinalBoss(type, 280030000, id));
+            }
+        }
+        for (var type : List.of(HORNTAIL, CHAOS_HORNTAIL)) {
+            assertFalse(isFinalBoss(type, 240060000, 8810018));
+            for (int id = 8810000; id <= 8810026; id++) {
+                assertEquals(id == 8810018, isFinalBoss(type, 240060200, id));
+            }
+        }
+        assertTrue(isFinalBoss(PINKBEAN, 270050100, 8820001));
+        assertFalse(isFinalBoss(PINKBEAN, 270050100, 8820000));
+        assertFalse(isFinalBoss(PINKBEAN, 270050100, 8820006));
+        assertTrue(isFinalBoss(SCARGA, 551030200, 9420544));
+        assertTrue(isFinalBoss(SCARGA, 551030200, 9420549));
+        assertFalse(isFinalBoss(SCARGA, 551030200, 9420546));
+        assertTrue(isFinalBoss(SHOWA, 801040100, 9400300));
+        assertFalse(isFinalBoss(SHOWA, 801040101, 9400114));
+        assertFalse(isFinalBoss(CWKPQ, 610030400, 9400594));
+        for (var type : List.of(PIERRE, CQ, VONBON, VELLUM, AKAYRUM)) {
+            assertTrue(isFinalBoss(type, type.getBattleMap(), type.getFinalMob()));
+            assertFalse(isFinalBoss(type, type.getLobbyMap(), type.getFinalMob()));
+            assertFalse(isFinalBoss(type, type.getBattleMap(), type.getFinalMob() + 1));
+        }
+    }
+
+    private static AuditRow scarga(int mob) {
+        return new AuditRow(0, 1, SCARGA.name(), mob, "boss", 11, "lead",
+                1L, 80001L, 80000L, 1, 1, 11, "lead", 11, "lead", 100L, 100L, "[]");
+    }
+
+    @Test
+    void scargaRequiresTwoDistinctFinalFormsAndTheSameClearedInstance() {
+        var event = mock(EventInstanceManager.class);
+        var other = mock(EventInstanceManager.class);
+        var first = scarga(9420544);
+        var second = scarga(9420549);
+        when(event.isEventCleared()).thenReturn(true);
+        when(other.isEventCleared()).thenReturn(true);
+        var onlyOne = new Expedition.KillSettlement();
+        onlyOne.capture(event, first);
+        onlyOne.capture(event, first);
+        onlyOne.capture(other, second);
+        assertNull(onlyOne.claim(true));
+
+        var aborted = new Expedition.KillSettlement();
+        aborted.capture(event, first);
+        aborted.capture(event, second);
+        assertNull(aborted.claim(false));
+        assertNull(aborted.claim(true));
+
+        var forcedExit = new Expedition.KillSettlement();
+        when(event.isEventCleared()).thenReturn(false);
+        forcedExit.capture(event, first);
+        forcedExit.capture(event, second);
+        assertNull(forcedExit.claim(true));
+        when(event.isEventCleared()).thenReturn(true);
+        assertNull(forcedExit.claim(true));
+
+        var cleared = new Expedition.KillSettlement();
+        cleared.capture(event, second);
+        cleared.capture(event, first);
+        assertSame(first, cleared.claim(true));
+    }
+
+    @Test
+    void concurrentClaimsHaveOneWriterAndRetryOnlyAfterFailure() throws Exception {
+        var event = mock(EventInstanceManager.class);
+        var state = new Expedition.KillSettlement();
+        var last = scarga(9420549);
+        state.capture(event, scarga(9420544));
+        state.capture(event, last);
+        when(event.isEventCleared()).thenReturn(true);
+        Callable<Boolean> claim = () -> state.claim(true) != null;
+        int winners = 0;
+        try (var pool = Executors.newFixedThreadPool(4)) {
+            for (var result : pool.invokeAll(Collections.nCopies(24, claim))) {
+                if (result.get()) winners++;
+            }
+        }
+        assertEquals(1, winners);
+        state.finish(false);
+        assertSame(last, state.claim(true));
+        state.finish(true);
+        state.capture(event, last);
+        assertNull(state.claim(true));
+    }
+
+    @Test
+    void noAnnouncementOnZeroRowsAndLinkedHorntailAnnouncesOnceAfterInsert() throws Exception {
+        // Channel resolves ServiceProperty in its static initializer, after
+        // OfflineGameContext has already released its bootstrap mock.
+        var context = mock(org.springframework.context.ApplicationContext.class);
+        var settings = new org.gms.property.ServiceProperty();
+        settings.setLanguage("zh-CN");
+        when(context.getBean(org.gms.property.ServiceProperty.class)).thenReturn(settings);
+        var sources = new org.gms.config.I18nConfig();
+        when(context.getBean("messageSource", org.springframework.context.MessageSource.class)).thenReturn(sources.messageSource());
+        when(context.getBean("logSource", org.springframework.context.MessageSource.class)).thenReturn(sources.logSource());
+        try (var manager = mockStatic(org.gms.manager.ServerManager.class)) {
+            manager.when(org.gms.manager.ServerManager::getApplicationContext).thenReturn(context);
+            checkInsertAndAnnouncement();
+        }
+    }
+
+    private void checkInsertAndAnnouncement() throws Exception {
+        var hero = mock(Character.class);
+        var map = mock(MapleMap.class, RETURNS_DEEP_STUBS);
+        var event = mock(EventInstanceManager.class);
+        when(hero.getId()).thenReturn(11);
+        when(hero.getName()).thenReturn("hero");
+        when(hero.getMap()).thenReturn(map);
+        when(hero.getEventInstance()).thenReturn(event);
+        when(map.getEventInstance()).thenReturn(event);
+        when(map.getId()).thenReturn(240060200);
+        when(event.getTimeLeft()).thenReturn(60000L);
+        when(event.getPlayerById(11)).thenReturn(hero);
+        var mob = mock(Monster.class);
+        when(mob.getMap()).thenReturn(map);
+        when(mob.getName()).thenReturn("dragon");
+        when(mob.getId()).thenReturn(8810018);
+        when(mob.getTakenDamageSnapshot()).thenReturn(Map.of());
+        var run = new Expedition(hero, HORNTAIL, true, 1, 30) {
+            @Override public List<Character> getActiveMembers() { return List.of(hero); }
+        };
+        var start = Expedition.class.getDeclaredField("startTime");
+        start.setAccessible(true);
+        start.setLong(run, System.currentTimeMillis() - 85000L);
+        var calls = new AtomicInteger();
+        var service = mock(ExpeditionBossAuditDataService.class, invocation -> {
+            if (invocation.getMethod().getName().equals("insertInsertExpeditionBossKillLog")) {
+                assertEquals(8810018, (int) invocation.getArgument(3));
+                assertTrue(run.getBossLogs().isEmpty());
+                verify(hero, never()).sendPacket(any());
+                return calls.getAndIncrement() == 0 ? 0 : 1;
+            }
+            return RETURNS_DEFAULTS.answer(invocation);
+        });
+        var packet = mock(Packet.class);
+        try (var store = mockStatic(ExpeditionBossAuditDataService.class);
+             var events = mockStatic(ExpeditionEventStore.class);
+             var packets = mockStatic(PacketCreator.class)) {
+            store.when(ExpeditionBossAuditDataService::open).thenReturn(service);
+            packets.when(() -> PacketCreator.serverNotice(eq(0), anyString())).thenReturn(packet);
+            run.monsterKilled(hero, mob); // 无本体伤害且部件未齐，不能占据名额
+            when(map.isHorntailDefeated()).thenReturn(true);
+            run.monsterKilled(hero, mob);
+            run.monsterKilled(hero, mob);
+            assertEquals(0, calls.get());
+            when(event.isEventCleared()).thenReturn(true);
+            run.settleKill(true);
+            assertEquals(1, calls.get());
+            assertTrue(run.getBossLogs().isEmpty());
+            verify(hero, never()).sendPacket(any());
+            events.verifyNoInteractions();
+            run.settleKill(true);
+            run.settleKill(true);
+            assertEquals(2, calls.get());
+            assertEquals(1, run.getBossLogs().size());
+            verify(hero).sendPacket(packet);
+            events.verify(() -> ExpeditionEventStore.logEvent(anyInt(), anyInt(), eq(HORNTAIL.name()),
+                    eq(11), eq("hero"), eq(ExpeditionEventStore.EV_KILL), anyString()));
+        }
+    }
+}

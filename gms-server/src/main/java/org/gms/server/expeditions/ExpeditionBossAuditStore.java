@@ -24,7 +24,11 @@ public final class ExpeditionBossAuditStore {
 
     public static void insert(AuditRow r) {
         try (var store = ExpeditionBossAuditDataService.open()) {
-            store.insertInsertExpeditionBossKillLog(r.worldId(), r.channelId(), r.expeditionType(), r.bossMobId(), r.bossName(), r.leaderCid(), r.leaderName(), new Timestamp(r.startAt()), new Timestamp(r.killAt()), r.durationMs(), r.participantCount(), r.partyMemberCount(), r.killerCid(), r.killerName(), r.mvpCid(), r.mvpName(), r.mvpDamage(), r.totalDamage(), r.damageDetailJson());
+            int inserted = store.insertInsertExpeditionBossKillLog(r.worldId(), r.channelId(), r.expeditionType(),
+                    r.bossMobId(), r.bossName(), r.leaderCid(), r.leaderName(), new Timestamp(r.startAt()),
+                    new Timestamp(r.killAt()), r.durationMs(), r.participantCount(), r.partyMemberCount(),
+                    r.killerCid(), r.killerName(), r.mvpCid(), r.mvpName(), r.mvpDamage(), r.totalDamage(), r.damageDetailJson());
+            if (inserted != 1) throw new SQLException("expedition_boss_kill_log affected rows=" + inserted);
         } catch (SQLException e) {
             throw new RuntimeException("expedition_boss_kill_log insert failed: " + r.expeditionType(), e);
         }
