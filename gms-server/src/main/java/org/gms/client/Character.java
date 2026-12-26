@@ -1179,7 +1179,35 @@ public class Character extends AbstractCharacterObject {
         this.ci = type;
     }
 
+    /** 四转可见普通技能沿用本端模板上限。登录阶段仅修正快照，进图后才单发技能变动。 */
+    public synchronized void refreshCannoneerSkills(boolean announce) {
+        if (job != Job.CANNONEER4) return;
+        for (int id : CannoneerTraining.FOURTH) {
+            Skill template = SkillFactory.getSkill(id);
+            if (template == null || template.getMaxLevel() <= 0) continue;
+            int rank = learnedSkillRank(id);
+            if (getMasterLevel(template) >= template.getMaxLevel()) continue;
+            putCannoneerSkill(template, (byte) rank, getSkillExpiration(template), announce);
+        }
+    }
+
+    private void putCannoneerSkill(Skill template, byte rank, long expires, boolean announce) {
+        if (announce) {
+            changeSkillLevel(template, rank, template.getMaxLevel(), expires);
+        } else {
+            synchronized (skills) {
+                detailCheckpoint.invalidateSkills();
+                skills.keySet().removeIf(old -> old != template && old.getId() == template.getId());
+                skills.put(template, new SkillEntry(rank, template.getMaxLevel(), expires));
+            }
+        }
+    }
+
     public void setMasteries(int jobId) {
+        if (jobId == Job.CANNONEER4.getId()) {
+            refreshCannoneerSkills(true);
+            return;
+        }
         int[] skills = new int[]{0, 0, 0, 0};
         if (jobId == 112) {
             skills[0] = Hero.ACHILLES;
@@ -6326,6 +6354,16 @@ public class Character extends AbstractCharacterObject {
 
     public Map<Skill, SkillEntry> getEditableSkills() {
         return skills;
+    }
+
+    /** 原始学习等级，避免把 V 核心加成固化为普通 SP。 */
+    public int learnedSkillRank(int id) {
+        synchronized (skills) {
+            for (var entry : skills.entrySet()) {
+                if (entry.getKey().getId() == id) return entry.getValue().skillLevel;
+            }
+            return 0;
+        }
     }
 
     public int getSkillLevel(int skill) {

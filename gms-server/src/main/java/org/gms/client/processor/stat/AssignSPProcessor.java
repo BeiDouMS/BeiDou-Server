@@ -23,7 +23,9 @@
 */
 package org.gms.client.processor.stat;
 
+import org.gms.client.CannoneerTraining;
 import org.gms.client.Character;
+import org.gms.client.Job;
 import org.gms.client.Client;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
@@ -85,7 +87,12 @@ public class AssignSPProcessor {
                 c.sendPacket(PacketCreator.enableActions());
                 return;
             }
-            int curLevel = player.getSkillLevel(skill);
+            boolean cannon = Job.isCannoneer(skillid / 10000);
+            if (cannon && !CannoneerTraining.canSpend(0, skillid, player::learnedSkillRank)) {
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
+            int curLevel = cannon ? player.learnedSkillRank(skillid) : player.getSkillLevel(skill);
             int maxLevel = JobSkillRules.learningLimit(skillid, skill.isFourthJob(),
                     skill.getMaxLevel(), player.getMasterLevel(skill));
             if (remainingSp > 0 && curLevel < maxLevel) {

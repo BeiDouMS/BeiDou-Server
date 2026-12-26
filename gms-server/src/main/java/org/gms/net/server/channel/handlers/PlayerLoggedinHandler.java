@@ -380,6 +380,7 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
 
             // 轮回：先清理 DB 残留的 1005/1021 键位宏，再下发进图包。
             org.gms.reincarnation.ReincarnationSupport.onLogin(player);
+            player.refreshCannoneerSkills(false);
             c.sendPacket(PacketCreator.getCharInfo(player));    //这里发送登录成功封包
             // 当前角色必须先创建，旧顺序会让登录快照写到切角前的 Player。
             player.sendCombatPanelStats();
