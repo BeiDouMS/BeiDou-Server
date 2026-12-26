@@ -1262,7 +1262,7 @@ public class Monster extends AbstractLoadedLife {
         }
 
         final Map<MonsterStatus, Integer> statis = status.getStati();
-        if (stats.isBoss()) {
+        if (stats.isBoss() && !org.gms.client.CannoneerSlumber.permitsBossSlow(status)) {
             if (!(statis.containsKey(MonsterStatus.SPEED)
                     && statis.containsKey(MonsterStatus.NINJA_AMBUSH)
                     && statis.containsKey(MonsterStatus.WATK))) {

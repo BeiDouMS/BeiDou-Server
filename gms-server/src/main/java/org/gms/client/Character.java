@@ -564,6 +564,11 @@ public class Character extends AbstractCharacterObject {
     @Getter
     @Setter
     private volatile boolean loggedIn = false;
+    private final CannoneerSlumber cannonSlumber = new CannoneerSlumber();
+
+    public CannoneerSlumber cannonSlumber() {
+        return cannonSlumber;
+    }
     @Getter
     private boolean useCS;  //chaos scroll upon crafting item.
     private long npcCd;
@@ -2124,6 +2129,7 @@ public class Character extends AbstractCharacterObject {
         }
         synchronized (skills) {
             if (newLevel == 0) detailCheckpoint.invalidateSkills();
+            if (newLevel == 0 && skill.getId() == CannoneerSlumber.SKILL) cannonSlumber.clear();
             // 模板重载后同一技能号可能对应不同对象，保存时只允许一条逻辑记录。
             skills.keySet().removeIf(key -> key != skill && key.getId() == skill.getId());
             skills.put(skill, new SkillEntry(newLevel, newMasterlevel, expiration));
@@ -2146,6 +2152,7 @@ public class Character extends AbstractCharacterObject {
             synchronized (skills) {
                 if (expired != null && skills.get(skill) != expired) return false;
                 skills.keySet().removeIf(key -> key.getId() == skillId);
+                if (skillId == CannoneerSlumber.SKILL) cannonSlumber.clear();
                 detailCheckpoint.invalidateSkills();
                 return true;
             }
@@ -7783,6 +7790,7 @@ public class Character extends AbstractCharacterObject {
     }
 
     private void playerDead() {
+        cannonSlumber.clear();
         if (this.getMap().isCPQMap()) {
             int losing = getMap().getDeathCP();
             if (getCP() < losing) {

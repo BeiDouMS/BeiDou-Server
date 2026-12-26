@@ -22,6 +22,7 @@
 package org.gms.net.server.channel.handlers;
 
 import org.gms.client.CannoneerSkillUse;
+import org.gms.client.CannoneerSlumber;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.Skill;
@@ -233,6 +234,11 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         }
         if (!effect.applyTo(chr, pos)) {
             return;
+        }
+        if (skillid == CannoneerSlumber.SKILL) {
+            boolean enabled = chr.cannonSlumber().toggle();
+            c.sendPacket(PacketCreator.serverNotice(5, I18nUtil.getMessage(
+                    enabled ? "Cannoneer.slumber.enabled" : "Cannoneer.slumber.disabled")));
         }
         if (skillid == 5311016 || skillid == 5321006 || skillid == 5321053) {
             org.gms.server.VSkillAuras.cannonSupport(chr, effect);

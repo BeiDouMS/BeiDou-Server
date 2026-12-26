@@ -680,6 +680,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                         continue;
                     }
                     if (landedLines == 0) continue;
+                    player.cannonSlumber().onHit(player, monster);
                     positiveLines.put(oned, landedLines);
                     // 主伤已含光环。仅补发可视差值，不另扣血、不改原攻击包或核心的命中段数。
                     if (auraLines != null && attack.skill != Aran.BODY_PRESSURE) {
