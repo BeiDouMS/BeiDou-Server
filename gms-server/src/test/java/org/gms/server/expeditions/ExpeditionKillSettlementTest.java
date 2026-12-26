@@ -1,5 +1,6 @@
 package org.gms.server.expeditions;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.gms.client.Character;
 import org.gms.net.packet.Packet;
 import org.gms.scripting.event.EventInstanceManager;
@@ -11,8 +12,10 @@ import org.gms.support.OfflineGameContext;
 import org.gms.util.PacketCreator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.function.Executable;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -142,7 +145,98 @@ class ExpeditionKillSettlementTest {
     }
 
     @Test
-    void noAnnouncementOnZeroRowsAndLinkedHorntailAnnouncesOnceAfterInsert() throws Exception {
+    void noAnnouncementOnZeroRowsAndLinkedHorntailAnnouncesOnceAfterInsert() throws Throwable {
+        withMessages(this::checkInsertAndAnnouncement);
+    }
+
+    @Test
+    void twoMembersKeepFinalBlowAndCombinedMvpSeparate() throws Throwable {
+        withMessages(() -> {
+            checkTeamSettlement(PIERRE, 8900103);
+            checkTeamSettlement(CQ, 8920106);
+        });
+    }
+
+    private void checkTeamSettlement(ExpeditionType type, int rewardId) throws Exception {
+        var killer = mock(Character.class);
+        var main = mock(Character.class);
+        var field = mock(MapleMap.class, RETURNS_DEEP_STUBS);
+        var event = mock(EventInstanceManager.class);
+        when(killer.getId()).thenReturn(22);
+        when(killer.getName()).thenReturn("LastHit");
+        when(main.getId()).thenReturn(11);
+        when(main.getName()).thenReturn("Main");
+        when(killer.getMap()).thenReturn(field);
+        when(killer.getEventInstance()).thenReturn(event);
+        when(field.getEventInstance()).thenReturn(event);
+        when(field.getId()).thenReturn(type.getBattleMap());
+        when(event.getTimeLeft()).thenReturn(120000L);
+        when(event.getPlayerById(22)).thenReturn(killer);
+        var run = new Expedition(killer, type, true, 1, 30) {
+            @Override public List<Character> getActiveMembers() { return List.of(killer, main); }
+        };
+        var start = Expedition.class.getDeclaredField("startTime");
+        start.setAccessible(true);
+        start.setLong(run, System.currentTimeMillis() - 83000L);
+        var form = mock(Monster.class);
+        when(form.getMap()).thenReturn(field);
+        when(form.getId()).thenReturn(type.getFinalMob()+1);
+        when(form.getObjectId()).thenReturn(100);
+        when(form.getTakenDamageSnapshot()).thenReturn(Map.of(11, 140L, 22, 10L));
+        run.recordPhase(event, form, true);
+        run.recordPhase(event, form, true);
+        var reward = mock(Monster.class);
+        when(reward.getMap()).thenReturn(field);
+        when(reward.getId()).thenReturn(rewardId);
+        when(reward.getObjectId()).thenReturn(101);
+        when(reward.getTakenDamageSnapshot()).thenReturn(Map.of(22, 999L));
+        run.recordPhase(event, reward, true);
+        var boss = mock(Monster.class);
+        when(boss.getMap()).thenReturn(field);
+        when(boss.getName()).thenReturn(type.name());
+        when(boss.getId()).thenReturn(type.getFinalMob());
+        when(boss.getObjectId()).thenReturn(102);
+        when(boss.getHighestDamagerId()).thenReturn(22);
+        when(boss.getTakenDamageSnapshot()).thenReturn(Map.of(11, 10L, 22, 40L));
+        var count = new AtomicInteger();
+        try (var store = mockStatic(ExpeditionBossAuditStore.class);
+             var events = mockStatic(ExpeditionEventStore.class);
+             var packets = mockStatic(PacketCreator.class)) {
+            store.when(() -> ExpeditionBossAuditStore.buildDamageDetailJson(
+                    anyMap(), anyMap(), anyInt(), anySet(), anyLong())).thenCallRealMethod();
+            store.when(() -> ExpeditionBossAuditStore.insert(any())).thenAnswer(call -> {
+                AuditRow row = call.getArgument(0);
+                assertEquals(2, row.participantCount());
+                assertEquals(2, row.partyMemberCount());
+                assertEquals(22, row.killerCid());
+                assertEquals(11, row.mvpCid());
+                assertEquals(150L, row.mvpDamage());
+                assertEquals(200L, row.totalDamage());
+                var detail = new ObjectMapper().readTree(row.damageDetailJson());
+                assertEquals(2, detail.size());
+                var expected = new HashMap<>(Map.of(11, 150L, 22, 50L));
+                for (var member : detail) {
+                    int cid = member.get("cid").asInt();
+                    assertEquals(expected.remove(cid), Long.valueOf(member.get("damage").asLong()));
+                    boolean mvp = cid == 11;
+                    assertTrue(member.get("inParty").asBoolean());
+                    assertEquals(mvp, member.get("isMvp").asBoolean());
+                    assertEquals(mvp ? 75.0 : 25.0, member.get("ratio").asDouble());
+                }
+                assertTrue(expected.isEmpty());
+                count.incrementAndGet();
+                return null;
+            });
+            run.monsterKilled(killer, boss);
+            assertEquals(0, count.get());
+            when(event.isEventCleared()).thenReturn(true);
+            run.settleKill(true);
+            run.settleKill(true);
+            assertEquals(1, count.get());
+        }
+    }
+
+    private void withMessages(Executable check) throws Throwable {
         // Channel resolves ServiceProperty in its static initializer, after
         // OfflineGameContext has already released its bootstrap mock.
         var context = mock(org.springframework.context.ApplicationContext.class);
@@ -154,7 +248,7 @@ class ExpeditionKillSettlementTest {
         when(context.getBean("logSource", org.springframework.context.MessageSource.class)).thenReturn(sources.logSource());
         try (var manager = mockStatic(org.gms.manager.ServerManager.class)) {
             manager.when(org.gms.manager.ServerManager::getApplicationContext).thenReturn(context);
-            checkInsertAndAnnouncement();
+            check.execute();
         }
     }
 
