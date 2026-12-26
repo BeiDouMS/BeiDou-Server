@@ -88,6 +88,11 @@ public final class LoginPasswordHandler implements PacketHandler {
             }
         }
 
+        if (loginok == 8 && !c.isSessionActive()) {
+            c.cancelInitialLogin();
+            return;
+        }
+
         if (GameConfig.getServerBoolean("bcrypt_migration") && (loginok <= -10)) { // -10 means migration to bcrypt, -23 means TOS wasn't accepted
             boolean migrated = c.migrateLoginPassword(BCrypt.hashpw(pwd, BCrypt.gensalt(12)));
             loginok = migrated ? (loginok == -10 ? 0 : 23) : 7;

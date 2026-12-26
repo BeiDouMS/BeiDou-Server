@@ -8,6 +8,7 @@ import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.handler.timeout.IdleStateEvent;
 import io.netty.util.ReferenceCounted;
+import org.gms.net.opcodes.RecvOpcode;
 import org.gms.net.packet.ByteBufInPacket;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -20,7 +21,9 @@ import java.sql.PreparedStatement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -190,6 +193,93 @@ class ChannelIngressTest {
             await(() -> input.stats().stopped());
             assertEquals(List.of("active", "1", "inactive"), List.copyOf(recorder.events));
             assertEquals(0, input.stats().bytes());
+        }
+    }
+
+    @Test void onlyTheCurrentPasswordPacketCanBorrowTimeAndLaterSqlStillTimesOut() throws Exception {
+        var admitted = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var continued = new CountDownLatch(1);
+        var sql = new CountDownLatch(1);
+        var job = new FutureTask<>(() -> true);
+        try (var net = new Network()) {
+            var target = new ChannelInboundHandlerAdapter() {
+                @Override public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
+                    var input = (ChannelIngress) ctx.handler();
+                    var frame = (Frame) msg;
+                    int opcode = frame.readShort();
+                    int position = frame.getPosition();
+                    if (opcode != RecvOpcode.LOGIN_PASSWORD.getValue()) {
+                        assertFalse(input.beginLoginVerification(job));
+                        assertEquals(position, frame.getPosition());
+                        return;
+                    }
+                    assertTrue(input.beginLoginVerification(job));
+                    assertEquals(position, frame.getPosition());
+                    admitted.countDown();
+                    assertTrue(release.await(8, TimeUnit.SECONDS));
+                    job.run();
+                    assertTrue(input.finishLoginVerification(job));
+                    assertFalse(input.beginLoginVerification(new FutureTask<>(() -> true)));
+                    continued.countDown();
+                    assertTrue(sql.await(8, TimeUnit.SECONDS));
+                }
+            };
+            var input = new ChannelIngress(() -> target, null, ignored -> {}, TimeUnit.MILLISECONDS.toNanos(500));
+            var channel = net.open(input);
+            try {
+                fire(channel, new Frame(RecvOpcode.MAGIC_ATTACK.getValue(), 4));
+                // 消费者拿到的消息不保证从缓冲区下标零开始。
+                fire(channel, new Frame(Unpooled.buffer(4).writeByte(0)
+                        .writeShortLE(RecvOpcode.LOGIN_PASSWORD.getValue()).writeByte(42).skipBytes(1)));
+                assertTrue(admitted.await(3, TimeUnit.SECONDS));
+                assertFalse(input.finishLoginVerification(job));
+                assertFalse(input.beginLoginVerification(new FutureTask<>(() -> true)));
+                assertFalse(channel.closeFuture().await(1200, TimeUnit.MILLISECONDS));
+                release.countDown();
+                assertTrue(continued.await(3, TimeUnit.SECONDS));
+                assertTrue(channel.closeFuture().await(4, TimeUnit.SECONDS));
+                assertTrue(input.stats().overloaded());
+            } finally {
+                release.countDown();
+                sql.countDown();
+            }
+            await(() -> input.stats().stopped());
+            assertEquals(2, input.stats().processed());
+            assertEquals(0, input.stats().bytes());
+        }
+    }
+
+    @Test void closingOrStoppingACredentialWaitCancelsTheJobBeforeOffline() throws Exception {
+        try (var net = new Network()) {
+            for (boolean shutdown : new boolean[]{false, true}) {
+                var ready = new CountDownLatch(1);
+                var cancelled = new AtomicBoolean();
+                var target = new ChannelInboundHandlerAdapter() {
+                    @Override public void channelRead(ChannelHandlerContext ctx, Object msg) {
+                        var input = (ChannelIngress) ctx.handler();
+                        ((Frame) msg).readShort();
+                        var task = new FutureTask<>(() -> true);
+                        assertTrue(input.beginLoginVerification(task));
+                        ready.countDown();
+                        assertThrows(CancellationException.class, () -> task.get(5, TimeUnit.SECONDS));
+                        assertFalse(input.finishLoginVerification(task));
+                        cancelled.set(true);
+                    }
+                };
+                var sessions = new ChannelSessions();
+                var input = new ChannelIngress(target).trackedBy(sessions);
+                var channel = net.open(input);
+                var frame = new Frame(RecvOpcode.LOGIN_PASSWORD.getValue(), 2);
+                fire(channel, frame);
+                assertTrue(ready.await(3, TimeUnit.SECONDS));
+                if (shutdown) sessions.closeAndAwait(3, TimeUnit.SECONDS);
+                else channel.close().sync();
+                await(() -> input.stats().stopped());
+                assertTrue(cancelled.get());
+                assertFalse(input.stats().overloaded());
+                assertEquals(0, frame.refCnt());
+            }
         }
     }
 

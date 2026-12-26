@@ -658,8 +658,18 @@ public class Client extends ChannelInboundHandlerAdapter {
             } else if (GameConfig.getServerBoolean("use_debug") && GameConfig.getServerBoolean("no_password")) {
                 initialLogin = new InitialLogin(accId, passhash, row.getProfileVersion());
                 return 0;
-            } else if (passhash.startsWith("$2") && BCrypt.checkpw(pwd, passhash)) {
-                loginok = (tos == 0) ? 23 : 0;
+            } else if (passhash.startsWith("$2")) {
+                var input = ingress;
+                if (input != null && (type != Type.LOGIN || !isSessionActive())) return 8;
+                LoginVerification.Result check = LoginVerification.verify(input, pwd, passhash);
+                if (check == LoginVerification.Result.BUSY
+                        || input != null && (!isSessionActive() || input.shuttingDown())) return 8;
+                if (check == LoginVerification.Result.MATCH) {
+                    loginok = (tos == 0) ? 23 : 0;
+                } else {
+                    loggedIn = false;
+                    loginok = 4;
+                }
             } else if (pwd.equals(passhash) || checkHash(passhash, "SHA-1", pwd) || checkHash(passhash, "SHA-512", pwd)) {
                 // thanks GabrielSin for detecting some no-bcrypt inconsistencies here
                 loginok = (tos == 0) ? (!GameConfig.getServerBoolean("bcrypt_migration") ? 23 : -23) : (!GameConfig.getServerBoolean("bcrypt_migration") ? 0 : -10); // migrate to bcrypt

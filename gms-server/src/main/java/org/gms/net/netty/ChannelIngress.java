@@ -4,11 +4,13 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.util.ReferenceCountUtil;
 import io.netty.util.concurrent.ScheduledFuture;
+import org.gms.net.opcodes.RecvOpcode;
 import org.gms.net.packet.InPacket;
 
 import java.util.ArrayDeque;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -28,6 +30,8 @@ public final class ChannelIngress extends ChannelInboundHandlerAdapter {
     static final int LOW_PACKETS = 16;
     static final int LOW_BYTES = 32 * 1024;
     private static final long STALL_NANOS = TimeUnit.SECONDS.toNanos(45);
+    // 排队与校验共用预算；登录查库、认领、选角等仍使用普通单包超时。
+    public static final long LOGIN_VERIFICATION_NANOS = TimeUnit.SECONDS.toNanos(210);
 
     // 包括尚未完成准入和断线善后的连接。全局预算覆盖在途包，防止跨连接堆积。
     private static final Semaphore SESSIONS = new Semaphore(8192);
@@ -52,6 +56,11 @@ public final class ChannelIngress extends ChannelInboundHandlerAdapter {
     private volatile Thread consumer;
     private ChannelSessions sessions;
     private volatile long started;
+    private InPacket dispatching;
+    private int dispatchPosition;
+    private boolean verificationUsed;
+    private FutureTask<Boolean> verification;
+    private long verificationStart;
     private int queued, bytes, peakPackets, peakBytes;
     private long accepted, processed, rejected, pauses, maxWaitNanos;
     private final PacketRate rate = new PacketRate(System.nanoTime());
@@ -113,8 +122,7 @@ public final class ChannelIngress extends ChannelInboundHandlerAdapter {
         }
         try {
             watchdog = ctx.executor().scheduleWithFixedDelay(() -> {
-                long since = started;
-                if (since != 0 && System.nanoTime() - since >= stallNanos) reject(ctx);
+                if (stalled()) reject(ctx);
             }, stallNanos, stallNanos, TimeUnit.NANOSECONDS);
             consumer = Thread.ofVirtual().name("083-ingress-" + ctx.channel().id().asShortText())
                     .inheritInheritableThreadLocals(false).unstarted(() -> consume(ctx));
@@ -158,6 +166,9 @@ public final class ChannelIngress extends ChannelInboundHandlerAdapter {
                 started = System.nanoTime();
                 try {
                     if (entry.packet) {
+                        dispatching = (InPacket) entry.message;
+                        dispatchPosition = dispatching.getPosition();
+                        verificationUsed = false;
                         long wait = Math.max(1, started - entry.arrival);
                         synchronized (this) {
                             maxWaitNanos = Math.max(wait, maxWaitNanos);
@@ -168,6 +179,7 @@ public final class ChannelIngress extends ChannelInboundHandlerAdapter {
                         target.userEventTriggered(ctx, entry.message);
                     }
                 } finally {
+                    dispatching = null;
                     started = 0;
                     release(entry, true);
                     resumeIfReady(ctx);
@@ -190,6 +202,44 @@ public final class ChannelIngress extends ChannelInboundHandlerAdapter {
                 if (sessions != null) sessions.finished(this);
             }
         }
+    }
+
+    /** 仅当前登录封包的业务消费者能申请一次。协议位置必须还原，不读取口令内容。 */
+    public synchronized boolean beginLoginVerification(FutureTask<Boolean> job) {
+        if (!isConsumer() || dispatching == null || verificationUsed || closing || shuttingDown()
+                || started == 0 || verification != null || job == null || job.isDone()) return false;
+        int position = dispatching.getPosition();
+        if (position - dispatchPosition < Short.BYTES) return false;
+        try {
+            dispatching.seek(dispatchPosition);
+            if (dispatching.readShort() != RecvOpcode.LOGIN_PASSWORD.getValue()) return false;
+        } finally {
+            dispatching.seek(position);
+        }
+        long now = System.nanoTime();
+        if (now - started >= stallNanos) return false;
+        verificationUsed = true;
+        verificationStart = now;
+        verification = job;
+        return true;
+    }
+
+    /** 仅扣除实际用在认证上的时间。此前的登录查库耗时仍计入本封包，不能重置普通超时。 */
+    public synchronized boolean finishLoginVerification(FutureTask<Boolean> job) {
+        if (!isConsumer() || job == null || verification != job) return false;
+        long elapsed = System.nanoTime() - verificationStart;
+        started += Math.min(elapsed, LOGIN_VERIFICATION_NANOS);
+        verification = null;
+        return !closing && !shuttingDown() && elapsed < LOGIN_VERIFICATION_NANOS && !job.isCancelled();
+    }
+
+    private synchronized boolean stalled() {
+        long since = started;
+        if (since == 0) return false;
+        long now = System.nanoTime();
+        long elapsed = now - since;
+        if (verification != null) elapsed -= Math.min(now - verificationStart, LOGIN_VERIFICATION_NANOS);
+        return elapsed >= stallNanos;
     }
 
     private boolean install(ChannelHandlerContext ctx, ChannelInboundHandlerAdapter target) {
@@ -338,12 +388,16 @@ public final class ChannelIngress extends ChannelInboundHandlerAdapter {
     /** 切线或正常退出时先停止接收业务，出站队列仍可把最后一个封包刷完。 */
     public void stopAccepting() {
         ArrayDeque<Entry> discarded;
+        FutureTask<Boolean> cancel;
         synchronized (this) {
             if (closing) return;
             closing = true;
+            cancel = verification;
             discarded = new ArrayDeque<>(pending);
             pending.clear();
         }
+        // 取消后唤醒等待者，由它从执行器队列中移除任务；已开始的纯校验不涉及数据库或会话。
+        if (cancel != null) cancel.cancel(false);
         for (Entry entry : discarded) release(entry, false);
     }
 
