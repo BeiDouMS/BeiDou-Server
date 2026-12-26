@@ -204,6 +204,13 @@ public final class EncryptedLoadClient implements AutoCloseable {
         skills.verifyClientEnd(players, rounds);
         long frameCount = frames();
         if (frameCount != (long) sent * (players + 3)) throw new AssertionError("Frame count mismatch");
+        // 只在全部回包收齐后执行，保留冷启动时迟到的回包。按计划施法序号切片，不依赖两端对时。
+        int opening = Math.min(sent, Math.ceilDiv(30 * players, divisor));
+        System.out.printf(Locale.ROOT, "LOAD_OPENING %s %s %s %s%n",
+                metric("firstRoundReply", 0, players, true, false),
+                metric("firstRoundLag", 0, players, false, false),
+                metric("first30Reply", 0, opening, true, false),
+                metric("first30Lag", 0, opening, false, false));
         int skip = warmup * players;
         if (writes != null) SplitTiming.reportClient(sendLag, replied, writes);
         System.out.printf(Locale.ROOT, "LOAD_DONE sent=%d frames=%d broadcasts=%d steadyCasts=%d "
@@ -232,9 +239,13 @@ public final class EncryptedLoadClient implements AutoCloseable {
     }
 
     private String metric(String name, int from, boolean hp, boolean partial) {
-        long[] values = new long[sent - from];
+        return metric(name, from, sent, hp, partial);
+    }
+
+    private String metric(String name, int from, int to, boolean hp, boolean partial) {
+        long[] values = new long[to - from];
         int size = 0;
-        for (int i = from; i < sent; i++) {
+        for (int i = from; i < to; i++) {
             long value = hp ? replied.get(i) : sendLag[i];
             if (hp && value == 0) {
                 if (partial) continue;
