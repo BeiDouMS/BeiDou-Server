@@ -102,6 +102,27 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         // legacy 4 字节/行与 12 字节/行都归一到这个表示，applyAttack 不再做
         // Integer.MAX_VALUE 补偿（旧实现会让广播伤害少 1 点）。
         public Map<Integer, List<Long>> allDamage;
+        // 同一次攻击即便先击破两爪，也不能再命中出手时封印中的本体。
+        // 保留包里的目标数、段数及金币对象，旁观者只收到该目标的免疫行。
+        private Set<Integer> sealedTargets;
+
+        void freezeSealedTargets(MapleMap map) {
+            if (map == null || (map.getId() != 105100300 && map.getId() != 105100400)) return;
+            for (var entry : allDamage.entrySet()) {
+                if (entry.getValue() == null) continue;
+                Monster target = map.getMonsterByOid(entry.getKey());
+                if (target == null || !target.isSealedBalrogBody()) continue;
+                if (sealedTargets == null) sealedTargets = new HashSet<>();
+                if (sealedTargets.add(entry.getKey())) {
+                    entry.setValue(new ArrayList<>(Collections.nCopies(entry.getValue().size(), 0L)));
+                }
+            }
+        }
+
+        boolean sealedAtCast(int oid) {
+            return sealedTargets != null && sealedTargets.contains(oid);
+        }
+
         public boolean ranged, magic;
         public int speed = 4;
         public Point position = new Point();
@@ -340,8 +361,11 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     }
                 }
             }
+            attack.freezeSealedTargets(map);
             for (Integer oned : attack.allDamage.keySet()) {
+                if (attack.sealedAtCast(oned)) continue;
                 final Monster monster = map.getMonsterByOid(oned);
+                if (monster != null && monster.isSealedBalrogBody()) continue;
                 if (monster != null) {
                     double distanceToDetect = 200000.0;
 
@@ -955,7 +979,8 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     || owner.isChangingMaps() || map.isOwnershipRestricted(owner)) break;
             Monster target = hit.mob();
             int oid = target.getObjectId();
-            if (map.getMonsterByOid(oid) != target || !target.isAlive() || !visited.add(oid)) continue;
+            if (map.getMonsterByOid(oid) != target || !target.isAlive()
+                    || target.isSealedBalrogBody() || !visited.add(oid)) continue;
             if (target.isBuffed(MonsterStatus.WEAPON_IMMUNITY)) {
                 reflectOnce(owner, map, target, false);
                 continue;
@@ -1109,6 +1134,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     }
                 }
             }
+            ret.freezeSealedTargets(chr.getMap());
             return ret;
         }
         if (ranged) {
@@ -1457,6 +1483,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             p.skip(4);
             ret.position.setLocation(p.readShort(), p.readShort());
         }
+        ret.freezeSealedTargets(chr.getMap());
         return ret;
     }
 
