@@ -19,6 +19,8 @@
 */
 package org.gms.server.weather;
 
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -84,7 +86,11 @@ public final class WeatherService {
 
     /** 供 WeatherConfigManager reconfigure 灌入快照；null 还原为纯枚举默认。 */
     public static void setConfigProvider(ConfigProvider provider) {
-        configProvider = provider;
+        synchronized (skyLock) {
+            configProvider = provider;
+            // 热更区域权重时，未生效的预报不能沿用旧快照。
+            forecastByRegion.clear();
+        }
     }
 
     private static ConfigProvider cfg() {
@@ -595,6 +601,43 @@ public final class WeatherService {
     }
 
     private static final AtomicLong nextRollAt = new AtomicLong(0L);
+    /** 2026-12-23 天气系统 3.5：每区域未来 2 轮天气预报队列（预 roll 缓存）。 */
+    private static final Map<WeatherRegion, byte[]> forecastByRegion =
+            new EnumMap<>(WeatherRegion.class);
+
+    /** 当前天气距下一次轮换的剩余秒数（覆盖期返回覆盖剩余秒数）。 */
+    public static int remainingRollSeconds() {
+        long now = System.currentTimeMillis();
+        long ov = overrideUntil.get();
+        if (ov > now) {
+            return (int) Math.min(86400L, (ov - now) / 1000L);
+        }
+        long due = nextRollAt.get();
+        if (due <= now) {
+            return (int) Math.min(86400L, ROLL_INTERVAL_MS / 1000L);
+        }
+        return (int) Math.min(86400L, (due - now) / 1000L);
+    }
+
+    /** 返回指定地图未来第 step 轮（0=下一轮，1=下下轮）预报天空 ID。 */
+    public static byte forecastForMap(int mapId, int step) {
+        if (!WeatherMapVisibility.hasVisibleSky(mapId)) {
+            return WeatherProfile.CLEAR.id();
+        }
+        WeatherRegion region = regionOfMap(mapId);
+        WeatherProfile forced = forcedOf(region);
+        if (forced != null) {
+            return forced.id();
+        }
+        synchronized (skyLock) {
+            byte[] q = forecastByRegion.get(region);
+            if (q == null) {
+                q = new byte[] { clampSky(pick(region)), clampSky(pick(region)) };
+                forecastByRegion.put(region, q);
+            }
+            return q[step <= 0 ? 0 : 1];
+        }
+    }
 
     /** The world's baseline sky: the GM override if held, else the DEFAULT region. */
     public static byte currentSky() {
@@ -866,7 +909,16 @@ public final class WeatherService {
                     continue;   // never rolls
                 }
                 byte previous = skyByRegion.getOrDefault(region, WeatherProfile.CLEAR.id());
-                byte next = clampSky(pick(region));
+                byte[] q = forecastByRegion.get(region);
+                byte next;
+                if (q != null) {
+                    next = clampSky(q[0]);
+                    q[0] = clampSky(q[1]);
+                    q[1] = clampSky(pick(region));
+                } else {
+                    next = clampSky(pick(region));
+                    forecastByRegion.put(region, new byte[] { clampSky(pick(region)), clampSky(pick(region)) });
+                }
                 skyByRegion.put(region, next);
                 if (next != previous) {
                     changed = true;

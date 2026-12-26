@@ -5,7 +5,14 @@ import org.gms.net.packet.Packet;
 import org.gms.net.server.PlayerStorage;
 import org.gms.net.server.world.World;
 import org.gms.server.maps.MapleMap;
+import org.gms.constants.string.CharsetConstants;
+import org.gms.manager.ServerManager;
+import org.gms.property.ServiceProperty;
+import org.gms.support.OfflineGameContext;
+import org.junit.jupiter.api.BeforeAll;
+import org.springframework.context.ApplicationContext;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 
 import java.util.List;
@@ -13,8 +20,20 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@ExtendWith(OfflineGameContext.class)
 class WeatherDebuffTest {
     private static final int FIELD = 100020000;
+
+    @BeforeAll static void initializePacketCharset() throws ClassNotFoundException {
+        var context = mock(ApplicationContext.class);
+        var settings = new ServiceProperty();
+        settings.setLanguage("zh-CN");
+        when(context.getBean(ServiceProperty.class)).thenReturn(settings);
+        try (var manager = mockStatic(ServerManager.class)) {
+            manager.when(ServerManager::getApplicationContext).thenReturn(context);
+            Class.forName(CharsetConstants.class.getName());
+        }
+    }
 
     @Test
     void onlyExposedBlizzardsSlowWalkingWithoutChangingPacketLayout() {

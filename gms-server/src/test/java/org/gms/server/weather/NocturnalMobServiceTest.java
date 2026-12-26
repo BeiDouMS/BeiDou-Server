@@ -8,7 +8,9 @@ import org.gms.server.life.Monster;
 import org.gms.server.life.MonsterStats;
 import org.gms.server.life.SpawnPoint;
 import org.gms.server.maps.MapleMap;
+import org.gms.support.OfflineGameContext;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -23,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /** 真实 Monster、旧地区表和立足点，地图与时间由测试提供，不加载资源或连接数据库。 */
+@ExtendWith(OfflineGameContext.class)
 class NocturnalMobServiceTest {
     private static Monster monster(int id) {
         MonsterStats stats = new MonsterStats();

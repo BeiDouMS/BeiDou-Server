@@ -47,6 +47,9 @@ import org.gms.net.server.services.task.channel.OverallService;
 import org.gms.net.server.services.type.ChannelServices;
 import org.gms.net.server.world.Party;
 import org.gms.net.server.world.World;
+import org.gms.server.weather.NocturnalMobService;
+import org.gms.server.weather.WeatherMapVisibility;
+import org.gms.server.weather.WeatherService;
 import org.gms.util.NumberTool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -119,6 +122,7 @@ public class MapleMap {
     private final Collection<SpawnPoint> monsterSpawn = Collections.synchronizedList(new LinkedList<>());
     private final Collection<SpawnPoint> allMonsterSpawn = Collections.synchronizedList(new LinkedList<>());
     private final AtomicInteger spawnedMonstersOnMap = new AtomicInteger(0);
+    private final NocturnalMobService nocturnal = new NocturnalMobService();
     private final AtomicInteger droppedItemCount = new AtomicInteger(0);
     private final Collection<Character> characters = new LinkedHashSet<>();
     private volatile Character[] recipients;
@@ -185,7 +189,7 @@ public class MapleMap {
     private short itemMonitorTimeout;
     private Pair<Integer, String> timeMob = null;
     private short mobInterval = 5000;
-    private boolean allowSummons = true; // All maps should have this true at the beginning
+    private volatile boolean allowSummons = true; // All maps should have this true at the beginning
     private Character mapOwner = null;
     private long mapOwnerLastActivityTime = Long.MAX_VALUE;
 
@@ -1445,7 +1449,9 @@ public class MapleMap {
                 return false;
             }
 
-            spawnedMonstersOnMap.decrementAndGet();
+            if (!NocturnalMobService.isVisitor(monster)) {
+                spawnedMonstersOnMap.decrementAndGet();
+            }
             removeMapObject(monster);
             monster.disposeMapObject();
             if (monster.hasBossHPBar()) {   // thanks resinate for noticing boss HPbar not clearing after mob defeat in certain scenarios   //感谢resinate注意到在某些情况下暴徒失败后老板HPbar没有清除
@@ -1996,6 +2002,18 @@ public class MapleMap {
         }
     }
 
+    /** 特殊场地与脚本限时、限额地图不参与天气刷新或仇恨修正。 */
+    public boolean usesWeatherEcology() {
+        return allowSummons && fieldType == 0 && timeLimit <= 0 && mobCapacity < 0
+                && !isTown() && !isEventMap() && getEventInstance() == null
+                && !MiniDungeonInfo.isDungeonMap(mapid) && WeatherMapVisibility.hasVisibleSky(mapid);
+    }
+
+    /** 只复用常规地图的普通刷点。 */
+    public void refreshNocturnalMobs() {
+        nocturnal.refresh(this, this::getMonsterSpawn);
+    }
+
     private List<SpawnPoint> getMonsterSpawn() {
         synchronized (monsterSpawn) {
             return new ArrayList<>(monsterSpawn);
@@ -2081,7 +2099,9 @@ public class MapleMap {
             }
         }
 
-        spawnedMonstersOnMap.incrementAndGet();
+        if (!NocturnalMobService.isVisitor(monster)) {
+            spawnedMonstersOnMap.incrementAndGet();
+        }
         addSelfDestructive(monster);
         applyRemoveAfter(monster);  // thanks LightRyuzaki for pointing issues with spawned CWKPQ mobs not applying this
     }
@@ -2690,6 +2710,7 @@ public class MapleMap {
         org.gms.server.weather.WeatherService.sendElementSync(chr);
         // 2026-11-21 七彩棱镜中文包：进图双向染色同步（我的→他人 / 他人的→我），best-effort。
         org.gms.server.coloring.ColoringPrismSync.onEnterMap(chr);
+        refreshNocturnalMobs();
     }
 
     private static void announcePlayerDiseases(final Client c) {
@@ -2798,6 +2819,7 @@ public class MapleMap {
             chrWLock.unlock();
         }
 
+        nocturnal.onLeave(this);
         if (cserv != null && MiniDungeonInfo.isDungeonMap(mapid)) {
             MiniDungeon mmd = cserv.getMiniDungeon(mapid);
             if (mmd != null) {
@@ -3954,6 +3976,10 @@ public class MapleMap {
     }
 
     public void respawn() {
+        // 广播间隔最长十分钟，清晨先清理仍在场的夜行怪。
+        if (nocturnal.active() && !WeatherService.isNight()) {
+            refreshNocturnalMobs();
+        }
         if (!allowSummons) {
             return;
         }
@@ -4788,6 +4814,7 @@ public class MapleMap {
     }
 
     public void dispose() {
+        nocturnal.close();
         for (Monster mm : this.getAllMonsters()) {
             mm.dispose();
         }

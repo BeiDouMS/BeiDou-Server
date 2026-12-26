@@ -17,8 +17,7 @@
     You should have received a copy of the GNU Affero General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-    s9 port (2026-11-18): package org.gms.*, isLoggedInWorld(), removed the
-    optional WeatherDebuff.refresh() hook (debuff layer deliberately not ported).
+    s9: 暴雪步速复用 0x374A，夜行遭遇按地图实例刷新。
 */
 package org.gms.server.weather;
 
@@ -27,6 +26,13 @@ import org.gms.net.opcodes.SendOpcode;
 import org.gms.net.packet.OutPacket;
 import org.gms.net.packet.Packet;
 import org.gms.net.server.world.World;
+import org.gms.server.maps.MapleMap;
+
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * LP_WeatherSync (0x373D): the world's sky state, for {@code client/weather.cpp}.
@@ -94,6 +100,7 @@ public final class WeatherPackets {
             return;
         }
         chr.sendPacket(weatherSync(chr.getMapId(), true));
+        WeatherEffectPackets.sendTo(chr);
     }
 
     /**
@@ -108,23 +115,27 @@ public final class WeatherPackets {
         if (storage == null) {
             return;
         }
-        final java.util.Map<WeatherRegion, Packet> byRegion = new java.util.EnumMap<>(WeatherRegion.class);
+        // 同一地区可配置不同的气候。保留同图缓存，禁止将一张图的暴雪同步给另一张。
+        final Map<Integer, Packet> byMap = new HashMap<>();
+        final Set<MapleMap> occupied = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Character chr : storage.getAllCharacters()) {
             try {
                 if (chr == null || !chr.isLoggedInWorld()) {
                     continue;
                 }
                 final int mapId = chr.getMapId();
-                final WeatherRegion region = WeatherRegion.forMap(mapId);
-                Packet packet = byRegion.get(region);
-                if (packet == null) {
-                    packet = weatherSync(mapId, snap);
-                    byRegion.put(region, packet);
+                MapleMap map = chr.getMap();
+                if (map != null && map.getId() == mapId) {
+                    occupied.add(map);
                 }
-                chr.sendPacket(packet);
+                chr.sendPacket(byMap.computeIfAbsent(mapId, id -> weatherSync(id, snap)));
             } catch (Exception e) {
                 // one unhappy client must not cost the rest of the world its sky
             }
+        }
+        WeatherEffectPackets.broadcast(world);
+        for (MapleMap map : occupied) {
+            map.refreshNocturnalMobs();
         }
     }
 }

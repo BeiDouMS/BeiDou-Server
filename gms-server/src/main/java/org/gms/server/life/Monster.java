@@ -22,6 +22,7 @@
 package org.gms.server.life;
 
 import org.gms.server.wildboss.WildBossDefinitions;
+import org.gms.server.weather.NocturnalMobService;
 import org.gms.client.BuffStat;
 import org.gms.client.Character;
 import org.gms.client.Client;
@@ -957,7 +958,7 @@ public class Monster extends AbstractLoadedLife {
     }
 
     private synchronized void processMonsterKilled(boolean hasKiller) {
-        if (!hasKiller) {    // players won't gain EXP from a mob that has no killer, but a quest count they should
+        if (!hasKiller && !NocturnalMobService.isVisitor(this)) { // 夜行怪黎明撤场不计任务击杀
             dispatchRaiseQuestMobCount();
         }
 

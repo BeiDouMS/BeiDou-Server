@@ -7,12 +7,15 @@ import org.gms.net.server.coordinator.world.MonsterAggroCoordinator;
 import org.gms.server.life.Monster;
 import org.gms.server.life.MonsterStats;
 import org.gms.server.maps.MapleMap;
+import org.gms.support.OfflineGameContext;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.context.ApplicationContext;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@ExtendWith(OfflineGameContext.class)
 class WeatherEcologyTest {
     @Test
     void highDamageLeaderSurvivesOneExpiredHitWithoutIntegerOverflow() throws Exception {

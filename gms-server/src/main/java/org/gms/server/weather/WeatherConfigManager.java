@@ -164,6 +164,7 @@ public final class WeatherConfigManager implements WeatherService.ConfigProvider
         }
 
         // 灌入快照 + 应用仍生效的 override 到 WeatherService 的原子量（不动 minuteOfDay 函数体）
+        WeatherBehaviorManager.reload();
         WeatherService.setConfigProvider(PROVIDER);
         // s9 timing config：每次 reload 先还原代码默认，再灌 DB 有效值——
         // 行禁用/删除时也能干净回退，不会残留上一次的自定义值。

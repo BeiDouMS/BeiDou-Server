@@ -418,6 +418,7 @@ public enum SendOpcode implements Opcode {
     DAMAGE_SKIN_INVENTORY(0x3747), // int active + short + ×int skinId
     DAMAGE_SKIN_RESULT(0x3748),    // byte op + byte ok + int skinId + int mesos
     DAMAGE_SKIN_BROADCAST(0x3749), // int cid + int skinId
+    WEATHER_EFFECT_SYNC(0x374A),  // 地图天气状态，含暴雪步速标志
     ELEMENT_STATE_SYNC(0x374B),     // byte activeElem, byte unlockedMask, byte equippedMask, byte resonanceCount, int cdRemainMs, ...
     ELEMENT_REMOTE_VISUAL(0x374D),  // int charId, byte activeElem, byte resonanceTier, byte triggerBurst
     ELEMENT_EQUIP_SYNC(0x374E),     // byte mode, short count, ×{byte invType, short slot, ...}
@@ -430,7 +431,7 @@ public enum SendOpcode implements Opcode {
     //   0x373D WEATHER_SYNC / 0x373F LAMP_PREVIEW / 0x3741 WEATHER_INTENSITY
     //   0x3742 WEATHER_ELEMENT / 0x3743 SIDE_MENU_SYNC / 0x3745 SKILL_STAT_OVERRIDE
     //   0x3746..0x3749 DAMAGE_SKIN_*
-    //   0x374B / 0x374D..0x374F ELEMENT_*
+    //   0x374A WEATHER_EFFECT_SYNC / 0x374B / 0x374D..0x374F ELEMENT_*
     //   本拍卖段：0x3750 = 模式消息回包 / 0x3751 = 列表快照 /
     //             0x3752 = 出售窗口 / 0x3753 = 完成窗口 / 0x3754 = 购买反馈
     // 与 RecvOpcode.AUCTION_ACTION(0x3751) 异表同值不冲突（方向不同）。
