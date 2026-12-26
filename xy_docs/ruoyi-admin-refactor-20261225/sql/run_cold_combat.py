@@ -1,0 +1,137 @@
+"""Run the isolated 083 joint test from a prebuilt Windows Maven project. Python 3.10+."""
+import argparse
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess as sp
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from contextlib import contextmanager
+from pathlib import Path
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+@contextmanager
+def scratch(home, parent):
+    """Create a fresh MySQL instance. No caller-supplied DB endpoint or existing data directory."""
+    home = home.resolve(strict=True)
+    mysql, mysqld = [home / "bin" / f"{command}.exe" for command in ("mysql", "mysqld")]
+    require(mysql.is_file() and mysqld.is_file(), "Expected a MySQL 8 installation")
+    parent.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory(prefix="joint-", dir=parent) as folder:
+        root = Path(folder).resolve()
+        data = root / "data"
+        require(root.parent == parent.resolve() and not data.exists(), "Unexpected temporary path")
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        require(port > 1023 and port not in (3306, 33060), "Retry with a fresh ephemeral port")
+        params = [str(mysqld), "--no-defaults", f"--basedir={home}", f"--datadir={data}", "--console",
+                  "--secure-file-priv=NULL", "--mysqlx=OFF", "--bind-address=127.0.0.1", f"--port={port}",
+                  "--innodb-buffer-pool-size=64M", "--skip-log-bin", "--no-monitor"]
+        cli = [str(mysql), "--no-defaults", "--protocol=TCP", "--host=127.0.0.1",
+               f"--port={port}", "--user=root", "--connect-timeout=3", "--batch", "--skip-column-names"]
+        base = {k: v for k, v in os.environ.items() if "MYSQL" not in k.upper() and not k.upper().startswith("BD_")}
+        init = sp.run([*params, "--initialize"], capture_output=True, env=base, timeout=150)
+        token = re.search(rb"generated for root@localhost: ([^\r\n]+)", init.stdout + init.stderr)
+        require(init.returncode == 0 and token, "Isolated MySQL initialization failed")
+        db = sp.Popen(params, env=base, stdout=sp.DEVNULL, stderr=sp.DEVNULL, creationflags=sp.CREATE_NO_WINDOW)
+        verified = False
+        password = secrets.token_hex(28) + "Pc!2"
+
+        def query(statement, initial=False):
+            require(db.poll() is None, "Temporary database exited")
+            args = [*cli, "--connect-expired-password"] if initial else cli
+            env = dict(base, MYSQL_TEST_LOGIN_FILE=str(root / "no-login.cnf"), MYSQL_PWD=token[1].decode() if initial else password)
+            return sp.run(args, env=env, input=statement.encode(), capture_output=True, timeout=20)
+
+        try:
+            for _ in range(100):
+                require(db.poll() is None, "MySQL could not start")
+                with socket.socket() as probe:
+                    probe.settimeout(.5)
+                    if probe.connect_ex(("127.0.0.1", port)) == 0:
+                        break
+                time.sleep(.4)
+            listeners = sp.check_output(["netstat.exe", "-ano"]).decode(errors="ignore")
+            require(re.search(rf"127\.0\.0\.1:{port}\s+\S+\s+LISTENING\s+{db.pid}\s", listeners),
+                    "Database listener is not owned by this test")
+            changed = query(f"ALTER USER USER() IDENTIFIED BY '{password}';\n", initial=True)
+            require(changed.returncode == 0, "Temporary MySQL initialization failed")
+            location = query("SELECT @@datadir;\n")
+            require(location.returncode == 0 and
+                    Path(location.stdout.decode().strip().replace("\\\\", "\\")).resolve() == data,
+                    "Unexpected database directory")
+            verified = True
+            yield dict(base, BD_SCRATCH_MYSQL_PORT=str(port), BD_SCRATCH_MYSQL_PASSWORD=password,
+                       BD_SCRATCH_MYSQL_DATADIR=str(data), MAVEN_OPTS="-Xmx480m -XX:ActiveProcessorCount=3")
+        finally:
+            if db.poll() is None:
+                try:
+                    if verified:
+                        query("SHUTDOWN;\n")
+                    db.wait(25 if verified else 1)
+                except (sp.TimeoutExpired, OSError):
+                    db.terminate()
+                    db.wait(20)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mysql-home", type=Path, required=True)
+    parser.add_argument("--project", type=Path, default=Path.cwd(), help="root containing gms-server")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--bundle", type=Path, help="local cold083-client.jar")
+    mode.add_argument("--ssh-alias", help="dedicated trusted SSH config alias with GatewayPorts no on test host")
+    workload = parser.add_mutually_exclusive_group()
+    workload.add_argument("--smoke", action="store_true", help="8 users, 8 rounds, 2 saves before the full run")
+    workload.add_argument("--compare", action="store_true", help="local only, 31 rounds, paired startup comparison")
+    args = parser.parse_args()
+    require(os.name == "nt", "This launcher checks process ownership on Windows")
+    mvn = shutil.which("mvn.cmd")
+    require(mvn, "Maven is missing")
+    module = args.project.resolve(strict=True) / "gms-server"
+    require((module / "target/test-classes/org/gms/server/maps/SplitCombatScratchTest.class").exists(),
+            "Compile test classes first")
+    if args.bundle:
+        jar = str(args.bundle.resolve(strict=True))
+        require(not re.search(r'[%!&|<>\r\n^"]', jar), "Use a simple local bundle path")
+        client = "-Dmaple.clientBundle=" + jar
+    else:
+        require(not args.compare and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,60}", args.ssh_alias),
+                "Expected a trusted SSH alias for an authenticated run")
+        client = "-Dmaple.clientSsh=" + args.ssh_alias
+    active, rounds, passes, slow = (8, 8, 2, 0) if args.smoke else (
+        (1000, 31, 3, 5) if args.compare else (1000, 1861, 31, 5))
+    for skip in ([True, False] if args.compare else [False]):
+        cmd = [mvn, "-B", "-ntp", "-o", "-Dtest=SplitCombatScratchTest", "-DreuseForks=false",
+               "-Dmaple.split=true", "-Dmaple.diagnose=true", client,
+               "-Dmaple.skipPreparation=" + str(skip).lower(), "-Dmaple.login=" + str(not args.compare).lower(),
+               f"-Dmaple.active={active}", f"-Dmaple.rounds={rounds}", f"-Dmaple.passes={passes}",
+               f"-Dmaple.slow={slow}", "-DargLine=-Xms220m -Xmx1500m -XX:ActiveProcessorCount=10", "surefire:test"]
+        report = module / "target/surefire-reports/TEST-org.gms.server.maps.SplitCombatScratchTest.xml"
+        with scratch(args.mysql_home, module.parent / "_xy_test_temp") as env:
+            old = report.stat().st_mtime_ns if report.exists() else None
+            done = sp.run(cmd, cwd=module, env=env)
+            require(done.returncode == 0, "SplitCombatScratchTest failed")
+            require(report.is_file() and report.stat().st_mtime_ns != old, "No fresh Surefire result")
+            suite = ET.parse(report).getroot()
+            props = {node.get("name"): node.get("value") for node in suite.findall("./properties/property")}
+            for option in cmd:
+                if option.startswith(("-Dmaple.active=", "-Dmaple.rounds=", "-Dmaple.passes=", "-Dmaple.login=",
+                                      "-Dmaple.skipPreparation=", "-Dmaple.slow=")):
+                    key, value = option[2:].split("=", 1)
+                    require(props.get(key) == value, f"Unexpected test configuration for {key}")
+            require(suite.get("tests") == "1" and all(suite.get(k) == "0" for k in ("failures", "errors", "skipped")),
+                    "Missing successful joint test")
+
+
+if __name__ == "__main__":
+    main()
