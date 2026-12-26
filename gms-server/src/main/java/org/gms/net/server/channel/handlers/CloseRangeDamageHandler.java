@@ -174,7 +174,13 @@ public final class CloseRangeDamageHandler extends AbstractDealDamageHandler {
         int attackCount = 1;
         if (attack.skill != 0) {
             // [VSkill-6th] 段数走 chr 重载（非VSkill零回归）。
-            attackCount = attack.getAttackEffect(chr, null).getAttackCount(chr);
+            StatEffect current = attack.getAttackEffect(chr, null);
+            if (current == null) {
+                // 解析完成后临时技能可能已到期或被撤销。
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
+            attackCount = current.getAttackCount(chr);
         }
         if (numFinisherOrbs == 0 && GameConstants.isFinisherSkill(attack.skill)) {
             return;
