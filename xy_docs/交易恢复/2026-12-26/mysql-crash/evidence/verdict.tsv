@@ -1,0 +1,5 @@
+check	mode	boundary	application	database	stale_snapshot
+PASS	ordinary	before	UNKNOWN	rolled_back	not_replayed
+PASS	ordinary	after	UNKNOWN	committed	stale_rejected
+PASS	cash	before	UNKNOWN	rolled_back	not_replayed
+PASS	cash	after	UNKNOWN	committed	stale_rejected
