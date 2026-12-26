@@ -210,11 +210,10 @@ class SplitCombatScratchTest {
             processor.registerHandler(RecvOpcode.MAGIC_ATTACK, new MagicDamageHandler());
             child = client(port, loginPort, skills);
             try (var commands = new PrintWriter(child.outputWriter(), true)) {
-                if (LOGIN) commands.println("FIXTURE " + loginPort + " " + port + " " + password);
+                if (LOGIN) commands.println("FIXTURE_BURST " + loginPort + " " + port + " " + password);
                 var timeout = System.nanoTime() + TimeUnit.SECONDS.toNanos(LOGIN ? 900 : 150);
-                while (peers.size() < PLAYERS + SLOW) {
-                    int id = peers.size() + 1;
-                    if (LOGIN && id <= PLAYERS) {
+                if (LOGIN) {
+                    for (int id = 1; id <= PLAYERS; id++) {
                         var channel = accept(entry, timeout);
                         logins.add(channel);
                         channel.config().setTcpNoDelay(true);
@@ -226,6 +225,10 @@ class SplitCombatScratchTest {
                         loops.register(channel).sync();
                         greeting.hello(channel, client);
                     }
+                }
+                // 所有密码请求同步起跑。客户端按编号消费已完成的登录结果，选角后立即连接频道。
+                while (peers.size() < PLAYERS + SLOW) {
+                    int id = peers.size() + 1;
                     var peer = new Peer(scene.clients[id - 1].getPlayer(), processor, accept(listener, timeout),
                             id <= PLAYERS ? auth : null);
                     peers.add(peer);

@@ -23,16 +23,22 @@ import org.gms.util.BCrypt;
 import org.gms.util.DatabaseConnection;
 import org.gms.util.PacketCreator;
 import org.gms.util.ThreadLocalUtil;
+import org.mockito.MockedStatic;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 import java.sql.Connection;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -53,7 +59,10 @@ final class ScratchLogin implements AutoCloseable {
     private final LoginPasswordHandler passwordHandler = new LoginPasswordHandler();
     private final CharSelectedHandler selection = new CharSelectedHandler();
     private final Server server;
+    private final ScratchLoginQueue passwords;
     private final ThreadPoolExecutor workers;
+    private final ThreadLocal<OfflineScope> binding = new ThreadLocal<>();
+    private final AtomicBoolean failed = new AtomicBoolean();
     private volatile int channelPort;
     private volatile boolean stopping;
 
@@ -72,7 +81,7 @@ final class ScratchLogin implements AutoCloseable {
             assertEquals(schema, con.getCatalog());
         }
         // 只接受离线夹具已生成且尚未启用的普通账号。禁止无密码、自动注册及原文调试路径。
-        for (String setting : List.of("no_password", "automatic_register", "use_debug_show_rcvd_packet",
+        for (String setting : List.of("deterred_multi_client", "no_password", "automatic_register", "use_debug_show_rcvd_packet",
                 "enable_pin", "enable_pic")) {
             assertFalse(GameConfig.getServerBoolean(setting), "Unexpected login profile");
         }
@@ -127,20 +136,51 @@ final class ScratchLogin implements AutoCloseable {
         doAnswer(call -> System.currentTimeMillis()).when(server).getCurrentTime();
         doAnswer(call -> new String[]{"127.0.0.1", Integer.toString(channelPort)})
                 .when(server).getInetSocket(any(Client.class), eq(0), eq(1));
-        var factory = Thread.ofPlatform().daemon().name("scratch-login-", 0).factory();
-        workers = new ThreadPoolExecutor(4, 4, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32),
-                task -> factory.newThread(() -> {
-                    // 静态替身仅限这四条测试线程，避免在每个请求重新安装，也不会影响战斗和存档。
-                    try (var source = mockStatic(DatabaseConnection.class); var service = offlineServer()) {
-                        source.when(DatabaseConnection::getConnection).thenAnswer(call -> pool.getConnection());
-                        task.run();
-                    }
-                }));
+        // BCrypt(12) 的长队列不能阻塞已获准角色交接。两个池合计最多六个工作线程，复用同一临时库。
+        passwords = new ScratchLoginQueue(players, 4, threads("scratch-password-"));
+        workers = new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32),
+                threads("scratch-transition-"));
     }
 
-    private org.mockito.MockedStatic<Server> offlineServer() {
-        return mockStatic(Server.class, invocation -> invocation.getMethod().getName().equals("getInstance")
-                ? server : invocation.callRealMethod());
+    private ThreadFactory threads(String name) {
+        var factory = Thread.ofPlatform().daemon().name(name, 0).factory();
+        return task -> factory.newThread(() -> {
+            // 先进入线程池自身的 Worker。首次绑定失败也必须由具体任务接收异常，否则无法等待线程池结束。
+            try {
+                task.run();
+            } finally {
+                var active = binding.get();
+                binding.remove();
+                if (active != null) active.close();
+            }
+        });
+    }
+
+    private record OfflineScope(MockedStatic<DatabaseConnection> source, MockedStatic<Server> service)
+            implements AutoCloseable {
+        @Override public void close() {
+            try {
+                service.close();
+            } finally {
+                source.close();
+            }
+        }
+    }
+
+    private OfflineScope offline() {
+        var source = mockStatic(DatabaseConnection.class);
+        try {
+            source.when(DatabaseConnection::getConnection).thenAnswer(call -> pool.getConnection());
+            return new OfflineScope(source, mockStatic(Server.class, invocation ->
+                    invocation.getMethod().getName().equals("getInstance") ? server : invocation.callRealMethod()));
+        } catch (RuntimeException | Error failure) {
+            source.close();
+            throw failure;
+        }
+    }
+
+    private void bindWorker() {
+        if (binding.get() == null) binding.set(offline());
     }
 
     @FunctionalInterface
@@ -151,12 +191,13 @@ final class ScratchLogin implements AutoCloseable {
     private void onWorker(Action work) throws Exception {
         var job = workers.submit(() -> {
             if (stopping) throw new IllegalStateException("Login fixture stopping");
+            bindWorker();
             work.run();
             return null;
         });
         try {
             job.get(45, TimeUnit.SECONDS);
-        } catch (java.util.concurrent.TimeoutException | InterruptedException abort) {
+        } catch (TimeoutException | InterruptedException abort) {
             // 等待者退出并不代表 JDBC 已结束。禁止排入新请求，交给 close 等待全部在途写入。
             stopAccepting();
             throw abort;
@@ -169,6 +210,7 @@ final class ScratchLogin implements AutoCloseable {
 
     private synchronized void stopAccepting() {
         stopping = true;
+        passwords.stopAccepting();
         workers.shutdown();
     }
 
@@ -185,12 +227,13 @@ final class ScratchLogin implements AutoCloseable {
         return peer;
     }
 
+    private enum Stage { HANDSHAKE, PASSWORD, AUTHENTICATED, SELECTING, SELECTED }
+
     private final class LoginPeer extends Client {
         private final int actor;
         private final NioSocketChannel socket;
         private final List<Packet> replies = new ArrayList<>(2);
-        private volatile boolean selected;
-        private volatile String stage = "handshake";
+        private volatile Stage stage = Stage.HANDSHAKE;
         private Client entering;
 
         LoginPeer(int id, NioSocketChannel socket) {
@@ -204,9 +247,16 @@ final class ScratchLogin implements AutoCloseable {
         @Override public void closeSession() { socket.close(); }
         @Override public void sendPacket(Packet packet) { replies.add(packet); }
         // 正常选角时已释放登录端。异常退出统一等所有工作线程停止后处理，不能并发清理尚在使用的凭据。
-        @Override public void channelInactive(ChannelHandlerContext ctx) {}
-        @Override public void exceptionCaught(ChannelHandlerContext ctx, Throwable failure) {
+        @Override public void channelInactive(ChannelHandlerContext ctx) {
+            if (stage != Stage.SELECTED && !stopping) failLogin(new IllegalStateException("Early login disconnect"));
+        }
+
+        @Override public void exceptionCaught(ChannelHandlerContext ctx, Throwable failure) { failLogin(failure); }
+
+        private void failLogin(Throwable failure) {
             try {
+                if (stopping || !failed.compareAndSet(false, true)) return;
+                stopAccepting();
                 String location = "unknown";
                 for (var frame : failure.getStackTrace()) {
                     if (frame.getClassName().startsWith("org.gms.")) {
@@ -216,6 +266,11 @@ final class ScratchLogin implements AutoCloseable {
                 }
                 System.err.printf("LOGIN_ERROR actor=%d stage=%s type=%s at=%s%n",
                         actor, stage, failure.getClass().getSimpleName(), location);
+                // 有一个请求失败，本次全量证明即无效。及时唤醒按编号等响应的负载端。
+                for (int i = 1; i < logins.length(); i++) {
+                    var peer = logins.get(i);
+                    if (peer != null && peer.stage != Stage.SELECTED) peer.socket.close();
+                }
             } finally {
                 socket.close();
             }
@@ -223,54 +278,66 @@ final class ScratchLogin implements AutoCloseable {
 
         @Override public void channelRead(ChannelHandlerContext ctx, Object message) throws Exception {
             if (!(message instanceof InPacket request)) throw new IllegalArgumentException("Not a login packet");
-            onWorker(() -> {
-                // 只允许本次分配的账号和角色。直接调用原处理器以免通用异常日志记录凭据。
-                ThreadLocalUtil.setCurrentClient(this);
-                try {
-                    boolean first = !isLoggedIn();
-                    stage = first ? "password" : "select";
-                    assertFalse(selected);
-                    short opcode = request.readShort();
-                    int position = request.getPosition();
-                    if (first) {
-                        assertEquals(RecvOpcode.LOGIN_PASSWORD.getValue(), opcode);
-                        assertTrue(("actor" + actor).equals(request.readString()));
-                        assertTrue(sessions.canStartLoginSession(this));
-                    } else {
-                        assertEquals(RecvOpcode.CHAR_SELECT.getValue(), opcode);
-                        assertEquals(actor, request.readInt());
-                    }
-                    request.seek(position);
-                    PacketHandler handler = first ? passwordHandler : selection;
-                    assertTrue(handler.validateState(this));
-                    handler.handlePacket(request, this);
-                    stage = first ? "authenticated" : "transition";
-                    assertEquals(0, request.available());
-                    assertEquals(actor, getAccID());
-                    assertTrue(server.haveCharacterEntry(actor, actor));
-                    assertEquals(0, server.getCharacterWorld(actor));
-                    assertTrue(sessions.ownsOnlineClient(this));
-                    if (first) {
-                        assertTrue(isLoggedIn());
-                        confirmState(actor, LOGIN_LOGGEDIN);
-                        assertEquals(2, replies.size());
-                        expect(replies.getFirst(), SendOpcode.LOGIN_STATUS);
-                        expect(replies.getLast(), SendOpcode.CLIENT_CONFIG);
-                    } else {
-                        assertTrue(isInTransition() && !isLoggedIn());
-                        confirmState(actor, LOGIN_SERVER_TRANSITION);
-                        assertEquals(1, replies.size());
-                        expect(replies.getFirst(), SendOpcode.SERVER_IP);
-                        sessions.closeLoginSession(this);
-                        selected = true;
-                    }
-                    updateLastPacket();
-                    for (Packet reply : replies) socket.writeAndFlush(reply).addListener(ChannelFutureListener.CLOSE_ON_FAILURE);
-                    replies.clear();
-                } finally {
-                    ThreadLocalUtil.removeCurrentClient();
+            // 每个连接由 ChannelIngress 串行派发。密码请求先独立复制再入有界队列，避免阻塞其看门狗。
+            if (stage == Stage.HANDSHAKE) {
+                stage = Stage.PASSWORD;
+                passwords.submit(request, packet -> handle(packet, true), this::failLogin);
+            } else {
+                assertEquals(Stage.AUTHENTICATED, stage);
+                stage = Stage.SELECTING;
+                byte[] copy = ScratchLoginQueue.copy(request);
+                onWorker(() -> ScratchLoginQueue.process(copy, packet -> handle(packet, false)));
+            }
+        }
+
+        private void handle(InPacket request, boolean first) throws Exception {
+            // 只允许本次分配的账号和角色。直接调用原处理器以免通用异常日志记录凭据。
+            assertTrue(socket.isActive() && !stopping);
+            bindWorker();
+            ThreadLocalUtil.setCurrentClient(this);
+            try {
+                short opcode = request.readShort();
+                int position = request.getPosition();
+                if (first) {
+                    assertEquals(RecvOpcode.LOGIN_PASSWORD.getValue(), opcode);
+                    assertTrue(("actor" + actor).equals(request.readString()));
+                    assertTrue(sessions.canStartLoginSession(this));
+                } else {
+                    assertEquals(RecvOpcode.CHAR_SELECT.getValue(), opcode);
+                    assertEquals(actor, request.readInt());
                 }
-            });
+                request.seek(position);
+                PacketHandler handler = first ? passwordHandler : selection;
+                assertTrue(handler.validateState(this));
+                handler.handlePacket(request, this);
+                assertEquals(0, request.available());
+                assertEquals(actor, getAccID());
+                assertTrue(server.haveCharacterEntry(actor, actor));
+                assertEquals(0, server.getCharacterWorld(actor));
+                assertTrue(sessions.ownsOnlineClient(this));
+                if (first) {
+                    assertTrue(isLoggedIn());
+                    confirmState(actor, LOGIN_LOGGEDIN);
+                    assertEquals(2, replies.size());
+                    expect(replies.getFirst(), SendOpcode.LOGIN_STATUS);
+                    expect(replies.getLast(), SendOpcode.CLIENT_CONFIG);
+                } else {
+                    assertTrue(isInTransition() && !isLoggedIn());
+                    confirmState(actor, LOGIN_SERVER_TRANSITION);
+                    assertEquals(1, replies.size());
+                    expect(replies.getFirst(), SendOpcode.SERVER_IP);
+                    sessions.closeLoginSession(this);
+                }
+                assertTrue(socket.isActive() && !stopping);
+                updateLastPacket();
+                var outbound = List.copyOf(replies);
+                replies.clear();
+                // 下一阶段可能由另一个工人立即接手。发布阶段前完成所有会话修改。
+                stage = first ? Stage.AUTHENTICATED : Stage.SELECTED;
+                for (Packet reply : outbound) socket.writeAndFlush(reply).addListener(ChannelFutureListener.CLOSE_ON_FAILURE);
+            } finally {
+                ThreadLocalUtil.removeCurrentClient();
+            }
         }
     }
 
@@ -292,7 +359,7 @@ final class ScratchLogin implements AutoCloseable {
         assertEquals(RecvOpcode.PLAYER_LOGGEDIN.getValue(), request.readShort());
         assertEquals(actorId, request.readInt());
         assertEquals(0, request.available());
-        assertTrue(logins.get(actorId).selected && channels.get(actorId) == null);
+        assertTrue(logins.get(actorId).stage == Stage.SELECTED && channels.get(actorId) == null);
         onWorker(() -> {
             assertTrue(peer.tryacquireClient());
             try {
@@ -339,6 +406,11 @@ final class ScratchLogin implements AutoCloseable {
 
     void verify(Connection db) throws Exception {
         assertEquals(schema, db.getCatalog());
+        assertFalse(failed.get());
+        var stats = passwords.stats();
+        assertEquals(channels.length() - 1, stats.requests());
+        assertEquals(stats.requests(), stats.approved());
+        assertEquals(0, stats.inFlight());
         try (var sql = db.createStatement(); var rows = sql.executeQuery("""
                 SELECT a.id,c.id FROM accounts a JOIN characters c ON c.accountid=a.id
                  WHERE a.loggedin=2 AND a.banned=0 AND a.webadmin=0 AND a.lastlogin IS NOT NULL
@@ -355,6 +427,9 @@ final class ScratchLogin implements AutoCloseable {
             }
             assertFalse(rows.next());
         }
+        System.out.printf(Locale.ROOT, "LOGIN_BURST requests=%d peakInFlight=%d approved=%d arrivalMs=%.3f "
+                        + "peakWorkers=%d maxWaitMs=%.3f%n", stats.requests(), stats.peakInFlight(),
+                stats.approved(), stats.arrivalMs(), stats.peakWorkers(), stats.maxWaitMs());
     }
 
     private void logout(int id, LoginPeer login) throws Exception {
@@ -374,7 +449,7 @@ final class ScratchLogin implements AutoCloseable {
                         var state = mapper.session(id);
                         if (state.getState() == Client.LOGIN_LOGGEDIN) {
                             assertEquals(1, mapper.releaseStale(id, state.getState(), state.getLastLogin(),
-                                    new java.sql.Timestamp(server.getCurrentTime())));
+                                    new Timestamp(server.getCurrentTime())));
                         }
                         return null;
                     });
@@ -391,10 +466,10 @@ final class ScratchLogin implements AutoCloseable {
         stopAccepting();
         // 所有 submit（包括 get 超时的任务）彻底结束，才能在调用线程执行清理。
         // 不向原线程池投放登出任务，避免另一个空闲工人越过尚未返回的登录 SQL。
+        passwords.close();
         workers.close();
         assertTrue(workers.isTerminated());
-        try (var source = mockStatic(DatabaseConnection.class); var service = offlineServer()) {
-            source.when(DatabaseConnection::getConnection).thenAnswer(call -> pool.getConnection());
+        try (var ignored = offline()) {
             for (int id = 1; id < logins.length(); id++) {
                 var login = logins.get(id);
                 if (login != null) logout(id, login);

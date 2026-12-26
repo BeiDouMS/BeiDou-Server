@@ -109,13 +109,18 @@ public final class EncryptedLoadClient implements AutoCloseable {
     }
 
     private void open() throws Exception {
+        try (var login = Boolean.getBoolean("maple.login") ? new ScratchLoginPeer(control()) : null) {
+            openChannels(login);
+        }
+    }
+
+    private void openChannels(ScratchLoginPeer login) throws Exception {
         var endpoint = new InetSocketAddress("127.0.0.1", port);
-        var login = Boolean.getBoolean("maple.login") ? new ScratchLoginPeer(control()) : null;
         var latencies = new long[players];
         long began = System.nanoTime();
+        long[] started = login == null ? null : login.submitTogether(players);
         for (int id = 1; id <= players + slow; id++) {
             check();
-            long at = System.nanoTime();
             if (login != null && id <= players) login.select(id);
             var socket = SocketChannel.open().socket();
             sockets.add(socket);
@@ -128,7 +133,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
             if (id > players) continue;
             if (login != null) {
                 login.enter(wire, id);
-                latencies[id - 1] = System.nanoTime() - at;
+                latencies[id - 1] = System.nanoTime() - started[id - 1];
                 if (id % 100 == 0) System.out.println("LOGIN_PROGRESS completed=" + id);
             }
             var peer = new Receiver(id, wire, new NioSocketChannel(socket.getChannel()));
