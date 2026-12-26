@@ -880,6 +880,31 @@ class VSkillCastTest {
     }
 
     @Test
+    void elementalKeepsDistinctChildrenWhenAFrameOrTheQueueStalls() {
+        equip(ELEMENTAL);
+        use(ELEMENTAL);
+        time.set(1500);
+        queue.remove().action().run();
+        assertEquals(1, phases(VSkillCast.ATTACK));
+        assertEquals(0, phases(6));
+        time.set(2451);
+        use(ELEMENTAL);
+        queue.remove().action().run();
+        advance(2600);
+        for (int phase : new int[]{VSkillCast.ATTACK, 6, 7, 8}) assertEquals(1, phases(phase));
+    }
+
+    @Test
+    void elementalDoesNotRestartAfterTheReceiveWindow() {
+        equip(ELEMENTAL);
+        use(ELEMENTAL);
+        time.set(5071);
+        queue.remove().action().run();
+        advance(6000);
+        for (int phase : new int[]{VSkillCast.ATTACK, 6, 7, 8}) assertEquals(0, phases(phase));
+    }
+
+    @Test
     void elementalBurstRejectsUnloadedChildrenAndOnlyStacksLandedWaves() {
         var cost = equip(ELEMENTAL);
         when(owner.getJob()).thenReturn(Job.EVAN9);
@@ -994,11 +1019,24 @@ class VSkillCastTest {
     }
 
     @Test
-    void missedElementalFinalStillRewardsEarlierHitsWithoutReplayingWaves() {
+    void lateElementalFinalWithinGraceIsPaidOnce() {
         equip(ELEMENTAL);
         use(ELEMENTAL);
         advance(1230);
         time.set(2300);
+        queue.remove().action().run();
+        advance(2600);
+        assertEquals(1, phases(8));
+        assertTrue(queue.isEmpty());
+        assertEquals(1.20, VSkillAuras.multiplier(owner, mob, org.gms.server.life.Element.NEUTRAL, true), 1e-6);
+    }
+
+    @Test
+    void missedElementalFinalStillRewardsEarlierHitsWithoutReplayingWaves() {
+        equip(ELEMENTAL);
+        use(ELEMENTAL);
+        advance(1230);
+        time.set(5071);
         queue.remove().action().run();
         assertEquals(0, phases(8));
         assertTrue(queue.isEmpty());

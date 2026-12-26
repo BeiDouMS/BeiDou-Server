@@ -375,7 +375,7 @@ public final class VSkillCast {
             long now = clock.getAsLong();
             if (!announced || !live()) {
                 stop();
-            } else if (!finishing && now >= deadline) {
+            } else if (!finishing && now >= deadline && !(pattern == ELEMENTAL && allowLastPulse(now))) {
                 finish(now);
             } else if (!finishing && requested.sword() && pattern.sword() && requested != pattern && !impaired()) {
                 if (select(requested, 0, now)) {
@@ -672,6 +672,7 @@ public final class VSkillCast {
 
     private boolean allowLastPulse(long now) {
         if (!pattern.sequence() || next >= deadline) return false;
+        if (pattern == ELEMENTAL) return pulseCount < ELEMENTAL_AT.length && now - deadline < 3000;
         // 弩矢只允许已经接触的目标消化一次迟到的追击，不重播途中扫掠。
         if (pattern == BOLT && flight.pendingBolt()) return now - next < 250;
         return now - next < 100;
@@ -690,13 +691,14 @@ public final class VSkillCast {
     private void pulse(long now) {
         if (pattern.sequence()) {
             sequence(now);
-            while (pattern.pulseLimit > 0 && next <= now && next < deadline) {
+            // Elemental Blast has four distinct child effects. Skip no child just
+            // because another timer ran late. Each callback rechecks owner and map.
+            while (pattern != ELEMENTAL && pattern.pulseLimit > 0 && next <= now && next < deadline) {
                 if (++pulseCount >= pattern.pulseLimit) {
                     next = deadline;
                     break;
                 }
                 next = switch (pattern) {
-                    case ELEMENTAL -> start + ELEMENTAL_AT[pulseCount];
                     case MAHA -> start + 120 + (pulseCount - 1) * 150L;
                     case ILLUSION -> start + ILLUSION_AT[pulseCount];
                     case SUPER_CANNON, BARREL_MONKEYS -> start + CannonBurst.at(pattern, pulseCount);
