@@ -200,7 +200,7 @@ public final class TakeDamageHandler extends AbstractPacketHandler {
                     possibleMobSkill.get().applyEffect(chr, attacker, false, banishPlayers);
                 }
 
-                attacker.setMp(attacker.getMp() - attackInfo.getMpCon());
+                // 怪物出招时已由 Monster.usedAttack 扣除 conMP，受击回报只结算各玩家的效果。
                 if (chr.getBuffedValue(BuffStat.MANA_REFLECTION) != null && damage > 0 && !attacker.isBoss()) {
                     int jobid = chr.getJob().getId();
                     if (jobid == 212 || jobid == 222 || jobid == 232) {

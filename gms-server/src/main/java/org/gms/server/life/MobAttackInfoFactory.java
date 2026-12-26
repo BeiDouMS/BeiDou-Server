@@ -29,7 +29,10 @@ import org.gms.provider.wz.WZFiles;
 import org.gms.util.StringUtil;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.IntFunction;
 
 /**
  * @author Danny (Leifde)
@@ -38,41 +41,41 @@ public class MobAttackInfoFactory {
     private static final Map<String, MobAttackInfo> mobAttacks = new HashMap<>();
     private static final DataProvider dataSource = DataProviderFactory.getDataProvider(WZFiles.MOB);
 
-    public static MobAttackInfo getMobAttackInfo(Monster mob, int attack) {
-        MobAttackInfo ret = mobAttacks.get(mob.getId() + "" + attack);
-        if (ret != null) {
-            return ret;
-        }
-        synchronized (mobAttacks) {
-            ret = mobAttacks.get(mob.getId() + "" + attack);
-            if (ret == null) {
-                Data mobData = dataSource.getData(StringUtil.getLeftPaddedStr(mob.getId() + ".img", '0', 11));
-                if (mobData != null) {
-//					MapleData infoData = mobData.getChildByPath("info");
-                    String linkedmob = DataTool.getString("link", mobData, "");
-                    if (!linkedmob.equals("")) {
-                        mobData = dataSource.getData(StringUtil.getLeftPaddedStr(linkedmob + ".img", '0', 11));
-                    }
-                    Data attackData = mobData.getChildByPath("attack" + (attack + 1) + "/info");
-
-                    if (attackData == null) {
-                        return null;
-                    }
-
-                    Data deadlyAttack = attackData.getChildByPath("deadlyAttack");
-                    int mpBurn = DataTool.getInt("mpBurn", attackData, 0);
-                    int disease = DataTool.getInt("disease", attackData, 0);
-                    int level = DataTool.getInt("level", attackData, 0);
-                    int mpCon = DataTool.getInt("conMP", attackData, 0);
-                    ret = new MobAttackInfo(mob.getId(), attack);
-                    ret.setDeadlyAttack(deadlyAttack != null);
-                    ret.setMpBurn(mpBurn);
-                    ret.setDiseaseSkill(disease);
-                    ret.setDiseaseLevel(level);
-                    ret.setMpCon(mpCon);
-                }
-                mobAttacks.put(mob.getId() + "" + attack, ret);
+    // 本体的同序号攻击优先。缺省时沿 info/link 继承，与 LifeFactory 的出招数据一致。
+    static Data findAttackData(int id, int attack, IntFunction<Data> load) {
+        Set<Integer> seen = new HashSet<>();
+        while (id > 0 && seen.size() < 16 && seen.add(id)) {
+            Data mob = load.apply(id);
+            if (mob == null) {
+                return null;
             }
+            Data info = mob.getChildByPath("attack" + (attack + 1) + "/info");
+            if (info != null) {
+                return info;
+            }
+            id = DataTool.getIntConvert("info/link", mob, DataTool.getIntConvert("link", mob, 0));
+        }
+        return null;
+    }
+
+    public static MobAttackInfo getMobAttackInfo(Monster mob, int attack) {
+        String key = mob.getId() + ":" + attack;
+        synchronized (mobAttacks) {
+            if (mobAttacks.containsKey(key)) {
+                return mobAttacks.get(key);
+            }
+            Data data = findAttackData(mob.getId(), attack,
+                    id -> dataSource.getData(StringUtil.getLeftPaddedStr(id + ".img", '0', 11)));
+            MobAttackInfo ret = null;
+            if (data != null) {
+                ret = new MobAttackInfo(mob.getId(), attack);
+                ret.setDeadlyAttack(data.getChildByPath("deadlyAttack") != null);
+                ret.setMpBurn(DataTool.getInt("mpBurn", data, 0));
+                ret.setDiseaseSkill(DataTool.getInt("disease", data, 0));
+                ret.setDiseaseLevel(DataTool.getInt("level", data, 0));
+                ret.setMpCon(DataTool.getInt("conMP", data, 0));
+            }
+            mobAttacks.put(key, ret);
             return ret;
         }
     }
