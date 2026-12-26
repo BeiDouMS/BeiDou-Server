@@ -504,10 +504,13 @@ final class VSkillSeries extends VSkillArea {
             case ICE_AGE -> {
                 var ref = SkillFactory.getSkill(skill);
                 if (ref == null || ref.getElement() != Element.LIGHTING) return;
-                if (hits.keySet().stream().map(map::getMonsterByOid).noneMatch(m ->
-                        present(m) && rect(anchor, -240, -605, 240, 20).test(m))) return;
-                fireReady = now() + 100;
-                attack(1, anchor, -600, -600, 600, 200);
+                for (int oid : hits.keySet()) {
+                    Monster struck = map.getMonsterByOid(oid);
+                    if (present(struck)) {
+                        Point hit = new Point(struck.getPosition());
+                        if (iceContact(hit.x, hit.y, hit.x, hit.y)) break;
+                    }
+                }
             }
             case RAIN -> {
                 fireReady = now() + 5000;
@@ -588,6 +591,14 @@ final class VSkillSeries extends VSkillArea {
             }
             default -> { }
         }
+    }
+
+    boolean iceContact(int x1, int y1, int x2, int y2) {
+        if (rule != ICE_AGE || !valid() || now() < fireReady) return false;
+        if (x2 < anchor.x - 240 || x1 > anchor.x + 240 || y2 < anchor.y - 605 || y1 > anchor.y + 20) return false;
+        fireReady = now() + 100;
+        attack(1, anchor, -600, -600, 600, 200);
+        return true;
     }
 
     boolean preparePassive(Monster target) {

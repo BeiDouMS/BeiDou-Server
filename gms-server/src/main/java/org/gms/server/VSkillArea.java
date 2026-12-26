@@ -160,19 +160,33 @@ abstract class VSkillArea extends VSkillTimeline {
     }
 
     final void lightningWall() {
-        series(300, 210, 8, i -> {
-            if (i != 0 && !fixed) {
-                Point step = ahead(anchor, 200, 0);
-                if (crossesWall(map.getFootholds(), anchor, step)) fixed = true;
-                if (!fixed) anchor = step;
-            }
-            strike(i == 0 ? 1 : 6, anchor, 380 + 16 * level, 15, 12,
-                    rect(anchor, -150, i == 0 ? -600 : -695, 150, 10));
-        });
+        // 每一段都依赖上一段终点，不能跳过迟到的位移或第一道原地雷击。
+        for (int i = 0; i < 8; i++) {
+            boolean first = i == 0;
+            at(start + 300 + i * 210L, () -> lightningStep(first));
+        }
+    }
+
+    private void lightningStep(boolean first) {
+        if (!first && !fixed) {
+            Point step = ahead(anchor, 200, 0);
+            if (crossesWall(map.getFootholds(), anchor, step)) fixed = true;
+            if (!fixed) anchor = step;
+        }
+        int top = first ? -600 : -695;
+        strike(first ? 1 : 6, anchor, 380 + 16 * level, 15, 12, rect(anchor, -150, top, 150, 10));
+        contactIce(anchor.x - 150, anchor.y + top, anchor.x + 150, anchor.y + 10);
+    }
+
+    // 极冰雷域由雷魔法触碰结构物触发，雷墙或球体经过空地也算。只查询本次施法者的结构物。
+    private void contactIce(int x1, int y1, int x2, int y2) {
+        var ice = session.active.get(ICE_AGE);
+        if (ice != null && valid()) ice.iceContact(x1, y1, x2, y2);
     }
 
     final void jupiter() {
         series(420, 330, 120, i -> {
+            Point from = new Point(anchor);
             if (!present(focus)) {
                 focus = null;
                 session.charged = null;
@@ -181,25 +195,31 @@ abstract class VSkillArea extends VSkillTimeline {
                     return;
                 }
                 int step = Math.min(198, 1200 - elapsed);
-                Point from = new Point(anchor);
                 anchor = ahead(anchor, step, 0);
                 elapsed += step;
                 var candidates = nearby(anchor, 400, 1, rect(from, -step - 80, -130, 80, 35));
                 if (!candidates.isEmpty()) focus = candidates.getFirst();
+            } else {
+                // 已附着时只看当前怪物，瞬移经过的空隙不能再扫到结构物。
+                from = new Point(focus.getPosition());
             }
             if (focus == null) {
                 send(1, anchor, List.of());
-                return;
+            } else {
+                anchor = new Point(focus.getPosition());
+                session.charged = null;
+                if (strike(1, anchor, damage(), 8, 1, m -> m == focus)) {
+                    count++;
+                    strike(6, anchor, 243 + 9 * level, 4, 2,
+                            rect(anchor, -450, -400, 450, 225).and(m -> m != focus));
+                    if (present(focus) && valid()) session.charged = focus;
+                }
             }
-            anchor = new Point(focus.getPosition());
-            session.charged = null;
-            if (strike(1, anchor, damage(), 8, 1, m -> m == focus)) {
-                count++;
-                strike(6, anchor, 243 + 9 * level, 4, 2,
-                        rect(anchor, -450, -400, 450, 225).and(m -> m != focus));
-                session.charged = focus;
-                if (count >= 30) stop();
-            }
+            // 飞行只在水平方向扫过，贴附点的竖向偏差按该点单独判定。
+            contactIce(Math.min(from.x, anchor.x) - 80, from.y - 130,
+                    Math.max(from.x, anchor.x) + 80, from.y + 35);
+            if (anchor.y != from.y) contactIce(anchor.x - 80, anchor.y - 130, anchor.x + 80, anchor.y + 35);
+            if (count >= 30) stop();
         });
     }
 

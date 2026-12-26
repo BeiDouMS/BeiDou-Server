@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import java.awt.Point;
@@ -2089,5 +2090,121 @@ class VSkillCastTest {
         assertEquals(1.30, VSkillAuras.multiplier(owner, mob, null, false), 1e-6);
         VSkillCast.leave(owner);
         assertEquals(1.0, VSkillAuras.multiplier(owner, mob, null, false));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 1})
+    void thunderWallTouchesIceAtExactEdgeEvenOnEmptyGroundAndUsesOriginalAnchor(int sign) {
+        equipRule(VSkillRule.ICE_AGE);
+        equipRule(VSkillRule.THUNDER_BREAK);
+        Point origin = new Point(owner.getPosition());
+        castRule(VSkillRule.ICE_AGE);
+        when(owner.isFacingLeft()).thenReturn(sign < 0);
+        Point wall = new Point(origin.x + sign * 190, origin.y);
+        when(owner.getPosition()).thenReturn(wall);
+        when(mob.getPosition()).thenReturn(new Point(origin.x - sign * 600, origin.y + 200));
+        Monster outside = enemy(790, origin.x - sign * 601, origin.y + 200);
+        when(field.getMonsters()).thenReturn(List.of(mob, outside));
+        castRule(VSkillRule.THUNDER_BREAK);
+        when(owner.getPosition()).thenReturn(new Point(1200, 100));
+        advance(299);
+        assertEquals(0, phases(1));
+        advance(300);
+        var first = events(VSkillRule.THUNDER_BREAK, 1).getFirst();
+        assertEquals(wall, pointAt(first, 14));
+        assertEquals(0, first.get(22));
+        advance(510);
+        var edge = events(VSkillRule.THUNDER_BREAK, 6).getFirst();
+        assertEquals(new Point(origin.x + sign * 390, origin.y), pointAt(edge, 14));
+        var pulses = events(VSkillRule.ICE_AGE, 1);
+        assertEquals(2, pulses.size());
+        assertEquals(origin, pointAt(pulses.getLast(), 14));
+        assertEquals(mob.getPosition(), pointAt(pulses.getLast(), 23));
+        advance(2000);
+        assertEquals(2, events(VSkillRule.ICE_AGE, 1).size());
+        assertEquals(7, events(VSkillRule.THUNDER_BREAK, 6).size());
+        verify(field, never()).hitMonster(eq(owner), eq(outside), anyLong());
+    }
+
+    @Test
+    void iceIgnoresOnePixelGapAndSharesExactlyOneCooldownAcrossLightningSources() {
+        equipRule(VSkillRule.ICE_AGE);
+        equipRule(VSkillRule.THUNDER_BREAK);
+        equipRule(VSkillRule.JUPITER);
+        castRule(VSkillRule.ICE_AGE);
+        when(owner.getPosition()).thenReturn(new Point(404, 21));
+        castRule(VSkillRule.THUNDER_BREAK);
+        advance(300);
+        assertTrue(events(VSkillRule.ICE_AGE, 1).isEmpty());
+        advance(510);
+        assertEquals(1, events(VSkillRule.ICE_AGE, 1).size());
+        register(2221006, 0, 0);
+        var thunder = SkillFactory.getSkill(2221006);
+        when(thunder.getElement()).thenReturn(org.gms.server.life.Element.LIGHTING);
+        advance(540);
+        when(owner.getPosition()).thenReturn(new Point(13, 21));
+        castRule(VSkillRule.JUPITER);
+        advance(609);
+        VSkillCast.ownerAttacked(owner, 2221006, Map.of(789, 6));
+        assertEquals(1, events(VSkillRule.ICE_AGE, 1).size());
+        advance(610);
+        VSkillCast.ownerAttacked(owner, 2221006, Map.of(789, 6));
+        assertEquals(2, events(VSkillRule.ICE_AGE, 1).size());
+        // 第四道雷墙在 930ms，雷球在 960ms，两者共用结构物 100ms 间隔。
+        advance(930);
+        int before = events(VSkillRule.ICE_AGE, 1).size();
+        assertEquals(4, before);
+        advance(960);
+        assertEquals(1, events(VSkillRule.JUPITER, 1).size());
+        assertEquals(before, events(VSkillRule.ICE_AGE, 1).size());
+        VSkillCast.leave(owner);
+        advance(20000);
+        assertEquals(before, events(VSkillRule.ICE_AGE, 1).size());
+    }
+
+    @Test
+    void jupiterTriggersOnItsFlightEdgeWithoutMonsterAndFollowsOnlyTheAttachedPosition() {
+        equipRule(VSkillRule.ICE_AGE);
+        equipRule(VSkillRule.JUPITER);
+        castRule(VSkillRule.ICE_AGE);
+        when(owner.getPosition()).thenReturn(new Point(13 + 240 + 80 + 198, 21));
+        when(mob.getPosition()).thenReturn(new Point(-500, 21));
+        castRule(VSkillRule.JUPITER);
+        advance(419);
+        assertEquals(0, phases(1));
+        advance(420);
+        assertEquals(1, events(VSkillRule.ICE_AGE, 1).size());
+        var ball = events(VSkillRule.JUPITER, 1).getFirst();
+        assertEquals(0, ball.get(22));
+        assertEquals(new Point(333, -9), pointAt(ball, 14));
+        when(mob.getPosition()).thenReturn(new Point(160, 21));
+        advance(750);
+        assertEquals(2, events(VSkillRule.ICE_AGE, 1).size());
+        assertEquals(mob.getPosition(), pointAt(events(VSkillRule.JUPITER, 1).getLast(), 23));
+        when(mob.getPosition()).thenReturn(new Point(550, 21));
+        advance(1080);
+        when(mob.getPosition()).thenReturn(new Point(-550, 21));
+        advance(1410);
+        assertEquals(2, events(VSkillRule.ICE_AGE, 1).size());
+        assertEquals(4, events(VSkillRule.JUPITER, 1).size());
+        VSkillCast.leave(owner);
+        advance(41000);
+        assertEquals(4, events(VSkillRule.JUPITER, 1).size());
+    }
+
+    @Test
+    void delayedWallCallbackStillStartsAtTheCasterAndTravelsAllSevenSteps() {
+        equipRule(VSkillRule.THUNDER_BREAK);
+        castRule(VSkillRule.THUNDER_BREAK);
+        time.set(750);
+        queue.remove().action().run();
+        assertEquals(owner.getPosition(), pointAt(events(VSkillRule.THUNDER_BREAK, 1).getFirst(), 14));
+        assertEquals(2, events(VSkillRule.THUNDER_BREAK, 6).size());
+        advance(1770);
+        var steps = events(VSkillRule.THUNDER_BREAK, 6);
+        assertEquals(7, steps.size());
+        for (int i = 0; i < 7; i++) {
+            assertEquals(new Point(13 - 200 * (i + 1), 21), pointAt(steps.get(i), 14));
+        }
     }
 }
