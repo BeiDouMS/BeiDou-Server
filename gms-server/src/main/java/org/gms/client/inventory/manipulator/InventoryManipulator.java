@@ -740,6 +740,13 @@ public class InventoryManipulator {
 
         //1112413, 1112414, 1112405 (Lilin's Ring)
         source = (Equip) eqpInv.getItem(src);
+        // 先完成绑定与回包快照，避免准备失败时原格和目标格已经移除。
+        final List<ModifyInventory> mods = new ArrayList<>();
+        if (itemChanged) {
+            mods.add(new ModifyInventory(3, source));
+            mods.add(new ModifyInventory(0, source.copy()));//to prevent crashes
+        }
+
         eqpInv.removeSlot(src);
 
         Equip target;
@@ -752,12 +759,6 @@ public class InventoryManipulator {
             }
         } finally {
             eqpdInv.unlockInventory();
-        }
-
-        final List<ModifyInventory> mods = new ArrayList<>();
-        if (itemChanged) {
-            mods.add(new ModifyInventory(3, source));
-            mods.add(new ModifyInventory(0, source.copy()));//to prevent crashes
         }
 
         source.setPosition(dst);
