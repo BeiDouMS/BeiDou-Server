@@ -52,6 +52,34 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
     private static final int WINDOW_MS = 6;
     private static final ConcurrentHashMap<EventLoop, Window> WINDOWS = new ConcurrentHashMap<>();
 
+    /**
+     * 当前仍有连接的各事件循环的累计量。windows 包括提前唤醒所有连接后到期的空窗，
+     * denseWindows 是其中按 14ms 调度的次数。lateWindows 指超过预约时刻至少 1ms。
+     * maxWaitNanos 是广播首次排期至开始处理的等待，不含已暂停连接的不可写时长和续写。
+     * 仅在诊断采样时合并，分循环读取，不持有连接锁。最后一个连接移除时该循环的数据随之释放。
+     */
+    public record WindowStats(long windows, long denseWindows, long expiredSenders, long lateWindows,
+                              long maxLateNanos, int maxBatch, int maxReady, long recoverySlices,
+                              long maxWaitNanos) {}
+
+    public static WindowStats windowStats() {
+        long windows = 0, dense = 0, expired = 0, late = 0, maxLate = 0, slices = 0, maxWait = 0;
+        int batch = 0, ready = 0;
+        for (Window window : WINDOWS.values()) {
+            WindowStats stats = window.snapshot();
+            windows += stats.windows();
+            dense += stats.denseWindows();
+            expired += stats.expiredSenders();
+            late += stats.lateWindows();
+            maxLate = Math.max(maxLate, stats.maxLateNanos());
+            batch = Math.max(batch, stats.maxBatch());
+            ready = Math.max(ready, stats.maxReady());
+            slices += stats.recoverySlices();
+            maxWait = Math.max(maxWait, stats.maxWaitNanos());
+        }
+        return new WindowStats(windows, dense, expired, late, maxLate, batch, ready, slices, maxWait);
+    }
+
     static final class Window implements Runnable {
         // 限制一次唤醒占用的连接数和耗时，避免同循环的读事件、心跳和关闭回调整窗等待。
         static final int MAX_SENDERS = 16;
@@ -64,18 +92,24 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         static final int DENSE_MS = 14;
         private static final long RECENT = TimeUnit.MILLISECONDS.toNanos(60);
         private int expiredSenders;
-        private long lastExpiry;
+        private long lastExpiry, deadline, lastLate;
+        private boolean dense;
+        private long windows, denseWindows, totalExpired, lateWindows, maxLateNanos;
+        private int maxBatch;
+        // 事件循环是唯一写入方。仅在峰值刷新或实际拆分积压切片时发布。
+        private volatile int maxReady;
+        private volatile long recoverySlices, maxWaitNanos;
         private final LongSupplier clock;
         // 延后集合与连接一一对应。复用连接上的链接，提前唤醒和到期均按原顺序 O(1) 摘链。
         private ChannelOutbox first, last;
         private boolean timerArmed;
-        private final ArrayDeque<ChannelOutbox> immediate = new ArrayDeque<>();
+        private ArrayDeque<ChannelOutbox> immediate = new ArrayDeque<>();
         private final Runnable wake = () -> dispatch(false);
         private final Runnable continuation = this::continueWindow;
         // draining 只由事件循环在窗口锁内修改。发布线程在同一把锁下判定是否需要唤醒。
         private boolean draining;
         // 只在本 EventLoop 使用。所有到期窗口和超出单连接额度的续写共用一条轮转队列。
-        private final ArrayDeque<ChannelOutbox> ready = new ArrayDeque<>();
+        private ArrayDeque<ChannelOutbox> ready = new ArrayDeque<>();
 
         Window(EventLoop loop) {
             this(loop, System::nanoTime);
@@ -84,6 +118,11 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         Window(EventLoop loop, LongSupplier clock) {
             this.loop = loop;
             this.clock = clock;
+        }
+
+        synchronized WindowStats snapshot() {
+            return new WindowStats(windows, denseWindows, totalExpired, lateWindows, maxLateNanos,
+                    maxBatch, maxReady, recoverySlices, maxWaitNanos);
         }
 
         // 个人回包若先于广播线程到达，已撤销 deferred，迟到的广播直接走即时队列。
@@ -96,8 +135,12 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         synchronized void add(ChannelOutbox sender) {
             if (sender == first || sender.waitingPrev != null) return;
             if (!timerArmed) {
-                int delay = expiredSenders >= DENSE_SENDERS && clock.getAsLong() - lastExpiry < RECENT
-                        ? DENSE_MS : WINDOW_MS;
+                long now = clock.getAsLong();
+                // 上次回调已迟到一整个普通窗口，先用短窗恢复，避免在积压上再加一轮长等待。
+                dense = expiredSenders >= DENSE_SENDERS && now - lastExpiry < RECENT
+                        && lastLate < TimeUnit.MILLISECONDS.toNanos(WINDOW_MS);
+                int delay = dense ? DENSE_MS : WINDOW_MS;
+                deadline = now + TimeUnit.MILLISECONDS.toNanos(delay);
                 loop.schedule(this, delay, TimeUnit.MILLISECONDS);
                 timerArmed = true;
             }
@@ -135,6 +178,14 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
 
         // 调用者持有窗口锁且处于事件循环。锁内绝不进入单连接 drain/stop。
         private void takeImmediate() {
+            if (immediate.isEmpty()) return;
+            if (ready.isEmpty()) {
+                // 一轮大量同时唤醒时交换空队列，避免在窗口锁内逐条复制连接。
+                var empty = ready;
+                ready = immediate;
+                immediate = empty;
+                return;
+            }
             ChannelOutbox sender;
             while ((sender = immediate.pollFirst()) != null) ready.addLast(sender);
         }
@@ -150,6 +201,11 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                     if (draining) takeImmediate();
                     expiredSenders = 0;
                     lastExpiry = clock.getAsLong();
+                    lastLate = Math.max(0, lastExpiry - deadline);
+                    windows++;
+                    if (dense) denseWindows++;
+                    if (lastLate >= TimeUnit.MILLISECONDS.toNanos(1)) lateWindows++;
+                    maxLateNanos = Math.max(maxLateNanos, lastLate);
                     while (first != null) {
                         expiredSenders++;
                         ChannelOutbox sender = first;
@@ -157,6 +213,8 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                         sender.deferred = false;
                         ready.addLast(sender);
                     }
+                    totalExpired += expiredSenders;
+                    maxBatch = Math.max(maxBatch, expiredSenders);
                 } else {
                     takeImmediate();
                 }
@@ -184,17 +242,27 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         }
 
         private void drainWindow() {
-            long started = System.nanoTime();
-            int quota = Math.min(MAX_SENDERS, ready.size());
+            long started = clock.getAsLong();
+            long now = started;
+            int waiting = ready.size();
+            if (waiting > maxReady) maxReady = waiting;
+            int quota = Math.min(MAX_SENDERS, waiting);
             // 每个连接本轮最多一个 slice，堆积的连接移至队尾，不能连续抢占。
             while (quota-- > 0) {
                 var box = ready.removeFirst();
                 try {
-                    box.drain();
+                    if (box.waitingSince != 0) {
+                        // 复用轮转预算的时间戳，不为每个包增设计时器。
+                        long waited = now - box.waitingSince;
+                        box.waitingSince = 0;
+                        if (waited > maxWaitNanos) maxWaitNanos = waited;
+                    }
+                    box.drain(ready.size() >= MAX_SENDERS - 1 ? this : null);
                 } catch (RuntimeException failure) {
                     box.channel.pipeline().fireExceptionCaught(failure);
                 }
-                if (System.nanoTime() - started >= BUDGET) break;
+                now = clock.getAsLong();
+                if (now - started >= BUDGET) break;
             }
             if (ready.isEmpty()) {
                 // 与发布线程互斥：本轮最后一次写入期间新增的请求也必须有后继任务。
@@ -231,7 +299,9 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
     private volatile Window window;
     private final LongSupplier clock;
     private volatile boolean deferred;
-    private long previousBroadcast;
+    // 首次排期写入后经 Window.enqueue 发布，事件循环仅计一次等待，续写不重复计时。
+    private long previousBroadcast, waitingSince;
+    private boolean privatePending;
     /** 一次网络写入中的多个有序独立封包。只交给支持该类型的 083 pipeline。 */
     public static final class Batch {
         private final Frame[] frames;
@@ -278,6 +348,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                 overload();
             } else {
                 pending.addLast(frame);
+                if (!(packet instanceof Frame)) privatePending = true;
                 bytes += frame.bytes();
                 accepted++;
                 peakPackets = Math.max(peakPackets, pending.size());
@@ -297,7 +368,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                     if (packet instanceof Frame && window != null) {
                         long now = clock.getAsLong();
                         deferred = previousBroadcast != 0 && now - previousBroadcast < BURST_NANOS && bytes < EARLY_BYTES;
-                        previousBroadcast = now;
+                        previousBroadcast = waitingSince = now;
                         broadcasts = window;
                     }
                 }
@@ -323,7 +394,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
     @Override public void handlerAdded(ChannelHandlerContext ctx) {
         canBatch = ctx.pipeline().get(PacketCodec.class) != null;
         window = WINDOWS.compute(ctx.channel().eventLoop(), (loop, shared) -> {
-            if (shared == null) shared = new Window(loop);
+            if (shared == null) shared = new Window(loop, clock);
             shared.connections++;
             return shared;
         });
@@ -341,16 +412,33 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
     }
 
     private void drain() {
+        drain(null);
+    }
+
+    private void drain(Window crowded) {
+        int packetLimit = SLICE;
         int sent = 0;
         int size = 0;
         try {
-            while (sent < SLICE && size < SLICE_BYTES && channel.isWritable()) {
+            while (sent < packetLimit && size < SLICE_BYTES && channel.isWritable()) {
                 Object message;
                 synchronized (this) {
                     if (stopped) return;
-                    Frame packet = pending.pollFirst();
-                    if (packet == null) break;
-                    int limit = Math.min(pending.size() + 1, SLICE - sent);
+                    if (sent == 0 && crowded != null && !closing && !privatePending
+                            && pending.size() > SLICE && bytes <= SLICE_BYTES) {
+                        // 仅当整段积压不受字节上限切分时，才能按帧数将末轮余量挪至首轮，
+                        // 保证已有积压不增加刷新次数。个人回包与关服不缩减额度。
+                        int remainder = pending.size() % SLICE;
+                        if (remainder > 0 && remainder <= SLICE / 2) {
+                            packetLimit = SLICE / 2;
+                            crowded.recoverySlices++;
+                        }
+                    }
+                    Frame packet = pending.peekFirst();
+                    // 首帧允许单独写出，后续帧必须留在本轮 64 KiB 预算内。
+                    if (packet == null || sent != 0 && size + packet.bytes() > SLICE_BYTES) break;
+                    pending.removeFirst();
+                    int limit = Math.min(pending.size() + 1, packetLimit - sent);
                     if (canBatch && limit > 1 && size + packet.bytes() < SLICE_BYTES) {
                         Batch batch = new Batch(limit);
                         batch.append(packet);
@@ -375,6 +463,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
             boolean finishing;
             synchronized (this) {
                 deferred = false;
+                if (pending.isEmpty()) privatePending = false;
                 written += sent;
                 if (sent > 0) flushes++;
                 scheduled = false;

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -58,6 +59,7 @@ class ChannelOutboxTest {
         java.util.function.IntConsumer onWrite = ignored -> {};
         int wakes;
         boolean rejectContinuation;
+        final AtomicLong now = new AtomicLong(1);
 
         WindowProbe() {
             doAnswer(call -> {
@@ -89,7 +91,7 @@ class ChannelOutboxTest {
         }
 
         ChannelOutbox connect() {
-            var box = new ChannelOutbox(channel, () -> 1L);
+            var box = new ChannelOutbox(channel, now::get);
             box.handlerAdded(context);
             boxes.add(box);
             return box;
@@ -183,7 +185,7 @@ class ChannelOutboxTest {
 
     @Test void onlyRecentDenseExpirationsExtendTheNextBroadcastWindow() {
         try (var probe = new WindowProbe()) {
-            var clock = new java.util.concurrent.atomic.AtomicLong(1);
+            var clock = new AtomicLong(1);
             var batch = new ChannelOutbox.Window(probe.loop, clock::get);
             for (int n = 0; n < ChannelOutbox.Window.DENSE_SENDERS; n++) {
                 batch.add(probe.connect());
@@ -207,6 +209,94 @@ class ChannelOutboxTest {
         }
     }
 
+    @Test void lateDenseExpiryRecoversAtSixMillisecondsAndReportsRealQueueWait() {
+        try (var probe = new WindowProbe()) {
+            int count = ChannelOutbox.Window.DENSE_SENDERS;
+            for (int n = 0; n < count; n++) assertTrue(probe.connect().offer(frame(n)));
+            probe.pump();
+            for (var sender : probe.boxes) assertTrue(sender.offer(frame(1)));
+            var window = assertInstanceOf(ChannelOutbox.Window.class, probe.timers.getFirst());
+            // 6ms 窗口迟到 6ms，下一窗仍有 64 个发送者也先用短窗。
+            probe.now.addAndGet(TimeUnit.MILLISECONDS.toNanos(12));
+            probe.timers.removeFirst().run();
+            probe.pump();
+            for (var sender : probe.boxes) assertTrue(sender.offer(frame(2)));
+            verify(probe.loop, times(2)).schedule(any(Runnable.class), eq(6L), eq(TimeUnit.MILLISECONDS));
+            probe.now.addAndGet(TimeUnit.MILLISECONDS.toNanos(6));
+            probe.timers.removeFirst().run();
+            probe.pump();
+            for (var sender : probe.boxes) assertTrue(sender.offer(frame(3)));
+            verify(probe.loop).schedule(any(Runnable.class), eq(14L), eq(TimeUnit.MILLISECONDS));
+            assertTrue(probe.boxes.getFirst().offer(() -> new byte[]{4}));
+            probe.pump();
+            probe.now.addAndGet(TimeUnit.MILLISECONDS.toNanos(14));
+            probe.timers.removeFirst().run();
+            probe.pump();
+            var stats = window.snapshot();
+            assertEquals(3, stats.windows());
+            assertEquals(1, stats.denseWindows());
+            assertEquals(1, stats.lateWindows());
+            assertEquals(TimeUnit.MILLISECONDS.toNanos(6), stats.maxLateNanos());
+            assertEquals(TimeUnit.MILLISECONDS.toNanos(14), stats.maxWaitNanos());
+            assertEquals(3L * count - 1, stats.expiredSenders());
+            assertEquals(count, stats.maxReady());
+            assertEquals(count, stats.maxBatch());
+            assertTrue(ChannelOutbox.windowStats().expiredSenders() >= stats.expiredSenders());
+        }
+    }
+
+    @Test void crowdedRecoveryLetsPeersRunWithoutAddingFlushesOrCuttingPrivateReplies() {
+        for (boolean personal : new boolean[]{false, true}) {
+            try (var probe = new WindowProbe()) {
+                var first = probe.connect();
+                int frames = ChannelOutbox.SLICE * 2 + 1;
+                for (int i = 0; i < frames; i++) assertTrue(first.offer(frame(i)));
+                if (personal) assertTrue(first.offer(() -> new byte[]{42}));
+                for (int n = 1; n < ChannelOutbox.Window.MAX_SENDERS; n++) {
+                    assertTrue(probe.connect().offer(frame(255)));
+                }
+                probe.tasks.removeFirst().run();
+                int firstSlice = personal ? ChannelOutbox.SLICE : ChannelOutbox.SLICE / 2;
+                assertEquals(firstSlice, first.stats().written());
+                assertEquals(255, probe.writes.get(firstSlice));
+                probe.pump();
+                assertEquals(3, first.stats().flushes());
+                assertEquals(0, first.stats().queued());
+                int peers = ChannelOutbox.Window.MAX_SENDERS - 1;
+                for (int i = 0; i < frames; i++) {
+                    assertEquals(i & 255, probe.writes.get(i < firstSlice ? i : i + peers));
+                }
+                if (personal) assertEquals(42, probe.writes.getLast());
+                assertTrue(first.offer(frame(7)));
+                var window = assertInstanceOf(ChannelOutbox.Window.class, probe.timers.removeFirst());
+                assertEquals(personal ? 0 : 1, window.snapshot().recoverySlices());
+                window.run();
+                probe.pump();
+            }
+        }
+    }
+
+    @Test void byteLimitedBacklogKeepsTwoFlushesEvenWhenTheWindowIsCrowded() {
+        try (var probe = new WindowProbe()) {
+            var first = probe.connect();
+            var packet = ChannelOutbox.Frame.of(() -> new byte[800]);
+            for (int i = 0; i < 160; i++) assertTrue(first.offer(packet));
+            for (int n = 1; n < ChannelOutbox.Window.MAX_SENDERS; n++) {
+                assertTrue(probe.connect().offer(frame(255)));
+            }
+            probe.tasks.removeFirst().run();
+            int firstSlice = 64 * 1024 / (800 + 4);
+            assertEquals(firstSlice, first.stats().written());
+            assertEquals(160 - firstSlice, first.stats().queued());
+            assertEquals(1, first.stats().flushes());
+            probe.pump();
+            assertEquals(160, first.stats().written());
+            assertEquals(2, first.stats().flushes());
+            assertEquals(0, first.stats().queued());
+            assertEquals(0, first.stats().bytes());
+        }
+    }
+
     @Test void privateRepliesStillPromoteImmediatelyInDenseWindows() {
         try (var probe = new WindowProbe()) {
             for (int n = 0; n < ChannelOutbox.Window.DENSE_SENDERS; n++) assertTrue(probe.connect().offer(frame(n)));
@@ -215,6 +305,7 @@ class ChannelOutboxTest {
             probe.timers.removeFirst().run();
             probe.pump();
             for (var sender : probe.boxes) assertTrue(sender.offer(frame(2)));
+            verify(probe.loop).schedule(any(Runnable.class), eq(14L), eq(TimeUnit.MILLISECONDS));
             var last = probe.boxes.getLast();
             assertTrue(last.offer(() -> new byte[]{3}));
             probe.pump();
