@@ -15,7 +15,7 @@ net.packet.Packet server.life.AbstractLoadedLife server.life.Monster server.maps
 server.maps.AbstractMapObject server.maps.AnimatedMapObject server.maps.MapObject
 """.split()
 CLIENT = """
-Encrypted083Peer EncryptedLoadClient EncryptedLoadClient$Receiver EncryptedSkillScene
+Encrypted083Peer EncryptedLoadClient EncryptedLoadClient$Receiver EncryptedSkillScene LoadDispatch
 MapleMapSustainedCombatTest$Metrics ScratchLoginPeer ScratchLoginPeer$Field SplitTiming
 """.split()
 NETTY = ["netty-buffer", "netty-codec", "netty-common", "netty-transport", "netty-resolver"]

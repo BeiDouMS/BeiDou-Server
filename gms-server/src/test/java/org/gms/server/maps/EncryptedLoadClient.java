@@ -25,7 +25,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.locks.LockSupport;
 
 /**
  * 独立 JVM 的压测接收端。只使用父进程新建的本机回环端口和管道，不接收服务器地址、账号或游戏资源。
@@ -47,7 +46,8 @@ public final class EncryptedLoadClient implements AutoCloseable {
     private final long[] sendLag;
     private final AtomicLongArray writes;
     private long start;
-    private int sent, previous;
+    private int sent;
+    private long sentEnd;
 
     private EncryptedLoadClient(String[] args) {
         if (args.length < 8 || args.length > 11) throw new IllegalArgumentException("Expected load test parameters");
@@ -217,53 +217,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
         long delayMs = Long.parseLong(go.substring(9).trim());
         if (delayMs < 0 || delayMs > 60000) throw new IOException("Stale start time");
         start = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delayMs);
-        long progress = start + 30 * SECOND;
-        long period = divisor * SECOND;
-        for (int index = 0; index < sendLag.length; index++) {
-            int round = index / players;
-            int slot = index % players;
-            long due = start + period * round + period * slot / players;
-            long now;
-            while ((now = System.nanoTime()) < due) {
-                check();
-                if (!commands.isEmpty()) throw new IOException("Stopped by parent");
-                if (now >= progress) {
-                    progress();
-                    progress += 30 * SECOND;
-                }
-                long remaining = due - now;
-                if (remaining > 80000) LockSupport.parkNanos(Math.min(remaining - 40000, 100_000_000L));
-                else Thread.onSpinWait();
-            }
-            check();
-            var peer = peers.get(slot);
-            var frame = peer.wire.encode(skills.request(slot + 1, round));
-            long time = System.nanoTime();
-            sentAt.set(index, time);
-            sendLag[index] = time - due;
-            int sequence = index;
-            peer.channel.writeAndFlush(frame).addListener(write -> {
-                if (writes != null) writes.set(sequence, Math.max(1L, System.nanoTime() - time));
-                if (!write.isSuccess()) failure.compareAndSet(null, write.cause());
-            });
-            sent++;
-            if (time >= progress) {
-                progress();
-                progress += 30 * SECOND;
-            }
-        }
-        long sentEnd = System.nanoTime();
-        while (!received.await(50, TimeUnit.MILLISECONDS)) {
-            check();
-            if (!commands.isEmpty()) throw new IOException("Stopped by parent");
-            long now = System.nanoTime();
-            if (now >= progress) {
-                progress();
-                progress += 30 * SECOND;
-            }
-            if (now - sentEnd > 180 * SECOND) throw new IOException("Missing replies for " + received.getCount());
-        }
-        long end = System.nanoTime();
+        long end = runCasts();
         check();
         skills.verifyClientEnd(players, rounds);
         long frameCount = frames();
@@ -277,6 +231,11 @@ public final class EncryptedLoadClient implements AutoCloseable {
                 metric("first30Lag", 0, opening, false, false));
         int skip = warmup * players;
         if (writes != null) SplitTiming.reportClient(sendLag, replied, writes);
+        else {
+            long[] planned = new long[sent];
+            for (int i = 0; i < sent; i++) planned[i] = sendLag[i] + replied.get(i);
+            System.out.println("CLIENT_TIMING " + summarize("plannedReply", planned, planned.length));
+        }
         System.out.printf(Locale.ROOT, "LOAD_DONE sent=%d frames=%d broadcasts=%d steadyCasts=%d "
                         + "sendEndMs=%.3f receiptEndMs=%.3f %s %s %s %s%n",
                 sent, frameCount, (long) sent * (players - 1), sent - skip,
@@ -294,12 +253,94 @@ public final class EncryptedLoadClient implements AutoCloseable {
         return total;
     }
 
-    private void progress() {
-        System.out.printf(Locale.ROOT, "LOAD_PROGRESS elapsedMs=%.3f sent=%d frames=%d %s %s%n",
-                (System.nanoTime() - start) / 1e6, sent, frames(),
-                metric("recentHpReply", previous, true, true), metric("recentSendLag", previous, false, true));
-        System.out.flush();
-        previous = sent;
+    private long runCasts() throws Exception {
+        long period = divisor * SECOND;
+        var dispatch = new LoadDispatch(players, start, period, sendLag, sentAt, writes,
+                failure, () -> !commands.isEmpty());
+        var submitted = new CountDownLatch(1);
+        var stopReports = new CountDownLatch(1);
+        // 一个发送者按序编码，只提前持有下一帧。统计、输出及客户端接收都不在此线程执行。
+        var writer = Thread.ofPlatform().name("load-dispatch").daemon().unstarted(() -> {
+            try {
+                for (int index = 0; index < sendLag.length; index++) {
+                    var peer = peers.get(index % players);
+                    var frame = peer.wire.encode(skills.request(peer.id, index / players));
+                    dispatch.submit(index, peer.channel, frame);
+                }
+                sentEnd = System.nanoTime();
+            } catch (Throwable problem) {
+                failure.compareAndSet(null, problem);
+            } finally {
+                submitted.countDown();
+            }
+        });
+        var reporter = Thread.ofPlatform().name("load-progress").daemon().unstarted(() -> {
+            try {
+                reportProgress(dispatch, stopReports);
+            } catch (Throwable problem) {
+                failure.compareAndSet(null, problem);
+            }
+        });
+        try {
+            reporter.start();
+            writer.start();
+            while (!submitted.await(50, TimeUnit.MILLISECONDS)) {
+                check();
+                if (!commands.isEmpty()) throw new IOException("Stopped by parent");
+                if (System.nanoTime() - start > period * rounds + 120 * SECOND) {
+                    throw new IOException("Incomplete cast submissions: " + dispatch.submitted());
+                }
+            }
+            check();
+            sent = dispatch.submitted();
+            if (sent != sendLag.length) throw new IOException("Incomplete cast schedule");
+            while (!received.await(50, TimeUnit.MILLISECONDS)) {
+                check();
+                if (!commands.isEmpty()) throw new IOException("Stopped by parent");
+                if (System.nanoTime() - sentEnd > 180 * SECOND) {
+                    throw new IOException("Missing replies for " + received.getCount());
+                }
+            }
+            return System.nanoTime();
+        } finally {
+            stopReports.countDown();
+            writer.interrupt();
+            writer.join(5000);
+            reporter.join(5000);
+            if (writer.isAlive() || reporter.isAlive()) throw new IOException("Load workers did not stop");
+        }
+    }
+
+    private void reportProgress(LoadDispatch dispatch, CountDownLatch stop) throws InterruptedException {
+        int from = 0;
+        long interval = 30 * SECOND;
+        long next = start + interval;
+        while (!stop.await(Math.max(0L, next - System.nanoTime()), TimeUnit.NANOSECONDS)) {
+            int to = dispatch.submitted();
+            long elapsed = System.nanoTime() - start;
+            System.out.printf(Locale.ROOT, "LOAD_PROGRESS elapsedMs=%.3f sent=%d frames=%d %s%n",
+                    elapsed / 1e6, to, frames(), recentMetrics(sendLag, replied, from, to));
+            System.out.flush();
+            from = to;
+            next += interval;
+        }
+    }
+
+    // 进度窗口是已提交前缀的瞬时视图。延迟到下一窗口的回复仍进入最终的全量和按计划统计。
+    static String recentMetrics(long[] lag, AtomicLongArray replies, int from, int to) {
+        long[] delays = Arrays.copyOfRange(lag, from, to);
+        long[] actual = new long[to - from];
+        long[] planned = new long[to - from];
+        int size = 0;
+        for (int i = from; i < to; i++) {
+            long reply = replies.get(i);
+            if (reply == 0) continue;
+            actual[size] = reply;
+            planned[size++] = lag[i] + reply;
+        }
+        return summarize("recentHpReply", actual, size) + " "
+                + summarize("recentSendLag", delays, delays.length) + " "
+                + summarize("recentPlannedReply", planned, size) + " recentPending=" + (to - from - size);
     }
 
     private String metric(String name, int from, boolean hp, boolean partial) {
@@ -317,6 +358,10 @@ public final class EncryptedLoadClient implements AutoCloseable {
             }
             values[size++] = value;
         }
+        return summarize(name, values, size);
+    }
+
+    private static String summarize(String name, long[] values, int size) {
         if (size == 0) return name + "Samples=0";
         Arrays.sort(values, 0, size);
         return String.format(Locale.ROOT, "%sSamples=%d %sP50ms=%.3f %sP95ms=%.3f %sP99ms=%.3f %sMaxMs=%.3f",
@@ -330,7 +375,9 @@ public final class EncryptedLoadClient implements AutoCloseable {
         for (var socket : sockets) {
             try { socket.close(); } catch (IOException ignored) {}
         }
-        group.shutdownGracefully(0, 10, TimeUnit.SECONDS).sync();
+        var closing = group.shutdownGracefully(0, 10, TimeUnit.SECONDS);
+        if (!closing.await(15, TimeUnit.SECONDS)) throw new IOException("Load reader shutdown timed out");
+        if (!closing.isSuccess()) throw new IOException("Load reader shutdown failed", closing.cause());
     }
 
     private static int intLE(byte[] packet, int p) {
