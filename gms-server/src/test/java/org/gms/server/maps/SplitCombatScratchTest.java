@@ -443,10 +443,12 @@ class SplitCombatScratchTest {
             System.out.printf(Locale.ROOT, "SAVE_ROUND round=%d firstStartMs=%.3f lastEndMs=%.3f durationMs=%.3f%n",
                     pass + 1, (opened - start) / 1e6, (finished - start) / 1e6, (finished - opened) / 1e6);
         }
-        System.out.printf(Locale.ROOT, "SAVE_DEADLINE total=%d overlap=%d remainingMs=%.3f%n", saves.length, overlap,
-                (last.get() - Arrays.stream(completed).max().orElseThrow()) / 1e6);
+        long endOfSaves = Arrays.stream(completed).max().orElseThrow();
+        System.out.printf(Locale.ROOT, "SAVE_DEADLINE total=%d overlap=%d remainingMs=%.3f plannedRemainingMs=%.3f%n",
+                saves.length, overlap, (last.get() - endOfSaves) / 1e6, (start + WINDOW - endOfSaves) / 1e6);
         if (ROUNDS >= 1800 && PASSES == 31 && !Boolean.getBoolean("maple.fullOnly")) {
             assertEquals(saves.length, overlap, "Save deadline missed");
+            assertTrue(endOfSaves - start <= WINDOW, "Planned save window exceeded");
         }
         long duration = last.get() - first.get();
         if (ROUNDS > 1800) assertTrue(duration > TimeUnit.MINUTES.toNanos(30));
