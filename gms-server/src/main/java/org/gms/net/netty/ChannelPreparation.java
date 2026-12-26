@@ -1,18 +1,26 @@
 package org.gms.net.netty;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.util.ReferenceCounted;
 import org.gms.net.encryption.ClientCyphers;
 import org.gms.net.encryption.InitializationVector;
 import org.gms.net.encryption.PacketCodec;
 import org.gms.net.encryption.protocol.ProtocolFactory;
+import org.gms.net.packet.ByteBufInPacket;
+import org.gms.net.packet.InPacket;
 import org.gms.net.packet.Packet;
 
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.IntSupplier;
 
 /**
- * 首个频道监听前初始化批量写出路径。合成数据只经过独立内存通道，
+ * 首个频道监听前初始化入站交接和批量写出路径。合成数据只经过独立内存通道，
  * 不创建账号、地图、数据库连接或套接字，也不接触玩家的协议状态。
  */
 public final class ChannelPreparation {
@@ -21,17 +29,124 @@ public final class ChannelPreparation {
     private static final Once STARTUP = new Once();
 
     public static int prepare() {
-        return STARTUP.run(() -> exercise(512));
+        return STARTUP.prepare(() -> exercise(512), () -> {
+            int frames = exercise(256);
+            // 把后半段的工作交给真实入站消费者，不增加原有 512 批的编码量。
+            for (int i = 0; i < 4; i++) frames += handoff().frames();
+            return frames;
+        });
     }
 
     // 初始化失败不污染 JVM 的类加载状态，恢复监听时可在同一进程重试。
     static final class Once {
-        private int frames;
+        private final ReentrantLock lock = new ReentrantLock();
+        private volatile int frames;
 
-        synchronized int run(IntSupplier prepare) {
-            if (frames == 0) frames = prepare.getAsInt();
-            return frames;
+        int prepare(IntSupplier outbound, IntSupplier duplex) {
+            if (!Thread.currentThread().isVirtual()) return run(duplex);
+            // JDK 21 中上层监听控制可能持有 synchronized。只有一个载体时既不能
+            // 等另一个虚拟消费者，也不能等待正在交接的启动线程释放锁。
+            if (frames != 0) return frames;
+            if (!lock.tryLock()) return outbound.getAsInt();
+            try {
+                if (frames == 0) frames = outbound.getAsInt();
+                return frames;
+            } finally {
+                lock.unlock();
+            }
         }
+
+        int run(IntSupplier prepare) {
+            lock.lock();
+            try {
+                if (frames == 0) frames = prepare.getAsInt();
+                return frames;
+            } finally {
+                lock.unlock();
+            }
+        }
+    }
+
+    record Handoff(int frames, ChannelIngress.Stats ingress) {}
+
+    // 让真实的消费、拒收和丢弃路径都能释放准备包。普通 ByteBufInPacket 不转发引用计数。
+    static final class Sequence extends ByteBufInPacket implements ReferenceCounted {
+        private final ByteBuf data;
+
+        Sequence(int value) {
+            this(Unpooled.buffer(Integer.BYTES, Integer.BYTES).writeIntLE(value));
+        }
+
+        private Sequence(ByteBuf data) {
+            super(data);
+            this.data = data;
+        }
+
+        @Override public int refCnt() { return data.refCnt(); }
+        @Override public Sequence retain() { data.retain(); return this; }
+        @Override public Sequence retain(int increment) { data.retain(increment); return this; }
+        @Override public Sequence touch() { data.touch(); return this; }
+        @Override public Sequence touch(Object hint) { data.touch(hint); return this; }
+        @Override public boolean release() { return data.release(); }
+        @Override public boolean release(int decrement) { return data.release(decrement); }
+    }
+
+    // 每 16 次有序投递触发 8 批独立出站，写端的 EmbeddedChannel 仅由消费者创建、使用和关闭。
+    // 入站只有本地序号，没有玩家、技能或可分派的游戏处理器。
+    static Handoff handoff() {
+        try {
+            return runHandoff();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(interrupted);
+        }
+    }
+
+    private static Handoff runHandoff() throws InterruptedException {
+        final int requests = 128;
+        final int wave = 16;
+        var done = new Semaphore(0);
+        var receiver = new ChannelInboundHandlerAdapter() {
+            int sequence, frames;
+            Throwable failure;
+
+            @Override public void channelRead(ChannelHandlerContext context, Object message) {
+                if (!Thread.currentThread().isVirtual() || ((InPacket) message).readInt() != sequence++) {
+                    throw new IllegalStateException();
+                }
+                if (sequence % wave == 0) {
+                    frames += exercise(8);
+                    done.release();
+                }
+            }
+
+            @Override public void exceptionCaught(ChannelHandlerContext context, Throwable cause) {
+                failure = cause;
+                done.release();
+            }
+        };
+        var ingress = new ChannelIngress(receiver);
+        var input = new EmbeddedChannel(ingress);
+        try {
+            for (int i = 0; i < requests; i++) {
+                input.pipeline().fireChannelRead(new Sequence(i));
+                if ((i + 1) % wave == 0) {
+                    if (!done.tryAcquire(10, TimeUnit.SECONDS)) throw new IllegalStateException();
+                    if (receiver.failure != null) throw new IllegalStateException(receiver.failure);
+                }
+            }
+        } finally {
+            try {
+                input.finishAndReleaseAll();
+            } finally {
+                ingress.awaitStopped(10_000);
+            }
+        }
+        var stats = ingress.stats();
+        if (stats.processed() != requests || stats.rejected() != 0 || stats.overloaded()) {
+            throw new IllegalStateException();
+        }
+        return new Handoff(receiver.frames, stats);
     }
 
     static int exercise(int batches) {

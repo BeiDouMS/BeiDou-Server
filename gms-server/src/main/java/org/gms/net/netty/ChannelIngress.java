@@ -99,6 +99,14 @@ public final class ChannelIngress extends ChannelInboundHandlerAdapter {
         return Thread.currentThread() == consumer;
     }
 
+    // 仅供已关闭的内存通道收尾。正常网络连接仍由 ChannelSessions 异步跟踪。
+    void awaitStopped(long millis) throws InterruptedException {
+        Thread owner = consumer;
+        if (millis <= 0 || owner == Thread.currentThread()) throw new IllegalArgumentException();
+        if (owner != null) owner.join(millis);
+        if (consumer != null || !stats().stopped()) throw new IllegalStateException();
+    }
+
     public boolean shuttingDown() {
         return sessions != null && sessions.closing();
     }
