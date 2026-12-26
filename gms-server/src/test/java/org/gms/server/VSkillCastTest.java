@@ -896,9 +896,45 @@ class VSkillCastTest {
     }
 
     @Test
+    void unityStrikesOnlyWhilePartnerStillSharesParty() {
+        equipRule(VSkillRule.UNITY);
+        var ally = mock(Character.class);
+        when(ally.isAlive()).thenReturn(true);
+        when(ally.isLoggedInWorld()).thenReturn(true);
+        when(ally.getMap()).thenReturn(field);
+        when(ally.getPosition()).thenReturn(new Point(20, 15));
+        when(owner.getPartyId()).thenReturn(2);
+        when(ally.getPartyId()).thenReturn(2);
+        when(owner.getPartyMembersOnSameMap()).thenReturn(List.of(owner, ally));
+        learn(1221009, 20);
+        castRule(VSkillRule.UNITY);
+        assertEquals(1, phases(6));
+        VSkillCast.ownerAttacked(owner, 1221009, Map.of(789, 1));
+        assertEquals(1, phases(1));
+        when(ally.getPartyId()).thenReturn(9);
+        VSkillCast.ownerAttacked(owner, 1221009, Map.of(789, 1));
+        assertEquals(1, phases(1));
+    }
+
+    @Test
+    void nightWalkerReplicatesLevelTwentyTripleThrow() {
+        equipRule(VSkillRule.SERVANT);
+        learn(NightWalker.TRIPLE_THROW, 20);
+        when(SkillFactory.getSkill(NightWalker.TRIPLE_THROW).getMaxLevel()).thenReturn(20);
+        castRule(VSkillRule.SERVANT);
+        VSkillCast.ownerAttacked(owner, NightWalker.TRIPLE_THROW, Map.of(789, 3));
+        assertEquals(1, phases(1));
+        VSkillCast.ownerAttacked(owner, NightWalker.FLASH_JUMP, Map.of(789, 3));
+        assertEquals(1, phases(1));
+    }
+
+    @Test
     void nightWalkerUsesLocalThrowingIdsAndSkipsFlashJump() {
         assertTrue(VSkillSeries.throwing(NightWalker.LUCKY_SEVEN));
-        assertTrue(VSkillSeries.throwing(NightWalker.TRIPLE_THROW));
+        // XY 083 Skill/1411.img contains the active Triple Throw at 14111005.
+        assertEquals(14111005, NightWalker.TRIPLE_THROW);
+        assertTrue(VSkillSeries.throwing(14111005));
+        assertFalse(VSkillSeries.throwing(14110005));
         assertFalse(VSkillSeries.throwing(NightWalker.FLASH_JUMP));
     }
 
@@ -1453,6 +1489,27 @@ class VSkillCastTest {
         castRule(VSkillRule.ADRENALINE);
         assertEquals(400011144, bytes(packets.getFirst()).getInt(6));
         advance(11999);
+        assertEquals(12, phases(1));
+    }
+
+    @Test
+    void delayedAwakeningKeepsEachWaveInsideTheOriginalWindow() {
+        var cost = equipRule(VSkillRule.ADRENALINE);
+        doAnswer(call -> {
+            time.set(640);
+            return true;
+        }).when(cost).applyTo(owner);
+        learn(21110016, 20);
+        learn(21120003, 30);
+        learn(21120064, 1);
+        when(owner.hasActiveBuff(21120003)).thenReturn(true);
+        castRule(VSkillRule.ADRENALINE);
+        time.set(1270);
+        queue.remove().action().run();
+        assertEquals(3, phases(1));
+        advance(5999);
+        assertEquals(12, phases(1));
+        advance(9000);
         assertEquals(12, phases(1));
     }
 

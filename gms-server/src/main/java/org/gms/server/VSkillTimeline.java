@@ -112,7 +112,10 @@ abstract class VSkillTimeline {
     }
 
     final void after(int delay, Runnable action) {
-        long when = now() + delay;
+        at(now() + delay, action);
+    }
+
+    final void at(long when, Runnable action) {
         if (stopped || when >= end || queue.size() >= 128) return;
         queue.add(new Event(when, order++, action));
         arm();

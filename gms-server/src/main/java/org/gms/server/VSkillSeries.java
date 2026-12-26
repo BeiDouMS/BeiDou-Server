@@ -81,10 +81,14 @@ final class VSkillSeries extends VSkillArea {
     void open() {
         send(0, anchor, List.of());
         switch (rule) {
-            case ADRENALINE, AWAKENING -> series(0, 500, 12, i -> {
+            case ADRENALINE, AWAKENING -> {
+                // Twelve distinct waves. A late tick may drain due waves while the cast
+                // is valid, but must not skip an index or extend the six-second window.
                 int power = rule == AWAKENING ? 650 + 26 * level : 600 + 24 * level;
-                strike(1, anchor, power, 14, 12, rect(anchor, -550, -450, 550, 250));
-            });
+                for (int wave = 0; wave < 12; wave++) {
+                    at(start + wave * 500L, () -> strike(1, anchor, power, 14, 12, rect(anchor, -550, -450, 550, 250)));
+                }
+            }
             case TIGER -> strike(1, anchor, damage(), lines(), targets(), 100, 50,
                     rect(anchor, -495, -335, 70, 80));
             case LIMIT, JOIN, FLASH, WEAPON -> openZero();
