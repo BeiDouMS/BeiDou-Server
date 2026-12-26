@@ -559,7 +559,7 @@ public class Character extends AbstractCharacterObject {
     private final List<Ring> friendshipRings = new ArrayList<>();
     @Getter
     @Setter
-    private boolean loggedIn = false;
+    private volatile boolean loggedIn = false;
     @Getter
     private boolean useCS;  //chaos scroll upon crafting item.
     private long npcCd;
@@ -8554,6 +8554,10 @@ public class Character extends AbstractCharacterObject {
     }
 
     private final CharacterDataStore.Checkpoint detailCheckpoint = new CharacterDataStore.Checkpoint();
+
+    public boolean nextAutosaveIsFull() {
+        return detailCheckpoint.nextIsFull(getId());
+    }
 
     public CharacterDataStore.SaveStats detailSaveStats() {
         return detailCheckpoint.stats();

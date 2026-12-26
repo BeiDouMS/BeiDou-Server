@@ -16,6 +16,7 @@ import org.gms.net.packet.Packet;
 import org.gms.net.server.Server;
 import org.gms.net.server.channel.handlers.MagicDamageHandler;
 import org.gms.service.HexaMatrixService;
+import org.gms.net.server.task.CharacterSavePacer;
 import org.gms.support.OfflineGameContext;
 import org.gms.util.DatabaseConnection;
 import org.junit.jupiter.api.Test;
@@ -238,6 +239,11 @@ class SplitCombatScratchTest {
         var cancel = new CountDownLatch(1);
         var tasks = new ArrayList<Future<?>>();
         var workers = Executors.newScheduledThreadPool(LANES + 1);
+        boolean fullOnly = Boolean.getBoolean("maple.fullOnly");
+        int fullCount = CharacterSavePacer.fullCount(PLAYERS, PASSES, fullOnly);
+        boolean standard = ROUNDS >= 1800 && !fullOnly && PASSES == 31;
+        var pacer = standard ? new CharacterSavePacer() : CharacterSavePacer.forWindow(WINDOW, saves.length, fullCount);
+        System.out.println("SAVE_PACING mode=" + (standard ? "production" : "fixed-window"));
         try {
             for (int i = 0; i < LANES; i++) {
                 int lane = i;
@@ -253,23 +259,33 @@ class SplitCombatScratchTest {
                         }
                         gate.countDown();
                         go.await();
+                        if (cancel.await(start - System.nanoTime(), TimeUnit.NANOSECONDS)) return;
                         for (int n = lane; n < saves.length; n += LANES) {
-                            long remaining = start + WINDOW / saves.length * n - System.nanoTime();
-                            if (cancel.await(remaining, TimeUnit.NANOSECONDS) || failure.get() != null) return;
                             var player = peers.get(n % PLAYERS).getPlayer();
                             int pass = n / PLAYERS;
+                            // 让长测的每轮覆盖目标时间段，慢库恢复时仍由生产节流器限制实际放行间隔。
+                            if (standard && n % PLAYERS < LANES) {
+                                int complete = CharacterSavePacer.fullCount(1, pass + 1, false) - 1;
+                                long unit = WINDOW / (3L * PASSES + 2L * (fullCount / PLAYERS));
+                                long deadline = start + unit * (3L * pass + 2L * complete);
+                                if (cancel.await(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) return;
+                            }
                             if (pass == 0 || pass == PASSES - 1) {
                                 int cycle = pass == 0 ? 1 : 2;
                                 assign(player, "dataString", "cycle" + cycle);
                                 HexaMatrixService.getSkills(player.getId()).get(0).setSkillLevel(cycle + 1);
                                 extra.dirty(player, cycle);
                             }
-                            long at = System.nanoTime();
-                            boolean saved = pass == 0 || pass == PASSES - 1 || Boolean.getBoolean("maple.fullOnly")
-                                    ? player.saveCharToDB(true, null) : player.saveIncremental();
-                            assertTrue(saved, "Save failed " + n);
-                            completed[n] = System.nanoTime();
-                            saves[n] = completed[n] - at;
+                            boolean force = pass == 0 || pass == PASSES - 1 || fullOnly;
+                            try (var slot = pacer.acquire(force || player.nextAutosaveIsFull(),
+                                    () -> cancel.getCount() == 0 || failure.get() != null)) {
+                                if (slot == null) return;
+                                long at = System.nanoTime();
+                                boolean saved = force ? player.saveCharToDB(true, null) : player.saveIncremental();
+                                assertTrue(saved, "Save failed " + n);
+                                completed[n] = System.nanoTime();
+                                saves[n] = completed[n] - at;
+                            }
                         }
                     } catch (Throwable error) {
                         failure.compareAndSet(null, error);
@@ -317,7 +333,9 @@ class SplitCombatScratchTest {
                     System.nanoTime() + TimeUnit.SECONDS.toNanos(10));
             long total = writes(db) - initial;
             assertTrue(total > 0);
-            System.out.printf("DB_IO writes=%d peakPerSec=%d%n", total, peakWrites);
+            System.out.printf(Locale.ROOT, "DB_IO writes=%d peakPerSec=%d firstMs=%.3f completedMs=%.3f%n", total, peakWrites,
+                    (Arrays.stream(completed).min().orElseThrow() - start) / 1e6,
+                    (Arrays.stream(completed).max().orElseThrow() - start) / 1e6);
         } finally {
             // 网络失败时唤醒所有等待者，已经进入 JDBC 的角色走完事务，禁止继续下一次存档。
             cancel.countDown();
@@ -364,6 +382,7 @@ class SplitCombatScratchTest {
             skipped += details.skippedGroups();
         }
         assertEquals(saves.length, full + delta);
+        assertEquals(CharacterSavePacer.fullCount(PLAYERS, PASSES, Boolean.getBoolean("maple.fullOnly")), full);
         if (PASSES > 2 && !Boolean.getBoolean("maple.fullOnly")) assertTrue(delta > 0 && skipped > 0);
         for (var peer : peers.subList(PLAYERS, peers.size())) {
             assertTrue(peer.outbox.stats().overloaded() && !peer.channel.isActive());

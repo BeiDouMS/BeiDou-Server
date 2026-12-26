@@ -60,11 +60,7 @@ class CharacterAutosaverTaskTest {
     }
 
     @Test
-    void pacingIsBoundedAndIdleWorldStillFlushes() throws Exception {
-        assertEquals(0, CharacterAutosaverTask.intervalNanos(0));
-        assertEquals(MILLISECONDS.toNanos(60), CharacterAutosaverTask.intervalNanos(1));
-        assertEquals(MILLISECONDS.toNanos(60), CharacterAutosaverTask.intervalNanos(1000));
-        assertEquals(MILLISECONDS.toNanos(30), CharacterAutosaverTask.intervalNanos(2000));
+    void idleWorldStillFlushes() throws Exception {
         var flush = mock(Runnable.class);
         var empty = new CharacterAutosaverTask(world(0), Character::saveIncremental, flush);
         runEnabled(empty);
@@ -74,7 +70,7 @@ class CharacterAutosaverTaskTest {
 
     @Test
     void multiWorldPermitsAreBoundedAndShutdownWaitsOnlyForStartedSaves() throws Exception {
-        int limit = CharacterAutosaverTask.MAX_IN_FLIGHT;
+        int limit = CharacterSavePacer.MAX_IN_FLIGHT;
         var started = new CountDownLatch(limit);
         var release = new CountDownLatch(1);
         var inFlight = new AtomicInteger();
@@ -149,6 +145,82 @@ class CharacterAutosaverTaskTest {
         verify(broken, times(2)).saveIncremental();
         verify(remaining, times(2)).saveIncremental();
         assertEquals(2, flushes.get());
+    }
+
+    @Test
+    void fullSavesHaveTheirOwnGlobalLimitAndAllPlayersComplete() throws Exception {
+        var release = new CountDownLatch(1);
+        var entered = new CountDownLatch(CharacterSavePacer.MAX_FULL);
+        var active = new AtomicInteger();
+        var peak = new AtomicInteger();
+        var total = new AtomicInteger();
+        var tasks = new ArrayList<CharacterAutosaverTask>();
+        for (int id = 0; id < 2; id++) {
+            var players = new Character[3];
+            for (int index = 0; index < players.length; index++) {
+                players[index] = player(1 + id * 10 + index);
+                when(players[index].nextAutosaveIsFull()).thenReturn(true);
+            }
+            tasks.add(new CharacterAutosaverTask(world(id, players), chr -> {
+                peak.accumulateAndGet(active.incrementAndGet(), Math::max);
+                entered.countDown();
+                try {
+                    return await(release);
+                } finally {
+                    active.decrementAndGet();
+                    total.incrementAndGet();
+                }
+            }, () -> {}));
+        }
+        try {
+            for (var task : tasks) runEnabled(task);
+            assertTrue(entered.await(10, SECONDS));
+            assertFalse(tasks.getFirst().awaitIdle(210, MILLISECONDS));
+            assertEquals(CharacterSavePacer.MAX_FULL, active.get());
+        } finally {
+            release.countDown();
+            for (var task : tasks) assertTrue(task.awaitIdle(10, SECONDS));
+        }
+        assertEquals(CharacterSavePacer.MAX_FULL, peak.get());
+        assertEquals(6, total.get());
+    }
+
+    @Test
+    void replacedWhileWaitingForCharacterMonitorDoesNotSaveStaleInstance() throws Exception {
+        var stale = player(1);
+        var replacement = player(1);
+        when(stale.getName()).thenReturn("owner");
+        when(replacement.getName()).thenReturn("owner");
+        var storage = new PlayerStorage();
+        storage.addPlayer(stale);
+        var world = mock(World.class);
+        when(world.getPlayerStorage()).thenReturn(storage);
+        var prepared = new CountDownLatch(1);
+        var task = new CharacterAutosaverTask(world, ignored -> prepared.countDown(),
+                Character::saveIncremental, () -> {});
+        synchronized (stale) {
+            runEnabled(task);
+            assertTrue(prepared.await(10, SECONDS));
+            storage.addPlayer(replacement);
+        }
+        assertTrue(task.awaitIdle(10, SECONDS));
+        assertTrue(stale.isLoggedIn());
+        verify(stale, never()).saveIncremental();
+        verify(replacement, never()).saveIncremental();
+        runEnabled(task);
+        assertTrue(task.awaitIdle(10, SECONDS));
+        verify(replacement).saveIncremental();
+    }
+
+    @Test
+    void staleIncrementalPermitIsReleasedAndReclassifiedBeforeSave() throws Exception {
+        var character = player(1);
+        when(character.nextAutosaveIsFull()).thenReturn(false, true, true);
+        var task = new CharacterAutosaverTask(world(0, character), Character::saveIncremental, () -> {});
+        runEnabled(task);
+        assertTrue(task.awaitIdle(10, SECONDS));
+        verify(character, times(3)).nextAutosaveIsFull();
+        verify(character).saveIncremental();
     }
 
     @Test

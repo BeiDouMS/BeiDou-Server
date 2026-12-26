@@ -166,6 +166,8 @@ class CharacterDataStoreTest {
         try (var bridge = mockStatic(BorrowedMapper.class)) {
             route(bridge);
             for (int n = 0; n < 10; n++) {
+                assertEquals(n == 0, checkpoint.nextIsFull(41));
+                assertTrue(checkpoint.nextIsFull(42));
                 try (var tx = new CharacterDataStore.SaveTransaction(con)) {
                     empty(tx, checkpoint, 41, true);
                     tx.commit();
@@ -175,6 +177,7 @@ class CharacterDataStoreTest {
             verify(mapper).deleteKeys(41);
             verify(mapper).deleteQuests(41);
             verify(mapper, times(10)).deleteBuddies(41);
+            assertTrue(checkpoint.nextIsFull(41));
             for (int n = 0; n < 3; n++) {
                 try (var tx = new CharacterDataStore.SaveTransaction(con)) {
                     empty(tx, checkpoint, n == 2 ? 42 : 41, n != 1);
@@ -184,6 +187,25 @@ class CharacterDataStoreTest {
             assertEquals(new CharacterDataStore.SaveStats(4, 9, 41, 63), checkpoint.stats());
             verify(mapper, times(3)).deleteKeys(41);
             verify(mapper).deleteKeys(42);
+        }
+    }
+
+    @Test void explicitSaveResetsThePeriodicBudgetAndRollbackDoesNotAdvanceIt() throws Exception {
+        var con = connection();
+        var checkpoint = new CharacterDataStore.Checkpoint();
+        try (var bridge = mockStatic(BorrowedMapper.class)) {
+            route(bridge);
+            for (int n = 0; n < 16; n++) {
+                try (var tx = new CharacterDataStore.SaveTransaction(con)) {
+                    empty(tx, checkpoint, 41, n != 6);
+                    tx.commit();
+                }
+                assertEquals(n == 15, checkpoint.nextIsFull(41));
+            }
+            try (var tx = new CharacterDataStore.SaveTransaction(con)) {
+                empty(tx, checkpoint, 41, false);
+            }
+            assertTrue(checkpoint.nextIsFull(41));
         }
     }
 
@@ -211,6 +233,7 @@ class CharacterDataStoreTest {
                 assertThrows(SQLException.class, tx::commit);
             }
             assertEquals(stats, checkpoint.stats());
+            assertTrue(checkpoint.nextIsFull(41));
             try (var tx = new CharacterDataStore.SaveTransaction(con)) {
                 empty(tx, checkpoint, 41, true);
                 tx.commit();

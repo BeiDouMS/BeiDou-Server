@@ -33,35 +33,40 @@ import org.gms.util.I18nUtil;
 import org.gms.util.Pair;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Phaser;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /** 每世界同一时刻只派发一轮，跨世界共用后台存档额度。显式交易和离线保存不等待后台名额。 */
 @Slf4j
 public class CharacterAutosaverTask extends BaseTask {
-    static final int MAX_IN_FLIGHT = 4;
-    private static final Semaphore PERMITS = new Semaphore(MAX_IN_FLIGHT, true);
+    private static final CharacterSavePacer PACER = new CharacterSavePacer();
     private static final ReentrantLock SHARED_STATE_LOCK = new ReentrantLock(true);
 
+    private final Consumer<Character> prepare;
     private final Predicate<Character> save;
     private final Runnable saveSharedState;
     private final CountDownLatch stop = new CountDownLatch(1);
     private volatile CountDownLatch finished = new CountDownLatch(0);
 
     public CharacterAutosaverTask(World world) {
-        this(world, chr -> {
-            ReincarnationSupport.refresh(chr);
-            return chr.saveIncremental();
-        }, CharacterAutosaverTask::saveSharedState);
+        this(world, ReincarnationSupport::refresh, Character::saveIncremental, CharacterAutosaverTask::saveSharedState);
     }
 
     CharacterAutosaverTask(World world, Predicate<Character> save, Runnable saveSharedState) {
+        this(world, ignored -> {}, save, saveSharedState);
+    }
+
+    CharacterAutosaverTask(World world, Consumer<Character> prepare, Predicate<Character> save,
+                           Runnable saveSharedState) {
         super(world);
+        this.prepare = prepare;
         this.save = save;
         this.saveSharedState = saveSharedState;
     }
@@ -93,16 +98,43 @@ public class CharacterAutosaverTask extends BaseTask {
         }
     }
 
-    // 千人时每 60ms 一人。按实际派发时刻拉开间隔，阻塞恢复后不会集中补发。
-    static long intervalNanos(int count) {
-        return count <= 0 ? 0 : Math.min(TimeUnit.MILLISECONDS.toNanos(60), TimeUnit.MINUTES.toNanos(1) / count);
+    private boolean stopping() {
+        return stop.getCount() == 0;
     }
 
-    private boolean acquirePermit() throws InterruptedException {
-        while (stop.getCount() != 0) {
-            if (PERMITS.tryAcquire(100, TimeUnit.MILLISECONDS)) return true;
+    private void savePlayers(PlayerStorage storage, List<Character> players, AtomicInteger cursor,
+                             AtomicInteger saved, AtomicInteger failed) throws InterruptedException {
+        while (!stopping()) {
+            int index = cursor.getAndIncrement();
+            if (index >= players.size()) return;
+            Character chr = players.get(index);
+            if (chr == null) continue;
+            try {
+                while (!stopping() && chr.isLoggedIn() && storage.getCharacterById(chr.getId()) == chr) {
+                    boolean full = chr.nextAutosaveIsFull();
+                    // 工作线程到达后才计放行时间，避免线程调度停顿后积攒一批待执行任务。
+                    try (var slot = PACER.acquire(full, this::stopping)) {
+                        if (slot == null || stopping()) return;
+                        if (storage.getCharacterById(chr.getId()) != chr || !chr.isLoggedIn()) break;
+                        prepare.accept(chr);
+                        // 角色保存入口本就持此锁。绝不持锁等待节流器或刷新轮回技能。
+                        synchronized (chr) {
+                            if (stopping()) return;
+                            // 刷新或等角色锁时同 ID 可能已重登。仅短暂借读锁，不跨存档持有。
+                            if (!chr.isLoggedIn() || storage.getCharacterById(chr.getId()) != chr) break;
+                            // 等待时手动存档可能丢失提交回执。基线失效必须重新申请全量名额。
+                            if (!full && chr.nextAutosaveIsFull()) continue;
+                            if (save.test(chr)) saved.incrementAndGet();
+                            else failed.incrementAndGet();
+                        }
+                    }
+                    break;
+                }
+            } catch (RuntimeException failure) {
+                failed.incrementAndGet();
+                log.error(I18nUtil.getLogMessage("CharacterAutosaverTask.failed"), wserv.getId(), failure);
+            }
         }
-        return false;
     }
 
     private void round() throws InterruptedException {
@@ -110,39 +142,30 @@ public class CharacterAutosaverTask extends BaseTask {
         var saved = new AtomicInteger();
         var failed = new AtomicInteger();
         PlayerStorage storage = wserv.getPlayerStorage();
-        var players = storage.getAllCharacters();
+        var players = new ArrayList<>(storage.getAllCharacters());
+        var cursor = new AtomicInteger();
         var running = new Phaser(1);
-        long interval = intervalNanos(players.size());
         try {
             try {
-                for (Character chr : players) {
-                    if (stop.getCount() == 0) break;
-                    if (chr == null || !chr.isLoggedIn()) continue;
-                    // 只在拿到名额后才派发，慢库不会堆积大量待入库任务或连接。
-                    if (!acquirePermit()) break;
+                // 每世界仅有固定数量的消费者，不为全部在线角色预建任务或预留数据库连接。
+                int workers = Math.min(CharacterSavePacer.MAX_IN_FLIGHT, players.size());
+                for (int i = 0; i < workers && !stopping(); i++) {
                     running.register();
                     try {
                         Thread.ofVirtual().name("character-autosave").start(() -> {
                             try {
-                                if (stop.getCount() != 0 && storage.getCharacterById(chr.getId()) == chr
-                                        && chr.isLoggedIn()) {
-                                    if (save.test(chr)) saved.incrementAndGet();
-                                    else failed.incrementAndGet();
-                                }
-                            } catch (RuntimeException failure) {
-                                failed.incrementAndGet();
-                                log.error(I18nUtil.getLogMessage("CharacterAutosaverTask.failed"), wserv.getId(), failure);
+                                savePlayers(storage, players, cursor, saved, failed);
+                            } catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                                log.error(I18nUtil.getLogMessage("CharacterAutosaverTask.failed"), wserv.getId(), interrupted);
                             } finally {
-                                PERMITS.release();
                                 running.arriveAndDeregister();
                             }
                         });
                     } catch (RuntimeException | Error failure) {
-                        PERMITS.release();
                         running.arriveAndDeregister();
                         throw failure;
                     }
-                    if (stop.await(interval, TimeUnit.NANOSECONDS)) break;
                 }
             } finally {
                 // 先等已开始的同步存档结束，不中断正在提交的 JDBC 事务。

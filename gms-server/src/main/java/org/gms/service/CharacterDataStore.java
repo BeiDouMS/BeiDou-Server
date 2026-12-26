@@ -32,9 +32,18 @@ public final class CharacterDataStore {
     public static final class Checkpoint {
         private final AtomicLong skillRevision = new AtomicLong();
         private volatile SaveStats stats = new SaveStats(0, 0, 0, 0);
-        private Snapshot current;
+        private volatile Snapshot current;
         private boolean refreshAreas;
         private boolean saving;
+
+        /** 调度器可在角色锁外预估下一次自动存档的成本，执行时仍以事务实际基线为准。 */
+        public boolean nextIsFull(int id) {
+            return !canReuse(current, id);
+        }
+
+        private static boolean canReuse(Snapshot saved, int id) {
+            return saved != null && saved.id == id && saved.sinceFull < Details.FULL_INTERVAL - 1;
+        }
 
         public SaveStats stats() {
             return stats;
@@ -83,7 +92,7 @@ public final class CharacterDataStore {
      * 所有方法从所属 SaveTransaction 调用，未完成全部三个阶段不能提交。
      */
     public static final class Details {
-        private static final int FULL_INTERVAL = 10;
+        public static final int FULL_INTERVAL = 10;
         private final Checkpoint checkpoint;
         private final Connection con;
         private final int id;
@@ -101,8 +110,7 @@ public final class CharacterDataStore {
             this.con = con;
             this.id = id;
             var saved = checkpoint.current;
-            previous = incremental && saved != null && saved.id == id && saved.sinceFull < FULL_INTERVAL - 1
-                    ? saved : null;
+            previous = incremental && Checkpoint.canReuse(saved, id) ? saved : null;
             revision = checkpoint.skillRevision.get();
         }
 
