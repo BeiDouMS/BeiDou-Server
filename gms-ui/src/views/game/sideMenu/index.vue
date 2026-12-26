@@ -16,7 +16,40 @@
         </a-space>
       </div>
 
-      <div class="layout">
+      <a-space wrap class="assistant-toolbar">
+        <a-radio-group v-model="section" type="button">
+          <a-radio value="sidebar">{{ $t('sideMenu.folderList') }}</a-radio>
+          <a-radio value="assistant">{{ $t('sideMenu.helper') }}</a-radio>
+        </a-radio-group>
+        <template v-if="section === 'assistant'">
+          <a-select v-model="helperGroup" :style="{ width: '190px' }">
+            <a-option v-for="key in ['all', 'legacy', 'pinned', 'extra']" :key="key" :value="key">{{ $t('sideMenu.helper.' + key) }}</a-option>
+          </a-select>
+          <a-input v-model="helperSearch" allow-clear :placeholder="$t('sideMenu.helper.search')" :style="{ width: '245px' }" />
+        </template>
+      </a-space>
+      <section v-if="section === 'assistant'">
+        <a-alert>{{ $t('sideMenu.helper.hint') }}</a-alert>
+        <div class="assistant-list">
+          <div v-for="row in visibleHelpers" :key="row.id" class="assistant-item">
+            <div>
+              <b>{{ row.title }}</b>
+              <a-tag v-if="row.blocked" size="small" color="orange">{{ $t('sideMenu.helper.blocked') }}</a-tag>
+              <a-tag v-if="row.restricted" size="small" color="orange">{{ $t('sideMenu.helper.unsupported') }}</a-tag>
+              <div class="folder-sub">{{ row.id }}</div>
+            </div>
+            <a-radio-group type="button" :model-value="row.state" :disabled="saving" size="small"
+                           @change="changeHelper(row, $event as HelperState, row.reason)">
+              <a-radio v-for="key in ['open', 'disabled', 'hidden']" :key="key" :value="key">{{ $t('sideMenu.helper.' + key) }}</a-radio>
+            </a-radio-group>
+            <a-input v-if="row.state !== 'open'" :model-value="row.reason" :disabled="saving"
+                     :placeholder="$t('sideMenu.helper.reason')" :max-length="40" show-word-limit allow-clear
+                     @update:model-value="changeHelper(row, row.state, $event)" />
+          </div>
+          <a-empty v-if="!visibleHelpers.length" />
+        </div>
+      </section>
+      <div v-else class="layout">
         <!-- 左侧目录 -->
         <aside class="folder-pane">
           <div class="pane-head">
@@ -289,7 +322,11 @@ import {
   type SideMenuDocument, type SideMenuItem, type BindableFeature, type NpcScriptOption,
 } from '@/api/sideMenu';
 
-const { t, te } = useI18n();
+import {
+  helperRows, publishedHelperStates, updateHelper, type HelperGroup, type HelperRow, type HelperState,
+} from '@/api/gameHelperStates';
+
+const { t, te, locale } = useI18n();
 
 const ROOT_KEY = '__root__';
 const PLACEHOLDER_ICON = 'data:image/svg+xml;utf8,'
@@ -358,6 +395,22 @@ function asRow(item: SideMenuItem): Row {
 }
 
 function markDirty() { dirty.value = true; }
+
+const section = ref('sidebar');
+const helperGroup = ref<HelperGroup | 'all'>('all');
+const helperSearch = ref('');
+const visibleHelpers = computed(() => {
+  const query = helperSearch.value.trim().toLowerCase();
+  const rows = helperRows(doc, (zh, en) => locale.value.startsWith('en') ? en : zh);
+  return rows.filter((row) => (helperGroup.value === 'all' || row.group === helperGroup.value)
+    && (!query || row.id.includes(query) || row.title.toLowerCase().includes(query)));
+});
+function changeHelper(row: HelperRow, state: HelperState, reason?: string) {
+  if (saving.value) return;
+  updateHelper(doc, row, state, reason);
+  markDirty();
+}
+
 
 function unwrap<T = any>(res: any): T {
   return (res?.data?.data ?? res?.data ?? res) as T;
@@ -430,8 +483,10 @@ async function loadClick() {
       doc.items = parsed.items ?? [];
       doc.features = parsed.features ?? [];
       doc.icons = parsed.icons ?? [];
+      doc.helperStates = parsed.helperStates;
     } else {
       doc.items = [];
+      doc.helperStates = undefined;
     }
     // 默认选中第一个目录，否则根叶子
     if (foldersSorted.value.length) {
@@ -452,6 +507,7 @@ function serializeItems(): string {
     revision: doc.revision + 1,
     features: doc.features,
     icons: doc.icons,
+    helperStates: publishedHelperStates(doc),
     items: doc.items.map(({ ...rest }) => rest),
   });
 }
@@ -462,6 +518,7 @@ async function saveClick() {
     const res: any = await saveSideMenu(serializeItems(), 'web-edit');
     const body = unwrap<{ revision?: number }>(res) || {};
     doc.revision = body.revision ?? doc.revision + 1;
+    doc.helperStates = publishedHelperStates(doc);
     dirty.value = false;
     Message.success(t('sideMenu.message.saved'));
   } catch (e: any) {
@@ -610,6 +667,17 @@ onMounted(loadClick);
   gap: 12px;
   min-height: 480px;
 }
+.assistant-toolbar { margin-bottom: 12px; }
+.assistant-list { max-height: 560px; overflow-y: auto; margin-top: 8px; }
+.assistant-item {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) auto minmax(180px, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 12px 8px;
+  border-bottom: 1px solid var(--color-border-2);
+  overflow-wrap: anywhere;
+}
 .folder-pane,
 .member-pane {
   border: 1px solid var(--color-border-2, #e5e6eb);
@@ -669,6 +737,6 @@ onMounted(loadClick);
   gap: 8px;
 }
 @media (max-width: 960px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout, .assistant-item { grid-template-columns: 1fr; }
 }
 </style>

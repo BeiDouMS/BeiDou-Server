@@ -214,7 +214,48 @@ public class SideMenuService {
             String parent = item.path("parentId").asText("");
             if (!parent.isEmpty() && !folders.contains(parent)) throw new BizException("菜单所属目录不存在");
         }
+        validateHelperStates(tree);
     }
+
+    // 对齐 XY GameHelperCatalog::shortcuts 和原有 6 个面板、公告。只接受显示策略，
+    // 不接受 action、arg、enabled 等执行字段，不能借助手配置开放原本关闭的功能。
+    private static final Set<String> HELPER_IDS = Set.of(
+            "legacy.bestiary", "legacy.quests", "legacy.skills", "legacy.ranking", "legacy.market",
+            "legacy.fashion", "legacy.notices", "@artisan", "auction", "vmatrix", "dailycheckin",
+            "dailygift", "monsterbook", "@artisan rune", "@artisan soul status", "battlestats",
+            "@artisan element", "enchunified", "maker", "potionjar", "damagerank", "guildskill",
+            "questlog", "worldmap", "beautysalon", "damageskin", "chatemoticon", "medal", "family");
+    private static final Set<String> HELPER_STATES = Set.of("open", "disabled", "hidden");
+
+    private static void validateHelperStates(ObjectNode tree) {
+        JsonNode entries = tree.get("helperStates");
+        if (entries == null) return;
+        if (!entries.isArray()) throw BizException.illegalArgument();
+        Set<String> routes = new HashSet<>(HELPER_IDS);
+        for (JsonNode item : tree.get("items")) {
+            if ("leaf".equals(item.path("kind").asText())) {
+                String key = item.get("arg").textValue().toLowerCase(java.util.Locale.ROOT);
+                if (!"gamehelper".equals(key)) routes.add(key);
+            }
+        }
+        for (JsonNode entry : entries) {
+            if (!entry.isObject() || !entry.path("id").isTextual() || !entry.path("state").isTextual()
+                    || !routes.remove(entry.get("id").textValue())
+                    || !HELPER_STATES.contains(entry.get("state").textValue())
+                    || entry.size() != (entry.has("reason") ? 3 : 2)) {
+                throw BizException.illegalArgument();
+            }
+            if (entry.has("reason")) {
+                String reason = entry.get("reason").textValue();
+                if (reason == null || reason.codePointCount(0, reason.length()) > 40
+                        || reason.codePoints().anyMatch(cp -> Character.isISOControl(cp)
+                        || cp == 0x2028 || cp == 0x2029 || Character.getType(cp) == Character.SURROGATE)) {
+                    throw BizException.illegalArgument();
+                }
+            }
+        }
+    }
+
 
     /**
      * 全服广播最新菜单树（0x3743）。Web 保存后即时下发，在线客户端热重载。

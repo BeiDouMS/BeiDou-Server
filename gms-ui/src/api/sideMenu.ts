@@ -1,4 +1,5 @@
 import axios from 'axios';
+import type { HelperSetting } from './gameHelperStates';
 
 /**
  * 侧栏统一功能菜单 API — 对接 org.gms.controller.SideMenuController（/sideMenu/v1/**）。
@@ -33,6 +34,7 @@ export interface SideMenuDocument {
   features: { id: string; title: string; openKey: string; enabled: boolean }[];
   icons: { key: string }[];
   items: SideMenuItem[];
+  helperStates?: HelperSetting[];
 }
 
 export interface BindableFeature {

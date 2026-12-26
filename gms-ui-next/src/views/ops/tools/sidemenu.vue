@@ -3,12 +3,14 @@ import { computed, onMounted, ref } from 'vue'
 import { useTool } from './useTool'
 import ToolPane from './ToolPane.vue'
 import { confirmDiscard } from './scripts'
+import { helperRows, publishedHelperStates, updateHelper, type HelperGroup, type HelperRow, type HelperSetting, type HelperState }
+  from '../../../../../gms-ui/src/api/gameHelperStates'
 
 defineOptions({ name: 'MapleOpsSidemenu' })
 type Item = { id: string; title: string; parentId: string | null; kind: 'folder' | 'leaf'; action: 'Builtin' | 'NpcScript' | 'ChatCmd'
   arg: string; iconKey: string; enabled: boolean; order: number; hasUpdate?: boolean; showArrow?: boolean }
 type Snapshot = { revision: number; jsonText: string | null }
-type Menu = { schemaVersion: number; items: Item[]; features: unknown[]; icons: unknown[] }
+type Menu = { schemaVersion: number; items: Item[]; features: Array<{ id: string; enabled: boolean }>; icons: unknown[]; helperStates?: HelperSetting[] }
 type Option = { id: string; title: string; enabled: boolean }
 type Npc = { id: string; label: string }
 const { t, can, api, run, busy, failed, done, warn } = useTool('sidemenu')
@@ -32,6 +34,31 @@ const folders = computed(() => sorted.value.filter(x => x.kind === 'folder'))
 const members = computed(() => sorted.value.filter(x => x.kind === 'leaf' && (x.parentId || '') === current.value))
 const active = computed(() => folders.value.find(x => x.id === current.value))
 const writable = computed(() => !!doc.value && can('publish') && !busy.value)
+
+const assistant = ref(false)
+const helperGroup = ref<HelperGroup | 'all'>('all')
+const helperSearch = ref('')
+const helperGroups = computed(() => [
+  { id: 'all', title: t('所有入口', 'All entries') },
+  { id: 'legacy', title: t('原有入口与公告', 'Panels and notices') },
+  { id: 'pinned', title: t('常用功能', 'Shortcuts') },
+  { id: 'extra', title: t('侧栏扩展', 'Extra sidebar entries') }
+])
+const allHelpers = computed(() => doc.value ? helperRows(doc.value, t) : [])
+const assistantCounts = computed(() => ({
+  disabled: allHelpers.value.filter(x => x.state === 'disabled').length,
+  hidden: allHelpers.value.filter(x => x.state === 'hidden').length
+}))
+const visibleHelpers = computed(() => {
+  const query = helperSearch.value.trim().toLowerCase()
+  return allHelpers.value.filter(x => (helperGroup.value === 'all' || x.group === helperGroup.value)
+    && (!query || x.id.includes(query) || x.title.toLowerCase().includes(query)))
+})
+function changeHelper(row: HelperRow, state: HelperState, reason: string) {
+  if (!writable.value || !doc.value) return
+  updateHelper(doc.value, row, state, reason)
+  dirty.value = true
+}
 
 async function load() {
   if (dirty.value && !await confirmDiscard(t)) return
@@ -102,7 +129,8 @@ function publish() {
   const next = revision.value + 1
   // The 083 client ignores revisions through its previously cached built-in seed (v3).
   const published = Math.max(4, next)
-  const jsonText = JSON.stringify({ ...doc.value, revision: next })
+  const helperStates = publishedHelperStates(doc.value)
+  const jsonText = JSON.stringify({ ...doc.value, revision: next, helperStates })
   void run(async () => {
     const before = await api.get<{ revision: number }>(base + 'revision')
     if (before.revision !== revision.value) return warn(t('菜单版本已变化，请重载核对。', 'Menu changed. Reload before publishing.'))
@@ -112,10 +140,12 @@ function publish() {
     if (!current.jsonText || current.revision !== published) throw new Error('Menu changed')
     const saved = JSON.parse(current.jsonText)
     if (saved.revision !== published || JSON.stringify(saved.items) !== JSON.stringify(doc.value?.items)) throw new Error('Menu differs')
+    if (JSON.stringify(saved.helperStates) !== JSON.stringify(helperStates)) throw new Error('Helper settings differ')
+    if (doc.value) doc.value.helperStates = helperStates
     revision.value = published
     dirty.value = false
     done()
-  }, 'publish', t('覆盖全局侧栏菜单？客户端将收到新版本。', 'Replace the entire sidebar menu for all clients?') + ' v' + revision.value + ' → v' + published)
+  }, 'publish', t('发布侧栏与游戏助手设置？客户端将收到新版本。', 'Publish sidebar and game assistant settings for all clients?') + ' v' + revision.value + ' → v' + published)
 }
 onMounted(() => run(load))
 </script>
@@ -128,7 +158,52 @@ onMounted(() => run(load))
       <el-button :disabled="busy" @click="run(load)">{{ t('重新加载', 'Reload') }}</el-button>
       <el-button v-if="can('publish')" type="primary" :disabled="busy || !dirty" @click="publish">{{ t('保存并发布', 'Save and publish') }}</el-button>
     </template>
-    <div v-if="doc" class="tool-split">
+    <div v-if="doc" class="tool-row">
+      <el-radio-group v-model="assistant">
+        <el-radio-button :value="false">{{ t('侧栏目录', 'Sidebar') }}</el-radio-button>
+        <el-radio-button :value="true">{{ t('游戏助手', 'Game assistant') }}</el-radio-button>
+      </el-radio-group>
+      <el-tag v-if="assistant" type="info">{{ t('灰显', 'Disabled') }} {{ assistantCounts.disabled }} · {{ t('隐藏', 'Hidden') }} {{ assistantCounts.hidden }}</el-tag>
+    </div>
+    <section v-if="doc && assistant" class="tool-stack">
+      <p class="tool-note">{{ t('仅调整游戏助手内的入口。开放沿用原有权限，已停用的功能或目录仍不可用。保存时一并发布侧栏与助手草稿。',
+        'Only affects the game assistant. Open respects existing permissions and disabled folders. Publishing saves both drafts.') }}</p>
+      <div class="tool-row">
+        <el-select v-model="helperGroup" style="width: 180px" :aria-label="t('入口分组','Entry group')">
+          <el-option v-for="g in helperGroups" :key="g.id" :value="g.id" :label="g.title" />
+        </el-select>
+        <el-input v-model="helperSearch" clearable style="max-width: 290px" :placeholder="t('查找名称或入口标识','Find by name or ID')" />
+      </div>
+      <el-table :data="visibleHelpers" stripe row-key="id" max-height="560">
+        <el-table-column :label="t('助手入口','Entry')" min-width="190">
+          <template #default="{ row }">
+            <b>{{ row.title }}</b>
+            <el-tag v-if="row.blocked" size="small" type="warning">{{ t('原功能已停用','Source disabled') }}</el-tag>
+            <el-tag v-if="row.restricted" size="small" type="warning">{{ t('助手不支持该绑定','Unsupported binding') }}</el-tag>
+            <div class="tool-note">{{ row.id }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('助手状态','Visibility')" width="256">
+          <template #default="{ row }">
+            <el-radio-group :model-value="row.state" size="small" :disabled="!writable" :aria-label="row.title"
+                            @change="changeHelper(row as HelperRow, $event as HelperState, row.reason)">
+              <el-radio-button value="open">{{ t('开放','Open') }}</el-radio-button>
+              <el-radio-button value="disabled">{{ t('灰显','Disabled') }}</el-radio-button>
+              <el-radio-button value="hidden">{{ t('隐藏','Hidden') }}</el-radio-button>
+            </el-radio-group>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('原因（选填，最多 40 字）','Reason (optional, up to 40 characters)')" min-width="230">
+          <template #default="{ row }">
+            <el-input v-if="row.state !== 'open'" :model-value="row.reason" :disabled="!writable" maxlength="40"
+                      :aria-label="row.title + t('原因',' reason')" show-word-limit clearable
+                      @input="changeHelper(row as HelperRow, row.state, $event)" />
+            <span v-else class="tool-note">—</span>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
+    <div v-else-if="doc" class="tool-split">
       <aside class="tool-box">
         <el-button v-if="can('publish')" plain :disabled="busy" @click="edit('folder')">{{ t('新增目录', 'New folder') }}</el-button>
         <el-menu :default-active="current || '_root_'" @select="(key:string) => current = key === '_root_' ? '' : key">
