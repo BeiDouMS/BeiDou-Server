@@ -206,7 +206,7 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
             return;
         }
         StatEffect effect = skill.getEffect(skillLevel);
-        if (!effect.canPayVSkillCost(chr)) {
+        if (effect == null || !effect.canPayVSkillCost(chr)) {
             c.sendPacket(PacketCreator.enableActions());
             return;
         }

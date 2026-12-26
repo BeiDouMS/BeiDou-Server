@@ -50,6 +50,25 @@ class CannoneerCommonTest {
     }
 
     @Test
+    void monkeyBuffUsesFlatValuesAndRegistersAllFourTimedAttributes() {
+        Data fields = common(Map.of("time", "9*x", "indieMhp", "20*x", "indieMmp", "20*x",
+                "indieAllStat", "3*u(x/2)", "indieSpeed", "u(x/2)", "indieJump", "u(x/4)",
+                "indieAcc", "8*x", "indieEva", "8*x"));
+        for (int id : new int[]{5301003, 5320008}) {
+            var effect = StatEffect.loadVSkillEffectFromCommon(fields, id, 3, false);
+            assertEquals(27000, effect.getDuration());
+            assertEquals(4, effect.getStatups().size());
+            assertEquals(6, effect.getPartyStat());
+            assertEquals(60, effect.getPartyHp());
+            assertEquals(60, effect.getPartyMp());
+        }
+        var other = StatEffect.loadVSkillEffectFromCommon(fields, 5301000, 3, true);
+        assertEquals(0, other.getPartyStat());
+        assertTrue(other.getStatups().isEmpty());
+        assertTrue(StatEffect.isHerosWill(5321006));
+    }
+
+    @Test
     void onlyTimedBuffsPublishTemporaryAttributes() {
         Data fields = common(Map.of("time", "10*x", "pad", "4+x", "speed", "x"));
         var buff = StatEffect.loadVSkillEffectFromCommon(fields, 5301000, 2, true);

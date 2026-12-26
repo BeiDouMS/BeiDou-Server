@@ -159,6 +159,7 @@ public class StatEffect {
     private CardItemupStats cardStats;
     // 2026-12-01：公会技能(9100段)模板字段，对齐 197 MapleStatEffect.getPeriod/getReqGuildLevel/getLevel。
     private int period, reqGuildLevel, level;
+    private int partyStat, partyHp, partyMp;
     /**
      * [技改方案字段真实性 2026-12-08] WZ 原始节点里真实存在的字段名集合。
      * StatEffect 对 WZ 未定义的字段填 Java/WZ 缺省值（damage=100/attackCount=1/time=-1/cooltime=0），
@@ -329,7 +330,8 @@ public class StatEffect {
         ret.sourceid = sourceid;
         ret.skill = true;
         ret.overTime = false;
-        if (isBuff && ret.duration > 0 && CannoneerSkillUse.isBook(sourceid)) {
+        boolean monkeyBuff = sourceid == 5301003 || sourceid == 5320008;
+        if ((isBuff || monkeyBuff) && ret.duration > 0 && CannoneerSkillUse.isBook(sourceid)) {
             // 旧版可表示的临时属性仍使用同一组 BuffStat。被动或无持续时间的字段不注册为临时效果。
             ret.watk = (short) DataTool.parseEval("pad", common, level, 0);
             ret.wdef = (short) DataTool.parseEval("pdd", common, level, 0);
@@ -339,6 +341,15 @@ public class StatEffect {
             ret.avoid = (short) DataTool.parseEval("eva", common, level, 0);
             ret.speed = (short) DataTool.parseEval("speed", common, level, 0);
             ret.jump = (short) DataTool.parseEval("jump", common, level, 0);
+            if (monkeyBuff) {
+                ret.partyStat = DataTool.parseEval("indieAllStat", common, level, 0);
+                ret.partyHp = DataTool.parseEval("indieMhp", common, level, 0);
+                ret.partyMp = DataTool.parseEval("indieMmp", common, level, 0);
+                ret.acc = (short) DataTool.parseEval("indieAcc", common, level, ret.acc);
+                ret.avoid = (short) DataTool.parseEval("indieEva", common, level, ret.avoid);
+                ret.speed = (short) DataTool.parseEval("indieSpeed", common, level, ret.speed);
+                ret.jump = (short) DataTool.parseEval("indieJump", common, level, ret.jump);
+            }
             addBuffStatPairToListIfNotZero(ret.statups, BuffStat.WATK, (int) ret.watk);
             addBuffStatPairToListIfNotZero(ret.statups, BuffStat.WDEF, (int) ret.wdef);
             addBuffStatPairToListIfNotZero(ret.statups, BuffStat.MATK, (int) ret.matk);
@@ -1895,6 +1906,7 @@ public class StatEffect {
             case NightLord.HEROS_WILL:
             case Shadower.HEROS_WILL:
             case Buccaneer.PIRATES_RAGE:
+            case 5321006: // 火炮手的净化
             case Aran.HEROS_WILL:
                 return true;
 
@@ -1991,6 +2003,19 @@ public class StatEffect {
 
     public boolean isSkill() {
         return skill;
+    }
+
+    /** 083 的 HYPERBODY 为百分比，猴子魔法三个独立平加值只参与角色本地属性重算。 */
+    public int getPartyStat() {
+        return partyStat;
+    }
+
+    public int getPartyHp() {
+        return partyHp;
+    }
+
+    public int getPartyMp() {
+        return partyMp;
     }
 
     public int getSourceId() {
