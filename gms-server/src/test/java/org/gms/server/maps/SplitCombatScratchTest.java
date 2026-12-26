@@ -250,8 +250,11 @@ class SplitCombatScratchTest {
                 skills.verifyServerEnd(PLAYERS, ROUNDS);
                 MapleMapSustainedCombatTest.verifySaved(db, true, PASSES);
                 extra.verify(db, PASSES);
-                if (LOGIN) auth.verify(db);
-                report();
+                // 最后一包后若等待慢事务超过 60 秒，在线判定和存档截止可能同时失败。
+                // 两项都必须验证，先输出逐轮时间，不让其中一项掩盖另一项。
+                assertAll("combat and login", this::report, () -> {
+                    if (LOGIN) auth.verify(db);
+                });
                 stopping = true;
                 commands.println("CLOSE");
                 assertTrue(child.waitFor(30, TimeUnit.SECONDS));
