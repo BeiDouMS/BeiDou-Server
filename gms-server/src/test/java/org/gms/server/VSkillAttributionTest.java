@@ -11,6 +11,7 @@ import org.gms.server.life.Monster;
 import org.gms.server.life.MonsterHit;
 import org.gms.server.life.MonsterStats;
 import org.gms.server.maps.MapleMap;
+import org.gms.support.OfflineHitFeedback;
 import org.gms.service.VCoreEvents;
 import org.gms.support.OfflineSkillContext;
 import org.gms.util.PacketCreator;
@@ -37,6 +38,7 @@ class VSkillAttributionTest {
     private final VSkillHit pulse = new VSkillHit(player, field, 1);
 
     @BeforeEach void setup() {
+        OfflineHitFeedback.install(field);
         when(player.getMap()).thenReturn(field);
         when(player.isAlive()).thenReturn(true);
         when(player.calculateMaxBaseDamage(anyInt())).thenReturn(100);
@@ -74,6 +76,7 @@ class VSkillAttributionTest {
             assertTrue(pulse.applySpecial(impact, new Point(), () -> true).isEmpty());
             assertEquals(0, callbacks.get());
             assertEquals(0, pulse.killedNormal());
+            packets.verify(() -> PacketCreator.damageMonster(anyInt(), anyLong(), anyInt()), never());
             verify(player, never()).dptOnDamage(anyInt(), anyLong());
             events.verifyNoInteractions();
         }
@@ -95,6 +98,8 @@ class VSkillAttributionTest {
             assertEquals(1, callbacks.get());
             assertEquals(1, pulse.killedNormal());
             verify(player).dptOnDamage(impact.id(), 204);
+            packets.verify(() -> PacketCreator.elementBonusDamage(eq(0), eq(8), eq((byte) 1),
+                    anyByte(), eq(4L), anyByte()));
             events.verify(() -> VCoreEvents.attack(player, Map.of(8, 2)));
             verify(field, times(2)).hitMonster(eq(player), eq(target), anyLong());
         }

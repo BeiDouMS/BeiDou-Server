@@ -212,10 +212,16 @@ final class VSkillHit {
             }
             Point point = new Point(mob.getPosition());
             if (!valid.getAsBoolean() || !mob.isAlive()) continue;
-            for (long line : values) {
-                map.broadcastMessage(PacketCreator.damageMonster(oid, line, owner.getDamageSkin()));
-            }
-            MonsterHit mainHit = map.hitMonster(owner, mob, damage);
+            MonsterHit mainHit = map.hitMonsterWithFeedback(owner, mob, damage, applied -> {
+                // 保持分段顺序和皮肤，末段只显示剩余实扣，抢杀失败不冒数字。
+                long remaining = applied;
+                for (long line : values) {
+                    long shown = Math.min(line, remaining);
+                    if (shown <= 0) break;
+                    map.broadcastMessage(PacketCreator.damageMonster(oid, shown, owner.getDamageSkin()));
+                    remaining -= shown;
+                }
+            });
             if (mainHit.damage() == 0) continue;
             boolean killed = mainHit.killed();
             total += Math.min(mainHit.damage(), Long.MAX_VALUE - total);
@@ -225,9 +231,10 @@ final class VSkillHit {
                         code -> mob.getElementalEffectiveness(code.toElement()), config);
                 long bonus = Math.min(cap, DamageLinesConfig.clampDamage(extra.getBonusDamage()));
                 if (bonus > 0 && mob.isAlive() && valid.getAsBoolean()) {
-                    map.broadcastMessage(PacketCreator.elementBonusDamage(owner.getId(), oid, extra.getActiveElemCode(),
-                            extra.getBonusTag(), bonus, (byte) (extra.isSameOrigin() ? 1 : 0)));
-                    MonsterHit bonusHit = map.hitMonster(owner, mob, bonus);
+                    MonsterHit bonusHit = map.hitMonsterWithFeedback(owner, mob, bonus, applied ->
+                            map.broadcastMessage(PacketCreator.elementBonusDamage(owner.getId(), oid,
+                                    extra.getActiveElemCode(), extra.getBonusTag(), applied,
+                                    (byte) (extra.isSameOrigin() ? 1 : 0))));
                     total += Math.min(bonusHit.damage(), Long.MAX_VALUE - total);
                     killed = bonusHit.killed();
                 }

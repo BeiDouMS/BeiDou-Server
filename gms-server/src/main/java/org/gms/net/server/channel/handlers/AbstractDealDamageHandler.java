@@ -809,10 +809,10 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         if (bonusDmg <= 0) {
             return 0;
         }
-        map.broadcastMessage(PacketCreator.elementBonusDamage(player.getId(), monster.getObjectId(),
-                result.getActiveElemCode(), result.getBonusTag(), bonusDmg,
-                (byte) (result.isSameOrigin() ? 1 : 0)));
-        return settle(player, map, monster, bonusDmg);
+        return map.hitMonsterWithFeedback(player, monster, bonusDmg, applied ->
+                map.broadcastMessage(PacketCreator.elementBonusDamage(player.getId(), monster.getObjectId(),
+                        result.getActiveElemCode(), result.getBonusTag(), applied,
+                        (byte) (result.isSameOrigin() ? 1 : 0)))).damage();
     }
 
     /** 反作弊上限补回元素克制倍率，避免合法高元素暴击误判 DAMAGE_HACK。 */

@@ -14,6 +14,7 @@ import org.gms.server.VSkillAuras;
 import org.gms.server.VSkillCast;
 import org.gms.server.life.*;
 import org.gms.server.maps.MapleMap;
+import org.gms.support.OfflineHitFeedback;
 import org.gms.server.weather.WeatherElementDamage;
 import org.gms.server.weather.WeatherMapVisibility;
 import org.gms.service.VCoreEvents;
@@ -38,6 +39,7 @@ class OrdinaryHitSettlementTest {
     private final List<Long> requests = new ArrayList<>();
 
     @BeforeEach void prepare() {
+        OfflineHitFeedback.install(map);
         when(owner.isAlive()).thenReturn(true);
         when(owner.cannonSlumber()).thenReturn(new CannoneerSlumber());
         // 083 中不存在的 Buff 以 null 表示。Mockito 对 Integer 的默认返回 0 会误判已激活。

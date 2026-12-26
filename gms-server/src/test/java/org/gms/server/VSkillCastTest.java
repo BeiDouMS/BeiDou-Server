@@ -20,6 +20,7 @@ import org.gms.server.life.MonsterHit;
 import org.gms.server.life.MonsterStats;
 import org.gms.server.maps.FieldLimit;
 import org.gms.server.maps.MapleMap;
+import org.gms.support.OfflineHitFeedback;
 import org.gms.service.VCoreEvents;
 import org.gms.util.PacketCreator;
 import org.junit.jupiter.api.AfterEach;
@@ -70,6 +71,7 @@ class VSkillCastTest {
 
     @BeforeEach
     void setup() {
+        OfflineHitFeedback.install(field);
         skills = mockStatic(SkillFactory.class);
         timers = mockStatic(TimerManager.class);
         special = mockStatic(VCoreEvents.class);

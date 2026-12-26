@@ -106,6 +106,7 @@ import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.LongConsumer;
 import java.util.function.Predicate;
 
 import static java.util.concurrent.TimeUnit.MINUTES;
@@ -1408,7 +1409,17 @@ public class MapleMap {
         return resolveHit(chr, monster, damage, stayAlive);
     }
 
+    /** 按本次扣血回执发送数字。击杀包之后客户端会丢弃指向已移除怪物的效果。 */
+    public MonsterHit hitMonsterWithFeedback(Character chr, Monster monster, long damage, LongConsumer feedback) {
+        if (damage < 0 || getMonsterByOid(monster.getObjectId()) != monster) return MonsterHit.NONE;
+        return resolveHit(chr, monster, damage, false, feedback);
+    }
+
     private MonsterHit resolveHit(Character chr, Monster monster, long damage, boolean stayAlive) {
+        return resolveHit(chr, monster, damage, stayAlive, null);
+    }
+
+    private MonsterHit resolveHit(Character chr, Monster monster, long damage, boolean stayAlive, LongConsumer feedback) {
         // The linked soul is debited by its live parts. Its eight death forms
         // must survive area hits until the last part triggers the scripted kill.
         if (monster.getParentMobOid() > 0 && (monster.getId() == MobId.HORNTAIL
@@ -1428,6 +1439,14 @@ public class MapleMap {
         selfDestruction selfDestr = monster.getStats().selfDestruction();
         int threshold = selfDestr == null ? -1 : selfDestr.getHp();
         MonsterHit result = monster.hit(chr, damage, stayAlive, threshold);
+        if (feedback != null && result.damage() > 0) {
+            try {
+                feedback.accept(result.damage());
+            } catch (RuntimeException ex) {
+                // 扣血已经提交。飘字发送失败不能吞掉击杀或让调用者重复扣血。
+                log.warn("Damage feedback failed for character {} and monster {}", chr.getId(), monster.getObjectId(), ex);
+            }
+        }
         if (result.killed()) {
             if (threshold >= 0) killMonster(monster, chr, true, selfDestr.getAction());
             else killMonster(monster, chr, true);
