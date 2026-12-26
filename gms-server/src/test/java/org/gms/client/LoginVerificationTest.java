@@ -24,6 +24,19 @@ class LoginVerificationTest {
         assertEquals(LoginVerification.Result.MISMATCH, LoginVerification.verify("other", hash));
     }
 
+    @Test void recordsStartedWorkWithoutRecordingInputOrCountingRejectedTasks() {
+        var before = LoginVerification.stats();
+        var hash = BCrypt.hashpw("test", BCrypt.gensalt(4));
+        assertEquals(LoginVerification.Result.MATCH, LoginVerification.verify("test", hash));
+        var after = LoginVerification.stats();
+        assertEquals(before.started() + 1, after.started());
+        assertEquals(before.guarded(), after.guarded());
+        assertTrue(after.waitNanos() > before.waitNanos());
+        assertTrue(after.maxWaitNanos() >= after.waitNanos() - before.waitNanos());
+        assertTrue(after.largestPool() > 0 && after.largestPool() <= LoginVerification.parallelism());
+        assertEquals(0, after.queued());
+    }
+
     @Test void timeoutOrOverloadCannotAuthenticateOrRunOnTheCaller() throws Exception {
         var stop = new CountDownLatch(1);
         var start = new CountDownLatch(1);

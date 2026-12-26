@@ -10,12 +10,29 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.TimeoutException;
 
 /** CPU 密集的密码校验与频道调度分离。只在读库连接归还后调用，不缓存口令或校验结果。 */
 public final class LoginVerification {
     private static final int THREADS = threads(Runtime.getRuntime().availableProcessors());
     private static final ThreadPoolExecutor WORKERS = create(THREADS, 1536);
+
+    private static final AtomicLong started = new AtomicLong();
+    private static final AtomicLong guarded = new AtomicLong();
+    private static final AtomicLong maxWait = new AtomicLong();
+    private static final AtomicLong waitTotal = new AtomicLong();
+    private static final AtomicInteger peakQueued = new AtomicInteger();
+
+    /** 进程内累计。只统计开始执行的任务，取消后未运行的任务不进入等待时间样本。 */
+    public record Stats(long started, long guarded, long waitNanos, long maxWaitNanos,
+                        int peakQueued, int largestPool, int queued) {}
+
+    public static Stats stats() {
+        return new Stats(started.get(), guarded.get(), waitTotal.get(), maxWait.get(),
+                peakQueued.get(), WORKERS.getLargestPoolSize(), WORKERS.getQueue().size());
+    }
 
     private LoginVerification() {}
 
@@ -51,8 +68,17 @@ public final class LoginVerification {
 
     static Result verify(ThreadPoolExecutor pool, ChannelIngress input, String password, String encoded, long budget) {
         if (budget <= 0 || Thread.currentThread().isInterrupted()) return Result.BUSY;
-        var task = new FutureTask<>(() -> BCrypt.checkpw(password, encoded));
         long start = System.nanoTime();
+        var task = new FutureTask<>(() -> {
+            if (pool == WORKERS) {
+                long elapsed = System.nanoTime() - start;
+                waitTotal.addAndGet(elapsed);
+                maxWait.accumulateAndGet(elapsed, Math::max);
+                if (input != null) guarded.incrementAndGet();
+                started.incrementAndGet();
+            }
+            return BCrypt.checkpw(password, encoded);
+        });
         if (input != null && !input.beginLoginVerification(task)) return Result.BUSY;
 
         Result outcome;
@@ -60,6 +86,7 @@ public final class LoginVerification {
         try {
             if (task.isCancelled()) return Result.BUSY;
             pool.execute(task);
+            if (pool == WORKERS) peakQueued.accumulateAndGet(pool.getQueue().size(), Math::max);
             long remaining = budget - (System.nanoTime() - start);
             if (remaining <= 0) return Result.BUSY;
             boolean match = task.get(remaining, TimeUnit.NANOSECONDS);
