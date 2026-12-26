@@ -16,7 +16,9 @@ import org.gms.dao.mapper.ItemStoreMapper;
 import org.gms.server.ItemInformationProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.gms.support.OfflineSkillContext;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
 
 import java.time.Instant;
@@ -28,6 +30,7 @@ import static org.gms.server.artisan.ArtisanLedger.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@ExtendWith(OfflineSkillContext.class)
 class ArtisanElementsTest {
     private static final long UID = 9_007_199_254_740_993L; // 大于 JS 安全整数上限
     private static final short MAIN = -11;

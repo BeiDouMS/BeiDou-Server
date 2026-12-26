@@ -18,7 +18,9 @@ import org.gms.service.VCoreEvents;
 import org.gms.util.PacketCreator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.gms.support.OfflineSkillContext;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
@@ -32,6 +34,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@ExtendWith(OfflineSkillContext.class)
 class BlessedHammerTest {
     private static final int MAIN = 400011052;
     private static final int FORM = 400011053;

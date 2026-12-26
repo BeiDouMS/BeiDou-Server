@@ -7,10 +7,13 @@ import org.gms.combat.element.ElementalSnapshot;
 import org.gms.net.packet.InPacket;
 import org.gms.net.server.channel.handlers.ElementalSwitchHandler;
 import org.gms.scripting.npc.NPCScriptManager;
+import org.gms.support.OfflineSkillContext;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import static org.mockito.Mockito.*;
 
+@ExtendWith(OfflineSkillContext.class)
 class QuickEntryTest {
     @Test void oldActionsOnlyEnterWorkshopAndSwitchStillWorks() {
         try (var services = mockStatic(ElementalEnchantService.class);

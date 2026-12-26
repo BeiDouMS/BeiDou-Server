@@ -19,7 +19,9 @@ import org.gms.service.VCoreEvents;
 import org.gms.util.PacketCreator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.gms.support.OfflineSkillContext;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.MockedStatic;
@@ -40,6 +42,7 @@ import static org.gms.server.VSkillPattern.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@ExtendWith(OfflineSkillContext.class)
 class VSkillCastTest {
     private record Callback(long at, Runnable action) {}
     private final PriorityQueue<Callback> queue = new PriorityQueue<>(Comparator.comparingLong(Callback::at));

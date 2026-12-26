@@ -12,7 +12,9 @@ import org.gms.server.life.MonsterStats;
 import org.gms.server.maps.MapleMap;
 import org.gms.service.VCoreEvents;
 import org.gms.util.PacketCreator;
+import org.gms.support.OfflineSkillContext;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 
 import java.awt.Point;
@@ -21,6 +23,7 @@ import java.awt.Rectangle;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@ExtendWith(OfflineSkillContext.class)
 class VSkillMoveTest {
     @Test
     void spaceSlashRequiresAttackAndCannotSpendManaFromSpecialMove() {
