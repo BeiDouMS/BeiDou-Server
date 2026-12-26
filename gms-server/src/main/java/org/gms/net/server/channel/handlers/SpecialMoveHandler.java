@@ -21,6 +21,7 @@
 */
 package org.gms.net.server.channel.handlers;
 
+import org.gms.client.CannoneerSkillUse;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.Skill;
@@ -79,8 +80,8 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         if (org.gms.reincarnation.ReincarnationSupport.tryHandleSkill(c, chr, skillid)) {
             return;
         }
-        if (VSkillUse.isFifthJob(skillid)) {
-            // 五转 400001010 等低位与武陵技能重叠，须先分流。服务器实际等级优先于客户端显示。
+        if (VSkillUse.isFifthJob(skillid) || CannoneerSkillUse.handles(skillid)) {
+            // 火炮手各阶段与五转共用预检和成功后记冷却，服务器实际等级优先于客户端显示。
             castFifthMove(p, c, chr, skill, currentServerTime());
             return;
         }
@@ -196,7 +197,8 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
             BlessedHammer.use(chr, skillid, now);
             return;
         }
-        int skillLevel = VSkillUse.level(chr, skill);
+        int skillLevel = CannoneerSkillUse.handles(skillid) ? CannoneerSkillUse.level(chr, skill, false)
+                : VSkillUse.level(chr, skill);
         // 恶魔爆炸和空间斩的消耗与攻击绑定，不能通过非攻击施放包触发。
         if (skillid == 400011038 || skillid == 400011027 || skillLevel <= 0 || chr.skillIsCooling(skillid)) {
             c.sendPacket(PacketCreator.enableActions());

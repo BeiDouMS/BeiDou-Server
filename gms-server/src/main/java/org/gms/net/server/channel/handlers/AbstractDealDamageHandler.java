@@ -26,6 +26,7 @@ import org.gms.service.VCoreEvents;
 import org.gms.server.VSkillAuras;
 import org.gms.combat.element.ElementalSettledDamage;
 import org.gms.client.BuffStat;
+import org.gms.client.CannoneerSkillUse;
 import org.gms.client.Character;
 import org.gms.client.HexaSkillUse;
 import org.gms.client.Job;
@@ -112,7 +113,10 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                 return null;
             }
             boolean activeHexa = HexaSkillUse.isActive(mySkill.getId());
-            int skillLevel = activeHexa ? HexaSkillUse.level(chr, mySkill) : VSkillUse.level(chr, mySkill);
+            boolean cannon = CannoneerSkillUse.handles(mySkill.getId());
+            int skillLevel = cannon ? CannoneerSkillUse.level(chr, mySkill, true)
+                    : activeHexa ? HexaSkillUse.level(chr, mySkill) : VSkillUse.level(chr, mySkill);
+            if (cannon && skillLevel <= 0) return null;
             if (skillLevel == 0 && !activeHexa && !VSkillUse.isFifthJob(mySkill.getId())
                     && (Skill.isVSkill(mySkill.getId())
                     || GameConstants.isPqSkillMap(chr.getMapId()) && GameConstants.isPqSkill(mySkill.getId()))) {
@@ -174,7 +178,8 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     return;
                 }
 
-                if (!VSkillUse.isFifthJob(attack.skill) && player.getMp() < attackEffect.getMpCon()) {
+                boolean enforceCost = VSkillUse.isFifthJob(attack.skill) || CannoneerSkillUse.handles(attack.skill);
+                if (!enforceCost && player.getMp() < attackEffect.getMpCon()) {
                     AutobanFactory.MPCON.addPoint(player.getAutoBanManager(), "技能: " + attack.skill + "; 玩家 MP: " + player.getMp() + "; MP 需要: " + attackEffect.getMpCon());
                 }
 
@@ -190,7 +195,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                         } else if (attack.skill == NightWalker.POISON_BOMB) {// Poison Bomb
                             attackEffect.applyTo(player, new Point(attack.position.x, attack.position.y));
                         } else {
-                            if (!attackEffect.applyTo(player) && VSkillUse.isFifthJob(attack.skill)) {
+                            if (!attackEffect.applyTo(player) && enforceCost) {
                                 // 与预检之间还有其他耗蓝时，实际扣费失败也不能继续结算伤害。
                                 return;
                             }
@@ -964,7 +969,13 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             chr.sendPacket(PacketCreator.enableActions());
             return null;
         }
-        if (VSkillUse.isFifthJob(ret.skill)) {
+        if (CannoneerSkillUse.handles(ret.skill)) {
+            ret.skilllevel = CannoneerSkillUse.attackLevel(chr, SkillFactory.getSkill(ret.skill), magic);
+            if (ret.skilllevel == 0) {
+                chr.sendPacket(PacketCreator.enableActions());
+                return null;
+            }
+        } else if (VSkillUse.isFifthJob(ret.skill)) {
             Skill fifthSkill = SkillFactory.getSkill(ret.skill);
             ret.skilllevel = VSkillUse.level(chr, fifthSkill);
             if (ret.skilllevel <= 0 || chr.skillIsCooling(ret.skill)

@@ -1,0 +1,51 @@
+package org.gms.client;
+
+import org.gms.client.inventory.InventoryType;
+import org.gms.client.inventory.Item;
+import org.gms.constants.inventory.ItemConstants;
+import org.gms.server.StatEffect;
+
+/** 火炮手独立技能书。沿用本服 V 核心和 HEXA 的实际已学等级，不按技能编号推断已解锁。 */
+public final class CannoneerSkillUse {
+    private CannoneerSkillUse() {}
+
+    public static boolean isBook(int id) {
+        return id >= 5010000 && id < 5330000 && Job.isCannoneer(id / 10000);
+    }
+
+    public static boolean handles(int id) {
+        return switch (id) {
+            // VCoreCatalog 532 的四项和快速转职脚本明确授予的两项。
+            case 400051008, 400051024, 400051038, 400051074, 5341500, 5341502 -> true;
+            default -> isBook(id);
+        };
+    }
+
+    /** 只检查真实主手，外观武器、弹药、背包中的手炮都不代替 -11。 */
+    public static boolean equipped(Character player) {
+        Item main = player.getInventory(InventoryType.EQUIPPED).getItem((short) -11);
+        return main != null && ItemConstants.isHandCannon(main.getItemId());
+    }
+
+    public static int level(Character player, Skill skill, boolean attack) {
+        if (skill == null || skill.getMaxLevel() <= 0 || !handles(skill.getId())) return 0;
+        int id = skill.getId();
+        int job = player.getJob().getId();
+        int required = isBook(id) ? id / 10000 : 532;
+        if (!Job.isCannoneer(job) || job < required || attack && !equipped(player)) return 0;
+        long expiration = player.getSkillExpiration(skill);
+        if (expiration > 0 && expiration <= System.currentTimeMillis()) return 0;
+        if (isBook(id)) return Math.clamp(player.getSkillLevel(id), 0, skill.getMaxLevel());
+        if (VSkillUse.isFifthJob(id)) return VSkillUse.level(player, skill);
+        return HexaSkillUse.level(player, skill);
+    }
+
+    /** 在广播和冷却之前核对资源。真正结算时再执行原有 applyTo 扣费。 */
+    public static int attackLevel(Character player, Skill skill, boolean magic) {
+        if (magic) return 0;
+        int level = level(player, skill, true);
+        if (level <= 0 || player.skillIsCooling(skill.getId())) return 0;
+        StatEffect effect = skill.getEffect(level);
+        return effect != null && effect.canPayVSkillCost(player) ? level : 0;
+    }
+}

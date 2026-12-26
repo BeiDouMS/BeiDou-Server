@@ -21,6 +21,7 @@
 */
 package org.gms.net.server.channel.handlers;
 
+import org.gms.client.CannoneerSkillUse;
 import org.gms.client.Client;
 import org.gms.client.HexaSkillUse;
 import org.gms.client.Skill;
@@ -99,7 +100,8 @@ public final class SkillEffectHandler extends AbstractPacketHandler {
         Skill skill = SkillFactory.getSkill(skillId);
         if (HexaSkillUse.isActive(skillId)) {
             // 起手广播和实际效果必须使用同一份服务端有效等级。
-            level = HexaSkillUse.level(player, skill);
+            level = CannoneerSkillUse.handles(skillId) ? CannoneerSkillUse.level(player, skill, true)
+                    : HexaSkillUse.level(player, skill);
             if (level == 0) {
                 c.sendPacket(PacketCreator.enableActions());
                 return;
@@ -115,6 +117,8 @@ public final class SkillEffectHandler extends AbstractPacketHandler {
         player.getMap().broadcastMessage(player,
                 PacketCreator.showEffect_SkillUse(player.getId(), skillId, player.getLevel(), level, aids), false);
 
+        // 火炮手的起手仅供显示，实际消耗与命中由攻击/技能请求统一结算。
+        if (CannoneerSkillUse.handles(skillId)) return;
         // 保留现有 HEXA 释放逻辑。
         if (skill == null) {
             log.warn("[VSkill] skillId={} 无 Skill 对象（WZ 未加载/空壳），跳过效果应用", skillId);

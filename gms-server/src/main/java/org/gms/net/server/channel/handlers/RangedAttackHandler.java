@@ -24,6 +24,7 @@ package org.gms.net.server.channel.handlers;
 import org.gms.client.BuffStat;
 import org.gms.client.Character;
 import org.gms.client.Client;
+import org.gms.client.Job;
 import org.gms.client.SkillFactory;
 import org.gms.client.VSkillUse;
 import org.gms.client.inventory.Inventory;
@@ -117,6 +118,11 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
             if (type == WeaponType.NOT_A_WEAPON) {
                 return;
             }
+            boolean cannon = type == WeaponType.HAND_CANNON;
+            if (cannon && !Job.isCannoneer(chr.getJob().getId())) {
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
             short slot = -1;
             int projectile = 0;
             boolean fifthJob = VSkillUse.isFifthJob(attack.skill);
@@ -151,9 +157,10 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                 bulletCount *= 2;
             }
             // XY SkillData 按 common.bulletConsume 判断弹药，未声明的五转技能不应扣箭或飞镖。
-            boolean noAmmoNeeded = fifthJob && effect.getBulletConsume() == 0;
-            Inventory inv = chr.getInventory(InventoryType.USE);
-            for (short i = 1; !noAmmoNeeded && i <= inv.getSlotLimit(); i++) {
+            // 153 自带炮弹，既不扫描也不扣除子弹、飞镖或箭，广播弹药 ID 保持 0。
+            boolean noAmmoNeeded = cannon || fifthJob && effect.getBulletConsume() == 0;
+            Inventory inv = noAmmoNeeded ? null : chr.getInventory(InventoryType.USE);
+            for (short i = 1; inv != null && i <= inv.getSlotLimit(); i++) {
                 Item item = inv.getItem(i);
                 if (item != null) {
                     int id = item.getItemId();
@@ -256,7 +263,7 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                 }
 
                 // 五转技能的发射物数量与每个目标的打击段数是不同字段。
-                int lines = fifthJob ? effect.getAttackCount(chr) : bulletCount;
+                int lines = (fifthJob || cannon) && effect != null ? effect.getAttackCount(chr) : bulletCount;
                 applyAttack(attack, chr, lines);
             }
         }
