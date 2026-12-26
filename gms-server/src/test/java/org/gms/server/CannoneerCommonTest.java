@@ -87,6 +87,25 @@ class CannoneerCommonTest {
     }
 
     @Test
+    void supportRequiresAValidSessionAndDoesNotLeakAcrossMapChanges() {
+        var player = mock(org.gms.client.Character.class);
+        when(player.isAlive()).thenReturn(true);
+        when(player.isLoggedInWorld()).thenReturn(true);
+        when(player.getJob()).thenReturn(org.gms.client.Job.CANNONEER4);
+        var armor = StatEffect.loadVSkillEffectFromCommon(common(Map.of("time", "2500")), 5311016, 1, true);
+        var will = StatEffect.loadVSkillEffectFromCommon(common(Map.of()), 5321006, 1, true);
+        assertEquals(2500, armor.getDuration());
+        VSkillAuras.cannonSupport(player, armor);
+        assertEquals(0, VSkillCast.incoming(player, 10));
+        assertFalse(VSkillAuras.protectedByWill(player));
+        VSkillAuras.cannonSupport(player, will);
+        assertTrue(VSkillAuras.protectedByWill(player));
+        VSkillAuras.leave(player);
+        assertFalse(VSkillAuras.protectedByWill(player));
+        assertEquals(10, VSkillCast.incoming(player, 10));
+    }
+
+    @Test
     void explosiveDamageUsesTheFieldsNamedByTheSkillDescriptions() {
         var fields = common(Map.of("q", "800+32*x", "q2", "5", "u", "15"));
         var missile = StatEffect.loadVSkillEffectFromCommon(fields, 400051024, 30, false);

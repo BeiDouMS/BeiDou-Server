@@ -529,6 +529,7 @@ public final class VSkillCast {
 
     public static int incoming(Character owner, int damage) {
         if (damage <= 0) return damage;
+        if (VSkillAuras.protectedByBlast(owner)) return 0;
         if (owner.getJob() == Job.CANNONEER4 && (castingCannon(owner, SUPER_CANNON.id)
                 || castingCannon(owner, BARREL_MONKEYS.id))) return 0;
         var eclipse = ACTIVE.get(new Slot(owner.getId(), ECLIPSE.id));

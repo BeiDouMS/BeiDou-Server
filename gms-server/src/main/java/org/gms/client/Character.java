@@ -2903,7 +2903,7 @@ public class Character extends AbstractCharacterObject {
         }
         if (!hasDisease(disease) && getDiseasesSize() < 2) {
             if (!(disease == Disease.SEDUCE || disease == Disease.STUN)) {
-                if (hasActiveBuff(Bishop.HOLY_SHIELD)) {
+                if (hasActiveBuff(Bishop.HOLY_SHIELD) || org.gms.server.VSkillAuras.protectedByWill(this)) {
                     return;
                 }
             }

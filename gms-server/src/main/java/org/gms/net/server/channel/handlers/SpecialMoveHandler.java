@@ -223,6 +223,9 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         if (!effect.applyTo(chr, pos)) {
             return;
         }
+        if (skillid == 5311016 || skillid == 5321006 || skillid == 5321053) {
+            org.gms.server.VSkillAuras.cannonSupport(chr, effect);
+        }
         if (effect.getCooldown() > 0) {
             c.sendPacket(PacketCreator.skillCooldown(skillid, effect.getCooldown()));
             chr.addCooldown(skillid, now, SECONDS.toMillis(effect.getCooldown()));

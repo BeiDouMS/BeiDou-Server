@@ -31,6 +31,9 @@ public final class VSkillAuras {
     private static final Map<Character, Aura> PRAYER = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Character, Aura> ANGEL = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Character, Aura> ELEMENTAL = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Character, Aura> BLAST_ARMOR = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Character, Aura> HEROS_WILL = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Character, Aura> LEGEND = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Character, Aura> BOMBARDMENT = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Character, Aura> EMBER = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Monster, Aura> MARKS = Collections.synchronizedMap(new WeakHashMap<>());
@@ -43,6 +46,9 @@ public final class VSkillAuras {
         ANGEL.remove(owner);
         EMBER.remove(owner);
         BOMBARDMENT.remove(owner);
+        BLAST_ARMOR.remove(owner);
+        HEROS_WILL.remove(owner);
+        LEGEND.remove(owner);
         ELEMENTAL.remove(owner);
     }
 
@@ -97,6 +103,38 @@ public final class VSkillAuras {
         ELEMENTAL.put(owner, new Aura(owner, 5 * Math.clamp(impacts, 1, 4), 10));
     }
 
+    /** 仅在施放成功后登记。防爆 time=2500 是毫秒，净化描述为 3 秒。 */
+    public static void cannonSupport(Character owner, StatEffect effect) {
+        switch (effect.getSourceId()) {
+            case 5311016 -> BLAST_ARMOR.put(owner, new Aura(new WeakReference<>(owner), 1,
+                    System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(effect.getDuration()),
+                    SESSIONS.computeIfAbsent(owner, unused -> new Object())));
+            case 5321006 -> HEROS_WILL.put(owner, new Aura(owner, 1, 3));
+            case 5321053 -> {
+                int seconds = effect.getDuration() / 1000;
+                LEGEND.put(owner, new Aura(owner, 10, seconds));
+                for (var member : owner.getPartyMembersOnSameMap()) {
+                    if (!teammate(owner, member)) continue;
+                    int job = member.getJob().getId();
+                    if (job >= 0 && job < 600 && effect.inCannonPartyRange(owner, member)) {
+                        LEGEND.put(member, new Aura(owner, 10, seconds));
+                    }
+                }
+            }
+            default -> { }
+        }
+    }
+
+    public static boolean protectedByWill(Character owner) {
+        var aura = HEROS_WILL.get(owner);
+        return aura != null && aura.valid(owner);
+    }
+
+    static boolean protectedByBlast(Character owner) {
+        var aura = BLAST_ARMOR.get(owner);
+        return aura != null && aura.valid(owner);
+    }
+
     static void bombardment(Character owner, int level) {
         // common.s2 / s3。仅施放时的本人增益，第一次投放的队伍补给为独立效果。
         BOMBARDMENT.put(owner, new Aura(owner, 15 + level / 2, 60));
@@ -109,6 +147,8 @@ public final class VSkillAuras {
     /** 同种祝福只取一份。天使标记仅在首次符合条件的圣属性攻击中消费。 */
     public static double multiplier(Character owner, Monster mob, Element element, boolean magic) {
         double result = 1;
+        Aura legend = LEGEND.get(owner);
+        if (legend != null && legend.valid(owner)) result *= 1 + legend.value / 100.0;
         Aura bombardment = BOMBARDMENT.get(owner);
         if (bombardment != null && bombardment.valid(owner)) result *= 1 + bombardment.value / 100.0;
         Aura elements = ELEMENTAL.get(owner);

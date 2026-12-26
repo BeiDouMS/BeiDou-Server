@@ -378,7 +378,8 @@ public class StatEffect {
                     ? BuffStat.PUPPET : BuffStat.SUMMON;
             ret.statups.add(new Pair<>(slot, 1));
         }
-        ret.duration *= 1000; // 技能 time 单位为秒
+        // 防爆的 time=2500 已是毫秒。其他 common/time 沿用原秒值。
+        if (sourceid != 5311016) ret.duration *= 1000;
         // [技改字段真实性] V 技能从 common 节点收集真实字段（公式字段在 common 下）
         collectRawFields(ret, common);
         return ret;
@@ -1388,6 +1389,11 @@ public class StatEffect {
     /**
      * 根据角色当前位置和朝向，计算技能范围框在地图中的实际矩形。
      */
+    boolean inCannonPartyRange(Character owner, Character member) {
+        return sourceid == 5321053 && lt != null && rb != null && member.getPosition() != null
+                && calculateBoundingBox(owner.getPosition(), owner.isFacingLeft()).contains(member.getPosition());
+    }
+
     public Rectangle calculateBoundingBox(Point posFrom, boolean facingLeft) {
         Point mylt;
         Point myrb;
