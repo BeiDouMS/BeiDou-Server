@@ -709,7 +709,8 @@ public class InventoryManipulator {
             break;
         case -10: // check if weapon is two-handed
             Item weapon = eqpdInv.getItem((short) -11);
-            if (weapon != null && ii.isTwoHanded(weapon.getItemId())) {
+            if (weapon != null && ii.isTwoHanded(weapon.getItemId())
+                    && !EquipSlot.isCannonPair(weapon.getItemId(), source.getItemId())) {
                 if (eqpInv.isFull()) {
                     c.sendPacket(PacketCreator.getInventoryFull());
                     c.sendPacket(PacketCreator.getShowInventoryFull());
@@ -720,7 +721,8 @@ public class InventoryManipulator {
             break;
         case -11:
             Item shield = eqpdInv.getItem((short) -10);
-            if (shield != null && ii.isTwoHanded(source.getItemId())) {
+            if (shield != null && ii.isTwoHanded(source.getItemId())
+                    && !EquipSlot.isCannonPair(source.getItemId(), shield.getItemId())) {
                 if (eqpInv.isFull()) {
                     c.sendPacket(PacketCreator.getInventoryFull());
                     c.sendPacket(PacketCreator.getShowInventoryFull());
@@ -795,13 +797,14 @@ public class InventoryManipulator {
         org.gms.reincarnation.ReincarnationSupport.onEquipped(chr, source.getItemId());
     }
 
-    /** 卸装和穿戴中直接丢弃都不能遗留孤立的副刀。副刀自身始终允许取下。 */
-    private static boolean mustRemoveBladeFirst(Client c, Inventory equipped, short src) {
+    /** 卸装和穿戴中直接丢弃都不能遗留孤立的副刀或火药桶。副手自身始终允许取下。 */
+    private static boolean mustRemoveOffHandFirst(Client c, Inventory equipped, short src) {
         if (src != -11) {
             return false;
         }
         Item offHand = equipped.getItem((short) -10);
-        if (offHand == null || !EquipSlot.hasPairedBlade(src, offHand.getItemId())) {
+        if (offHand == null || (!EquipSlot.hasPairedBlade(src, offHand.getItemId())
+                && !ItemConstants.isPowderKeg(offHand.getItemId()))) {
             return false;
         }
         c.sendPacket(PacketCreator.showItemUnavailable());
@@ -819,7 +822,7 @@ public class InventoryManipulator {
             c.sendPacket(PacketCreator.enableActions());
             return;
         }
-        if (mustRemoveBladeFirst(c, eqpdInv, src)) {
+        if (mustRemoveOffHandFirst(c, eqpdInv, src)) {
             return;
         }
         Equip source = (Equip) eqpdInv.getItem(src);
@@ -943,7 +946,7 @@ public class InventoryManipulator {
 
         Character chr = c.getPlayer();
         Inventory inv = chr.getInventory(type);
-        if (mustRemoveBladeFirst(c, inv, src)) {
+        if (mustRemoveOffHandFirst(c, inv, src)) {
             return;
         }
         Item source = inv.getItem(src);

@@ -172,6 +172,13 @@ public enum EquipSlot {
                 || this != WEAPON && this != WEAPON_2 && this != LOW_WEAPON)) {
             return false;
         }
+        if (ItemConstants.isPowderKeg(itemId)) {
+            return this == SHIELD && dst == -10 && Job.isCannoneer(jobId)
+                    && ItemConstants.isHandCannon(otherHandId);
+        }
+        if (dst == -11 && ItemConstants.isPowderKeg(otherHandId)) {
+            return Job.isCannoneer(jobId) && ItemConstants.isHandCannon(itemId);
+        }
         // 只认 Si 副刀，不能把所有 134 或普通盾牌都重定向。副刀不开放 -110 镜像。
         if (this == SHIELD && itemId / 10000 == 134) {
             return dst == -10 && jobId >= 430 && jobId <= 434 && otherHandId / 10000 == 133;
@@ -179,6 +186,11 @@ public enum EquipSlot {
         // 反向换主手也要校验，不能只在穿上副刀时检查一次。
         return !hasPairedBlade(dst, otherHandId)
                 || jobId >= 430 && jobId <= 434 && itemId / 10000 == 133;
+    }
+
+    /** 手炮与火药桶是双手武器自动卸盾的精确例外。 */
+    public static boolean isCannonPair(int weapon, int offHand) {
+        return ItemConstants.isHandCannon(weapon) && ItemConstants.isPowderKeg(offHand);
     }
 
     /** 真正的副手位上是 134 时，须先卸副刀才能取下主手。 */

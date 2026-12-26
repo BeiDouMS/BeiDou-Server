@@ -228,6 +228,11 @@ public final class ItemConstants {
         return itemType == 543 && itemId != 5430000;
     }
 
+    /** 1352920..1352929 专用火药桶。其他 135 保持自身的副手规则。 */
+    public static boolean isPowderKeg(int itemId) {
+        return itemId / 10 == 135292;
+    }
+
     public static boolean isHandCannon(int itemId) {
         return itemId / 10000 == 153;
     }
