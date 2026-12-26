@@ -1103,11 +1103,7 @@ public class Monster extends AbstractLoadedLife {
     }
 
     public Packet makeBossHPBarPacket() {
-        // Boss 血条包仍是 int：按百分比归一化后收窄，避免 long HP 直接溢出。
-        long maxHp = Math.max(1L, getMaxHp());
-        long curHp = Math.max(0L, Math.min(getHp(), maxHp));
-        int normalizedHp = DamageLinesConfig.clampToInt(curHp);
-        return PacketCreator.showBossHP(getId(), normalizedHp, DamageLinesConfig.clampToInt(maxHp), getTagColor(), getTagBgColor());
+        return PacketCreator.showBossHP(getId(), getHp(), getMobMaxHp(), getTagColor(), getTagBgColor());
     }
 
     public boolean hasBossHPBar() {

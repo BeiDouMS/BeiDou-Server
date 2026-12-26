@@ -4292,13 +4292,33 @@ public class PacketCreator {
     }
 
     public static Packet showBossHP(int oid, int currHP, int maxHP, byte tagColor, byte tagBgColor) {
+        return showBossHP(oid, (long) currHP, maxHP, tagColor, tagBgColor);
+    }
+
+    // Keep the 083 prefix readable on older clients. A surviving boss must
+    // never round to zero, nor a damaged boss round back to a full bar.
+    public static Packet showBossHP(int oid, long currHP, long maxHP, byte tagColor, byte tagBgColor) {
+        final long total = Math.max(1L, maxHP);
+        final long current = Math.max(0L, Math.min(currHP, total));
+        final boolean extended = total > Integer.MAX_VALUE;
+        int displayMax = extended ? Integer.MAX_VALUE : (int) total;
+        int display = current == total ? displayMax : (int) current;
+        if (extended && current < total) {
+            display = current == 0 ? 0 : Math.max(1, Math.min(displayMax - 1,
+                    (int) ((double) current / total * displayMax)));
+        }
         final OutPacket p = OutPacket.create(SendOpcode.FIELD_EFFECT);
         p.writeByte(5);
         p.writeInt(oid);
-        p.writeInt(currHP);
-        p.writeInt(maxHP);
+        p.writeInt(display);
+        p.writeInt(displayMax);
         p.writeByte(tagColor);
         p.writeByte(tagBgColor);
+        if (extended) {
+            p.writeInt(0x34365048); // HP64, little endian
+            p.writeLong(current);
+            p.writeLong(total);
+        }
         return p;
     }
 
