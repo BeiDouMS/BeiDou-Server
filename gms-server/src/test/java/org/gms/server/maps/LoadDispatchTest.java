@@ -32,6 +32,33 @@ class LoadDispatchTest {
         assertFalse(LoadDispatch.usePreciseClock(true, 1000, SECONDS.toNanos(2)));
     }
 
+    @Test void preciseRecoverySpacesWritesWithoutReenteringCoarseTimerOrShiftingDeadlines() throws Exception {
+        int count = 1400;
+        var lag = new long[count];
+        var sent = new AtomicLongArray(count);
+        var schedule = new LoadDispatch(1000, START, SECONDS.toNanos(1), lag, sent, null, failure,
+                stopped::get, () -> clock.getAndAdd(10_000), nanos -> fail("Unexpected park: " + nanos), true);
+        var channel = new EmbeddedChannel();
+        try {
+            for (int i = 0; i < count; i++) {
+                if (i == 64) clock.addAndGet(MILLISECONDS.toNanos(350));
+                schedule.submit(i, channel, Unpooled.buffer(4).writeInt(i));
+                assertEquals(START + MILLISECONDS.toNanos(i), schedule.due(i));
+                assertEquals(sent.get(i) - schedule.due(i), lag[i]);
+                if (i > 0) assertTrue(sent.get(i) - sent.get(i - 1) >= LoadDispatch.PRECISE_GAP);
+                if (i >= LoadDispatch.BURST) {
+                    assertTrue(sent.get(i) - sent.get(i - LoadDispatch.BURST) >= LoadDispatch.WINDOW);
+                }
+            }
+            assertTrue(lag[64] >= MILLISECONDS.toNanos(349));
+            assertTrue(lag[620] >= MILLISECONDS.toNanos(70));
+            assertTrue(lag[1000] < MILLISECONDS.toNanos(1));
+            assertEquals(count, schedule.submitted());
+        } finally {
+            channel.finishAndReleaseAll();
+        }
+    }
+
     @Test void absoluteOffsetsSurvivePausesAndEveryCastIsSubmittedExactlyOnce() throws Exception {
         int n = 3000;
         var lag = new long[n];

@@ -23,6 +23,7 @@ final class LoadDispatch {
     static final int MAX_WRITES = 512;
     private static final long WRITE_TIMEOUT = TimeUnit.SECONDS.toNanos(10);
     private static final long POLL = TimeUnit.MILLISECONDS.toNanos(25);
+    static final long PRECISE_GAP = TimeUnit.MICROSECONDS.toNanos(500);
     private static final long SPIN = TimeUnit.MICROSECONDS.toNanos(20);
 
     private final int players;
@@ -36,6 +37,13 @@ final class LoadDispatch {
     private final LongConsumer wait;
     private final Semaphore writable = new Semaphore(MAX_WRITES);
     private volatile int submitted;
+    private long recoveryWaits, recoveryNanos, creditWaits, creditNanos;
+
+    String waitMetrics() {
+        // 只在发送者完成并通过 CountDownLatch 发布结果之后读取。
+        return "recoveryWaits=" + recoveryWaits + " recoveryNs=" + recoveryNanos
+                + " creditWaits=" + creditWaits + " creditNs=" + creditNanos;
+    }
 
     LoadDispatch(int players, long start, long period, long[] lag, AtomicLongArray sentAt, AtomicLongArray writes,
                  AtomicReference<Throwable> failure, BooleanSupplier stopped) {
@@ -47,7 +55,7 @@ final class LoadDispatch {
         this(players, start, period, lag, sentAt, writes, failure, stopped, clock, wait, false);
     }
 
-    private LoadDispatch(int players, long start, long period, long[] lag, AtomicLongArray sentAt,
+    LoadDispatch(int players, long start, long period, long[] lag, AtomicLongArray sentAt,
                          AtomicLongArray writes, AtomicReference<Throwable> failure, BooleanSupplier stopped,
                          LongSupplier clock, LongConsumer wait, boolean requested) {
         if (players < 2 || players > 1000 || period < TimeUnit.SECONDS.toNanos(1)
@@ -96,12 +104,14 @@ final class LoadDispatch {
 
     private void reserve() throws IOException, InterruptedException {
         if (writable.tryAcquire()) return;
+        creditWaits++;
         long began = clock.getAsLong();
         while (!writable.tryAcquire()) {
             check();
             if (clock.getAsLong() - began >= WRITE_TIMEOUT) throw new IOException("No client write progress");
             wait.accept(TimeUnit.MILLISECONDS.toNanos(1));
         }
+        creditNanos += clock.getAsLong() - began;
     }
 
     /** 接管 frame 所有权。取消、编号错误和提交前失败时由本线程释放。 */
@@ -117,6 +127,12 @@ final class LoadDispatch {
                 long recovery = sentAt.get(index - BURST) + WINDOW;
                 if (recovery - due > 0) earliest = recovery;
             }
+            if (precise && index > 0) {
+                // 每次最多追赶 0.5ms。连续 32 个间隔至少 16ms，避免一口气补 32 帧后
+                // 为等待窗口恢复而长睡，反复支付粗粒度定时器的唤醒代价。
+                long spaced = sentAt.get(index - 1) + PRECISE_GAP;
+                if (spaced - earliest > 0) earliest = spaced;
+            }
             for (;;) {
                 check();
                 long remaining = earliest - clock.getAsLong();
@@ -124,7 +140,12 @@ final class LoadDispatch {
                 // 某些 Windows 主机暂停不足 1ms 却要等一个系统时钟周期才能唤醒。
                 // 仅对明确申请独占发包线程的 1ms 时隙忙等，长等待、流控与写额度仍让出 CPU。
                 if (precise && remaining <= TimeUnit.MILLISECONDS.toNanos(1)) Thread.onSpinWait();
-                else wait.accept(Math.min(POLL, remaining));
+                else if (index > 0 && earliest - due > 0 && remaining > TimeUnit.MILLISECONDS.toNanos(1)) {
+                    long before = clock.getAsLong();
+                    wait.accept(Math.min(POLL, remaining));
+                    recoveryWaits++;
+                    recoveryNanos += clock.getAsLong() - before;
+                } else wait.accept(Math.min(POLL, remaining));
             }
             reserve();
             reserved = true;

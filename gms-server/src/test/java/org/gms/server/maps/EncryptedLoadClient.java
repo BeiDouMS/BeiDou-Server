@@ -210,9 +210,10 @@ public final class EncryptedLoadClient implements AutoCloseable {
     private void run() throws Exception {
         Thread.ofPlatform().daemon().name("load-control").start(this::readControl);
         open();
-        System.out.printf(Locale.ROOT, "LOAD_READY players=%d slow=%d rounds=%d rateDivisor=%d warmup=%d readerThreads=%d precise=%s%n",
+        System.out.printf(Locale.ROOT, "LOAD_READY players=%d slow=%d rounds=%d rateDivisor=%d warmup=%d readerThreads=%d precise=%s spacing=%d%n",
                 players, slow, rounds, divisor, warmup, threads,
-                LoadDispatch.usePreciseClock(Boolean.getBoolean("maple.preciseDispatch"), players, divisor * SECOND));
+                LoadDispatch.usePreciseClock(Boolean.getBoolean("maple.preciseDispatch"), players, divisor * SECOND),
+                LoadDispatch.PRECISE_GAP);
         System.out.flush();
         String go = control();
         if (!go.startsWith("GO_AFTER ")) throw new IOException("Missing start time");
@@ -311,7 +312,19 @@ public final class EncryptedLoadClient implements AutoCloseable {
                 }
             }
             long end = System.nanoTime();
-            System.out.printf(Locale.ROOT, "LOAD_CLOCK precise=%s writerCpuMs=%.3f%n", dispatch.precise(), writerCpuMs);
+            long minGap = Long.MAX_VALUE, maxGap = 0, stalls = 0;
+            for (int i = 1; i < sent; i++) {
+                long gap = sentAt.get(i) - sentAt.get(i - 1);
+                minGap = Math.min(minGap, gap);
+                maxGap = Math.max(maxGap, gap);
+                if (gap >= TimeUnit.MILLISECONDS.toNanos(10)) stalls++;
+            }
+            if (dispatch.precise() && minGap < LoadDispatch.PRECISE_GAP) {
+                throw new AssertionError("Dispatch recovery interval violated");
+            }
+            System.out.printf(Locale.ROOT,
+                    "LOAD_CLOCK precise=%s writerCpuMs=%.3f minGapNs=%d maxGapMs=%.3f gaps10ms=%d %s%n",
+                    dispatch.precise(), writerCpuMs, minGap, maxGap / 1e6, stalls, dispatch.waitMetrics());
             return end;
         } finally {
             stopReports.countDown();
