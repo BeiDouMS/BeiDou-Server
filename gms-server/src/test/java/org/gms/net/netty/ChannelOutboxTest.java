@@ -137,6 +137,45 @@ class ChannelOutboxTest {
         }
     }
 
+    @Test void expiredSendersDoNotReenterTheSharedWindowWhileWaitingForTheirTurn() {
+        var window = new BusyWindow();
+        window.run();
+        var ctx = mock(ChannelHandlerContext.class);
+        when(ctx.channel()).thenReturn(window.transport);
+        when(ctx.pipeline()).thenReturn(mock(ChannelPipeline.class));
+        doAnswer(call -> { window.tasks.addLast(call.getArgument(0)); return null; })
+                .when(window.loop).schedule(any(Runnable.class), anyLong(), eq(TimeUnit.MILLISECONDS));
+        var senders = new java.util.ArrayList<ChannelOutbox>();
+        try {
+            var frame = ChannelOutbox.Frame.of(() -> new byte[]{1});
+            for (int i = 0; i <= ChannelOutbox.Window.MAX_SENDERS; i++) {
+                var sender = new ChannelOutbox(window.transport, () -> 1L);
+                sender.handlerAdded(ctx);
+                senders.add(sender);
+                assertTrue(sender.offer(frame));
+            }
+            while (!window.tasks.isEmpty()) window.tasks.removeFirst().run();
+            for (var sender : senders) assertTrue(sender.offer(frame));
+            var timer = assertInstanceOf(ChannelOutbox.Window.class, window.tasks.removeFirst());
+            var last = senders.getLast();
+            timer.promote(last); // 早先的提速请求迟到，不能把下一批的末端连接抢到前面
+            assertTrue(window.tasks.isEmpty());
+            timer.run();
+            assertEquals(1, last.stats().written());
+            synchronized (timer) {
+                // 当前已就绪，即使新窗口正在登记其他连接，个人回包仍能直接入队。
+                assertTimeoutPreemptively(java.time.Duration.ofSeconds(3),
+                        () -> { assertTrue(last.offer(() -> new byte[]{2})); });
+            }
+            assertEquals(1, window.tasks.size());
+            while (!window.tasks.isEmpty()) window.tasks.removeFirst().run();
+            assertEquals(3, last.stats().written());
+            assertEquals(0, last.stats().queued());
+        } finally {
+            for (var sender : senders) sender.handlerRemoved(ctx);
+        }
+    }
+
     @Test void privateResponseWakesOnlyItsOwnFifoWithoutWaitingForTheBroadcastTimer() {
         var channel = new EmbeddedChannel();
         channel.freezeTime();

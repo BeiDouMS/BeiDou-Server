@@ -12,6 +12,8 @@ import org.gms.net.packet.ByteBufOutPacket;
 import org.gms.net.packet.Packet;
 
 import java.util.ArrayDeque;
+import java.util.LinkedHashSet;
+import java.util.SequencedCollection;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -58,7 +60,8 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         private static final long BUDGET = TimeUnit.MICROSECONDS.toNanos(500);
         private final EventLoop loop;
         private int connections;
-        private final ArrayDeque<ChannelOutbox> senders = new ArrayDeque<>();
+        // 同一连接最多等待一次。保留原先顺序，提前唤醒不再扫描并搬移同一循环的其他连接。
+        private final LinkedHashSet<ChannelOutbox> senders = new LinkedHashSet<>();
         private final ArrayDeque<ChannelOutbox> immediate = new ArrayDeque<>();
         private final Runnable wake = () -> dispatch(immediate);
         private boolean timerArmed;
@@ -79,7 +82,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                 loop.schedule(this, WINDOW_MS, TimeUnit.MILLISECONDS);
                 timerArmed = true;
             }
-            senders.addLast(sender);
+            senders.add(sender);
         }
 
         private void enqueueNow(ChannelOutbox sender) {
@@ -89,7 +92,8 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
 
         // 仅提升本连接在等待合并的发送机会。已移入就绪队列或正在发送时，不能再排第二次。
         synchronized void promote(ChannelOutbox sender) {
-            if (senders.removeFirstOccurrence(sender)) enqueueNow(sender);
+            // 上一个窗口的唤醒可能晚于下一轮入队；此时不能抢走新窗口的发送机会。
+            if (!sender.deferred && senders.remove(sender)) enqueueNow(sender);
         }
 
         // 只在本 EventLoop 访问。所有到期窗口和超出单连接额度的续写共用一条轮转队列。
@@ -102,10 +106,18 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         }
 
         // 只在事件循环内把两个入口合流。释放窗口锁后才能进入各连接的 drain。
-        private void dispatch(ArrayDeque<ChannelOutbox> queue) {
+        private void dispatch(SequencedCollection<ChannelOutbox> queue) {
             synchronized (this) {
-                if (queue == senders) timerArmed = false;
-                ready.addAll(queue);
+                if (queue == senders) {
+                    timerArmed = false;
+                    // 到期后即由本循环负责。尚未轮到 drain 的连接也无须再申请提前调度。
+                    for (var sender : senders) {
+                        sender.deferred = false;
+                        ready.addLast(sender);
+                    }
+                } else {
+                    ready.addAll(immediate);
+                }
                 queue.clear();
             }
             if (!draining && !ready.isEmpty()) {
