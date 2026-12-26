@@ -138,6 +138,17 @@ final class VSkillExpansion {
             long now = session.time();
             int first = hits.keySet().iterator().next();
             var target = session.map.getMonsterByOid(first);
+            if (player.getJob() == Job.THUNDERBREAKER4 && !VSkillTimeline.present(session.map, target)) {
+                // 多人集火时首只怪可能已消失，只能从本次确实打中的目标中补选。
+                target = null;
+                for (int oid : hits.keySet()) {
+                    var candidate = session.map.getMonsterByOid(oid);
+                    if (VSkillTimeline.present(session.map, candidate)) {
+                        target = candidate;
+                        break;
+                    }
+                }
+            }
             if (player.getJob() == Job.THUNDERBREAKER4 && VSkillGauge.validHit(player, skill)) {
                 session.thunder(now);
             }

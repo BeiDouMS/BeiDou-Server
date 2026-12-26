@@ -38,6 +38,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -2358,6 +2359,28 @@ class VSkillCastTest {
             assertEquals(i < 2 ? 263 : -237, pointAt(fans.get(i), 14).x);
             assertEquals(i < 2 ? right.getPosition() : mob.getPosition(), pointAt(fans.get(i), 23));
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void lightningSkipsTargetsLostToAnotherPlayerAndNeverRedirectsToTheCaster(boolean passive) {
+        equipRule(VSkillRule.LIGHTNING);
+        when(owner.skillIsCooling(400051007)).thenReturn(passive);
+        castRule(VSkillRule.LIGHTNING);
+        var nearCaster = enemy(790, 15, 21);
+        var survivor = enemy(791, 913, 21);
+        when(mob.isAlive()).thenReturn(false);
+        when(field.getMonsters()).thenReturn(List.of(nearCaster, mob, survivor));
+        VSkillCast.ownerAttacked(owner, 0, Map.of(789, 1));
+        assertEquals(0, phases(1) + phases(6));
+        var hits = new LinkedHashMap<Integer, Integer>();
+        hits.put(789, 1);
+        hits.put(791, 1);
+        VSkillCast.ownerAttacked(owner, 0, hits);
+        var chain = events(VSkillRule.LIGHTNING, passive ? 1 : 6);
+        assertEquals(1, chain.size());
+        assertEquals(survivor.getPosition(), pointAt(chain.getFirst(), 23));
+        verify(field, never()).hitMonster(eq(owner), eq(nearCaster), anyLong());
     }
 
     @Test

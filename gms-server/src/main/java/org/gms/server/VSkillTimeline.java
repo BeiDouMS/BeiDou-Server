@@ -204,6 +204,10 @@ abstract class VSkillTimeline {
     }
 
     final boolean present(Monster monster) {
+        return present(map, monster);
+    }
+
+    static boolean present(MapleMap map, Monster monster) {
         return monster != null && monster.isAlive() && !monster.isFake() && monster.getPosition() != null
                 && map.getMonsterByOid(monster.getObjectId()) == monster && !monster.getStats().isFriendly();
     }

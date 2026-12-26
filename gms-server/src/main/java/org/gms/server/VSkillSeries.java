@@ -594,6 +594,7 @@ final class VSkillSeries extends VSkillArea {
                         m -> hits.containsKey(m.getObjectId()));
             }
             case LIGHTNING -> {
+                if (!present(target)) return;
                 var found = nearby(point, 400, 4, m -> true);
                 if (found.isEmpty()) return;
                 fireReady = now() + 3000;
@@ -623,6 +624,7 @@ final class VSkillSeries extends VSkillArea {
         end = now() + 1000;
         if (present(target)) anchor = new Point(target.getPosition());
         if (rule == LIGHTNING) {
+            if (!present(target)) return false;
             var targets = nearby(anchor, 400, 1, monster -> !monster.isBoss());
             if (targets.isEmpty()) return false;
             focus = targets.getFirst();
