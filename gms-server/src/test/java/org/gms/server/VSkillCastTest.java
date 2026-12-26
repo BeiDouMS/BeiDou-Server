@@ -9,6 +9,7 @@ import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.status.MonsterStatus;
+import org.gms.constants.skills.NightWalker;
 import org.gms.net.opcodes.SendOpcode;
 import org.gms.net.packet.Packet;
 import org.gms.server.life.Monster;
@@ -895,6 +896,13 @@ class VSkillCastTest {
     }
 
     @Test
+    void nightWalkerUsesLocalThrowingIdsAndSkipsFlashJump() {
+        assertTrue(VSkillSeries.throwing(NightWalker.LUCKY_SEVEN));
+        assertTrue(VSkillSeries.throwing(NightWalker.TRIPLE_THROW));
+        assertFalse(VSkillSeries.throwing(NightWalker.FLASH_JUMP));
+    }
+
+    @Test
     void elementalDoesNotRestartAfterTheReceiveWindow() {
         equip(ELEMENTAL);
         use(ELEMENTAL);
@@ -1318,12 +1326,12 @@ class VSkillCastTest {
                 when(thunder.getElement()).thenReturn(org.gms.server.life.Element.LIGHTING);
             }
             if (rule == VSkillRule.SERVANT) {
-                register(14101004, 0, 0);
-                when(owner.getSkillLevel(14101004)).thenReturn(30);
+                register(NightWalker.LUCKY_SEVEN, 0, 0);
+                when(owner.getSkillLevel(NightWalker.LUCKY_SEVEN)).thenReturn(30);
             }
             int source = switch (rule) {
                 case SPREAD, THROWING_TALISMAN -> 4121007;
-                case SERVANT, SPEAR -> 14101004;
+                case SERVANT, SPEAR -> NightWalker.LUCKY_SEVEN;
                 case ICE_AGE -> 2221006;
                 default -> 1121008;
             };

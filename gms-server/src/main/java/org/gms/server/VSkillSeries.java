@@ -2,6 +2,7 @@ package org.gms.server;
 
 import org.gms.client.SkillFactory;
 import org.gms.client.ZeroTimeForce;
+import org.gms.constants.skills.NightWalker;
 import org.gms.server.life.Element;
 import org.gms.server.life.Monster;
 import org.gms.server.maps.FieldLimit;
@@ -645,7 +646,7 @@ final class VSkillSeries extends VSkillArea {
     }
 
     static boolean throwing(int id) {
-        return id == 4001344 || id == 4101005 || id == 4121007 || id == 4121013 || id == 14110005
-                || id == 14101004 || id == 14121001 || id == 14121002;
+        return id == 4001344 || id == 4101005 || id == 4121007 || id == 4121013 || id == NightWalker.TRIPLE_THROW
+                || id == NightWalker.LUCKY_SEVEN || id == 14121001 || id == 14121002;
     }
 }
