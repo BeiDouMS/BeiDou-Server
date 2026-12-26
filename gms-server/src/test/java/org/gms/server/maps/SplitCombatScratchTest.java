@@ -96,6 +96,7 @@ class SplitCombatScratchTest {
             try (AutoCloseable cleanup = () -> admin.execute("DROP DATABASE " + schema);
                  var db = MapleMapNetworkCombatTest.inCatalog(ds, schema)) {
                 MapleMapSustainedCombatTest.populate(db, scene);
+                TransactionalEngineScratchMysqlTest.migrateAndCheckArea(db);
                 var pool = new PooledDataSource(ds);
                 pool.setPoolMaximumActiveConnections(10);
                 pool.setPoolMaximumIdleConnections(10);
