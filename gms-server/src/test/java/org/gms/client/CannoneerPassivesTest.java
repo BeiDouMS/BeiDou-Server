@@ -23,6 +23,18 @@ class CannoneerPassivesTest {
     }
 
     @Test
+    void mapleWarriorUsesCeilingAndNeverStacksWithPartyBuff() {
+        assertEquals(0, CannoneerTraining.warriorBonus(0, null));
+        assertEquals(1, CannoneerTraining.warriorBonus(1, null));
+        assertEquals(7, CannoneerTraining.warriorBonus(14, 5));
+        assertEquals(8, CannoneerTraining.warriorBonus(15, 7));
+        assertEquals(15, CannoneerTraining.warriorBonus(30, 15));
+        assertEquals(15, CannoneerTraining.warriorBonus(31, null));
+        assertEquals(16, CannoneerTraining.warriorBonus(30, 16));
+        assertTrue(CannoneerTraining.changesStats(5321005));
+    }
+
+    @Test
     void hpHasNoUnlearnedBonusAndRoundsDownBeforeExistingCaps() {
         assertEquals(123, CannoneerTraining.passives(531, true, id -> 0).withHp(123));
         assertEquals(127, CannoneerTraining.passives(531, true, id -> id == 5310007 ? 1 : 0).withHp(123));

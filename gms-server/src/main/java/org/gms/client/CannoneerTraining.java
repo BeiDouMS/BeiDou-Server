@@ -22,10 +22,15 @@ public final class CannoneerTraining {
         };
     }
 
+    // 282 枫叶祝福的 basicStatUp 属于被动。与旧版队友的勇士增益取高，不重复加成。
+    static int warriorBonus(int rank, Integer external) {
+        return Math.max((Math.clamp(rank, 0, 30) + 1) / 2, external == null ? 0 : external);
+    }
+
     static boolean changesStats(int id) {
         return switch (id) {
             case 5010003, 5300004, 5300008, 5300009, 5310006, 5310007, 5310009, 5311004,
-                    5311010, 5320009, 5320013 -> true;
+                    5311010, 5320009, 5320013, 5321005 -> true;
             default -> false;
         };
     }

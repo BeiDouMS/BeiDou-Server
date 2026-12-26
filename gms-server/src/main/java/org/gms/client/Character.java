@@ -8109,6 +8109,9 @@ public class Character extends AbstractCharacterObject {
             }
 
             Integer mwarr = getBuffedValue(BuffStat.MAPLE_WARRIOR);
+            if (job == Job.CANNONEER4) {
+                mwarr = CannoneerTraining.warriorBonus(getSkillLevel(5321005), mwarr);
+            }
             if (mwarr != null) {
                 localstr += getStr() * mwarr / 100;
                 localdex += getDex() * mwarr / 100;
