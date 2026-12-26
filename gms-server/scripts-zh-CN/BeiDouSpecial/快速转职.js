@@ -9,6 +9,7 @@
  */
 var status = -1;
 var offeredJob = -1;
+var pathfinderOffer = 0;
 var choices = [];
 
 function openGuide(npc) {
@@ -20,6 +21,22 @@ function openGuide(npc) {
 function start() {
     status = -1;
     choices = [];
+    // 古迹猎人从 301 起独立，避免新手进入通用弓手分支或用 301 + 1 计算转职目标。
+    pathfinderOffer = cm.getPlayer().nextPathfinderJob();
+    if (pathfinderOffer > 0) {
+        var text = Java.type('org.gms.util.I18nUtil');
+        var need = cm.getPlayer().nextPathfinderLevel();
+        if (cm.getPlayer().getLevel() < need) {
+            cm.sendOk(text.getMessage("Pathfinder.advance.level", String(need)));
+            pathfinderOffer = 0;
+            cm.dispose();
+            return;
+        }
+        var jobName = text.getMessage("job.name." + pathfinderOffer);
+        cm.sendYesNo(text.getMessage("Pathfinder.advance.confirm", jobName)
+            + (pathfinderOffer == 301 ? "\r\n" + text.getMessage("Pathfinder.advance.equipment") : ""));
+        return;
+    }
     offeredJob = cm.getJobId();
     if (cm.getPlayer().nextCannoneerJob() > 0) return openGuide(1090000);
     // 与地图 NPC 共用同一组逐段等级、确认及发装检查，切勿按尾数跳职业。
@@ -33,6 +50,18 @@ function start() {
 }
 
 function action(mode, type, selection) {
+    if (pathfinderOffer > 0) {
+        var target = pathfinderOffer;
+        pathfinderOffer = 0;
+        status = 99;
+        if (mode == 1 && type == 1) {
+            var ok = cm.getPlayer().advancePathfinder(target);
+            var text = Java.type('org.gms.util.I18nUtil');
+            cm.sendOk(text.getMessage(ok ? "Pathfinder.advance.success" : "Pathfinder.advance.retry"));
+        }
+        cm.dispose();
+        return;
+    }
     if (status >= 2 || mode != 1 || cm.getJobId() != offeredJob ||
             (status <= 0 ? type != 0 : type != 4 || choices.indexOf(Number(selection)) < 0)) {
         status = 99;
