@@ -183,9 +183,13 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
     static void castFifthMove(InPacket p, Client c, Character chr, Skill skill, long now) {
         int skillid = skill.getId();
         if (VSkillCast.handles(skillid)) {
-            boolean relocate = skillid == 400041095 && p.available() == 5
-                    && p.readShort() == 0 && p.readShort() == -1 && p.readByte() == 0;
-            VSkillCast.use(chr, skillid, now, relocate);
+            int vertical = 0;
+            if ((skillid == 400041095 || skillid == 400011004 || skillid == 400021004)
+                    && p.available() == 5 && p.readShort() == 0) {
+                short key = p.readShort();
+                if (p.readByte() == 0 && (key == -1 || key == 1 && skillid != 400041095)) vertical = key;
+            }
+            VSkillCast.use(chr, skillid, now, vertical);
             return;
         }
         if (BlessedHammer.handles(skillid)) {

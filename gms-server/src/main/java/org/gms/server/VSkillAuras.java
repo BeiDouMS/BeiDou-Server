@@ -12,14 +12,17 @@ import java.util.concurrent.TimeUnit;
 
 /** 短时队伍加成。按角色对象而非账号绑定，不延长 083 原有增益或修改人物永久属性。 */
 public final class VSkillAuras {
-    private record Aura(WeakReference<Character> caster, int value, long until) {
+    private static final Map<Character, Object> SESSIONS = Collections.synchronizedMap(new WeakHashMap<>());
+
+    private record Aura(WeakReference<Character> caster, int value, long until, Object session) {
         Aura(Character owner, int value, int seconds) {
-            this(new WeakReference<>(owner), value, System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds));
+            this(new WeakReference<>(owner), value, System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds),
+                    SESSIONS.computeIfAbsent(owner, unused -> new Object()));
         }
 
         boolean valid(Character receiver) {
             var owner = caster.get();
-            return owner != null && until - System.nanoTime() > 0 && owner.isAlive() && owner.isLoggedInWorld()
+            return owner != null && SESSIONS.get(owner) == session && until - System.nanoTime() > 0 && owner.isAlive() && owner.isLoggedInWorld()
                     && owner.getMap() == receiver.getMap() && (owner == receiver || owner.getPartyId() > 0
                     && owner.getPartyId() == receiver.getPartyId());
         }
@@ -27,15 +30,18 @@ public final class VSkillAuras {
 
     private static final Map<Character, Aura> PRAYER = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Character, Aura> ANGEL = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Character, Aura> ELEMENTAL = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Character, Aura> EMBER = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Monster, Aura> MARKS = Collections.synchronizedMap(new WeakHashMap<>());
 
     private VSkillAuras() {}
 
     static void leave(Character owner) {
+        SESSIONS.remove(owner);
         PRAYER.remove(owner);
         ANGEL.remove(owner);
         EMBER.remove(owner);
+        ELEMENTAL.remove(owner);
     }
 
     private static boolean teammate(Character owner, Character member) {
@@ -85,6 +91,10 @@ public final class VSkillAuras {
         MARKS.put(mob, new Aura(owner, 10, 60));
     }
 
+    static void elemental(Character owner, int impacts) {
+        ELEMENTAL.put(owner, new Aura(owner, 5 * Math.clamp(impacts, 1, 4), 10));
+    }
+
     static void ember(Character owner, int stacks) {
         EMBER.put(owner, new Aura(owner, 15 + 2 * stacks, 20));
     }
@@ -92,6 +102,8 @@ public final class VSkillAuras {
     /** 同种祝福只取一份。天使标记仅在首次符合条件的圣属性攻击中消费。 */
     public static double multiplier(Character owner, Monster mob, Element element, boolean magic) {
         double result = 1;
+        Aura elements = ELEMENTAL.get(owner);
+        if (elements != null && elements.valid(owner)) result *= 1 + elements.value / 100.0;
         Aura pray = PRAYER.get(owner);
         if (pray != null && pray.valid(owner)) result *= 1 + pray.value / 100.0;
         Aura angel = ANGEL.get(owner);

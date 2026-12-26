@@ -139,17 +139,21 @@ class VSkillCastTest {
         when(owner.getJob()).thenReturn(pattern.job);
         when(owner.getSkillLevel(pattern.source())).thenReturn(30);
         int type = switch (pattern) {
-            case SOUL, FIXED_SOUL, CROSS -> 130;
-            case PUNCH -> 148;
-            case ECLIPSE -> 140;
-            case SPLIT -> 146;
-            case CYCLONE -> 143;
-            case TEMPEST, SONIC -> 133;
-            case DIVINE, INFERNO, SNOW, VORTEX, SALAMANDER, ANGEL, PRAYER, ZODIAC -> 138;
-            case OMEN, RAPID, SHADOW -> 147;
-            case BARRAGE, TRIGGER -> 149;
+            case SOUL, FIXED_SOUL, CROSS, ILLUSION -> 130;
+            case PUNCH, SERPENT -> 148;
+            case ECLIPSE, COSMOS -> 140;
+            case SPHERE -> 145;
+            case SPLIT, BOLT -> 146;
+            case MAHA -> 144;
+            case CYCLONE, SPEAR -> 143;
+            case TEMPEST, SONIC, TORNADO, BLADES -> 133;
+            case DIVINE, INFERNO, SNOW, VORTEX, SALAMANDER, ANGEL, PRAYER, ZODIAC, ORBITAL, ELEMENTAL, CHAIN -> 138;
+            case OMEN, RAPID, SHADOW, SHURIKEN -> 147;
+            case BARRAGE, TRIGGER, NAUTILUS -> 149;
         };
         when(weapon.getItemId()).thenReturn(type * 10000);
+        if (pattern == ELEMENTAL) for (int child = 400021013; child <= 400021015; child++) register(child, 0, 0);
+        if (pattern.primary() != 0) register(pattern.primary(), 0, 0);
         if (pattern.child() != 0) register(pattern.child(), 0, 0);
         if (pattern.sword()) register(FIXED_SOUL.id, 120_000, 0);
         int duration = switch (pattern) {
@@ -168,7 +172,7 @@ class VSkillCastTest {
             case SALAMANDER -> 40000;
             default -> -1000;
         };
-        if (pattern == TRIGGER) {
+        if (pattern == TRIGGER || pattern == NAUTILUS || pattern == SHURIKEN) {
             when(owner.getBuffedValue(org.gms.client.BuffStat.SOULARROW)).thenReturn(1);
         }
         var main = register(pattern.source(), duration,
@@ -210,7 +214,7 @@ class VSkillCastTest {
         assertTrue(VSkillCast.handles(pattern.id));
         verify(cost).applyTo(owner);
         byte[] packet = packets.getFirst();
-        assertEquals(23, packet.length);
+        assertEquals(pattern.flight() ? 27 : 23, packet.length);
         var buf = bytes(packet);
         assertEquals(SendOpcode.SKILL_EFFECT.getValue(), Short.toUnsignedInt(buf.getShort()));
         assertEquals(1598,buf.getInt());
@@ -219,24 +223,26 @@ class VSkillCastTest {
         assertEquals(VSkillCast.START,buf.get());
         assertEquals(4,buf.get());
         assertEquals(1,buf.get());
-        assertEquals(13,buf.getShort());
-        assertEquals(21,buf.getShort());
+        Point anchor = pattern.flight() ? new VSkillFlight(pattern, owner.getPosition(), true, 0, 0).position()
+                : owner.getPosition();
+        assertEquals(anchor.x,buf.getShort());
+        assertEquals(anchor.y,buf.getShort());
         assertTrue(buf.getInt()>0);
-        assertEquals(0,buf.get());
+        assertEquals(pattern.flight() ? 1 : 0,buf.get());
         VSkillCast.leave(owner);
         VSkillCast.leave(owner);
         long saved = hp.get();
         advance(125_000);
         assertEquals(saved,hp.get());
         assertArrayEquals(PacketCreator.skillCancel(owner,pattern.id).getBytes(), packets.getLast());
-        if (pattern != VORTEX) verify(owner).addCooldown(eq(pattern.source()),eq(12345L),anyLong());
+        if (pattern != VORTEX && pattern != SERPENT) verify(owner).addCooldown(eq(pattern.source()),eq(12345L),anyLong());
         else verify(owner,never()).addCooldown(anyInt(),anyLong(),anyLong());
     }
 
     @Test
     void skillCannotBeReenteredUsingHiddenIdsOrAnIncompatibleSetup() {
         var cost = equip(TEMPEST);
-        for (int id : new int[]{400040006,400011069,400051071,400041060}) {
+        for (int id : new int[]{400040006,400011069,400051071,400041060,400011125,400011126,400051049,400051050,400041043}) {
             assertTrue(VSkillCast.handles(id));
             VSkillCast.use(owner,id,0);
         }
@@ -604,4 +610,407 @@ class VSkillCastTest {
         }
     }
 
+    @Test
+    void spearSweepsPastAMobThenPiercesItNineTimesWithoutRequiringPositionOverlap() {
+        equip(SPEAR);
+        when(mob.getPosition()).thenReturn(new Point(-490, -42));
+        use(SPEAR);
+        assertEquals(90, VSkillCast.incoming(owner, 100));
+        advance(600);
+        assertEquals(0, phases(VSkillCast.ATTACK));
+        assertEquals(90, VSkillCast.incoming(owner, 100));
+        advance(690);
+        assertEquals(1, phases(VSkillCast.ATTACK));
+        assertEquals(100, VSkillCast.incoming(owner, 100));
+        when(mob.getPosition()).thenReturn(new Point(80, 21));
+        advance(2000);
+        assertEquals(9, phases(VSkillCast.ATTACK));
+    }
+
+    @Test
+    void diagonalSpearUsesServerOriginMirrorsAndRejectsInvalidDirection() {
+        var main = equip(SPEAR);
+        when(owner.isFacingLeft()).thenReturn(false);
+        VSkillCast.use(owner, SPEAR.id, 0, time::get, 27);
+        verify(main, never()).applyTo(owner);
+        VSkillCast.use(owner, SPEAR.id, 0, time::get, -1);
+        var buf = bytes(packets.getFirst());
+        assertEquals(18, buf.getShort(14));
+        assertEquals(-42, buf.getShort(16));
+        assertEquals(725, buf.getShort(23));
+        assertEquals(-749, buf.getShort(25));
+        when(mob.getPosition()).thenReturn(new Point(725, -749));
+        advance(1600);
+        assertEquals(9, phases(VSkillCast.ATTACK));
+    }
+
+    @Test
+    void throwingStarCanFreezeOnlyOnceAndAlwaysLingersAtEnd() {
+        var cost = equip(SHURIKEN);
+        use(SHURIKEN);
+        advance(689);
+        use(SHURIKEN);
+        assertEquals(0, transitions());
+        advance(690);
+        use(SHURIKEN);
+        assertEquals(1, transitions());
+        var buf = bytes(packets.getLast());
+        assertEquals(-342,buf.getShort(14));
+        assertEquals(2000,buf.getInt(18));
+        when(mob.getPosition()).thenReturn(new Point(-342, -37));
+        advance(1210);
+        assertEquals(2, stageImpacts());
+        use(SHURIKEN);
+        verify(cost).applyTo(owner);
+        advance(2690);
+        assertEquals(1, transitions());
+        assertArrayEquals(PacketCreator.skillCancel(owner,SHURIKEN.id).getBytes(), packets.getLast());
+        use(SHURIKEN);
+        advance(3890);
+        assertEquals(2, transitions());
+        assertEquals(-767,bytes(packets.getLast()).getShort(14));
+    }
+
+    @Test
+    void missingAmmoDoesNotConsumeManaOrSchedulePackets() {
+        for (var pattern : new VSkillPattern[]{SHURIKEN, NAUTILUS}) {
+            var main = equip(pattern);
+            when(owner.getBuffedValue(org.gms.client.BuffStat.SOULARROW)).thenReturn(null);
+            when(owner.getBuffedValue(org.gms.client.BuffStat.SHADOW_CLAW)).thenReturn(null);
+            when(owner.getInventory(InventoryType.USE)).thenReturn(mock(Inventory.class));
+            use(pattern);
+            verify(main, never()).applyTo(owner);
+        }
+        assertTrue(queue.isEmpty());
+        assertTrue(packets.isEmpty());
+    }
+
+    @Test
+    void windSphereSlowsOnlyUponBossImpactAndLimitsOneMobToFifteenHits() {
+        equip(SPHERE);
+        when(mob.isBoss()).thenReturn(true);
+        when(mob.getPosition()).thenReturn(new Point(-270, -10));
+        use(SPHERE);
+        advance(720);
+        assertEquals(-179, bytes(packets.getLast()).getShort(14));
+        advance(24_000);
+        assertEquals(15, successfulTargets());
+        assertTrue(phases(VSkillCast.ATTACK) > 15);
+    }
+
+    @Test
+    void directionalFireReturnsToMovingOwnerAndCapsAtTwoContacts() {
+        equip(ORBITAL);
+        when(mob.getPosition()).thenReturn(new Point(-137, 290));
+        VSkillCast.use(owner, ORBITAL.id, 0, time::get, 1);
+        var buf = bytes(packets.getFirst());
+        assertEquals(-137, buf.getShort(23));
+        assertEquals(546, buf.getShort(25));
+        advance(1250);
+        assertEquals(1, transitions());
+        assertEquals(1, successfulTargets());
+        when(owner.getPosition()).thenReturn(new Point(-137, -4));
+        advance(2900);
+        assertEquals(2, successfulTargets());
+        assertEquals(1, stageImpacts());
+        assertTrue(queue.isEmpty());
+    }
+
+    @Test
+    void bladesAndCosmosUseDifferentCadencesAndCanFollowOwner() {
+        equip(BLADES);
+        use(BLADES);
+        advance(179);
+        assertEquals(0, phases(VSkillCast.ATTACK));
+        advance(900);
+        assertEquals(5, phases(VSkillCast.ATTACK));
+        advance(2000);
+        equip(COSMOS);
+        use(COSMOS);
+        when(owner.getPosition()).thenReturn(new Point(600, 21));
+        advance(2450);
+        assertEquals(5, phases(VSkillCast.ATTACK));
+        when(owner.getPosition()).thenReturn(new Point(13, 21));
+        advance(17_000);
+        assertEquals(37, phases(VSkillCast.ATTACK));
+    }
+
+    @Test
+    void heroAndCorsairUseEachNativeChildAtItsOwnTimeOnly() {
+        equip(ILLUSION);
+        use(ILLUSION);
+        advance(1319);
+        assertEquals(0, phases(VSkillCast.ATTACK));
+        advance(2789);
+        assertEquals(12, phases(VSkillCast.ATTACK));
+        assertEquals(0, transitions());
+        advance(3001);
+        verify(owner, times(12)).dptOnDamage(eq(400011125),anyLong());
+        verify(owner, times(5)).dptOnDamage(eq(400011126),anyLong());
+        assertEquals(1, transitions());
+        equip(NAUTILUS);
+        use(NAUTILUS);
+        assertEquals(0, VSkillCast.incoming(owner, 100));
+        advance(6420);
+        assertEquals(100, VSkillCast.incoming(owner, 100));
+        assertEquals(19, phases(VSkillCast.ATTACK));
+        assertEquals(5, stageImpacts());
+        advance(10_000);
+        verify(owner, times(7)).dptOnDamage(eq(400051049),anyLong());
+        verify(owner, times(36)).dptOnDamage(eq(400051050),anyLong());
+        assertEquals(41, stageImpacts());
+        assertEquals(2, transitions());
+    }
+
+    @Test
+    void tornadoDistinguishesBodyStrikeFromCappedProjectile() {
+        equip(TORNADO);
+        when(mob.getPosition()).thenReturn(new Point(-80, 21));
+        use(TORNADO);
+        advance(419);
+        assertEquals(0, phases(VSkillCast.ATTACK));
+        advance(420);
+        assertEquals(1, phases(VSkillCast.ATTACK));
+        assertEquals(1, stageImpacts());
+        assertEquals(1, transitions());
+        when(mob.getPosition()).thenAnswer(c -> new Point(13 - (int) Math.max(0, time.get() - 720), 21));
+        advance(1400);
+        verify(owner).dptOnDamage(eq(400041042),anyLong());
+        verify(owner, times(6)).dptOnDamage(eq(400041043),anyLong());
+        assertEquals(6, stageImpacts());
+    }
+
+    @Test
+    void serpentRenewsAfterSixtySecondsAndChargesOnlyLandedAttacks() {
+        var main = equip(SERPENT);
+        use(SERPENT);
+        when(mob.isBoss()).thenReturn(true);
+        advance(60_240);
+        assertEquals(251, phases(VSkillCast.ATTACK));
+        use(SERPENT);
+        verify(main).applyTo(owner);
+        verify(owner).addCooldown(SERPENT.id, 72_585L, 5760L);
+        advance(61_000);
+        assertEquals(251, phases(VSkillCast.ATTACK));
+    }
+
+    @Test
+    void serpentChargeAndKillDiscountsCannotCreateNegativeCooldown() {
+        var state = new VSkillSerpent(0, 60);
+        for (int i = 0; i < 99; i++) assertFalse(state.consume(0, false, 0));
+        assertTrue(state.consume(0, false, 40));
+        assertEquals(50_000, state.remainingCooldown(0));
+        state.update(50_000);
+        assertEquals(0, state.remainingCooldown(50_000));
+        for (int i = 0; i < 299; i++) assertFalse(state.consume(50_000, true, 0));
+        assertTrue(state.consume(50_000, true, 0));
+    }
+
+    private long successfulTargets() {
+        return packets.stream().filter(b -> b.length >= 27 && b[11] == VSkillCast.ATTACK && b[22] > 0).count()
+                + stageImpacts();
+    }
+
+    private long stageImpacts() {
+        return packets.stream().filter(b -> b.length >= 27 && b[11] == VSkillCast.STAGE && b[22] > 0).count();
+    }
+
+    private long transitions() {
+        return packets.stream().filter(b -> b.length == 23 && b[11] == VSkillCast.STAGE && b[22] == 0).count();
+    }
+
+    @Test
+    void counterAndImmunityCanCoexistWithoutReflectingExemptSwings() {
+        var counter = mock(org.gms.server.life.MobSkill.class);
+        when(counter.getType()).thenReturn(org.gms.server.life.MobSkillType.PHYSICAL_AND_MAGIC_COUNTER);
+        when(counter.getX()).thenReturn(400);
+        var active = mock(org.gms.client.status.MonsterStatusEffect.class);
+        when(active.getMobSkill()).thenReturn(counter);
+        when(mob.getStati(MonsterStatus.WEAPON_REFLECT)).thenReturn(active);
+        when(mob.isBuffed(MonsterStatus.WEAPON_REFLECT)).thenReturn(true);
+        when(mob.isBuffed(MonsterStatus.WEAPON_IMMUNITY)).thenReturn(true);
+        equip(BLADES);
+        use(BLADES);
+        advance(180);
+        verify(owner).addHP(-400);
+        assertEquals(0, phases(VSkillCast.ATTACK));
+        VSkillCast.leave(owner);
+        equip(MAHA);
+        use(MAHA);
+        advance(1000);
+        verify(owner).addHP(-400);
+        assertEquals(4, phases(VSkillCast.ATTACK));
+    }
+
+    @Test
+    void boltHitsSameMonsterExactly390msLaterEvenIfMoved() {
+        equip(BOLT);
+        when(mob.getPosition()).thenReturn(new Point(-1140, 21));
+        use(BOLT);
+        advance(300);
+        assertEquals(0, phases(VSkillCast.ATTACK));
+        advance(400);
+        assertEquals(1, phases(VSkillCast.ATTACK));
+        when(mob.getPosition()).thenReturn(new Point(340, 21));
+        advance(789);
+        assertEquals(1, phases(VSkillCast.ATTACK));
+        advance(790);
+        assertEquals(2, phases(VSkillCast.ATTACK));
+        advance(2000);
+        assertEquals(2, phases(VSkillCast.ATTACK));
+    }
+
+    @Test
+    void mahaUsesFourNativeImpactsAndNormalStanceCooldown() {
+        var cost = equip(MAHA);
+        when(cost.getCooldown()).thenReturn(20);
+        use(MAHA);
+        verify(owner).addCooldown(MAHA.id, 12345L, 10000L);
+        advance(119);
+        assertEquals(1, phases(VSkillCast.ATTACK));
+        advance(269);
+        assertEquals(2, phases(VSkillCast.ATTACK));
+        advance(419);
+        assertEquals(3, phases(VSkillCast.ATTACK));
+        advance(420);
+        assertEquals(4, phases(VSkillCast.ATTACK));
+    }
+
+    @Test
+    void elementalBurstRejectsUnloadedChildrenAndOnlyStacksLandedWaves() {
+        var cost = equip(ELEMENTAL);
+        when(owner.getJob()).thenReturn(Job.EVAN9);
+        when(effects.get(400021014).getAttackCount()).thenReturn(0);
+        use(ELEMENTAL);
+        verify(cost,never()).applyTo(owner);
+        when(effects.get(400021014).getAttackCount()).thenReturn(8);
+        for (int id = 400021013; id <= 400021015; id++) assertTrue(VSkillCast.handles(id));
+        use(ELEMENTAL);
+        advance(659);
+        assertEquals(1, phases(VSkillCast.ATTACK));
+        when(mob.getPosition()).thenReturn(new Point(90, 21));
+        advance(660);
+        assertEquals(1, phases(6));
+        assertEquals(0, bytes(packets.getLast()).get(22));
+        when(mob.getPosition()).thenReturn(new Point(-90, 21));
+        advance(1230);
+        assertEquals(1, phases(7));
+        advance(2070);
+        assertEquals(1, phases(8));
+        assertEquals(1.15, VSkillAuras.multiplier(owner, mob, org.gms.server.life.Element.NEUTRAL, true), 1e-6);
+        VSkillCast.leave(owner);
+        assertEquals(1.0, VSkillAuras.multiplier(owner, mob, org.gms.server.life.Element.NEUTRAL, true), 1e-6);
+    }
+
+    @Test
+    void poisonSpreadsToExactlyOneTargetFromCrystalAndNeverDoubleCasts() {
+        var cost = equip(CHAIN);
+        when(cost.getMobCount()).thenReturn(2);
+        assertTrue(VSkillCast.handles(400021102));
+        assertTrue(VSkillCast.handles(400021103));
+        use(CHAIN);
+        advance(539);
+        assertEquals(0, phases(1));
+        advance(540);
+        assertEquals(1, phases(1));
+        assertEquals(1, phases(7));
+        advance(2339);
+        assertEquals(0, phases(6));
+        advance(2340);
+        assertEquals(1, phases(6));
+        assertEquals(1, phases(8));
+        var neighbor = mock(Monster.class);
+        when(neighbor.getObjectId()).thenReturn(811);
+        when(neighbor.getStats()).thenReturn(mock(MonsterStats.class));
+        when(neighbor.isAlive()).thenReturn(true);
+        when(neighbor.getHp()).thenReturn(500_000L);
+        when(neighbor.getPosition()).thenReturn(new Point(-20, 21));
+        when(field.getMonsterByOid(811)).thenReturn(neighbor);
+        when(field.getMonsters()).thenReturn(List.of(mob,neighbor));
+        advance(2430);
+        assertEquals(2, phases(8));
+        assertEquals(1, bytes(packets.getLast()).get(22));
+        use(CHAIN);
+        verify(cost).applyTo(owner);
+        VSkillCast.leave(owner);
+        advance(6000);
+        assertEquals(1, phases(6));
+    }
+
+    @Test
+    void poisonRechecksLostTargetBeforeExplosionAndOneVictimCannotExceedNineExplosions() {
+        equip(CHAIN);
+        use(CHAIN);
+        advance(540);
+        when(field.getMonsterByOid(789)).thenReturn(null);
+        advance(630);
+        assertEquals(1, phases(8));
+        advance(6000);
+        assertTrue(queue.isEmpty());
+        when(field.getMonsterByOid(789)).thenReturn(mob);
+        use(CHAIN);
+        advance(26_000);
+        assertEquals(9, phases(6));
+        assertTrue(queue.isEmpty());
+    }
+
+    @Test
+    void congestedSchedulerDoesNotReplayAnExpiredCombatBurst() {
+        equip(ILLUSION);
+        use(ILLUSION);
+        time.set(2800);
+        queue.remove().action().run();
+        assertEquals(1, phases(1));
+        assertEquals(2820, queue.element().at());
+        advance(3001);
+        assertEquals(1, phases(1));
+        assertEquals(1, transitions());
+        assertEquals(4, stageImpacts());
+    }
+
+    @Test
+    void leavingMapInvalidatesMarksEvenOnImmediateReturn() {
+        VSkillAuras.mark(owner, mob);
+        VSkillCast.leave(owner);
+        assertEquals(1.0, VSkillAuras.multiplier(owner, mob,org.gms.server.life.Element.HOLY, true), 1e-6);
+    }
+
+    @Test
+    void boltStillReachesContactedTargetOnceWhenOnlyFinalCallbackIsLate() {
+        equip(BOLT);
+        when(mob.getPosition()).thenReturn(new Point(-1140, 21));
+        use(BOLT);
+        advance(450);
+        assertEquals(1, phases(1));
+        when(mob.getPosition()).thenReturn(new Point(600, 21));
+        time.set(930);
+        queue.remove().action().run();
+        advance(1200);
+        assertEquals(2, phases(1));
+        assertTrue(queue.isEmpty());
+    }
+
+    @Test
+    void missedElementalFinalStillRewardsEarlierHitsWithoutReplayingWaves() {
+        equip(ELEMENTAL);
+        use(ELEMENTAL);
+        advance(1230);
+        time.set(2300);
+        queue.remove().action().run();
+        assertEquals(0, phases(8));
+        assertTrue(queue.isEmpty());
+        assertEquals(1.15, VSkillAuras.multiplier(owner, mob, org.gms.server.life.Element.NEUTRAL, true), 1e-6);
+    }
+
+    @Test
+    void lateObserverReceivesSecondStageIdentityOnEveryImpactAfterTheTransition() {
+        equip(NAUTILUS);
+        use(NAUTILUS);
+        advance(3420);
+        packets.clear();
+        advance(6921);
+        assertEquals(35, stageImpacts());
+        assertEquals(0, transitions());
+        assertEquals(0, phases(VSkillCast.ATTACK));
+    }
 }

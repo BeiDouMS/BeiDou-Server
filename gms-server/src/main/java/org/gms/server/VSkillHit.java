@@ -35,7 +35,33 @@ final class VSkillHit {
     private final Character owner;
     private final MapleMap map;
     private final int level;
-    private final Map<Integer, Integer> barrageHits = new HashMap<>();
+    private final Map<Integer, Integer> hits = new HashMap<>();
+    private final java.util.Set<Integer> pierced = new java.util.HashSet<>();
+    private VSkillFlight flight;
+    private boolean struckBoss;
+    private int killedNormal;
+    private final List<Monster> infected = new ArrayList<>();
+    private Monster poisonTarget;
+
+    List<Monster> infected() {
+        return List.copyOf(infected);
+    }
+
+    void poisonTarget(Monster mob) {
+        poisonTarget = mob;
+    }
+
+    void flight(VSkillFlight flight) {
+        this.flight = flight;
+    }
+
+    boolean struckBoss() {
+        return struckBoss;
+    }
+
+    int killedNormal() {
+        return killedNormal;
+    }
 
     VSkillHit(Character owner, MapleMap map, int level) {
         this.owner = owner;
@@ -44,9 +70,19 @@ final class VSkillHit {
     }
 
     private boolean targetable(Monster mob, VSkillPattern pattern, Point origin, boolean left, int phase, boolean big) {
-        return mob.isAlive() && !mob.isFake() && !mob.getStats().isFriendly() && mob.getPosition() != null
-                && pattern.contains(origin, mob.getPosition(), left, phase, big)
-                && (pattern != VSkillPattern.BARRAGE || barrageHits.getOrDefault(mob.getObjectId(), 0) < 20);
+        if (!mob.isAlive() || mob.isFake() || mob.getStats().isFriendly() || mob.getPosition() == null) return false;
+        int oid = mob.getObjectId();
+        int limit = pattern.perMobLimit(phase == VSkillCast.STAGE);
+        if (limit > 0 && hits.getOrDefault(oid, 0) >= limit) return false;
+        if (flight == null || pattern == VSkillPattern.TORNADO && phase != VSkillCast.STAGE) {
+            return pattern.contains(origin, mob.getPosition(), left, phase, big);
+        }
+        if (pattern == VSkillPattern.BOLT) return flight.boltTarget(oid, mob.getPosition());
+        if (pattern == VSkillPattern.SPEAR) {
+            if (pierced.contains(oid)) return true;
+            if (flight.done() && phase == VSkillCast.EXTEND || pierced.size() >= 12) return false;
+        }
+        return flight.overlaps(mob.getPosition());
     }
 
     boolean hasTarget(VSkillPattern pattern, Point origin, boolean left) {
@@ -60,12 +96,17 @@ final class VSkillHit {
      */
     List<Point> apply(VSkillPattern pattern, StatEffect effect, int phase, Point origin, boolean left, boolean big,
                       int embers, BooleanSupplier valid) {
+        struckBoss = false;
+        killedNormal = 0;
         boolean end = phase == VSkillCast.FINISH;
         boolean omen = pattern == VSkillPattern.OMEN;
         int mobCount = omen && end ? 12 : effect.getMobCount();
         int bounds = pattern == VSkillPattern.TRIGGER && effect.getSourceId() == pattern.child()
                 ? VSkillCast.EXTEND : phase;
-        var targets = map.getMonsters().stream().filter(Monster.class::isInstance).map(Monster.class::cast)
+        boolean explosion = pattern == VSkillPattern.CHAIN && phase == VSkillCast.STAGE;
+        var stream = explosion ? java.util.stream.Stream.ofNullable(poisonTarget)
+                : map.getMonsters().stream().filter(Monster.class::isInstance).map(Monster.class::cast);
+        var targets = stream
                 .filter(m -> targetable(m, pattern, origin, left, bounds, big))
                 .sorted(targetOrder(pattern, origin))
                 .limit(mobCount).toList();
@@ -85,11 +126,18 @@ final class VSkillHit {
         var attribute = switch (pattern) {
             case CROSS, DIVINE, ANGEL -> ElementCode.HOLY;
             case RAPID -> ElementCode.DARKNESS;
-            case INFERNO, SALAMANDER -> ElementCode.FIRE;
+            case INFERNO, SALAMANDER, ORBITAL -> ElementCode.FIRE;
             case SNOW -> ElementCode.ICE;
+            case CHAIN -> ElementCode.POISON;
+            case ELEMENTAL -> switch (effect.getSourceId()) {
+                case 400021013 -> ElementCode.FIRE;
+                case 400021015 -> ElementCode.LIGHTNING;
+                default -> ElementCode.NEUTRAL;
+            };
             default -> ElementCode.NEUTRAL;
         };
         int rate = big ? 470 + 19 * level : omen && end ? 1570 + 62 * level : effect.getDamage();
+        if (explosion) rate += Math.clamp(embers, 0, 5) * (30 + level);
         var landed = new LinkedHashMap<Integer, Integer>();
         var points = new ArrayList<Point>();
         long total = 0;
@@ -98,8 +146,15 @@ final class VSkillHit {
             int oid = mob.getObjectId();
             if (!valid.getAsBoolean()) break;
             if (!mob.isAlive() || map.getMonsterByOid(oid) != mob) continue;
-            if (!(end && pattern == VSkillPattern.CYCLONE)
-                    && mob.isBuffed(magic ? MonsterStatus.MAGIC_IMMUNITY : MonsterStatus.WEAPON_IMMUNITY)) continue;
+            if (pattern == VSkillPattern.BOLT && !flight.boltTarget(oid, mob.getPosition())) continue;
+            if (pattern == VSkillPattern.SPEAR && pierced.size() >= mobCount && !pierced.contains(oid)) continue;
+            boolean canReflect = !pattern.ignoresReflection(end || phase == VSkillCast.STAGE);
+            if (pattern != VSkillPattern.MAHA && !(end && pattern == VSkillPattern.CYCLONE)
+                    && mob.isBuffed(magic ? MonsterStatus.MAGIC_IMMUNITY : MonsterStatus.WEAPON_IMMUNITY)) {
+                // 083 反伤同时赋予相应免疫。免疫阻断主伤，不应让非豁免技能跳过反伤。
+                if (canReflect) reflect(mob, magic);
+                continue;
+            }
             int lines = effect.getAttackCount();
             if (pattern == VSkillPattern.FIXED_SOUL) lines = 6; // summon.attack1.info 覆盖 common
             if (omen) {
@@ -149,8 +204,13 @@ final class VSkillHit {
             points.add(point);
             landed.put(oid, lines);
             if (pattern == VSkillPattern.ANGEL) VSkillAuras.mark(owner, mob);
-            if (pattern == VSkillPattern.BARRAGE) barrageHits.merge(oid, 1, Integer::sum);
-            if (!pattern.ignoresReflection(end)) reflect(mob, magic);
+            if (pattern.perMobLimit(phase == VSkillCast.STAGE) > 0) hits.merge(oid, 1, Integer::sum);
+            if (pattern == VSkillPattern.SPEAR) pierced.add(oid);
+            if (pattern == VSkillPattern.BOLT) flight.boltLanded(oid);
+            if (pattern == VSkillPattern.CHAIN && !explosion) infected.add(mob);
+            if (mob.isBoss()) struckBoss = true;
+            else if (mob.getHp() <= 0) killedNormal++;
+            if (canReflect) reflect(mob, magic);
         }
         if (!landed.isEmpty() && valid.getAsBoolean()) {
             if (pattern == VSkillPattern.CYCLONE) {
@@ -181,6 +241,7 @@ final class VSkillHit {
             amount *= profile.attackPercentMultiplier(magic) * profile.damagePercentMultiplier(stats)
                     * profile.finalDamageMultiplier;
         }
+        if (pattern == VSkillPattern.MAHA && mob.isBoss()) amount *= 1.2;
         if (omen && mob.isBoss()) amount *= 1.3; // common.bdR
         if (rate > 0) return amount * DefenseCalculator.defenseMultiplier(rate, ignore);
         int defense = magic ? stats.getMDDamage() : stats.getPDDamage();
@@ -188,17 +249,25 @@ final class VSkillHit {
     }
 
     private void reflect(Monster mob, boolean magic) {
-        if (!mob.isBuffed(magic ? MonsterStatus.MAGIC_REFLECT : MonsterStatus.WEAPON_REFLECT)) return;
-        for (var skill : mob.getSkills()) {
-            if (skill.type() != MobSkillType.PHYSICAL_AND_MAGIC_COUNTER) continue;
-            var counter = MobSkillFactory.getMobSkillOrThrow(skill.type(), skill.level());
-            int reflected = magic ? counter.getY() : counter.getX();
-            if (reflected > 0) {
-                owner.addHP(-reflected);
-                map.broadcastMessage(owner, PacketCreator.damagePlayer(0, mob.getId(), owner.getId(), reflected,
-                        0, 0, false, 0, true, mob.getObjectId(), 0, 0), true);
+        MonsterStatus status = magic ? MonsterStatus.MAGIC_REFLECT : MonsterStatus.WEAPON_REFLECT;
+        if (!mob.isBuffed(status)) return;
+        var active = mob.getStati(status);
+        var counter = active == null ? null : active.getMobSkill();
+        var single = magic ? MobSkillType.MAGIC_COUNTER : MobSkillType.PHYSICAL_COUNTER;
+        if (counter == null) {
+            for (var skill : mob.getSkills()) {
+                if (skill.type() != MobSkillType.PHYSICAL_AND_MAGIC_COUNTER && skill.type() != single) continue;
+                counter = MobSkillFactory.getMobSkillOrThrow(skill.type(), skill.level());
+                break;
             }
-            break;
+        }
+        if (counter == null || counter.getType() != single
+                && counter.getType() != MobSkillType.PHYSICAL_AND_MAGIC_COUNTER) return;
+        int reflected = magic && counter.getType() != single ? counter.getY() : counter.getX();
+        if (reflected > 0 && owner.isAlive() && owner.getMap() == map) {
+            owner.addHP(-reflected);
+            map.broadcastMessage(owner, PacketCreator.damagePlayer(0, mob.getId(), owner.getId(), reflected,
+                    0, 0, false, 0, true, mob.getObjectId(), 0, 0), true);
         }
     }
 }

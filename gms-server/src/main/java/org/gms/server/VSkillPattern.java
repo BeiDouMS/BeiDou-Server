@@ -33,7 +33,21 @@ enum VSkillPattern {
     ZODIAC(400021073, Job.EVAN10, 0, 120, 0),
     SALAMANDER(400021092, Job.BLAZEWIZARD4, 0, 360, 0),
     SHADOW(400041095, Job.NIGHTWALKER4, 0, 0, 0),
-    TRIGGER(400051073, Job.CORSAIR, 360, 180, 7);
+    TRIGGER(400051073, Job.CORSAIR, 360, 180, 7),
+    SPEAR(400011004, Job.DARKKNIGHT, 510, 90, 0),
+    SHURIKEN(400041020, Job.NIGHTLORD, 480, 100, 0),
+    SPHERE(400031058, Job.WINDARCHER4, 540, 180, 0),
+    ORBITAL(400021004, Job.BLAZEWIZARD4, 150, 240, 0),
+    BLADES(400041021, Job.BLADE_MASTER, 180, 180, 5),
+    COSMOS(400011142, Job.DAWNWARRIOR4, 450, 450, 0),
+    ILLUSION(400011124, Job.HERO, 1320, 0, 17),
+    NAUTILUS(400051040, Job.CORSAIR, 990, 120, 43),
+    TORNADO(400041042, Job.BLADE_MASTER, 420, 120, 0),
+    SERPENT(400051015, Job.BUCCANEER, 240, 240, 0),
+    BOLT(400031025, Job.MARKSMAN, 0, 100, 0),
+    MAHA(400011031, Job.ARAN4, 0, 150, 4),
+    ELEMENTAL(400021012, Job.EVAN10, 0, 0, 4),
+    CHAIN(400021101, Job.FP_ARCHMAGE, 540, 90, 0);
 
     final int id;
     final Job job;
@@ -60,38 +74,65 @@ enum VSkillPattern {
     }
 
     boolean accepts(Character owner) {
-        if (owner.getJob() != job && !((this == VORTEX || this == ZODIAC) && owner.getJob() == Job.EVAN9)) return false;
+        if (owner.getJob() != job && !((this == VORTEX || this == ZODIAC || this == ELEMENTAL) && owner.getJob() == Job.EVAN9)) return false;
         var equipped = owner.getInventory(InventoryType.EQUIPPED);
         var weapon = equipped.getItem((short) -11);
         if (weapon == null) return false;
         int type = weapon.getItemId() / 10000;
         return switch (this) {
-            case SOUL, FIXED_SOUL -> type == 130 || type == 131 || type == 140 || type == 141;
+            case SOUL, FIXED_SOUL, ILLUSION -> type == 130 || type == 131 || type == 140 || type == 141;
             case CROSS -> type == 130 || type == 132 || type == 140 || type == 142;
-            case CYCLONE -> type == 143 || type == 144;
-            case OMEN, RAPID, SHADOW -> type == 147;
-            case ECLIPSE -> type == 140 || type == 130;
-            case SPLIT -> type == 146;
-            case TEMPEST -> {
+            case CYCLONE, SPEAR -> type == 143 || type == 144;
+            case OMEN, RAPID, SHADOW, SHURIKEN -> type == 147;
+            case ECLIPSE, COSMOS -> type == 140 || type == 130;
+            case SPHERE -> type == 145;
+            case SPLIT, BOLT -> type == 146;
+            case MAHA -> type == 144;
+            case TEMPEST, BLADES, TORNADO -> {
                 var katara = equipped.getItem((short) -10);
                 yield type == 133 && katara != null && katara.getItemId() / 10000 == 134;
             }
             case SONIC -> type == 133;
-            case PUNCH -> type == 148 || type == 139;
-            case BARRAGE, TRIGGER -> type == 149;
-            case SNOW, VORTEX, DIVINE, INFERNO, PRAYER, ANGEL, ZODIAC, SALAMANDER -> type == 137 || type == 138;
+            case PUNCH, SERPENT -> type == 148 || type == 139;
+            case BARRAGE, TRIGGER, NAUTILUS -> type == 149;
+            case SNOW, VORTEX, DIVINE, INFERNO, PRAYER, ANGEL, ZODIAC, SALAMANDER, ORBITAL, ELEMENTAL, CHAIN -> type == 137 || type == 138;
         };
     }
 
     boolean magic() {
         return switch (this) {
-            case SNOW, VORTEX, DIVINE, INFERNO, PRAYER, ANGEL, ZODIAC, SALAMANDER -> true;
+            case SNOW, VORTEX, DIVINE, INFERNO, PRAYER, ANGEL, ZODIAC, SALAMANDER, ORBITAL, ELEMENTAL, CHAIN -> true;
             default -> false;
         };
     }
 
     boolean ignoresReflection(boolean finishing) {
+        if (this == CHAIN) return finishing;
+        if (sequence()) return this != BLADES && (this != TORNADO || finishing);
         return this == TRIGGER || summon() || this == CYCLONE || this == BARRAGE || this == PUNCH && finishing;
+    }
+
+    boolean flight() {
+        return this == BOLT || this == SPEAR || this == SHURIKEN || this == SPHERE || this == ORBITAL || this == TORNADO;
+    }
+
+    boolean sequence() {
+        return flight() || this == CHAIN || this == MAHA || this == ELEMENTAL || this == BLADES || this == COSMOS || this == ILLUSION || this == NAUTILUS || this == SERPENT;
+    }
+
+    int primary() {
+        return this == ILLUSION ? 400011125 : this == NAUTILUS ? 400051049 : 0;
+    }
+
+    int perMobLimit(boolean second) {
+        return switch (this) {
+            case SPEAR -> 9;
+            case ORBITAL, BOLT -> 2;
+            case SPHERE -> 15;
+            case BARRAGE -> 20;
+            case TORNADO -> second ? 6 : 0;
+            default -> 0;
+        };
     }
 
     boolean sword() {
@@ -114,7 +155,7 @@ enum VSkillPattern {
 
     /** 282 SkillConstants.isCooltimeOnStartSkill 与 Job.handleCancelKeyDownSkill。 */
     boolean coolOnStart() {
-        return summon() || this == PRAYER || this == CROSS || this == CYCLONE || this == SONIC;
+        return sequence() && this != SERPENT || summon() || this == PRAYER || this == CROSS || this == CYCLONE || this == SONIC;
     }
 
     boolean hold() {
@@ -135,6 +176,10 @@ enum VSkillPattern {
             case ANGEL -> 400021033;
             case SPLIT -> 400031016;
             case TRIGGER -> 400051081;
+            case CHAIN -> 400021103;
+            case TORNADO -> 400041043;
+            case NAUTILUS -> 400051050;
+            case ILLUSION -> 400011126;
             default -> 0;
         };
     }
@@ -149,6 +194,20 @@ enum VSkillPattern {
             case DIVINE -> 1000 * charges;
             case ZODIAC -> 12_000;
             case TRIGGER -> 2700;
+            case SPEAR -> 1531;
+            case SHURIKEN -> 3201;
+            case SPHERE -> 23_041;
+            case ORBITAL -> 2851;
+            case BLADES -> 1800;
+            case COSMOS -> 15_000;
+            case ILLUSION -> 3001;
+            case NAUTILUS -> 6921;
+            case TORNADO -> 1271;
+            case SERPENT -> Integer.MAX_VALUE;
+            case BOLT -> 841;
+            case CHAIN -> 20_000;
+            case MAHA -> 990;
+            case ELEMENTAL -> 2071;
             default -> effect.getDuration();
         };
     }
@@ -174,16 +233,17 @@ enum VSkillPattern {
     int crit() {
         return switch (this) {
             case SOUL, FIXED_SOUL, INFERNO -> 50;
-            case CYCLONE, CROSS -> 100;
+            case CYCLONE, CROSS, SPEAR, BOLT, ELEMENTAL -> 100;
             default -> 0;
         };
     }
 
     int ignoreDefense() {
         return switch (this) {
-            case CROSS, SONIC, TEMPEST, ZODIAC -> 100;
+            case CROSS, SONIC, TEMPEST, ZODIAC, TORNADO -> 100;
             case SPLIT -> 25;
-            case INFERNO, CYCLONE -> 50;
+            case INFERNO, CYCLONE, SPEAR, ORBITAL, BOLT -> 50;
+            case BLADES -> 30;
             default -> 0;
         };
     }
@@ -219,7 +279,18 @@ enum VSkillPattern {
             case SALAMANDER -> origin.distanceSq(target) <= 700L * 700;
             case TRIGGER -> phase == VSkillCast.ATTACK ? inside(x, y, -500, -300, -1, 150)
                     : inside(x, y, -650, -450, 650, 350) && origin.distanceSq(target) <= 600L * 600;
-            case PRAYER, SHADOW -> false;
+            case BLADES -> inside(x, y, -460, -530, 460, 60);
+            case COSMOS -> inside(x, y, -380, -340, 380, 80);
+            case ILLUSION -> inside(x, y, -600, -300, 5, 50);
+            case NAUTILUS -> phase == VSkillCast.STAGE
+                    ? inside(x, y, -1100, -350, 50, 150) : inside(x, y, -580, -380, 200, 50);
+            case TORNADO -> inside(x, y, -270, -450, 270, 5);
+            case SERPENT -> inside(x, y, -275, -145, 275, 55);
+            // 飞行中的投射物由 VSkillFlight 在前后两个服务器位置之间扫掠。
+            case PRAYER, SHADOW, SPEAR, ORBITAL, SPHERE, SHURIKEN, BOLT -> false;
+            case MAHA -> inside(x, y, -480, -550, 450, 190);
+            case ELEMENTAL -> inside(x, y, -950, -350, 0, 0);
+            case CHAIN -> phase == VSkillCast.STAGE || inside(x, y, -500, -300, 10, 200);
         };
     }
 

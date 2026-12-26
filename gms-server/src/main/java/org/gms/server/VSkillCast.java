@@ -40,14 +40,14 @@ import static org.gms.server.VSkillPattern.*;
  * 客户端发按下、松开和重按，定点、持续时间、段数与收尾伤害均由服务端决定。
  */
 public final class VSkillCast {
-    static final int START = 0, ATTACK = 1, FINISH = 2, EXTEND = 3, OPEN = 4, WINDUP = 5;
+    static final int START = 0, ATTACK = 1, FINISH = 2, EXTEND = 3, OPEN = 4, WINDUP = 5, STAGE = 6;
     private record Slot(int cid, int kind) {}
     private static final ConcurrentHashMap<Slot, VSkillCast> ACTIVE = new ConcurrentHashMap<>();
     private static final List<Integer> SLOTS = java.util.Arrays.stream(VSkillPattern.values())
             .map(VSkillCast::group).distinct().toList();
 
     private static int group(VSkillPattern pattern) {
-        return pattern.summon() || pattern == PRAYER ? pattern.source() : 0;
+        return pattern.sequence() || pattern.summon() || pattern == PRAYER ? pattern.source() : 0;
     }
 
     private final Slot slot;
@@ -85,6 +85,12 @@ public final class VSkillCast {
     private long next;
     private int pulseCount;
     private int lightSpent;
+    private VSkillFlight flight;
+    private VSkillSerpent serpent;
+    private StatEffect[] elements;
+    private int elementalHits;
+    private VSkillPoison poison;
+    private boolean secondStage;
     private boolean winding;
     private int finishIndex;
     private volatile boolean finishing;
@@ -109,11 +115,13 @@ public final class VSkillCast {
         this.hit = new VSkillHit(owner, field, level);
     }
 
-    /** 四个隐藏攻击由持有者的施放状态调用，不能用普通攻击包或独立技能记录触发。 */
+    /** 隐藏攻击由持有者的施放状态调用，不能用普通攻击包或独立技能记录触发。 */
     public static boolean handles(int id) {
         return switch (id) {
             case 400011069, 400051071, 400041060, 400040006, 400011089, 400031016,
-                    400021033, 400021093, 400051081 -> true;
+                    400021033, 400021093, 400051081, 400011125, 400011126,
+                    400051049, 400051050, 400041043, 400021013, 400021014, 400021015,
+                    400021102, 400021103 -> true;
             default -> VSkillUse.isFifthJob(id) && of(id) != null;
         };
     }
@@ -123,7 +131,11 @@ public final class VSkillCast {
     }
 
     public static void use(Character owner, int id, long now, boolean relocate) {
-        use(owner, id, now, () -> TimeUnit.NANOSECONDS.toMillis(System.nanoTime()), relocate);
+        use(owner, id, now, relocate ? -1 : 0);
+    }
+
+    public static void use(Character owner, int id, long now, int vertical) {
+        use(owner, id, now, () -> TimeUnit.NANOSECONDS.toMillis(System.nanoTime()), vertical);
     }
 
     static void use(Character owner, int id, long now, LongSupplier clock) {
@@ -131,14 +143,18 @@ public final class VSkillCast {
     }
 
     static void use(Character owner, int id, long now, LongSupplier clock, boolean relocate) {
+        use(owner, id, now, clock, relocate ? -1 : 0);
+    }
+
+    static void use(Character owner, int id, long now, LongSupplier clock, int vertical) {
         var requested = of(id);
-        if (requested == null) {
+        if (requested == null || vertical < -1 || vertical > 1) {
             reject(owner, id);
             return;
         }
         var previous = ACTIVE.get(new Slot(owner.getId(), group(requested)));
         if (previous != null && previous.owner == owner) {
-            if (previous.reuse(requested, relocate)) return;
+            if (previous.reuse(requested, vertical == -1)) return;
         }
         var skill = SkillFactory.getSkill(requested.source());
         int level = VSkillUse.level(owner, skill);
@@ -161,7 +177,7 @@ public final class VSkillCast {
             owner.sendPacket(PacketCreator.enableActions());
             return;
         }
-        cast.begin();
+        cast.begin(vertical);
     }
 
     private static StatEffect effect(int id, int level) {
@@ -195,7 +211,7 @@ public final class VSkillCast {
         return cost.canPayVSkillCost(owner) && cost.applyTo(owner);
     }
 
-    private synchronized void begin() {
+    private synchronized void begin(int vertical) {
         boolean started = false;
         try {
             if (!live() || impaired() || owner.skillIsCooling(pattern.source())) return;
@@ -203,7 +219,19 @@ public final class VSkillCast {
             if (pattern == DIVINE && lights <= 0 || !select(pattern, lights, start)) return;
             if (pattern == ANGEL && owner.getSummonByKey(Bishop.BAHAMUT) != null) return;
             if (pattern == SHADOW && FieldLimit.MOVEMENTSKILLS.check(field.getFieldLimit())) return;
-            if (pattern == TRIGGER ? !payTrigger() : !pay()) return;
+            if (pattern == ELEMENTAL) {
+                elements = new StatEffect[]{cost, effect(400021013, level), effect(400021014, level), effect(400021015, level)};
+                for (var wave : elements) if (!usable(wave)) return;
+            }
+            if (pattern.flight()) {
+                flight = new VSkillFlight(pattern, anchor, left, vertical, start);
+                hit.flight(flight);
+            }
+            if (pattern == CHAIN) poison = new VSkillPoison(field);
+            if (pattern == SERPENT) serpent = new VSkillSerpent(start, cost.getCooldown());
+            if (pattern == TRIGGER || pattern == NAUTILUS || pattern == SHURIKEN) {
+                if (!payAmmo()) return;
+            } else if (!pay()) return;
             paid = true;
             if (pattern == DIVINE) {
                 if (!LIGHT.consume(cid, start)) return;
@@ -212,7 +240,7 @@ public final class VSkillCast {
             if (pattern.coolOnStart()) cooldown(start);
             if (!live()) return;
             if (pattern.sword()) fillCombo();
-            if (pattern == ECLIPSE) invincibleUntil = start + 3000;
+            if (pattern == ECLIPSE || pattern == NAUTILUS) invincibleUntil = start + 3000;
             if (pattern == SHADOW) moveReady = start + 1500;
             if (pattern == ANGEL) nextHealing = start + 5000;
             if (pattern == ZODIAC || pattern == SALAMANDER || pattern == SHADOW || pattern == SPLIT) next = deadline;
@@ -221,7 +249,8 @@ public final class VSkillCast {
                 VSkillAuras.pray(owner, level, false);
             }
             announced = true;
-            send(START, anchor, left, List.of());
+            if (flight != null) send(START, flight.position(), left, flight.destination());
+            else send(START, anchor, left, List.of());
             VCoreEvents.skill(owner);
             // 282 Tms282BladeTempest 使用起手一次付费额度，后续每次攻击再收 MP。
             if (pattern == TEMPEST) strike(OPEN, child, false);
@@ -233,8 +262,8 @@ public final class VSkillCast {
     }
 
     /** 复用本服枪弹等级规则。弹药不足时，不能先扣蓝再发现射击失败。 */
-    private boolean payTrigger() {
-        if (cost.getBulletConsume() != 1) return false;
+    private boolean payAmmo() {
+        if (pattern == TRIGGER && cost.getBulletConsume() != 1) return false;
         if (owner.getBuffedValue(BuffStat.SOULARROW) != null || owner.getBuffedValue(BuffStat.SHADOW_CLAW) != null) {
             return pay();
         }
@@ -243,8 +272,13 @@ public final class VSkillCast {
         try {
             for (var item : inventory.list()) {
                 int id = item.getItemId();
-                if (!ItemConstants.isBullet(id) || item.getQuantity() < 1) continue;
-                if (id == ItemId.BLAZE_CAPSULE || id == ItemId.GLAZE_CAPSULE) {
+                if (item.getQuantity() < 1) continue;
+                if (pattern == SHURIKEN) {
+                    if (!ItemConstants.isThrowingStar(id)
+                            || (id == ItemId.HWABI_THROWING_STARS || id == ItemId.BALANCED_FURY) && owner.getLevel() < 70
+                            || id == ItemId.CRYSTAL_ILBI_THROWING_STARS && owner.getLevel() < 50) continue;
+                } else if (!ItemConstants.isBullet(id)) continue;
+                else if (id == ItemId.BLAZE_CAPSULE || id == ItemId.GLAZE_CAPSULE) {
                     if (owner.getLevel() < 70) continue;
                 } else if (owner.getLevel() <= (id % 10) * 20 + 9) continue;
                 if (!pay()) return false;
@@ -298,11 +332,12 @@ public final class VSkillCast {
 
     /** 英雄两形态沿用首次的起点，不能通过切换刷新时长或重复收取消耗。 */
     private boolean select(VSkillPattern requested, int lights, long now) {
-        StatEffect form = requested == FIXED_SOUL ? effect(requested.id, level) : cost;
+        StatEffect form = requested == FIXED_SOUL ? effect(requested.id, level)
+                : requested.primary() == 0 ? cost : effect(requested.primary(), level);
         if (requested != ANGEL && !usable(form)) return false;
         int duration = requested.lifetime(form, lights);
-        if (duration <= 0 || duration > 120_000) return false;
-        long until = start + duration + (requested.summon() || requested == PRAYER ? 0 : requested.prepare);
+        if (duration <= 0 || duration > 120_000 && requested != SERPENT) return false;
+        long until = start + duration + (requested.sequence() || requested.summon() || requested == PRAYER ? 0 : requested.prepare);
         if (until <= now) return false;
         pattern = requested;
         attack = form;
@@ -349,7 +384,16 @@ public final class VSkillCast {
                     }
                     case OMEN, PUNCH, ECLIPSE -> finish(now);
                     case SHADOW -> swap(now, relocate);
-                    case BARRAGE -> stop();
+                    case BARRAGE, SERPENT -> stop();
+                    case SHURIKEN -> {
+                        if (!impaired() && flight.freeze(now)) {
+                            secondStage = true;
+                            deadline = now + 2000;
+                            next = now + 180;
+                            send(STAGE, flight.position(), left, List.of());
+                            arm();
+                        }
+                    }
                     default -> { }
                 }
             }
@@ -474,7 +518,15 @@ public final class VSkillCast {
         if (damage <= 0) return damage;
         var eclipse = ACTIVE.get(new Slot(owner.getId(), ECLIPSE.id));
         if (eclipse != null && eclipse.owner == owner && eclipse.announced && !eclipse.stopped.get()
-                && eclipse.clock.getAsLong() < eclipse.invincibleUntil) return 0;
+                && eclipse.field == owner.getMap() && eclipse.clock.getAsLong() < eclipse.invincibleUntil) return 0;
+        var ship = ACTIVE.get(new Slot(owner.getId(), NAUTILUS.id));
+        if (ship != null && ship.owner == owner && ship.announced && !ship.stopped.get()
+                && ship.field == owner.getMap() && ship.clock.getAsLong() < ship.invincibleUntil) return 0;
+        var spear = ACTIVE.get(new Slot(owner.getId(), SPEAR.id));
+        if (spear != null && spear.owner == owner && spear.announced && !spear.stopped.get()
+                && spear.field == owner.getMap() && spear.clock.getAsLong() < spear.start + 660) {
+            damage = Math.max(1, (int) (damage * 90L / 100L));
+        }
         var cast = ACTIVE.get(new Slot(owner.getId(), 0));
         if (cast == null || cast.owner != owner || !cast.announced || cast.stopped.get()
                 || cast.field != owner.getMap() || cast.pattern.summon() || cast.clock.getAsLong() >= cast.deadline) {
@@ -489,8 +541,15 @@ public final class VSkillCast {
         if (!paid || !settled.compareAndSet(false, true)) return;
         int seconds = pattern.sword() ? cost.getX() : cost.getCooldown();
         if (seconds <= 0) return;
+        // S9 尚无新版战神的斗气爆发和超觉醒姿态。按 282 技能说明走常态冷却。
+        if (pattern == MAHA) seconds = Math.max(1, seconds / 2);
         int id = pattern.source();
         long duration = pattern == DIVINE ? 1500 : seconds * 1000L;
+        if (serpent != null) {
+            duration = serpent.remainingCooldown(now);
+            if (duration <= 0) return;
+            seconds = (int) Math.ceilDiv(duration, 1000L);
+        }
         if (pattern == TRIGGER) {
             duration -= Math.min(7, pulseCount - rebounds) * 500L;
             seconds = (int) Math.ceilDiv(duration, 1000L);
@@ -550,7 +609,7 @@ public final class VSkillCast {
                     }
                     next = now + delay;
                 }
-            } else if (now >= deadline) {
+            } else if (now >= deadline && !allowLastPulse(now)) {
                 if (pattern == SALAMANDER) VSkillAuras.ember(owner, embers);
                 finish(now);
                 return;
@@ -576,6 +635,13 @@ public final class VSkillCast {
         }
     }
 
+    private boolean allowLastPulse(long now) {
+        if (!pattern.sequence() || next >= deadline) return false;
+        // 弩矢只允许已经接触的目标消化一次迟到的追击，不重播途中扫掠。
+        if (pattern == BOLT && flight.pendingBolt()) return now - next < 250;
+        return now - next < 100;
+    }
+
     private void prepareHit(long now) {
         if (now + pattern.windup() < deadline && hit.hasTarget(pattern, origin(), facing())) {
             winding = true;
@@ -587,6 +653,24 @@ public final class VSkillCast {
     }
 
     private void pulse(long now) {
+        if (pattern.sequence()) {
+            sequence(now);
+            while (pattern.pulseLimit > 0 && next <= now && next < deadline) {
+                if (++pulseCount >= pattern.pulseLimit) {
+                    next = deadline;
+                    break;
+                }
+                next = switch (pattern) {
+                    case ELEMENTAL -> start + ELEMENTAL_AT[pulseCount];
+                    case MAHA -> start + 120 + (pulseCount - 1) * 150L;
+                    case ILLUSION -> start + ILLUSION_AT[pulseCount];
+                    case NAUTILUS -> pulseCount < 7 ? first + pulseCount * 120L : start + 3420 + (pulseCount - 7) * 100L;
+                    default -> now + pattern.interval;
+                };
+            }
+            if (next >= deadline) awardElements();
+            return;
+        }
         if (pattern == PRAYER) {
             VSkillAuras.pray(owner, level, true);
             send(ATTACK, origin(), facing(), List.of());
@@ -648,6 +732,121 @@ public final class VSkillCast {
                 ? deadline : now + (large ? 60 : pattern.interval);
     }
 
+    private final VSkillPoison.Effects poisonEffects = new VSkillPoison.Effects() {
+        @Override
+        public boolean burst(org.gms.server.life.Monster mob, int stacks) {
+            if (!live()) return false;
+            Point point = new Point(mob.getPosition());
+            hit.poisonTarget(mob);
+            var landed = hit.apply(pattern, child, STAGE, point, left, false, stacks, VSkillCast.this::live);
+            if (landed.isEmpty() || !live()) return false;
+            send(STAGE, point, left, landed);
+            return true;
+        }
+
+        @Override
+        public void spread(Point point, List<Point> positions, boolean crystal) {
+            if (live()) send(crystal ? 8 : 7, point, left, positions);
+        }
+    };
+
+    private static final int[] ELEMENTAL_AT = {0, 660, 1230, 2070};
+    private static final int[] ILLUSION_AT = {1320, 1470, 1590, 1710, 1800, 1950, 2070, 2190, 2280, 2430,
+            2550, 2670, 2790, 2820, 2880, 2940, 3000};
+
+    /** 282 子攻击的 multiAttackInfo 是增量表。使用绝对时刻，避免几十段连击累积调度误差。 */
+    private void sequence(long now) {
+        long at = now - next < 100 ? next : now;
+        if (pattern == CHAIN) {
+            if (pulseCount++ == 0) {
+                var landed = hit.apply(pattern, attack, ATTACK, anchor, left, false, 0, this::live);
+                if (landed.isEmpty() || !live()) {
+                    stop();
+                    return;
+                }
+                send(ATTACK, anchor, left, landed);
+                for (var target : hit.infected()) poison.infect(target, at);
+                send(7, anchor, left, landed);
+            }
+            if (!poison.update(at, poisonEffects)) {
+                stop();
+                return;
+            }
+            next = at + pattern.interval;
+            return;
+        }
+        if (pattern == ELEMENTAL) {
+            var phase = pulseCount == 0 ? ATTACK : STAGE + pulseCount - 1;
+            var points = hit.apply(pattern, elements[pulseCount], phase, anchor, left, false, 0, this::live);
+            if (live()) {
+                send(phase, anchor, left, points);
+                if (!points.isEmpty()) elementalHits++;
+            }
+            next = ++pulseCount >= ELEMENTAL_AT.length ? deadline : start + ELEMENTAL_AT[pulseCount];
+            return;
+        }
+        if (serpent != null) serpent.update(now);
+        boolean follows = pattern == COSMOS || pattern == SERPENT;
+        boolean direction = follows ? owner.isFacingLeft() : left;
+        Point center = follows ? new Point(owner.getPosition()) : anchor;
+        boolean change = false;
+        int bounds = ATTACK;
+        if (flight != null) {
+            if (pattern == TORNADO && !secondStage) {
+                // 首段与旋风判定分离。主攻击用施放锚点，子攻击用离地 185px 的飞行器。
+                sequenceHit(ATTACK, anchor, left, attack, false);
+                if (!live()) {
+                    stop();
+                    return;
+                }
+                secondStage = change = true;
+            }
+            if (pattern == SPEAR && flight.done()) bounds = EXTEND;
+            if (flight.advance(at, owner.getPosition())) secondStage = change = true;
+            center = flight.position();
+        } else if (!secondStage && (pattern == ILLUSION && pulseCount >= 12 || pattern == NAUTILUS && pulseCount >= 7)) {
+            secondStage = change = true;
+        }
+        if (change) send(STAGE, center, direction, List.of());
+        boolean landed = sequenceHit(secondStage ? STAGE : bounds, center, direction,
+                secondStage && child != null ? child : attack, change);
+        pulseCount++;
+        if (pattern == BOLT) {
+            next = Math.min(deadline, flight.nextBolt());
+        } else if (flight != null) {
+            if (flight.done() && pattern != SPEAR) {
+                stop();
+                return;
+            }
+            if (pattern == SPHERE && hit.struckBoss()) flight.slowed(at);
+            next = flight.next(at);
+        } else if (pattern.pulseLimit > 0 && pulseCount >= pattern.pulseLimit) {
+            next = deadline;
+        } else if (pattern == MAHA) {
+            next = start + 120 + (pulseCount - 1) * 150L;
+        } else if (pattern == ILLUSION) {
+            next = start + ILLUSION_AT[pulseCount];
+        } else if (pattern == NAUTILUS) {
+            next = pulseCount < 7 ? first + pulseCount * 120L : start + 3420 + (pulseCount - 7) * 100L;
+        } else {
+            if (serpent != null && landed && serpent.consume(now, hit.struckBoss(), hit.killedNormal())) {
+                stop();
+                return;
+            }
+            next = at + pattern.interval;
+        }
+    }
+
+    private boolean sequenceHit(int bounds, Point center, boolean direction, StatEffect effect, boolean changed) {
+        var targets = hit.apply(pattern, effect, bounds, center, direction, false, 0, this::live);
+        // 旁观者可能错过起手和空转阶包，每次二阶段命中都携带阶段。空包只更新位置和形态。
+        boolean moving = pattern == SPHERE || pattern == ORBITAL || pattern == SHURIKEN;
+        if (live() && (!targets.isEmpty() || moving && !changed)) {
+            send(bounds == STAGE ? STAGE : ATTACK, center, direction, targets);
+        }
+        return !targets.isEmpty();
+    }
+
     private List<Point> strike(int phase, StatEffect effect, boolean big) {
         Point center = (pattern == TRIGGER || pattern == SALAMANDER) && bounce != null ? bounce : origin();
         boolean direction = facing();
@@ -659,8 +858,16 @@ public final class VSkillCast {
         return targets;
     }
 
+    /** 正常结束或最后一帧因拥塞被跳过，都只兑现真正命中的元素，不补发攻击。 */
+    private void awardElements() {
+        if (pattern != ELEMENTAL || elementalHits == 0 || !live() || impaired()) return;
+        VSkillAuras.elemental(owner, elementalHits);
+        elementalHits = 0;
+    }
+
     private void finish(long now) {
         if (finishing || stopped.get()) return;
+        awardElements();
         if (pattern.finishingDelay(0) == 0) {
             stop();
             return;
