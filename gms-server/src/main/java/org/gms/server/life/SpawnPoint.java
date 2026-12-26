@@ -23,6 +23,7 @@ package org.gms.server.life;
 
 import org.gms.client.Character;
 import org.gms.net.server.Server;
+import org.gms.server.weather.WeatherEcology;
 
 import java.awt.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -40,10 +41,12 @@ public class SpawnPoint {
     private int mobInterval = 5000;
     private final AtomicInteger spawnedMonsters = new AtomicInteger(0);
     private final boolean immobile;
-    private boolean denySpawn = false;
+    private final boolean bossSpawn;
+    private volatile boolean denySpawn = false;
 
     public SpawnPoint(final Monster monster, Point pos, boolean immobile, int mobTime, int mobInterval, int team) {
         this.monster = monster.getId();
+        this.bossSpawn = monster.isBoss();
         this.pos = new Point(pos);
         this.mobTime = mobTime;
         this.team = team;
@@ -60,6 +63,10 @@ public class SpawnPoint {
 
     public void setDenySpawn(boolean val) {
         denySpawn = val;
+    }
+
+    public boolean isBossSpawn() {
+        return bossSpawn;
     }
 
     public boolean getDenySpawn() {
@@ -91,7 +98,7 @@ public class SpawnPoint {
                 if (mobTime > 0) {
                     nextPossibleSpawn += SECONDS.toMillis(mobTime);
                 } else {
-                    nextPossibleSpawn += aniTime;
+                    nextPossibleSpawn += WeatherEcology.respawnDelay(mob, mobTime, aniTime);
                 }
                 spawnedMonsters.decrementAndGet();
             }

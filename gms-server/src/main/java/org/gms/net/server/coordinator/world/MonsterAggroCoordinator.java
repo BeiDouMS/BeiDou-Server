@@ -25,6 +25,7 @@ import org.gms.net.server.Server;
 import org.gms.server.TimerManager;
 import org.gms.server.life.Monster;
 import org.gms.server.maps.MapleMap;
+import org.gms.server.weather.WeatherEcology;
 import org.gms.util.Pair;
 
 import java.util.ArrayList;
@@ -63,6 +64,7 @@ public class MonsterAggroCoordinator {
         protected int expireStreak = 0;
         protected int updateStreak = 0;
         protected int toNextUpdate = 0;
+        private double attention = 1.0;
         protected int entryRank = -1;
 
         protected PlayerAggroEntry(int cid) {
@@ -108,10 +110,10 @@ public class MonsterAggroCoordinator {
     }
 
     private static void updateEntryExpiration(PlayerAggroEntry pae) {
-        pae.toNextUpdate = (int) Math.ceil((120000L / GameConfig.getServerDouble("mob_status_aggro_interval")) / Math.pow(2, pae.expireStreak + pae.currentDamageInstances));
+        pae.toNextUpdate = (int) Math.ceil((120000L * pae.attention / GameConfig.getServerDouble("mob_status_aggro_interval")) / Math.pow(2, pae.expireStreak + pae.currentDamageInstances));
     }
 
-    private static void insertEntryDamage(PlayerAggroEntry pae, int damage) {
+    private static void insertEntryDamage(PlayerAggroEntry pae, int damage, double attention) {
         synchronized (pae) {
             long totalDamage = pae.averageDamage;
             totalDamage *= pae.currentDamageInstances;
@@ -119,6 +121,7 @@ public class MonsterAggroCoordinator {
 
             pae.expireStreak = 0;
             pae.updateStreak = 0;
+            pae.attention = attention;
             updateEntryExpiration(pae);
 
             pae.currentDamageInstances += 1;
@@ -140,7 +143,7 @@ public class MonsterAggroCoordinator {
                 if (pae.currentDamageInstances < 1) {   // expired aggro for this player
                     return true;
                 }
-                pae.accumulatedDamage = pae.averageDamage * pae.currentDamageInstances;
+                pae.accumulatedDamage = (long) pae.averageDamage * pae.currentDamageInstances;
             }
 
             return false;
@@ -196,7 +199,8 @@ public class MonsterAggroCoordinator {
         }
 
         // aggro 表仍是 int 统计；超 int 的伤害按 INT_MAX 计入，避免溢出成负仇恨。
-        insertEntryDamage(aggroEntry, (int) Math.min(Math.max(0L, damage), Integer.MAX_VALUE));
+        insertEntryDamage(aggroEntry, (int) Math.min(Math.max(0L, damage), Integer.MAX_VALUE),
+                WeatherEcology.attention(mob));
     }
 
     private void runAggroUpdate(int deltaTime) {
