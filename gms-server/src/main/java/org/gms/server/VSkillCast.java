@@ -2,6 +2,7 @@ package org.gms.server;
 
 import org.gms.client.BuffStat;
 import org.gms.client.Character;
+import org.gms.client.CannoneerSkillUse;
 import org.gms.client.Disease;
 import org.gms.client.Job;
 import org.gms.client.SkillFactory;
@@ -121,7 +122,7 @@ public final class VSkillCast {
             case 400011069, 400051071, 400041060, 400040006, 400011089, 400031016,
                     400021033, 400021093, 400051081, 400011125, 400011126,
                     400051049, 400051050, 400041043, 400021013, 400021014, 400021015,
-                    400021102, 400021103 -> true;
+                    400021102, 400021103, 5341500, 5341501, 5341502, 5341503, 400051039 -> true;
             default -> VSkillUse.isFifthJob(id) && of(id) != null;
         };
     }
@@ -157,7 +158,8 @@ public final class VSkillCast {
             if (previous.reuse(requested, vertical == -1)) return;
         }
         var skill = SkillFactory.getSkill(requested.source());
-        int level = VSkillUse.level(owner, skill);
+        int level = CannoneerSkillUse.handles(id) ? CannoneerSkillUse.level(owner, skill, true)
+                : VSkillUse.level(owner, skill);
         if (level < 1 || level > 30 || !requested.accepts(owner) || owner.skillIsCooling(requested.source())) {
             reject(owner, id);
             return;
@@ -241,6 +243,7 @@ public final class VSkillCast {
             if (!live()) return;
             if (pattern.sword()) fillCombo();
             if (pattern == ECLIPSE || pattern == NAUTILUS) invincibleUntil = start + 3000;
+            if (pattern.cannonBurst()) invincibleUntil = start + CannonBurst.protectedMillis(pattern);
             if (pattern == SHADOW) moveReady = start + 1500;
             if (pattern == ANGEL) nextHealing = start + 5000;
             if (pattern == ZODIAC || pattern == SALAMANDER || pattern == SHADOW || pattern == SPLIT) next = deadline;
@@ -514,8 +517,16 @@ public final class VSkillCast {
         VSkillAuras.leave(owner);
     }
 
+    private static boolean castingCannon(Character owner, int id) {
+        var cast = ACTIVE.get(new Slot(owner.getId(), id));
+        return cast != null && cast.owner == owner && cast.announced && !cast.stopped.get()
+                && cast.field == owner.getMap() && cast.clock.getAsLong() < cast.invincibleUntil;
+    }
+
     public static int incoming(Character owner, int damage) {
         if (damage <= 0) return damage;
+        if (owner.getJob() == Job.CANNONEER4 && (castingCannon(owner, SUPER_CANNON.id)
+                || castingCannon(owner, BARREL_MONKEYS.id))) return 0;
         var eclipse = ACTIVE.get(new Slot(owner.getId(), ECLIPSE.id));
         if (eclipse != null && eclipse.owner == owner && eclipse.announced && !eclipse.stopped.get()
                 && eclipse.field == owner.getMap() && eclipse.clock.getAsLong() < eclipse.invincibleUntil) return 0;
@@ -664,6 +675,7 @@ public final class VSkillCast {
                     case ELEMENTAL -> start + ELEMENTAL_AT[pulseCount];
                     case MAHA -> start + 120 + (pulseCount - 1) * 150L;
                     case ILLUSION -> start + ILLUSION_AT[pulseCount];
+                    case SUPER_CANNON, BARREL_MONKEYS -> start + CannonBurst.at(pattern, pulseCount);
                     case NAUTILUS -> pulseCount < 7 ? first + pulseCount * 120L : start + 3420 + (pulseCount - 7) * 100L;
                     default -> now + pattern.interval;
                 };
@@ -804,7 +816,8 @@ public final class VSkillCast {
             if (pattern == SPEAR && flight.done()) bounds = EXTEND;
             if (flight.advance(at, owner.getPosition())) secondStage = change = true;
             center = flight.position();
-        } else if (!secondStage && (pattern == ILLUSION && pulseCount >= 12 || pattern == NAUTILUS && pulseCount >= 7)) {
+        } else if (!secondStage && (pattern == ILLUSION && pulseCount >= 12 || pattern == NAUTILUS && pulseCount >= 7
+                || CannonBurst.secondary(pattern, pulseCount))) {
             secondStage = change = true;
         }
         if (change) send(STAGE, center, direction, List.of());
@@ -824,6 +837,8 @@ public final class VSkillCast {
             next = deadline;
         } else if (pattern == MAHA) {
             next = start + 120 + (pulseCount - 1) * 150L;
+        } else if (pattern.cannonBurst()) {
+            next = start + CannonBurst.at(pattern, pulseCount);
         } else if (pattern == ILLUSION) {
             next = start + ILLUSION_AT[pulseCount];
         } else if (pattern == NAUTILUS) {
@@ -869,6 +884,7 @@ public final class VSkillCast {
         if (finishing || stopped.get()) return;
         awardElements();
         if (pattern.finishingDelay(0) == 0) {
+            if (pattern.cannonBurst()) send(FINISH, anchor, left, List.of());
             stop();
             return;
         }

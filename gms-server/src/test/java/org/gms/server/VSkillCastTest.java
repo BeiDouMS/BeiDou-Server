@@ -150,6 +150,7 @@ class VSkillCastTest {
             case DIVINE, INFERNO, SNOW, VORTEX, SALAMANDER, ANGEL, PRAYER, ZODIAC, ORBITAL, ELEMENTAL, CHAIN -> 138;
             case OMEN, RAPID, SHADOW, SHURIKEN -> 147;
             case BARRAGE, TRIGGER, NAUTILUS -> 149;
+            case SUPER_CANNON, BARREL_MONKEYS -> 153;
         };
         when(weapon.getItemId()).thenReturn(type * 10000);
         if (pattern == ELEMENTAL) for (int child = 400021013; child <= 400021015; child++) register(child, 0, 0);
@@ -1000,6 +1001,51 @@ class VSkillCastTest {
         assertEquals(0, phases(8));
         assertTrue(queue.isEmpty());
         assertEquals(1.15, VSkillAuras.multiplier(owner, mob, org.gms.server.life.Element.NEUTRAL, true), 1e-6);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = VSkillPattern.class, names = {"SUPER_CANNON", "BARREL_MONKEYS"})
+    void cannonBurstsRequireBothTemplatesPayOnceAndRetainExactTimelines(VSkillPattern pattern) {
+        var cost = equip(pattern);
+        var child = effects.get(pattern.child());
+        when(child.getAttackCount()).thenReturn(0);
+        use(pattern);
+        verify(cost, never()).applyTo(owner);
+        when(child.getAttackCount()).thenReturn(pattern == SUPER_CANNON ? 5 : 15);
+        use(pattern);
+        verify(cost).applyTo(owner);
+        assertEquals(1, phases(VSkillCast.START));
+        int last = pattern == SUPER_CANNON ? 7110 : 3420;
+        assertEquals(last + 1, pattern.lifetime(cost, 0));
+        advance(pattern.prepare - 1);
+        assertEquals(0, phases(VSkillCast.ATTACK));
+        advance(CannonBurst.protectedMillis(pattern) - 1);
+        assertEquals(0, VSkillCast.incoming(owner, 100));
+        advance(CannonBurst.protectedMillis(pattern));
+        assertEquals(100, VSkillCast.incoming(owner, 100));
+        advance(last);
+        assertEquals(pattern == SUPER_CANNON ? 68 : 6, phases(VSkillCast.ATTACK));
+        assertEquals(pattern == SUPER_CANNON ? 52 : 22, stageImpacts());
+        assertEquals(1, transitions());
+        advance(last + 1);
+        assertEquals(1, phases(VSkillCast.FINISH));
+        assertTrue(queue.isEmpty());
+        assertTrue(VSkillCast.handles(pattern.child()));
+        assertNull(VSkillPattern.of(pattern.child()));
+    }
+
+    @Test
+    void cannonBonusesAndRangeUseParentAtBothStages() {
+        assertEquals(0, CannonBurst.ignoreDefense(SUPER_CANNON, 9));
+        assertEquals(20, CannonBurst.ignoreDefense(SUPER_CANNON, 10));
+        assertEquals(50, CannonBurst.ignoreDefense(SUPER_CANNON, 30));
+        assertEquals(20, CannonBurst.bossDamage(SUPER_CANNON, 20));
+        assertEquals(100, CannonBurst.ignoreDefense(BARREL_MONKEYS, 30));
+        assertEquals(60, CannonBurst.bossDamage(BARREL_MONKEYS, 30));
+        for (var pattern : List.of(SUPER_CANNON, BARREL_MONKEYS)) {
+            assertTrue(pattern.contains(new Point(), new Point(1199, -799), true, VSkillCast.ATTACK, false));
+            assertFalse(pattern.contains(new Point(), new Point(1201, 0), false, VSkillCast.STAGE, false));
+        }
     }
 
     @Test

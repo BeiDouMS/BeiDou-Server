@@ -447,7 +447,7 @@ public class SkillFactory {
         // level/ subtree. Null here used to NPE and abort the whole wz load task.
         Data levelRoot = data.getChildByPath("level");
         // 501、530..532 的旧模板照读 level；现代模板可能只有 common 或空的 level 容器。
-        boolean cannonBook = CannoneerSkillUse.isBook(id);
+        boolean cannonBook = CannoneerSkillUse.handles(id);
         boolean formulaBook = cannonBook && DataTool.getInt("common/maxLevel", data, 0) > 0;
         if (levelRoot != null && !formulaBook) {
             for (Data level : levelRoot) {

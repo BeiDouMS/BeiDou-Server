@@ -47,7 +47,9 @@ enum VSkillPattern {
     BOLT(400031025, Job.MARKSMAN, 0, 100, 0),
     MAHA(400011031, Job.ARAN4, 0, 150, 4),
     ELEMENTAL(400021012, Job.EVAN10, 0, 0, 4),
-    CHAIN(400021101, Job.FP_ARCHMAGE, 540, 90, 0);
+    CHAIN(400021101, Job.FP_ARCHMAGE, 540, 90, 0),
+    SUPER_CANNON(5341500, Job.CANNONEER4, 120, 0, 120),
+    BARREL_MONKEYS(5341502, Job.CANNONEER4, 1500, 0, 28);
 
     final int id;
     final Job job;
@@ -95,6 +97,7 @@ enum VSkillPattern {
             case SONIC -> type == 133;
             case PUNCH, SERPENT -> type == 148 || type == 139;
             case BARRAGE, TRIGGER, NAUTILUS -> type == 149;
+            case SUPER_CANNON, BARREL_MONKEYS -> type == 153;
             case SNOW, VORTEX, DIVINE, INFERNO, PRAYER, ANGEL, ZODIAC, SALAMANDER, ORBITAL, ELEMENTAL, CHAIN -> type == 137 || type == 138;
         };
     }
@@ -116,8 +119,12 @@ enum VSkillPattern {
         return this == BOLT || this == SPEAR || this == SHURIKEN || this == SPHERE || this == ORBITAL || this == TORNADO;
     }
 
+    boolean cannonBurst() {
+        return this == SUPER_CANNON || this == BARREL_MONKEYS;
+    }
+
     boolean sequence() {
-        return flight() || this == CHAIN || this == MAHA || this == ELEMENTAL || this == BLADES || this == COSMOS || this == ILLUSION || this == NAUTILUS || this == SERPENT;
+        return cannonBurst() || flight() || this == CHAIN || this == MAHA || this == ELEMENTAL || this == BLADES || this == COSMOS || this == ILLUSION || this == NAUTILUS || this == SERPENT;
     }
 
     int primary() {
@@ -179,6 +186,7 @@ enum VSkillPattern {
             case CHAIN -> 400021103;
             case TORNADO -> 400041043;
             case NAUTILUS -> 400051050;
+            case SUPER_CANNON, BARREL_MONKEYS -> id + 1;
             case ILLUSION -> 400011126;
             default -> 0;
         };
@@ -202,6 +210,7 @@ enum VSkillPattern {
             case COSMOS -> 15_000;
             case ILLUSION -> 3001;
             case NAUTILUS -> 6921;
+            case SUPER_CANNON, BARREL_MONKEYS -> CannonBurst.at(this, pulseLimit - 1) + 1;
             case TORNADO -> 1271;
             case SERPENT -> Integer.MAX_VALUE;
             case BOLT -> 841;
@@ -233,7 +242,7 @@ enum VSkillPattern {
     int crit() {
         return switch (this) {
             case SOUL, FIXED_SOUL, INFERNO -> 50;
-            case CYCLONE, CROSS, SPEAR, BOLT, ELEMENTAL -> 100;
+            case CYCLONE, CROSS, SPEAR, BOLT, ELEMENTAL, BARREL_MONKEYS -> 100;
             default -> 0;
         };
     }
@@ -282,6 +291,7 @@ enum VSkillPattern {
             case BLADES -> inside(x, y, -460, -530, 460, 60);
             case COSMOS -> inside(x, y, -380, -340, 380, 80);
             case ILLUSION -> inside(x, y, -600, -300, 5, 50);
+            case SUPER_CANNON, BARREL_MONKEYS -> inside(x, y, -1200, -800, 1200, 800);
             case NAUTILUS -> phase == VSkillCast.STAGE
                     ? inside(x, y, -1100, -350, 50, 150) : inside(x, y, -580, -380, 200, 50);
             case TORNADO -> inside(x, y, -270, -450, 270, 5);

@@ -229,18 +229,19 @@ final class VSkillHit {
         return Comparator.comparingInt((Monster m) -> m.isBoss() ? -m.getMaxHp() : 0).thenComparing(nearest);
     }
 
-    private static double damage(VSkillPattern pattern, Monster mob, CombatStatProfile profile,
+    private double damage(VSkillPattern pattern, Monster mob, CombatStatProfile profile,
                                  int base, int skillRate, boolean omen) {
         boolean magic = pattern.magic();
         var stats = mob.getStats();
         int rate = magic ? stats.getMdr() : stats.getPdr();
-        int ignore = pattern.ignoreDefense();
+        int ignore = pattern.ignoreDefense() + CannonBurst.ignoreDefense(pattern, level);
         double amount = base * (skillRate / 100.0);
         if (profile != null) {
             ignore += magic ? profile.ignoreMDR : profile.ignorePDR;
             amount *= profile.attackPercentMultiplier(magic) * profile.damagePercentMultiplier(stats)
                     * profile.finalDamageMultiplier;
         }
+        if (pattern.cannonBurst() && mob.isBoss()) amount *= 1 + CannonBurst.bossDamage(pattern, level) / 100.0;
         if (pattern == VSkillPattern.MAHA && mob.isBoss()) amount *= 1.2;
         if (omen && mob.isBoss()) amount *= 1.3; // common.bdR
         if (rate > 0) return amount * DefenseCalculator.defenseMultiplier(rate, ignore);
