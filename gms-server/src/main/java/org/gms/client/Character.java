@@ -8245,6 +8245,8 @@ public class Character extends AbstractCharacterObject {
         if (Job.isCannoneer(job.getId())
                 && (CannoneerTraining.changesStats(from) || CannoneerTraining.changesStats(to))) {
             updateLocalStats();
+            // 083 客户端战斗直接使用已同步的面板，光更新技能等级会保留旧暴击与终伤。
+            sendCombatPanelStats();
         }
     }
 

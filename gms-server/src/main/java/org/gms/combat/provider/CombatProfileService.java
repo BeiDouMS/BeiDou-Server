@@ -30,6 +30,7 @@ public final class CombatProfileService {
         register(new FlameStatProvider());
         register(new CarryItemStatProvider());
         register(new TalentStatProvider());
+        register(new CannoneerStatProvider());
         register(new BuffStatProvider());
     }
 

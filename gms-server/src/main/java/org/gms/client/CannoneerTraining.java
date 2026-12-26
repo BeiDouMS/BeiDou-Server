@@ -23,7 +23,11 @@ public final class CannoneerTraining {
     }
 
     static boolean changesStats(int id) {
-        return id == 5010003 || id == 5300008 || id == 5300009 || id == 5310006 || id == 5310007;
+        return switch (id) {
+            case 5010003, 5300004, 5300008, 5300009, 5310006, 5310007, 5310009, 5311004,
+                    5311010, 5320009, 5320013 -> true;
+            default -> false;
+        };
     }
 
     // 仅计算角色当前阶段开放的基础属性，加成不写回原始 AP 或永久血量。
