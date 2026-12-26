@@ -4601,6 +4601,11 @@ public class MapleMap {
 
             @Override
             public void monsterDamaged(Character from, int trueDmg) {
+                monsterDamaged64(from, trueDmg);
+            }
+
+            @Override
+            public void monsterDamaged64(Character from, long trueDmg) {
                 ht.addHp(trueDmg);
             }
 
@@ -4622,6 +4627,11 @@ public class MapleMap {
 
                 @Override
                 public void monsterDamaged(Character from, int trueDmg) {
+                    monsterDamaged64(from, trueDmg);
+                }
+
+                @Override
+                public void monsterDamaged64(Character from, long trueDmg) {
                     // thanks Halcyon for noticing HT not dropping loots due to propagated damage not registering attacker
                     ht.applyFakeDamage(from, trueDmg, true);
                 }

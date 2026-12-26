@@ -688,7 +688,7 @@ final class VSkillSeries extends VSkillArea {
         if (count >= 18) return;
         var struck = hits.keySet().stream().map(map::getMonsterByOid).filter(this::present).toList();
         if (struck.isEmpty()) return;
-        var boss = struck.stream().filter(Monster::isBoss).max(Comparator.comparingInt(Monster::getMaxHp)
+        var boss = struck.stream().filter(Monster::isBoss).max(Comparator.comparingLong(Monster::getMaxHp)
                 .thenComparingInt(Monster::getObjectId)).orElse(null);
         var positions = boss == null ? struck.stream().map(m -> new Point(m.getPosition())).toList()
                 : List.of(new Point(boss.getPosition()));

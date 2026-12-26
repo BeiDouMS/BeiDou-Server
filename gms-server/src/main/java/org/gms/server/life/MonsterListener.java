@@ -1,6 +1,7 @@
 package org.gms.server.life;
 
 import org.gms.client.Character;
+import org.gms.config.DamageLinesConfig;
 
 import java.util.Map;
 
@@ -22,6 +23,11 @@ public interface MonsterListener {
     }
 
     void monsterDamaged(Character from, int trueDmg);
+
+    /** 只有实际单击扣血超出 int 时调用。旧监听器仍收到一次兼容回调。 */
+    default void monsterDamaged64(Character from, long damage) {
+        monsterDamaged(from, DamageLinesConfig.clampToInt(damage));
+    }
 
     void monsterHealed(int trueHeal);
 }

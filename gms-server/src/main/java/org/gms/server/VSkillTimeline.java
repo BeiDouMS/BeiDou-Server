@@ -216,7 +216,7 @@ abstract class VSkillTimeline {
     final List<Monster> nearby(Point center, int radius, int limit, Predicate<Monster> extra) {
         return map.getMonsters().stream().filter(Monster.class::isInstance).map(Monster.class::cast)
                 .filter(m -> present(m) && center.distanceSq(m.getPosition()) <= (long) radius * radius && extra.test(m))
-                .sorted(Comparator.comparingInt((Monster m) -> m.isBoss() ? -m.getMaxHp() : 0)
+                .sorted(Comparator.comparingLong((Monster m) -> m.isBoss() ? -m.getMaxHp() : 0L)
                         .thenComparingDouble(m -> center.distanceSq(m.getPosition())).thenComparingInt(Monster::getObjectId))
                 .limit(limit).toList();
     }

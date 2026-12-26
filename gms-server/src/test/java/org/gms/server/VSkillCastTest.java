@@ -1974,9 +1974,9 @@ class VSkillCastTest {
         var boundary = enemy(792, -490, -99);
         var outside = enemy(793, -491, 21);
         when(lower.isBoss()).thenReturn(true);
-        when(lower.getMaxHp()).thenReturn(80000);
+        when(lower.getMaxHp()).thenReturn(80000L);
         when(boss.isBoss()).thenReturn(true);
-        when(boss.getMaxHp()).thenReturn(100000);
+        when(boss.getMaxHp()).thenReturn(100000L);
         when(field.getMonsters()).thenReturn(List.of(mob, lower, boss, boundary, outside));
         castRule(VSkillRule.QUIVER);
         VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 1, 790, 1, 791, 1));

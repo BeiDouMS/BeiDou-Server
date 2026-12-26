@@ -4301,12 +4301,8 @@ public class PacketCreator {
         final long total = Math.max(1L, maxHP);
         final long current = Math.max(0L, Math.min(currHP, total));
         final boolean extended = total > Integer.MAX_VALUE;
-        int displayMax = extended ? Integer.MAX_VALUE : (int) total;
-        int display = current == total ? displayMax : (int) current;
-        if (extended && current < total) {
-            display = current == 0 ? 0 : Math.max(1, Math.min(displayMax - 1,
-                    (int) ((double) current / total * displayMax)));
-        }
+        int displayMax = (int) Math.min(total, Integer.MAX_VALUE);
+        int display = legacyMonsterHp(current, total);
         final OutPacket p = OutPacket.create(SendOpcode.FIELD_EFFECT);
         p.writeByte(5);
         p.writeInt(oid);
@@ -4322,30 +4318,21 @@ public class PacketCreator {
         return p;
     }
 
-    private static Pair<Integer, Integer> normalizedCustomMaxHP(long currHP, long maxHP) {
-        int sendHP, sendMaxHP;
-
-        if (maxHP <= Integer.MAX_VALUE) {
-            sendHP = (int) currHP;
-            sendMaxHP = (int) maxHP;
-        } else {
-            float f = ((float) currHP) / maxHP;
-
-            sendHP = (int) (Integer.MAX_VALUE * f);
-            sendMaxHP = Integer.MAX_VALUE;
-        }
-
-        return new Pair<>(sendHP, sendMaxHP);
+    private static int legacyMonsterHp(long current, long total) {
+        if (total <= Integer.MAX_VALUE) return DamageLinesConfig.clampToInt(current);
+        if (current <= 0) return 0;
+        if (current >= total) return Integer.MAX_VALUE;
+        return Math.clamp((int) ((double) current / total * Integer.MAX_VALUE), 1, Integer.MAX_VALUE - 1);
     }
 
     public static Packet customShowBossHP(byte call, int oid, long currHP, long maxHP, byte tagColor, byte tagBgColor) {
-        Pair<Integer, Integer> customHP = normalizedCustomMaxHP(currHP, maxHP);
+        if (call == 5) return showBossHP(oid, currHP, maxHP, tagColor, tagBgColor);
 
         final OutPacket p = OutPacket.create(SendOpcode.FIELD_EFFECT);
         p.writeByte(call);
         p.writeInt(oid);
-        p.writeInt(customHP.left);
-        p.writeInt(customHP.right);
+        p.writeInt(legacyMonsterHp(currHP, maxHP));
+        p.writeInt(DamageLinesConfig.clampToInt(maxHP));
         p.writeByte(tagColor);
         p.writeByte(tagBgColor);
         return p;
@@ -4736,8 +4723,8 @@ public class PacketCreator {
     }
 
     /** Monster.hp 改 AtomicLong 后的兼容入口。 */
-    public static Packet healMonster(int oid, int heal, long curhp, int maxhp) {
-        return damageMonster(oid, -heal, DamageLinesConfig.clampToInt(curhp), maxhp, 0);
+    public static Packet healMonster(int oid, int heal, long curhp, long maxhp) {
+        return damageMonster(oid, -heal, legacyMonsterHp(curhp, maxhp), DamageLinesConfig.clampToInt(maxhp), 0);
     }
 
     /** 同步角色破功伤害上限到客户端（0x3730，布局与 BeiDou-Server 一致）。 */
@@ -7643,13 +7630,14 @@ public class PacketCreator {
         return builder.toString();
     }
 
-    public static Packet MobDamageMobFriendly(Monster mob, int damage, int remainingHp) {
+    public static Packet MobDamageMobFriendly(Monster mob, int damage, long remainingHp) {
         final OutPacket p = OutPacket.create(SendOpcode.DAMAGE_MONSTER);
         p.writeInt(mob.getObjectId());
         p.writeByte(1); // direction ?
         p.writeInt(damage);
-        p.writeInt(remainingHp);
-        p.writeInt(mob.getMaxHp());
+        long maximum = mob.getMaxHp();
+        p.writeInt(legacyMonsterHp(remainingHp, maximum));
+        p.writeInt(DamageLinesConfig.clampToInt(maximum));
         return p;
     }
 

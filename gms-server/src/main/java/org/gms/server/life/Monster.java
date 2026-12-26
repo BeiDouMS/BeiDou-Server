@@ -73,6 +73,7 @@ import org.gms.server.quest.medal.VeteranHunterMedal;
 
 import java.awt.*;
 import java.lang.ref.WeakReference;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -246,28 +247,42 @@ public class Monster extends AbstractLoadedLife {
         return hp.get();
     }
 
-    public synchronized void addHp(int hp) {
-        if (this.hp.get() <= 0) {
-            return;
-        }
-        this.hp.addAndGet(hp);
+    public void addHp(int delta) {
+        addHp((long) delta);
     }
 
-    /** long 版血量增量（伤害链路专用；旧 int 重载保持不变）。 */
-    public synchronized void addHp(long hp) {
-        if (this.hp.get() <= 0) {
-            return;
-        }
-        this.hp.addAndGet(hp);
+    private static long saturatedSum(long value, long delta) {
+        return delta > 0 && value > Long.MAX_VALUE - delta ? Long.MAX_VALUE : value + delta;
     }
 
-    public synchronized void setStartingHp(int hp) {
-        stats.setHp(hp);    // refactored mob stats after non-static HP pool suggestion thanks to twigs
-        this.hp.set(hp);
+    public synchronized void addHp(long delta) {
+        long current = hp.get();
+        if (current > 0) hp.set(Math.max(0L, saturatedSum(current, delta)));
     }
 
-    public int getMaxHp() {
-        return stats.getHp();
+    public synchronized void setStartingHp(long hp) {
+        if (ostats == null) stats.setHp(hp);
+        else ostats.setOHp(hp);
+        resetHp(hp);
+    }
+
+    private void resetHp(long value) {
+        hp.set(value);
+        maxHpPlusHeal.set(value);
+    }
+
+    public long getMaxHp() {
+        return getMobMaxHp();
+    }
+
+    /** 只在超大血池乘 100 可能溢出时使用大整数。技能门槛按原规则向下取整。 */
+    public int getHpPercent() {
+        long current = getHp(), maximum = getMaxHp();
+        if (current <= 0 || maximum <= 0) return 0;
+        if (current >= maximum) return 100;
+        if (current <= Long.MAX_VALUE / 100) return (int) (current * 100 / maximum);
+        return BigInteger.valueOf(current).multiply(BigInteger.valueOf(100))
+                .divide(BigInteger.valueOf(maximum)).intValue();
     }
 
     public int getMp() {
@@ -399,13 +414,9 @@ public class Monster extends AbstractLoadedLife {
             hp.addAndGet(-trueDamage);
             return trueDamage;
         } else {
-            long trueHeal = -delta;
-            long hp2Heal = curHp + trueHeal;
             long maxHp = getMaxHp();
-
-            if (hp2Heal > maxHp) {
-                trueHeal -= (hp2Heal - maxHp);
-            }
+            long missing = maxHp > curHp ? maxHp - curHp : 0;
+            long trueHeal = delta == Long.MIN_VALUE ? missing : Math.min(missing, -delta);
 
             hp.addAndGet(trueHeal);
             return trueHeal;
@@ -421,8 +432,7 @@ public class Monster extends AbstractLoadedLife {
             from.setPlayerAggro(this.hashCode());
             from.getMap().broadcastBossHpMessage(this, this.hashCode(), makeBossHPBarPacket(), getPosition());
         } else if (!isBoss()) {
-            long remainingHP = Math.max(1L, Math.min(100L, hp.get() * 100L / Math.max(1, getMaxHp())));
-            Packet packet = PacketCreator.showMonsterHP(getObjectId(), DamageLinesConfig.clampToInt(remainingHP));
+            Packet packet = PacketCreator.showMonsterHP(getObjectId(), Math.max(1, getHpPercent()));
             if (from.getParty() != null) {
                 for (PartyCharacter mpc : from.getParty().getMembers()) {
                     Character member = from.getMap().getCharacterById(mpc.getId()); // god bless
@@ -499,7 +509,7 @@ public class Monster extends AbstractLoadedLife {
             from.dropMessage(5, I18nUtil.getMessage("Monster.applyDamage.message1") + this.getId() + ", OID " + this.getObjectId());
         }
 
-        takenDamage.computeIfAbsent(from.getId(), ignored -> new AtomicLong()).addAndGet(trueDamage);
+        takenDamage.computeIfAbsent(from.getId(), ignored -> new AtomicLong()).accumulateAndGet(trueDamage, Monster::saturatedSum);
         // ========== 通知事件实例记录伤害 ==========
         EventInstanceManager eim = getMap().getEventInstance();
         if (eim != null && !fake) {
@@ -508,8 +518,7 @@ public class Monster extends AbstractLoadedLife {
         }
 
         if (!fake) {
-            // 监听器接口仍是 int（本轮不改脚本 API），这里统一收窄。
-            dispatchMonsterDamaged(from, DamageLinesConfig.clampToInt(trueDamage));
+            dispatchMonsterDamaged(from, trueDamage);
         }
 
         broadcastMobHpBar(from);
@@ -521,7 +530,7 @@ public class Monster extends AbstractLoadedLife {
     }
 
     public void heal(int hp, int mp) {
-        Long hpHealed = applyAndGetHpDamage(-hp, false);
+        Long hpHealed = applyAndGetHpDamage(-(long) hp, false);
         if (hpHealed == null) {
             return;
         }
@@ -535,9 +544,12 @@ public class Monster extends AbstractLoadedLife {
 
         if (hp > 0) {
             getMap().broadcastMessage(PacketCreator.healMonster(getObjectId(), hp, getHp(), getMaxHp()));
+            if (hpHealed > 0 && hasBossHPBar()) {
+                getMap().broadcastBossHpMessage(this, hashCode(), makeBossHPBarPacket(), getPosition());
+            }
         }
 
-        maxHpPlusHeal.addAndGet(hpHealed);
+        maxHpPlusHeal.accumulateAndGet(hpHealed, Monster::saturatedSum);
         dispatchMonsterHealed(DamageLinesConfig.clampToInt(hpHealed));
     }
 
@@ -1018,7 +1030,7 @@ public class Monster extends AbstractLoadedLife {
         }
     }
 
-    private void dispatchMonsterDamaged(Character from, int trueDmg) {
+    private void dispatchMonsterDamaged(Character from, long trueDmg) {
         MonsterListener[] listenersList;
         statiLock.lock();
         try {
@@ -1028,7 +1040,8 @@ public class Monster extends AbstractLoadedLife {
         }
 
         for (MonsterListener listener : listenersList) {
-            listener.monsterDamaged(from, trueDmg);
+            if (trueDmg > Integer.MAX_VALUE) listener.monsterDamaged64(from, trueDmg);
+            else listener.monsterDamaged(from, (int) trueDmg);
         }
     }
 
@@ -1130,7 +1143,7 @@ public class Monster extends AbstractLoadedLife {
     }
 
     public boolean hasBossHPBar() {
-        return isBoss() && getTagColor() > 0;
+        return isBoss() && getTagColor() > 0 && getMobMaxHp() > 0;
     }
 
     @Override
@@ -1843,16 +1856,16 @@ public class Monster extends AbstractLoadedLife {
         return ostats;
     }
 
-    public final int getMobMaxHp() {
+    public final long getMobMaxHp() {
         if (ostats != null) {
             return ostats.hp;
         }
         return stats.getHp();
     }
 
-    public final void setOverrideStats(final OverrideMonsterStats ostats) {
+    public final synchronized void setOverrideStats(final OverrideMonsterStats ostats) {
         this.ostats = new ChangeableStats(stats, ostats);
-        this.hp.set(ostats.getHp());
+        resetHp(this.ostats.getHp());
         this.mp = ostats.getMp();
     }
 
@@ -1860,12 +1873,12 @@ public class Monster extends AbstractLoadedLife {
         changeLevel(newLevel, true);
     }
 
-    public final void changeLevel(final int newLevel, boolean pqMob) {
+    public final synchronized void changeLevel(final int newLevel, boolean pqMob) {
         if (!stats.isChangeable()) {
             return;
         }
         this.ostats = new ChangeableStats(stats, newLevel, pqMob);
-        this.hp.set(ostats.getHp());
+        resetHp(ostats.getHp());
         this.mp = ostats.getMp();
     }
 
@@ -1891,6 +1904,8 @@ public class Monster extends AbstractLoadedLife {
     }
 
     public final void changeDifficulty(final int difficulty, boolean pqMob) {
+        // 未解析血量的模板若有显式覆盖，保留调用方给出的值。
+        if (ostats != null && stats.getHp() <= 0) return;
         changeLevelByDifficulty(difficulty, pqMob);
     }
 

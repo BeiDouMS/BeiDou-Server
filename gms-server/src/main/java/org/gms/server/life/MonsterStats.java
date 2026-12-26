@@ -21,6 +21,8 @@
 */
 package org.gms.server.life;
 
+import org.gms.provider.Data;
+import org.gms.provider.DataTool;
 import org.gms.server.life.LifeFactory.BanishInfo;
 import org.gms.server.life.LifeFactory.loseItem;
 import org.gms.server.life.LifeFactory.selfDestruction;
@@ -34,13 +36,15 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntFunction;
 
 /**
  * @author Frz
  */
 public class MonsterStats {
     public boolean changeable;
-    public int exp, hp, mp, level, PADamage, PDDamage, MADamage, MDDamage, dropPeriod, cp, buffToGive = -1, removeAfter, acc, eva;
+    public long hp;
+    public int exp, mp, level, PADamage, PDDamage, MADamage, MDDamage, dropPeriod, cp, buffToGive = -1, removeAfter, acc, eva;
     public boolean boss, undead, ffaLoot, isExplosiveReward, firstAttack, removeOnMiss;
     public String name;
     public Map<String, Integer> animationTimes = new HashMap<>();
@@ -82,11 +86,47 @@ public class MonsterStats {
         this.exp = exp;
     }
 
-    public int getHp() {
+    /** 先读原始值，旧的 int 节点在 getData() 时已收窄，改用 longValue() 也无法还原。 */
+    static long readMaxHp(Data info) {
+        Data field = info.getChildByPath("maxHP");
+        if (field == null) return 0;
+        String raw = field.getAttributeValue("value");
+        if (raw == null) {
+            Object value = field.getData();
+            if (value instanceof Number number) return Math.max(0L, number.longValue());
+            if (!(value instanceof String text)) return 0;
+            raw = text;
+        }
+        raw = raw.trim();
+        if (raw.endsWith("%")) raw = raw.substring(0, raw.length() - 1);
+        try {
+            return Math.max(0L, Long.parseLong(raw));
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    // 皮埃尔 8900101 是实际换装阶段，原始颜色 0/0。仅该形态缺色时借用主形态。
+    void loadGauge(int id, Data info, Set<Integer> portraits, IntFunction<Data> monsterData) {
+        if (!isBoss()) return;
+        if (portraits.contains(id)) {
+            setTagColor(DataTool.getIntConvert("hpTagColor", info, 0));
+            setTagBgColor(DataTool.getIntConvert("hpTagBgcolor", info, 0));
+        }
+        if (id == 8900101 && getTagColor() == 0 && portraits.contains(8900100)) {
+            Data main = monsterData.apply(8900100);
+            Data base = main == null ? null : main.getChildByPath("info");
+            if (base == null) return;
+            setTagColor(DataTool.getIntConvert("hpTagColor", base, 0));
+            setTagBgColor(DataTool.getIntConvert("hpTagBgcolor", base, 0));
+        }
+    }
+
+    public long getHp() {
         return hp;
     }
 
-    public void setHp(int hp) {
+    public void setHp(long hp) {
         this.hp = hp;
     }
 

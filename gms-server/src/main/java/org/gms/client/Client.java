@@ -1384,20 +1384,19 @@ public class Client extends ChannelInboundHandlerAdapter {
         int targetHash = player.getTargetHpBarHash();
 
         if (mobHash != targetHash) {
-            if (timeNow - player.getTargetHpBarTime() >= SECONDS.toMillis(5)) {
-                // is there a way to INTERRUPT this annoying thread running on the client that drops the boss bar after some time at every attack?
-                announceDisableServerMessage();
+            // 切换形态会先刷下一只，再移除旧形态。清除旧条不得抢占新目标。
+            if (!mm.isAlive()) {
                 sendPacket(packet);
-
-                player.setTargetHpBarHash(mobHash);
-                player.setTargetHpBarTime(timeNow);
+                return;
             }
-        } else {
-            announceDisableServerMessage();
-            sendPacket(packet);
-
-            player.setTargetHpBarTime(timeNow);
+            int id = mm.getId();
+            boolean phase = (id >= 8900100 && id <= 8900102) || (id >= 8920100 && id <= 8920103);
+            if (!phase && timeNow - player.getTargetHpBarTime() < SECONDS.toMillis(5)) return;
+            player.setTargetHpBarHash(mobHash);
         }
+        announceDisableServerMessage();
+        sendPacket(packet);
+        player.setTargetHpBarTime(timeNow);
     }
 
     public void sendPacket(Packet packet) {

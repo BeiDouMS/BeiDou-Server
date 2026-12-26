@@ -270,12 +270,12 @@ final class VSkillHit {
         var nearest = Comparator.comparingDouble((Monster m) -> origin.distanceSq(m.getPosition()))
                 .thenComparingInt(Monster::getObjectId);
         if (pattern == VSkillPattern.ICBM || pattern == VSkillPattern.POOL_MAKER) {
-            return Comparator.comparingLong((Monster m) -> m.isBoss() ? -(long) m.getMaxHp() : 0L)
+            return Comparator.comparingLong((Monster m) -> m.isBoss() ? -m.getMaxHp() : 0L)
                     .thenComparingInt(m -> lastBombardment.contains(m.getObjectId()) ? 0 : 1)
                     .thenComparing(nearest);
         }
         if (pattern != VSkillPattern.SALAMANDER && pattern != VSkillPattern.ANGEL) return nearest;
-        return Comparator.comparingInt((Monster m) -> m.isBoss() ? -m.getMaxHp() : 0).thenComparing(nearest);
+        return Comparator.comparingLong((Monster m) -> m.isBoss() ? -m.getMaxHp() : 0L).thenComparing(nearest);
     }
 
     private double damage(VSkillPattern pattern, Monster mob, CombatStatProfile profile,
