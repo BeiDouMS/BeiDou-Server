@@ -5,6 +5,9 @@ import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.manipulator.DropCapacity;
+import org.gms.provider.DataDirectoryEntry;
+import org.gms.provider.DataProvider;
+import org.gms.provider.DataProviderFactory;
 import org.gms.server.ItemInformationProvider;
 import org.gms.support.OfflineGameContext;
 import org.junit.jupiter.api.Test;
@@ -25,7 +28,14 @@ class PathfinderEquipmentGrantTest {
     @Test
     void firstAdvancementRejectsOneRemainingSlotWithoutGivingEitherItem() {
         Client client = mock(Client.class);
-        Character player = Character.getDefault(client);
+        // 单独执行也必须在空地图目录下初始化 GameConstants，避免污染同 JVM 的后续测试。
+        Character player;
+        try (var providers = mockStatic(DataProviderFactory.class)) {
+            var empty = mock(DataProvider.class);
+            when(empty.getRoot()).thenReturn(mock(DataDirectoryEntry.class));
+            providers.when(() -> DataProviderFactory.getDataProvider(any())).thenReturn(empty);
+            player = Character.getDefault(client);
+        }
         when(client.getPlayer()).thenReturn(player);
         player.setLevel(10);
         player.getAreaInfos().put((short) -28212, "pathfinder");
