@@ -107,26 +107,44 @@ function action(mode, type, selection) {
     // sendOk 回调(mode=1)：status 已置2，直接收口，绝不重复刷怪/传送
     if (status === 2) { cm.dispose(); return; }
     if (status === 0) {
-        if (selection < 0 || selection >= BOSS.length) { cm.dispose(); return; }
+        if (!Number.isInteger(selection) || selection < 0 || selection >= BOSS.length) { cm.dispose(); return; }
         var b = BOSS[selection];
         try {
             if (b.map > 0) {
                 // 有门口地图：传送（咖凌）
                 cm.warp(b.map, "sp");
                 status = 2;
-                cm.sendOk("已传送到【" + b.name + "】门口（地图 " + b.map + "）。");
+                if (Number(cm.getPlayer().getMapId()) === b.map) {
+                    cm.sendOk("已传送到【" + b.name + "】门口（地图 " + b.map + "）。");
+                } else {
+                    cm.sendOk("未到达【" + b.name + "】门口，请检查目标地图 " + b.map + " 和当前副本限制。");
+                }
             } else {
                 // 门口未取证：在当前地图刷怪。用 MapleMap.spawnMonsterOnGroundBelow 自动落地，
                 // x 偏移 +150 避免刷在玩家身上卡位/挡住脚本中心 NPC（2026-12-02 真机反馈修正）。
-                var MapleMap = Java.type("org.gms.server.maps.MapleMap");
+                var LifeFactory = Java.type("org.gms.server.life.LifeFactory");
+                var Point = Java.type("java.awt.Point");
                 var map = cm.getPlayer().getMap();
                 // Number() 强转：GraalJS 里 Java int + 数字字面量可能变字符串拼接，
                 // 显式转 Number 保证是数值（现成脚本 9108000.js 传的都是字面量整数）。
                 var px = Number(cm.getPlayer().getPosition().x) + 150;
                 var py = Number(cm.getPlayer().getPosition().y);
-                map.spawnMonsterOnGroundBelow(b.id, px, py);
+                // 只加载选中的模板。缓存的菜单值缺失或过期时，以本次出生实例为准。
+                var mob = LifeFactory.getMonster(b.id);
                 status = 2;
-                cm.sendOk("已在当前地图刷出【" + b.name + "】 Lv." + b.lv + " HP:" + b.hp + "（脚下右侧）。");
+                if (!mob || mob.getMaxHp() <= 0 || !mob.isAlive()) {
+                    cm.sendOk("【" + b.name + "】缺少可用的出生血量，未召唤。请核对模板 " + b.id + "。");
+                } else {
+                    map.spawnMonsterOnGroundBelow(mob, new Point(px, py));
+                    var spawned = map.getMonsterByOid(mob.getObjectId());
+                    if (spawned && spawned.equals(mob) && spawned.isAlive()) {
+                        var hp = Java.type("java.lang.Long").toString(spawned.getMaxHp());
+                        cm.sendOk("已在当前地图刷出【" + b.name + "】 Lv." + spawned.getLevel() +
+                            " HP:" + String(hp).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "。");
+                    } else {
+                        cm.sendOk("未确认【" + b.name + "】在场，请检查地图与召唤条件。");
+                    }
+                }
             }
         } catch (e) {
             status = 2;
@@ -142,10 +160,10 @@ var selectedIndex = -1;
 function showList() {
     if (!cm.getPlayer().isGM()) { cm.dispose(); return; }
     var text = "#e#r高版本 BOSS 测试#k#n\r\n";
-    text += "#b真实 Lv/HP 取自服务端 mob 定义；门口未取证的在当前地图直接刷怪#k\r\n\r\n";
+    text += "#b列表为模板参考值，召唤时核对实际血量。标注门口的仅传送#k\r\n\r\n";
     for (var i = 0; i < BOSS.length; i++) {
         var b = BOSS[i];
-        var tag = b.map > 0 ? "门口传送" : "当前地图刷怪";
+        var tag = b.map > 0 ? "门口传送" : (b.hp === "?" ? "先核验血量" : "当前地图刷怪");
         text += "#L" + i + "#" + b.name + " Lv." + b.lv + " HP:" + b.hp + " [" + tag + "]#l\r\n";
     }
     cm.sendSimple(text);
