@@ -21,6 +21,8 @@
 package org.gms.util;
 
 import com.mybatisflex.annotation.Column;
+import org.gms.combat.element.ElementalSnapshot;
+import org.gms.combat.element.EquipEnchantPacketEntry;
 import org.gms.client.BuddylistEntry;
 import org.gms.client.BuffStat;
 import org.gms.client.Character;
@@ -4847,6 +4849,73 @@ public class PacketCreator {
         final OutPacket p = OutPacket.create(SendOpcode.DAMAGE_SKIN_BROADCAST);
         p.writeInt(cid);
         p.writeInt(skinId);
+        return p;
+    }
+
+    /**
+     * 元素左轮状态同步（S→C 0x374B）：激活元素、解锁/穿戴/有效掩码、共鸣件数、切弹CD、
+     * 有效属强/穿透/追伤转化/克制加成，以及 6 组 (int powerByElem, byte countByElem)。
+     */
+    public static Packet elementStateSync(ElementalSnapshot snap, int cdRemainMs) {
+        final OutPacket p = OutPacket.create(SendOpcode.ELEMENT_STATE_SYNC);
+        ElementalSnapshot s = snap == null ? ElementalSnapshot.EMPTY : snap;
+        p.writeByte(s.getActiveElem());
+        p.writeByte(s.getUnlockedMask());
+        p.writeByte(s.getEquippedMask());
+        p.writeByte((byte) s.getResonanceCount());
+        p.writeInt(cdRemainMs);
+        p.writeInt(s.getEffectivePower());
+        p.writeInt(s.getEffectivePenBp());
+        p.writeInt(s.getEffectiveBonusRatioBp());
+        p.writeInt(s.getEffectiveWeakBonusBp());
+        int[] powers = s.getPowerByElem();
+        int[] counts = s.getCountByElem();
+        for (int e = 1; e <= 6; e++) {
+            p.writeInt(powers == null || e >= powers.length ? 0 : powers[e]);
+            p.writeByte((byte) (counts == null || e >= counts.length ? 0 : counts[e]));
+        }
+        return p;
+    }
+
+    /** 元素远端视觉同步（S→C 0x374D）：角色公转光球颜色与切弹爆发。 */
+    public static Packet elementRemoteVisual(int charId, byte activeElem, byte resonanceTier, byte triggerBurst) {
+        final OutPacket p = OutPacket.create(SendOpcode.ELEMENT_REMOTE_VISUAL);
+        p.writeInt(charId);
+        p.writeByte(activeElem);
+        p.writeByte(resonanceTier);
+        p.writeByte(triggerBurst);
+        return p;
+    }
+
+    /** 元素装备附魔同步（S→C 0x374E）：mode 0=全量 / 1=单件 / 2=移除。 */
+    public static Packet elementEquipSync(byte mode, List<EquipEnchantPacketEntry> entries) {
+        final OutPacket p = OutPacket.create(SendOpcode.ELEMENT_EQUIP_SYNC);
+        p.writeByte(mode);
+        List<EquipEnchantPacketEntry> list = entries == null ? List.of() : entries;
+        p.writeShort(Math.min(list.size(), Short.MAX_VALUE));
+        for (EquipEnchantPacketEntry e : list) {
+            p.writeByte(e.getInvType());
+            p.writeShort(e.getSlot());
+            p.writeByte(e.getElemCode());
+            p.writeInt(e.getPower());
+            p.writeInt(e.getPenBp());
+            p.writeInt(e.getBonusRatioBp());
+            p.writeInt(e.getWeakBonusBp());
+            p.writeByte(e.getTier());
+        }
+        return p;
+    }
+
+    /** 独立元素追伤段下发（S→C 0x374F）：服务端权威追伤数字，供攻击者与同图玩家渲染。 */
+    public static Packet elementBonusDamage(int attackerId, int mobOid, byte elemCode,
+                                            byte elemTag, long bonusDamage, byte isSameOrigin) {
+        final OutPacket p = OutPacket.create(SendOpcode.ELEMENT_BONUS_DAMAGE);
+        p.writeInt(attackerId);
+        p.writeInt(mobOid);
+        p.writeByte(elemCode);
+        p.writeByte(elemTag);
+        p.writeLong(bonusDamage);
+        p.writeByte(isSameOrigin);
         return p;
     }
 
