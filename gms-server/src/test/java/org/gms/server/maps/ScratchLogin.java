@@ -5,6 +5,7 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import org.apache.ibatis.datasource.pooled.PooledDataSource;
 import org.gms.client.Client;
+import org.gms.client.LoginVerification;
 import org.gms.config.GameConfig;
 import org.gms.dao.BorrowedMapper;
 import org.gms.dao.mapper.GameLoginMapper;
@@ -137,7 +138,7 @@ final class ScratchLogin implements AutoCloseable {
         doAnswer(call -> new String[]{"127.0.0.1", Integer.toString(channelPort)})
                 .when(server).getInetSocket(any(Client.class), eq(0), eq(1));
         // BCrypt(12) 的长队列不能阻塞已获准角色交接。两个池合计最多六个工作线程，复用同一临时库。
-        passwords = new ScratchLoginQueue(players, 4, threads("scratch-password-"));
+        passwords = new ScratchLoginQueue(players, LoginVerification.parallelism(), threads("scratch-password-"));
         workers = new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32),
                 threads("scratch-transition-"));
     }

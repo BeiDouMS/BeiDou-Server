@@ -36,7 +36,7 @@ final class ScratchLoginQueue implements AutoCloseable {
                  double arrivalMs, double maxWaitMs) {}
 
     ScratchLoginQueue(int players, int threads, ThreadFactory factory) {
-        if (players < 1 || players > 1000 || threads < 1 || threads > 4) throw new IllegalArgumentException();
+        if (players < 1 || players > 1000 || threads < 1 || threads > 16) throw new IllegalArgumentException();
         workers = new ThreadPoolExecutor(threads, threads, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(players), factory);
     }
 
