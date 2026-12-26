@@ -155,7 +155,7 @@ public final class VSkillAuras {
         return multiplier(owner, mob, element, magic, 0);
     }
 
-    static double multiplier(Character owner, Monster mob, Element element, boolean magic, int skill) {
+    public static double multiplier(Character owner, Monster mob, Element element, boolean magic, int skill) {
         double result = VSkillExpansion.multiplier(owner, mob, element, magic, skill);
         Aura peace = PEACE.get(owner);
         if (peace != null && peace.valid(owner)) result *= 1 + peace.value / 100.0;

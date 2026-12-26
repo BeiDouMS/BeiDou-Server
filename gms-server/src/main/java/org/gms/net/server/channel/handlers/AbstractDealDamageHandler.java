@@ -435,7 +435,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                         // 负数只是暴击标志；真实伤害恒为非负绝对值。
                         long real = Math.abs(eachd);
                         if (ordinary && real > 1 && real < cap) {
-                            if (assist == 0) assist = VSkillAuras.multiplier(player, monster, nativeElement, attack.magic);
+                            if (assist == 0) assist = VSkillAuras.multiplier(player, monster, nativeElement, attack.magic, attack.skill);
                             long gain = auraGain(real, assist, cap);
                             if (gain > 0) {
                                 if (auraLines == null) auraLines = new ArrayList<>();

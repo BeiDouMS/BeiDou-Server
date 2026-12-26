@@ -3,6 +3,9 @@ package org.gms.net.server.channel.handlers;
 import org.gms.client.CannoneerSlumber;
 import org.gms.client.Character;
 import org.gms.client.Job;
+import org.gms.client.Skill;
+import org.gms.client.SkillFactory;
+import org.gms.server.StatEffect;
 import org.gms.client.status.MonsterStatus;
 import org.gms.combat.element.ElementalConfig;
 import org.gms.combat.element.ElementalEnchantService;
@@ -184,6 +187,39 @@ class OrdinaryHitSettlementTest {
         }
     }
 
+    @Test void lightningAttackPreservesSkillIdForConductivityExclusions() {
+        int source = 2241503;
+        var skill = mock(Skill.class);
+        var effect = mock(StatEffect.class);
+        when(skill.getId()).thenReturn(source);
+        when(skill.getElement()).thenReturn(Element.LIGHTING);
+        when(effect.getFixDamage()).thenReturn(-1);
+        when(effect.getMobCount(owner)).thenReturn(1);
+        when(effect.applyTo(owner)).thenReturn(true);
+        AttackInfo info = spy(new AttackInfo());
+        info.skill = source;
+        info.numAttacked = info.numDamage = 1;
+        info.magic = true;
+        info.allDamage = Map.of(9, List.of(100L));
+        doReturn(effect).when(info).getAttackEffect(owner, skill);
+        when(owner.getCombatStatProfile()).thenReturn(CombatStatProfile.EMPTY);
+        try (var packet = mockStatic(PacketCreator.class);
+             var cast = mockStatic(VSkillCast.class);
+             var events = mockStatic(VCoreEvents.class);
+             var config = mockStatic(ElementalEnchantService.class);
+             var sky = mockStatic(WeatherMapVisibility.class);
+             var weather = mockStatic(WeatherElementDamage.class, call ->
+                     call.getMethod().getReturnType() == double.class ? 1.0 : Answers.RETURNS_DEFAULTS.answer(call));
+             var factory = mockStatic(SkillFactory.class);
+             var auras = mockStatic(VSkillAuras.class)) {
+            factory.when(() -> SkillFactory.getSkill(source)).thenReturn(skill);
+            auras.when(() -> VSkillAuras.multiplier(owner, mob, Element.LIGHTING, true, source)).thenReturn(1.0);
+            mock(AbstractDealDamageHandler.class, CALLS_REAL_METHODS).applyAttack(info, owner, 1);
+            auras.verify(() -> VSkillAuras.multiplier(owner, mob, Element.LIGHTING, true, source));
+            assertEquals(List.of(100L), requests);
+        }
+    }
+
     @Test void onlyActualPositiveLinesDriveTheCoreAndAuraIsConsumedOncePerTarget() {
         when(owner.getCombatStatProfile()).thenReturn(CombatStatProfile.EMPTY);
         try (var packet = mockStatic(PacketCreator.class);
@@ -194,12 +230,12 @@ class OrdinaryHitSettlementTest {
              var weather = mockStatic(WeatherElementDamage.class, call ->
                      call.getMethod().getReturnType() == double.class ? 1.0 : Answers.RETURNS_DEFAULTS.answer(call));
              var auras = mockStatic(VSkillAuras.class)) {
-            auras.when(() -> VSkillAuras.multiplier(owner, mob, Element.NEUTRAL, false)).thenReturn(1.5);
+            auras.when(() -> VSkillAuras.multiplier(owner, mob, Element.NEUTRAL, false, 0)).thenReturn(1.5);
             attack(false, 100, -11, 0);
             attack(false, 0);
             assertEquals(List.of(167L, 0L), requests);
             verify(owner).dptOnDamage(0, 167L);
-            auras.verify(() -> VSkillAuras.multiplier(owner, mob, Element.NEUTRAL, false));
+            auras.verify(() -> VSkillAuras.multiplier(owner, mob, Element.NEUTRAL, false, 0));
             cast.verify(() -> VSkillCast.ownerAttacked(owner, 0, Map.of(9, 2)));
             events.verify(() -> VCoreEvents.attack(owner, Map.of(9, 2)));
             events.verifyNoMoreInteractions();
