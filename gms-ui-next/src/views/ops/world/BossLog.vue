@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { i18n, translate } from '@maple/locales'
 import { useWorld, type Option, type Row } from './world'
 
 type Log = 'getKillList' | 'getKillLog' | 'getUsage' | 'getStats' | 'getEvents' | 'getOps'
@@ -13,15 +14,24 @@ const { t, api, can, query, write, writing } = useWorld(wild ? 'wildboss' : 'exp
 const limit = 30
 const filters = ref<Record<string, number | string | undefined>>({})
 const range = ref<string[]>()
+// The expedition API includes the final millisecond of the selected second.
+// Seed the calendar only, so manually entered times remain exact.
+const defaultTime: [Date, Date] | undefined = props.mode === 'getKillLog'
+  ? [new Date(2000, 0, 1), new Date(2000, 0, 1, 23, 59, 59)]
+  : undefined
 const weekly = ref(false)
 const groupBy = ref('type')
 const mvp = ref<boolean>()
 const offset = ref(0)
 const applied = ref<Row>({})
 const endpoint = base + props.mode
-const { result, load, loading, failed } = query(() => stats
+const { result, load, loading, failed, errorMessage } = query(() => stats
   ? api.get<Row[]>(endpoint, { params: applied.value })
   : api.post<Row[]>(endpoint, { ...applied.value, offset: offset.value, limit }))
+// The request layer throws translated errors. Keep the sign-in hint after its toast disappears.
+const errorTitle = computed(() => i18n.global.availableLocales.some(
+  locale => i18n.global.getLocaleMessage(locale).expired === errorMessage.value
+) ? translate('expired') : t('查询失败，请重试', 'Query failed. Retry.'))
 function search(clear = false) {
   if (clear) {
     filters.value = {}
@@ -130,13 +140,14 @@ function resetUsage(row: Row) {
       <el-option value="type" :label="t('按远征类型','By expedition')" />
       <el-option value="boss" :label="t('按首领','By boss')" />
     </el-select>
-    <el-date-picker v-if="!usage" v-model="range" type="datetimerange" value-format="YYYY-MM-DD HH:mm:ss"
+    <el-date-picker v-if="!usage" v-model="range" type="datetimerange" :default-time="defaultTime" value-format="YYYY-MM-DD HH:mm:ss"
       :start-placeholder="t('起始时间','Start')" :end-placeholder="t('结束时间','End')" />
     <el-button type="primary" :disabled="writing" :loading="loading" @click="search()">{{ t('查询','Search') }}</el-button>
     <el-button :disabled="writing || loading" @click="search(true)">{{ t('重置','Reset') }}</el-button>
   </div>
-  <el-alert v-if="failed" type="error" :closable="false" :title="t('查询失败，请重试','Query failed. Retry.')" />
-  <el-table v-loading="loading" size="small" border stripe :data="failed ? [] : result ?? []">
+  <el-alert v-if="failed" type="error" :closable="false" :title="errorTitle" />
+  <el-table v-else v-loading="loading" size="small" border stripe :data="loading ? [] : result ?? []"
+    :empty-text="loading ? translate('loading') : undefined">
     <el-table-column v-if="kills" type="expand">
       <template #default="{ row }">
         <div class="participants">
@@ -160,7 +171,7 @@ function resetUsage(row: Row) {
       </template>
     </el-table-column>
   </el-table>
-  <div v-if="!stats" class="world-bar pager">
+  <div v-if="!stats && !failed" class="world-bar pager">
     <el-button :disabled="loading || writing || !offset" @click="page(offset-limit)">{{ t('上一页','Previous') }}</el-button>
     <span>{{ offset / limit + 1 }}</span>
     <el-button :disabled="loading || writing || failed || result?.length !== limit" @click="page(offset+limit)">{{ t('下一页','Next') }}</el-button>

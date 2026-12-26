@@ -66,22 +66,27 @@ export function useWorld(slug: Slug) {
     const result = shallowRef<T>()
     const loading = ref(false)
     const failed = ref(false)
+    const errorMessage = ref('')
     let sequence = 0
     async function load() {
       if (!can('list') || !active) return
       const run = ++sequence
       loading.value = true
       failed.value = false
+      errorMessage.value = ''
       try {
         const data = await fetch()
         if (run === sequence && active) result.value = data
-      } catch {
-        if (run === sequence) failed.value = true
+      } catch (error) {
+        if (run === sequence) {
+          failed.value = true
+          errorMessage.value = error instanceof Error ? error.message : ''
+        }
       } finally {
         if (run === sequence) loading.value = false
       }
     }
-    return { result, load, loading, failed }
+    return { result, load, loading, failed, errorMessage }
   }
   async function write(permission: Action, message: string, run: () => Promise<unknown>, after?: () => void | Promise<void>) {
     if (!active || writing.value || !can(permission)) return false
