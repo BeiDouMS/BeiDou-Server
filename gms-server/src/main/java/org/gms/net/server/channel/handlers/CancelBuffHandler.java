@@ -34,6 +34,7 @@ import org.gms.constants.skills.WindArcher;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.PacketHandler;
 import org.gms.net.packet.InPacket;
+import org.gms.server.VSkillCast;
 import org.gms.util.PacketCreator;
 
 public final class CancelBuffHandler extends AbstractPacketHandler implements PacketHandler {
@@ -42,6 +43,10 @@ public final class CancelBuffHandler extends AbstractPacketHandler implements Pa
     public final void handlePacket(InPacket p, Client c) {
         int sourceid = p.readInt();
 
+        if (VSkillCast.handles(sourceid)) {
+            VSkillCast.release(c.getPlayer(), sourceid);
+            return;
+        }
         switch (sourceid) {
             case FPArchMage.BIG_BANG:
             case ILArchMage.BIG_BANG:

@@ -38,6 +38,7 @@ import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.net.server.Server;
 import org.gms.server.BlessedHammer;
+import org.gms.server.VSkillCast;
 import org.gms.server.StatEffect;
 import org.gms.server.life.Monster;
 import org.gms.util.I18nUtil;
@@ -180,6 +181,12 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
 
     static void castFifthMove(InPacket p, Client c, Character chr, Skill skill, long now) {
         int skillid = skill.getId();
+        if (VSkillCast.handles(skillid)) {
+            boolean relocate = skillid == 400041095 && p.available() == 5
+                    && p.readShort() == 0 && p.readShort() == -1 && p.readByte() == 0;
+            VSkillCast.use(chr, skillid, now, relocate);
+            return;
+        }
         if (BlessedHammer.handles(skillid)) {
             BlessedHammer.use(chr, skillid, now);
             return;

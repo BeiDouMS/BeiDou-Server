@@ -41,6 +41,7 @@ import org.gms.net.packet.InPacket;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.server.StatEffect;
+import org.gms.server.VSkillCast;
 import org.gms.server.life.LifeFactory.loseItem;
 import org.gms.server.life.MobAttackInfo;
 import org.gms.server.life.MobAttackInfoFactory;
@@ -248,6 +249,8 @@ public final class TakeDamageHandler extends AbstractPacketHandler {
             mpattack = 0;
         }
 
+        // 282 持续技能在按住期间减伤，海龙正拳的收尾期间无敌。
+        damage = VSkillCast.incoming(chr, damage);
         if (damage > 0 && !chr.isHidden()) {
             if (attacker != null) {
                 if (damagefrom == -1) {

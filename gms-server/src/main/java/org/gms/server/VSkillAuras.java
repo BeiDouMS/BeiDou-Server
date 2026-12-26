@@ -1,0 +1,111 @@
+package org.gms.server;
+
+import org.gms.client.Character;
+import org.gms.server.life.Element;
+import org.gms.server.life.Monster;
+
+import java.lang.ref.WeakReference;
+import java.util.Collections;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.concurrent.TimeUnit;
+
+/** 短时队伍加成。按角色对象而非账号绑定，不延长 083 原有增益或修改人物永久属性。 */
+public final class VSkillAuras {
+    private record Aura(WeakReference<Character> caster, int value, long until) {
+        Aura(Character owner, int value, int seconds) {
+            this(new WeakReference<>(owner), value, System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds));
+        }
+
+        boolean valid(Character receiver) {
+            var owner = caster.get();
+            return owner != null && until - System.nanoTime() > 0 && owner.isAlive() && owner.isLoggedInWorld()
+                    && owner.getMap() == receiver.getMap() && (owner == receiver || owner.getPartyId() > 0
+                    && owner.getPartyId() == receiver.getPartyId());
+        }
+    }
+
+    private static final Map<Character, Aura> PRAYER = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Character, Aura> ANGEL = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Character, Aura> EMBER = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Monster, Aura> MARKS = Collections.synchronizedMap(new WeakHashMap<>());
+
+    private VSkillAuras() {}
+
+    static void leave(Character owner) {
+        PRAYER.remove(owner);
+        ANGEL.remove(owner);
+        EMBER.remove(owner);
+    }
+
+    private static boolean teammate(Character owner, Character member) {
+        return member != null && member != owner && member.isAlive() && member.isLoggedInWorld()
+                && owner.getMap() == member.getMap() && owner.getPartyId() > 0 && member.getPartyId() == owner.getPartyId();
+    }
+
+    static void pray(Character owner, int level, boolean restore) {
+        int cap = 18 + level / 2;
+        PRAYER.put(owner, new Aura(owner, cap, 3));
+        int intelligence = Math.max(0, owner.getTotalInt());
+        int percent = Math.min(10, 1 + intelligence / 2000);
+        var members = owner.getPartyMembersOnSameMap().stream().filter(m -> teammate(owner, m))
+                .filter(m -> {
+                    var point = m.getPosition();
+                    var here = owner.getPosition();
+                    return point != null && Math.abs(point.x - here.x) <= 320 && point.y - here.y >= -300
+                            && point.y - here.y <= 30;
+                }).toList();
+        int bonus = Math.clamp(6 + intelligence / 3000 - 3 * Math.max(0, members.size() - 1), 6, cap);
+        for (var member : members) {
+            var active = PRAYER.get(member);
+            if (active != null && active.valid(member) && active.caster.get() != owner
+                    && (active.caster.get() == member || active.value >= bonus)) continue;
+            PRAYER.put(member, new Aura(owner, bonus, 3));
+            if (restore) {
+                member.addMPHP(member.getCurrentMaxHp() * percent / 100, member.getCurrentMaxMp() * percent / 100);
+                member.dispelDebuffs();
+            }
+        }
+    }
+
+    static void heal(Character owner, int level) {
+        ANGEL.put(owner, new Aura(owner, 100, 4));
+        int bonus = Math.min(40, 5 + Math.max(0, owner.getTotalInt()) / 1250);
+        for (var member : owner.getPartyMembersOnSameMap()) {
+            if (!teammate(owner, member)) continue;
+            member.addHP(member.getCurrentMaxHp() * (10 + level / 5) / 100);
+            var active = ANGEL.get(member);
+            if (active == null || !active.valid(member) || active.caster.get() == owner || active.value < bonus) {
+                ANGEL.put(member, new Aura(owner, bonus, 4));
+            }
+        }
+    }
+
+    static void mark(Character owner, Monster mob) {
+        MARKS.put(mob, new Aura(owner, 10, 60));
+    }
+
+    static void ember(Character owner, int stacks) {
+        EMBER.put(owner, new Aura(owner, 15 + 2 * stacks, 20));
+    }
+
+    /** 同种祝福只取一份。天使标记仅在首次符合条件的圣属性攻击中消费。 */
+    public static double multiplier(Character owner, Monster mob, Element element, boolean magic) {
+        double result = 1;
+        Aura pray = PRAYER.get(owner);
+        if (pray != null && pray.valid(owner)) result *= 1 + pray.value / 100.0;
+        Aura angel = ANGEL.get(owner);
+        if (angel != null && angel.valid(owner)) result *= 1 + angel.value / 100.0;
+        if (magic) {
+            Aura ember = EMBER.get(owner);
+            if (ember != null && ember.valid(owner) && owner.getTotalMagic() > 0) {
+                result *= 1 + (double) ember.value / owner.getTotalMagic();
+            }
+        }
+        if (element == Element.HOLY) {
+            Aura mark = MARKS.get(mob);
+            if (mark != null && mark.valid(owner) && MARKS.remove(mob, mark)) result *= 1 + mark.value / 100.0;
+        }
+        return result;
+    }
+}
