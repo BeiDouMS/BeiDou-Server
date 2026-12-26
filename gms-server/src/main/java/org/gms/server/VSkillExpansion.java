@@ -228,10 +228,30 @@ final class VSkillExpansion {
         }
     }
 
-    static double multiplier(Character owner, Monster target, Element element) {
+    private record Boost(long end, double damage, int attackPercent) {}
+    private record Bonuses(double stance, List<Boost> skills) {}
+
+    static double multiplier(Character owner, Monster target, Element element, boolean magic) {
         var session = SESSIONS.get(owner);
         if (session == null || owner.getMap() != session.map) return 1;
-        double multiplier = session.bonus;
+        var bonuses = session.bonuses;
+        double multiplier = bonuses.stance();
+        int attackPercent = 0;
+        if (!bonuses.skills().isEmpty()) {
+            // 定时器延迟清理时，后续命中仍必须遵守每个增益自己的截止时间。
+            long now = session.time();
+            for (var boost : bonuses.skills()) {
+                if (now >= boost.end()) continue;
+                multiplier *= boost.damage();
+                attackPercent += boost.attackPercent();
+            }
+        }
+        if (!magic && attackPercent > 0) {
+            // 潜能物攻已计入主伤。indiePadR 与它加算，只补差额，避免把物攻再乘一次。
+            var profile = owner.getCombatStatProfile();
+            double applied = profile == null ? 1.0 : profile.attackPercentMultiplier(false);
+            if (applied > 0) multiplier *= 1 + attackPercent / (100.0 * applied);
+        }
         if (element == Element.LIGHTING && target == session.charged) multiplier *= 1.12;
         return multiplier;
     }
@@ -245,7 +265,7 @@ final class VSkillExpansion {
         final long offset;
         final Map<VSkillRule, VSkillSeries> active = new EnumMap<>(VSkillRule.class);
         final Set<VSkillTimeline> lingering = new HashSet<>();
-        volatile double bonus = 1;
+        private volatile Bonuses bonuses = new Bonuses(1, List.of());
         volatile Monster charged;
 
         Session(Character player, LongSupplier clock, long serverTime) {
@@ -272,14 +292,22 @@ final class VSkillExpansion {
         }
 
         void updateBonus() {
-            double result = stance.multiplier();
-            for (var cast : active.values()) result *= 1 + cast.bonus / 100.0;
-            bonus = result;
+            var boosts = active.values().stream().filter(cast -> cast.bonus != 0)
+                    .map(cast -> new Boost(cast.end, 1 + cast.bonus / 100.0,
+                            cast.rule == QUIVER ? 5 + cast.level / 2 : 0)).toList();
+            bonuses = new Bonuses(stance.multiplier(), boosts);
         }
 
         void thunder(long now) {
             gauge.linkedAttack(now);
             if (gauge.spearChain >= 9 && start(LIGHTNING_SPEAR, 0, 1)) gauge.spearChain = 0;
+        }
+
+        // 箭雨、焰箭、残影分身只把真实命中传给残影之矢，避免递归触发其他追击。
+        void bowHit(int child) {
+            var arrows = active.get(AFTERIMAGE);
+            if (arrows != null) arrows.extendAfterimage(child);
+            else onDirectHit(child, null);
         }
 
         /** 被动不扣第二份费用，也不重新登记母技冷却。只在真实攻击命中后检查。 */
@@ -295,6 +323,7 @@ final class VSkillExpansion {
                     || owner.getSkillLevel(rule.id) < 1) return;
             long now = time();
             if (rule == AFTERIMAGE) {
+                if (!VSkillSeries.afterimageSource(attack)) return;
                 if (!owner.skillIsCooling(rule.id)) {
                     gauge.arrows = 0;
                     return;

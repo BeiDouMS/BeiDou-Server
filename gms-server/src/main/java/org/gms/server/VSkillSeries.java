@@ -2,10 +2,12 @@ package org.gms.server;
 
 import org.gms.client.SkillFactory;
 import org.gms.client.ZeroTimeForce;
+import org.gms.constants.skills.Bowmaster;
 import org.gms.constants.skills.NightWalker;
 import org.gms.server.life.Element;
 import org.gms.server.life.Monster;
 import org.gms.server.maps.FieldLimit;
+import org.gms.util.Randomizer;
 
 import java.awt.Point;
 import java.util.ArrayList;
@@ -126,11 +128,10 @@ final class VSkillSeries extends VSkillArea {
             case JUPITER -> jupiter();
             case PEACEMAKER -> peace();
             case RAIN -> bonus = 15 + level / 2;
-            case AFTERIMAGE -> series(180, 180, 167, i -> {
-                if (arrowsUntil > 0 && now() >= arrowsUntil) return;
-                var center = here();
-                if (attack(1, center, -600, -300, -10, 300) && arrowsUntil == 0) arrowsUntil = now() + 3000;
-            });
+            case AFTERIMAGE -> {
+                arrowsUntil = start + 3000;
+                at(start, this::activeAfterimage);
+            }
             case QUIVER -> bonus = 15;
             case SILHOUETTE -> { }
             case TRUE_SNIPE -> session.gauge.protectedUntil = now() + 3000;
@@ -514,29 +515,22 @@ final class VSkillSeries extends VSkillArea {
                     var area = rect(point, -330, -420, 330, 80);
                     int n = nearby(point, 550, 10, area).size();
                     int arrows = 7 + Math.min(8, Math.max(0, n - 1) * 2);
-                    strike(1, point, 750 + level * 30, arrows, 10, area);
+                    if (strike(1, point, 750 + level * 30, arrows, 10, area)) session.bowHit(400030002);
                 });
             }
             case AFTERIMAGE -> {
-                if (arrowsUntil > now()) {
-                    fireReady = now() + 1000;
-                    arrowsUntil = Math.min(end, arrowsUntil + 3000);
-                }
+                extendAfterimage(skill);
             }
             case QUIVER -> {
-                if (count >= 18) return;
-                count++;
-                fireReady = now() + 2000;
-                series(0, 90, 6, i -> {
-                    Monster enemy = nearest(here(), 550);
-                    if (enemy != null) attack(1, new Point(enemy.getPosition()), -100, -100, 100, 100);
-                });
+                if (skill != 400031029) quiverBurst(hits);
             }
             case SILHOUETTE -> {
                 if (gauge.charges(rule, now()) <= 0 || owner.getMp() < 80 || !present(target)
                         || !owner.applyHpMpChange(0, 0, -80)) return;
                 fireReady = now() + 7500;
-                series(0, 90, 5, i -> strike(1, point, damage(), lines(), 1, m -> m == target));
+                series(0, 90, 5, i -> {
+                    if (strike(1, point, damage(), lines(), 1, m -> m == target)) session.bowHit(400031054);
+                });
             }
             case SPREAD -> {
                 if (skill != 4121007 && skill != 4121013) return;
@@ -610,14 +604,11 @@ final class VSkillSeries extends VSkillArea {
     }
 
     void openPassive() {
-        send(0, rule == LIGHTNING ? here() : anchor, List.of());
+        send(0, rule == LIGHTNING || rule == AFTERIMAGE ? here() : anchor, List.of());
         switch (rule) {
             case AFTERIMAGE -> {
                 gauge.arrows = 0;
-                series(0, 180, 6, i -> {
-                    Point center = here();
-                    strike(6, center, 400 + 16 * level, 3, 1, rect(center, -600, -300, -10, 300));
-                });
+                for (int i = 0; i < 6; i++) at(start + i * 180L, this::afterimageShot);
             }
             case THROWING_TALISMAN -> {
                 gauge.talismanAt = now() + 10000;
@@ -631,6 +622,57 @@ final class VSkillSeries extends VSkillArea {
             default -> throw new IllegalStateException(rule.name());
         }
         arm();
+    }
+
+    // 282 skillList 及 083 暴风箭雨。子技能只由服务端命中回执触发。
+    static boolean afterimageSource(int id) {
+        return switch (id) {
+            case 3001004, 3101005, 3101008, 3100010, 3111003, 3111016, 3121020, Bowmaster.HURRICANE,
+                    3121015, 3121052, 400030002, 400031029, 400031054, 3141000, 3141001, 3141002,
+                    3141003, 3101014, 3141015, 3141500 -> true;
+            default -> false;
+        };
+    }
+
+    void extendAfterimage(int skill) {
+        long now = now();
+        if (!passive && valid() && afterimageSource(skill) && now >= fireReady) {
+            fireReady = now + 1000;
+            // 282 累加在原截止时刻，空档期也消耗时间。超过 30 秒的部分不顺延。
+            arrowsUntil = Math.min(end, arrowsUntil + 3000);
+        }
+    }
+
+    private void activeAfterimage() {
+        long next = now() + 250;
+        if (now() < arrowsUntil) afterimageShot();
+        if (valid()) at(next, this::activeAfterimage);
+    }
+
+    private void afterimageShot() {
+        left = owner.isFacingLeft();
+        Point center = here();
+        strike(passive ? 6 : 1, center, 400 + 16 * level, 3, 1, rect(center, -600, -300, -10, 300));
+    }
+
+    private void quiverBurst(Map<Integer, Integer> hits) {
+        if (count >= 18) return;
+        var struck = hits.keySet().stream().map(map::getMonsterByOid).filter(this::present).toList();
+        if (struck.isEmpty()) return;
+        var boss = struck.stream().filter(Monster::isBoss).max(Comparator.comparingInt(Monster::getMaxHp)
+                .thenComparingInt(Monster::getObjectId)).orElse(null);
+        var positions = boss == null ? struck.stream().map(m -> new Point(m.getPosition())).toList()
+                : List.of(new Point(boss.getPosition()));
+        count++;
+        long fired = now();
+        fireReady = fired + 2000;
+        // 每箭单独锁定本击坐标。延迟回调仍按原有次序消耗这六支箭。
+        for (int i = 0; i < 6; i++) {
+            Point impact = positions.get(Randomizer.nextInt(positions.size()));
+            at(fired + i * 50L, () -> {
+                if (attack(1, impact, -120, -120, 120, 120)) session.bowHit(400031029);
+            });
+        }
     }
 
     private void lightningChains(List<Monster> roots) {

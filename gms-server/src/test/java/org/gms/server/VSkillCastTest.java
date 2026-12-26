@@ -9,6 +9,7 @@ import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.status.MonsterStatus;
+import org.gms.combat.stat.CombatStatProfile;
 import org.gms.constants.skills.NightWalker;
 import org.gms.net.opcodes.SendOpcode;
 import org.gms.net.packet.Packet;
@@ -1590,17 +1591,17 @@ class VSkillCastTest {
         learn(VSkillStance.SUN, 10);
         learn(VSkillStance.MOON, 10);
         press(VSkillStance.SUN);
-        assertEquals(1.10, VSkillExpansion.multiplier(owner, mob, null), 1e-6);
+        assertEquals(1.10, VSkillExpansion.multiplier(owner, mob, null, false), 1e-6);
         press(VSkillStance.MOON);
         assertArrayEquals(PacketCreator.skillCancel(owner, VSkillStance.SUN).getBytes(), packets.get(1));
-        assertEquals(1, VSkillExpansion.multiplier(owner, mob, null));
+        assertEquals(1, VSkillExpansion.multiplier(owner, mob, null, false));
         VSkillCast.ownerAttacked(owner, 11001226, Map.of(789, 1));
         assertEquals(1, phases(1));
         VSkillCast.release(owner, VSkillStance.MOON);
         assertArrayEquals(PacketCreator.skillCancel(owner, VSkillStance.MOON).getBytes(), packets.getLast());
         press(VSkillStance.SUN);
         VSkillCast.leave(owner);
-        assertEquals(1, VSkillExpansion.multiplier(owner, mob, null));
+        assertEquals(1, VSkillExpansion.multiplier(owner, mob, null, false));
     }
 
     @Test
@@ -1906,5 +1907,187 @@ class VSkillCastTest {
         VSkillCast.ownerAttacked(owner, 0, Map.of(789, 1));
         assertEquals(6, phases(1));
         verify(field, times(1)).hitMonster(eq(owner), eq(b), anyLong());
+    }
+
+    @Test
+    void afterimageTracksCurrentDirectionAndOnlyListedHitsExtendTheThreeSecondWindow() {
+        equipRule(VSkillRule.AFTERIMAGE);
+        castRule(VSkillRule.AFTERIMAGE);
+        advance(249);
+        assertEquals(1, phases(1));
+        when(owner.isFacingLeft()).thenReturn(false);
+        when(owner.getPosition()).thenReturn(new Point(-220, 40));
+        advance(250);
+        assertEquals(1, phases(1));
+        advance(251); // 调度器在 1ms 发第一箭，第二箭至少间隔 250ms。
+        var shots = events(VSkillRule.AFTERIMAGE, 1);
+        assertEquals(2, shots.size());
+        assertEquals(0, shots.getLast().get(13));
+        assertEquals(new Point(-220, 40), pointAt(shots.getLast(), 14));
+        assertEquals(mob.getPosition(), pointAt(shots.getLast(), 23));
+        VSkillCast.ownerAttacked(owner, 1121008, Map.of(789, 7));
+        advance(3000);
+        assertEquals(12, phases(1));
+        VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 8));
+        VSkillCast.ownerAttacked(owner, 3121020, Map.of(789, 8));
+        advance(6000);
+        assertEquals(24, phases(1));
+        advance(30100);
+        assertEquals(24, phases(1));
+    }
+
+    @Test
+    void afterimageCannotBankTimeOnAnEmptyMapOrCountUnrelatedSkills() {
+        equipRule(VSkillRule.AFTERIMAGE);
+        when(mob.isAlive()).thenReturn(false);
+        castRule(VSkillRule.AFTERIMAGE);
+        advance(3010);
+        when(mob.isAlive()).thenReturn(true);
+        advance(30100);
+        assertEquals(0, phases(1));
+        when(owner.skillIsCooling(400031020)).thenReturn(true);
+        for (int i = 0; i < 10; i++) VSkillCast.ownerAttacked(owner, 1121008, Map.of(789, 9));
+        for (int i = 0; i < 9; i++) VSkillCast.ownerAttacked(owner, 3101005, Map.of(789, 3));
+        assertEquals(1, phases(0));
+        VSkillCast.ownerAttacked(owner, 3121020, Map.of(789, 3));
+        advance(31100);
+        assertEquals(6, phases(6));
+        var start = events(VSkillRule.AFTERIMAGE, 0).getLast();
+        assertEquals(owner.getPosition(), pointAt(start, 14));
+        assertEquals(pointAt(start, 14), pointAt(events(VSkillRule.AFTERIMAGE, 6).getFirst(), 14));
+    }
+
+    @Test
+    void quiverPrefersTheHighestHpStruckBossAndKeepsTheImpactWhenItMoves() {
+        equipRule(VSkillRule.QUIVER);
+        var lower = enemy(790, 40, 21);
+        var boss = enemy(791, -370, 21);
+        var boundary = enemy(792, -490, -99);
+        var outside = enemy(793, -491, 21);
+        when(lower.isBoss()).thenReturn(true);
+        when(lower.getMaxHp()).thenReturn(80000);
+        when(boss.isBoss()).thenReturn(true);
+        when(boss.getMaxHp()).thenReturn(100000);
+        when(field.getMonsters()).thenReturn(List.of(mob, lower, boss, boundary, outside));
+        castRule(VSkillRule.QUIVER);
+        VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 1, 790, 1, 791, 1));
+        advance(49);
+        assertEquals(1, phases(1));
+        boss.getPosition().translate(200, 0);
+        advance(50);
+        assertEquals(2, phases(1));
+        advance(250);
+        var shots = events(VSkillRule.QUIVER, 1);
+        assertEquals(6, shots.size());
+        for (var packet : shots) assertEquals(new Point(-370, 21), pointAt(packet, 14));
+        assertEquals(boundary.getPosition(), pointAt(shots.getLast(), 23));
+        verify(field, times(6)).hitMonster(eq(owner), eq(boundary), anyLong());
+        verify(field).hitMonster(eq(owner), eq(boss), anyLong());
+        for (Monster excluded : List.of(mob, lower, outside)) {
+            verify(field, never()).hitMonster(eq(owner), eq(excluded), anyLong());
+        }
+        assertTrue(VSkillRule.QUIVER.ignoresReflection());
+    }
+
+    @Test
+    void quiverDoesNotSpendOnLostTargetsOrDoubleTriggerAndCancelsPendingArrows() {
+        equipRule(VSkillRule.QUIVER);
+        castRule(VSkillRule.QUIVER);
+        VSkillCast.ownerAttacked(owner, 3121004, Map.of(404, 1));
+        advance(100);
+        assertEquals(0, phases(1));
+        VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 1));
+        time.set(360);
+        queue.remove().action().run();
+        assertEquals(6, phases(1));
+        advance(2099);
+        VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 1));
+        advance(2100);
+        assertEquals(6, phases(1));
+        VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 1));
+        advance(2150);
+        assertEquals(8, phases(1));
+        VSkillCast.leave(owner);
+        advance(4000);
+        assertEquals(8, phases(1));
+    }
+
+    @Test
+    void sixArrowHitsCountOnceEachForAfterimageAndCannotTriggerAnotherBurst() {
+        equipRule(VSkillRule.AFTERIMAGE);
+        equipRule(VSkillRule.QUIVER);
+        when(owner.skillIsCooling(400031020)).thenReturn(true);
+        castRule(VSkillRule.QUIVER);
+        VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 8));
+        advance(400);
+        for (int i = 0; i < 2; i++) VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 8));
+        assertEquals(0, events(VSkillRule.AFTERIMAGE, 0).size());
+        VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 8));
+        advance(3100);
+        assertEquals(6, events(VSkillRule.AFTERIMAGE, 6).size());
+        assertEquals(6, events(VSkillRule.QUIVER, 1).size());
+    }
+
+    @Test
+    void lateAfterimageTickKeepsPassiveArrowsButDoesNotDoubleFireTheActiveShot() {
+        equipRule(VSkillRule.AFTERIMAGE);
+        castRule(VSkillRule.AFTERIMAGE);
+        time.set(240);
+        queue.remove().action().run();
+        advance(489);
+        assertEquals(1, phases(1));
+        advance(490);
+        assertEquals(2, phases(1));
+        advance(10000);
+        long before = phases(1);
+        VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 8));
+        advance(11000);
+        assertEquals(before, phases(1));
+        advance(30100);
+        when(owner.skillIsCooling(400031020)).thenReturn(true);
+        for (int i = 0; i < 10; i++) VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 1));
+        time.set(30500);
+        queue.remove().action().run();
+        assertEquals(3, phases(6));
+        advance(31100);
+        assertEquals(6, phases(6));
+    }
+
+    @Test
+    void quiverCombinesAttackWithExistingPotentialAndExpiresAtFortySeconds() {
+        equipRule(VSkillRule.QUIVER);
+        castRule(VSkillRule.QUIVER);
+        assertEquals(1.15 * 1.20, VSkillAuras.multiplier(owner, mob, null, false), 1e-6);
+        assertEquals(1.15, VSkillAuras.multiplier(owner, mob, null, true), 1e-6);
+        var gear = new CombatStatProfile(0, 0, 0, List.of(), 0, 0, 0, 0, 1.0, 50, 0);
+        when(owner.getCombatStatProfile()).thenReturn(gear);
+        assertEquals(1.15 * 1.70, 1.50 * VSkillAuras.multiplier(owner, mob, null, false), 1e-6);
+        VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 8));
+        advance(1);
+        // 1000 × 550% × (1 + 50% + 20%) × 115%，逐段取整后再乘 9。
+        assertEquals(1_000_000_000L - 10753 * 9, hp.get());
+        advance(39999);
+        assertTrue(VSkillAuras.multiplier(owner, mob, null, false) > 1);
+        time.set(40000);
+        assertEquals(1, VSkillAuras.multiplier(owner, mob, null, false));
+        assertEquals(1, VSkillAuras.multiplier(owner, mob, null, true));
+        advance(40000);
+        assertEquals(1, VSkillAuras.multiplier(owner, mob, null, false));
+        VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 8));
+        advance(40300);
+        assertEquals(6, events(VSkillRule.QUIVER, 1).size());
+    }
+
+    @Test
+    void aLateExpiryMustNotRemoveASeparateBowBuffOrExtendQuiver() {
+        equipRule(VSkillRule.RAIN);
+        equipRule(VSkillRule.QUIVER);
+        castRule(VSkillRule.RAIN);
+        castRule(VSkillRule.QUIVER);
+        assertEquals(1.30 * 1.15 * 1.20, VSkillAuras.multiplier(owner, mob, null, false), 1e-6);
+        time.set(40000);
+        assertEquals(1.30, VSkillAuras.multiplier(owner, mob, null, false), 1e-6);
+        VSkillCast.leave(owner);
+        assertEquals(1.0, VSkillAuras.multiplier(owner, mob, null, false));
     }
 }
