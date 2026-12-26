@@ -57,6 +57,7 @@ public abstract class AbstractServer {
 
     void bind() {
         if (active()) return;
+        if (!login) ChannelPreparation.prepare();
         if (parentGroup == null) parentGroup = new NioEventLoopGroup(1);
         if (childGroup == null) childGroup = new NioEventLoopGroup(workerThreads());
         var result = new ServerBootstrap()

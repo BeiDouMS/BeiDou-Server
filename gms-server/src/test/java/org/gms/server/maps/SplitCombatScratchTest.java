@@ -167,6 +167,9 @@ class SplitCombatScratchTest {
 
     private void run(MapleMapBroadcastFixture scene, EncryptedSkillScene skills, EncryptedSaveFixture extra,
                      Connection db, PooledDataSource pool) throws Exception {
+        long cold = System.nanoTime();
+        int prepared = Boolean.getBoolean("maple.skipPreparation") ? 0 : org.gms.net.netty.ChannelPreparation.prepare();
+        System.out.printf(Locale.ROOT, "SPLIT_PREPARE frames=%d ms=%.3f%n", prepared, (System.nanoTime() - cold) / 1e6);
         int threads = Integer.getInteger("maple.loops", AbstractServer.workerThreads());
         var loops = new NioEventLoopGroup(threads);
         System.out.println("SPLIT_IO workers=" + loops.executorCount());
