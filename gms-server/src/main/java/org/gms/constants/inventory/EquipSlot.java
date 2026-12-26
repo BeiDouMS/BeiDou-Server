@@ -167,6 +167,17 @@ public enum EquipSlot {
         if (this == DRAGON_MASK || this == DRAGON_PENDANT || this == DRAGON_WINGS || this == DRAGON_TAIL) {
             return (jobId == 2200 || jobId >= 2210 && jobId <= 2218) && isAllowed(dst, false);
         }
+        // 远古弓为 WpSi。遗物只占真实副手位，换主手也要反查已装备的遗物。
+        if (ItemConstants.isAncientBow(itemId)
+                && (dst != -11 || this != WEAPON_2 || !Job.isPathfinder(jobId))) return false;
+        if (ItemConstants.isPathfinderRelic(itemId)) {
+            return this == SHIELD && dst == -10 && Job.isPathfinder(jobId)
+                    && ItemConstants.isAncientBow(otherHandId);
+        }
+        if (dst == -10 && ItemConstants.isAncientBow(otherHandId)) return false;
+        if (dst == -11 && ItemConstants.isPathfinderRelic(otherHandId)) {
+            return Job.isPathfinder(jobId) && ItemConstants.isAncientBow(itemId);
+        }
         // 手炮限本职真实主手位。继续检查当前副手，不能绕过副刀的反向约束。
         if (ItemConstants.isHandCannon(itemId) && (dst != -11 || !Job.isCannoneer(jobId)
                 || this != WEAPON && this != WEAPON_2 && this != LOW_WEAPON)) {
@@ -190,6 +201,11 @@ public enum EquipSlot {
         // 反向换主手也要校验，不能只在穿上副刀时检查一次。
         return !hasPairedBlade(dst, otherHandId)
                 || jobId >= 430 && jobId <= 434 && itemId / 10000 == 133;
+    }
+
+    public static boolean supportsOffHand(int weapon, int offHand) {
+        return isCannonPair(weapon, offHand)
+                || ItemConstants.isAncientBow(weapon) && ItemConstants.isPathfinderRelic(offHand);
     }
 
     /** 手炮与火药桶是双手武器自动卸盾的精确例外。 */

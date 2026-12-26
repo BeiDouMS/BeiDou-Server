@@ -43,7 +43,8 @@ public enum WeaponType {
     SWORD2H(4.6),
     WAND(3.6),
     // 083 远程枪械倍率，独立类型让 Character 按力量主属性结算。
-    HAND_CANNON(3.6);
+    HAND_CANNON(3.6),
+    ANCIENT_BOW(3.4);
 
     private final double damageMultiplier;
 
