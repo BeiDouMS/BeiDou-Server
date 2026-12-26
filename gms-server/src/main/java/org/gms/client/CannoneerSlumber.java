@@ -2,9 +2,11 @@ package org.gms.client;
 
 import org.gms.client.status.MonsterStatus;
 import org.gms.client.status.MonsterStatusEffect;
+import org.gms.constants.string.CharsetConstants;
 import org.gms.server.life.Monster;
 
 import java.util.Map;
+import java.util.ResourceBundle;
 import java.util.concurrent.ThreadLocalRandom;
 
 /** 5311004 沉睡。只在角色当前实例内保存开关，和学会即生效的三项面板被动无关。 */
@@ -12,6 +14,13 @@ public final class CannoneerSlumber {
     public static final int SKILL = 5311004;
 
     private volatile boolean enabled;
+
+    // 直接用当前连接的语言查现有资源，避免服务启动早期初始化的空消息源原样返回键名。
+    public static String notice(int language, boolean enabled) {
+        var locale = CharsetConstants.getLanguageLocale(language);
+        return ResourceBundle.getBundle("i18n.message", locale)
+                .getString(enabled ? "Cannoneer.slumber.enabled" : "Cannoneer.slumber.disabled");
+    }
 
     public synchronized boolean toggle() {
         return enabled = !enabled;

@@ -19,6 +19,16 @@ class CannoneerSlumberTest {
     private final Skill skill = new Skill(CannoneerSlumber.SKILL);
 
     @Test
+    void noticesResolveBothStatesForTheRecipientAndUseServerDefaultForUnsetLanguage() {
+        assertEquals("沉睡已开启，命中时有机会使怪物减速。", CannoneerSlumber.notice(3, true));
+        assertEquals("Slumber is on. Hits have a chance to slow monsters.", CannoneerSlumber.notice(2, true));
+        assertEquals("沉睡已关闭。", CannoneerSlumber.notice(3, false));
+        assertEquals("Slumber is off.", CannoneerSlumber.notice(2, false));
+        // OfflineGameContext 的服务器默认语言是 zh-CN，Client 未设置时语言字段为 0。
+        assertEquals(CannoneerSlumber.notice(3, true), CannoneerSlumber.notice(0, true));
+    }
+
+    @Test
     void togglingAndClearingArePerCharacter() {
         Monster target = mock(Monster.class);
         assertFalse(slumber.apply(null, target, skill, 10, 0));

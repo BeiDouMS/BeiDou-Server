@@ -237,8 +237,7 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         }
         if (skillid == CannoneerSlumber.SKILL) {
             boolean enabled = chr.cannonSlumber().toggle();
-            c.sendPacket(PacketCreator.serverNotice(5, I18nUtil.getMessage(
-                    enabled ? "Cannoneer.slumber.enabled" : "Cannoneer.slumber.disabled")));
+            c.sendPacket(PacketCreator.serverNotice(5, CannoneerSlumber.notice(c.getLanguage(), enabled)));
         }
         if (skillid == 5311016 || skillid == 5321006 || skillid == 5321053) {
             org.gms.server.VSkillAuras.cannonSupport(chr, effect);
