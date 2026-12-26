@@ -26,6 +26,7 @@ public interface CharacterSaveMapper {
 
     int deleteKeys(@Param("id") int id);
     int insertKeys(@Param("id") int id, @Param("rows") List<CharacterSaveRows.Key> rows);
+    int deleteSkill(@Param("id") int id, @Param("skillId") int skillId);
     int insertSkills(@Param("id") int id, @Param("rows") List<CharacterSaveRows.Skill> rows);
     int upsertSkills(@Param("id") int id, @Param("rows") List<CharacterSaveRows.Skill> rows);
 

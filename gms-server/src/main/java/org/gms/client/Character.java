@@ -88,6 +88,7 @@ import org.gms.server.partyquest.MonsterCarnivalParty;
 import org.gms.server.partyquest.PartyQuest;
 import org.gms.server.quest.Quest;
 import org.gms.server.quest.medal.DynamicHairMedal;
+import org.gms.reincarnation.ReincarnationSkills;
 import org.gms.service.*;
 import org.gms.util.*;
 import org.gms.util.packets.WeddingPackets;
@@ -442,7 +443,8 @@ public class Character extends AbstractCharacterObject {
     private final Set<Monster> controlled = new LinkedHashSet<>();
     private final Map<Integer, String> entered = new LinkedHashMap<>();
     private final Set<MapObject> visibleMapObjects = Collections.newSetFromMap(new ConcurrentHashMap<>());
-    private final Map<Skill, SkillEntry> skills = new LinkedHashMap<>();
+    private final Map<Skill, SkillEntry> skills = Collections.synchronizedMap(new LinkedHashMap<>());
+    private final CharacterDataStore.SkillWrites skillWrites = new CharacterDataStore.SkillWrites();
     /** 2026-11-30 HEXA 矩阵（6 转）：核心技能/属性容器（仿 skills 容器 :419；状态经 HexaMatrixService 缓存 + HexaDAO 落库）。 */
     @Getter
     private final java.util.List<org.gms.client.inventory.HexaSkill> hexaSkills = new java.util.ArrayList<>();
@@ -1997,20 +1999,50 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void changeSkillLevel(Skill skill, byte newLevel, int newMasterlevel, long expiration) {
-        if (newLevel > -1) {
+        if (newLevel < 0) {
+            removeSkill(skill, newLevel, newMasterlevel, null);
+            return;
+        }
+        synchronized (skills) {
             if (newLevel == 0) detailCheckpoint.invalidateSkills();
+            // 模板重载后同一技能号可能对应不同对象，保存时只允许一条逻辑记录。
+            skills.keySet().removeIf(key -> key != skill && key.getId() == skill.getId());
             skills.put(skill, new SkillEntry(newLevel, newMasterlevel, expiration));
-            if (!GameConstants.isHiddenSkills(skill.getId())) {
-                sendPacket(PacketCreator.updateSkill(skill.getId(), newLevel, newMasterlevel, expiration));
-            }
-        } else {
-            skills.remove(skill);
-            sendPacket(PacketCreator.updateSkill(skill.getId(), newLevel, newMasterlevel, -1)); //Shouldn't use expiration anymore :)
-            try {
-                characterService.removeSkill(SkillsDO.builder().skillid(skill.getId()).characterid(getId()).build());
-            } finally {
+        }
+        if (!GameConstants.isHiddenSkills(skill.getId())) {
+            sendPacket(PacketCreator.updateSkill(skill.getId(), newLevel, newMasterlevel, expiration));
+        }
+    }
+
+    /** 轮回技能使用 0 级回包隐藏图标，但内存和下次存档里都不能留下 0 级技能行。 */
+    public void revokeReincarnationSkill(Skill skill) {
+        if (skill != null && ReincarnationSkills.isReincarnationSkill(skill.getId())) {
+            removeSkill(skill, (byte) 0, 0, null);
+        }
+    }
+
+    private void removeSkill(Skill skill, byte displayLevel, int masterLevel, SkillEntry expired) {
+        int skillId = skill.getId();
+        var deletion = skillWrites.remove(skillId, () -> {
+            synchronized (skills) {
+                if (expired != null && skills.get(skill) != expired) return false;
+                skills.keySet().removeIf(key -> key.getId() == skillId);
                 detailCheckpoint.invalidateSkills();
+                return true;
             }
+        });
+        if (deletion == null) return;
+        sendPacket(PacketCreator.updateSkill(skillId, displayLevel, masterLevel, -1));
+        if (getId() <= 0) return;
+        // 先释放技能锁再申请独立连接。借用期间可能已经重学、重新删除或由主存档代为写入。
+        try (var con = DatabaseConnection.getConnection()) {
+            skillWrites.flush(con, getId(), deletion, () -> {
+                synchronized (skills) {
+                    return skills.keySet().stream().anyMatch(key -> key.getId() == skillId);
+                }
+            });
+        } catch (SQLException | RuntimeException failure) {
+            log.warn(I18nUtil.getLogMessage("Character.removeSkill.failed"), getId(), skillId, failure);
         }
     }
 
@@ -3094,12 +3126,10 @@ public class Character extends AbstractCharacterObject {
                 boolean deletedCoupon = false;
 
                 long expiration, currenttime = System.currentTimeMillis();
-                Set<Skill> keys = getSkills().keySet();
-                for (Iterator<Skill> i = keys.iterator(); i.hasNext(); ) {
-                    Skill key = i.next();
-                    SkillEntry skill = getSkills().get(key);
+                for (var entry : getSkills().entrySet()) {
+                    var skill = entry.getValue();
                     if (skill.expiration != -1 && skill.expiration < currenttime) {
-                        changeSkillLevel(key, (byte) -1, 0, -1);
+                        removeSkill(entry.getKey(), (byte) -1, 0, skill);
                     }
                 }
 
@@ -5288,10 +5318,8 @@ public class Character extends AbstractCharacterObject {
     }
 
     public int getMasterLevel(Skill skill) {
-        if (skills.get(skill) == null) {
-            return 0;
-        }
-        return skills.get(skill).masterLevel;
+        var entry = skills.get(skill);
+        return entry == null ? 0 : entry.masterLevel;
     }
 
     public int getTotalStr() {
@@ -6217,7 +6245,9 @@ public class Character extends AbstractCharacterObject {
     }
 
     public Map<Skill, SkillEntry> getSkills() {
-        return Collections.unmodifiableMap(skills);
+        synchronized (skills) {
+            return Collections.unmodifiableMap(new LinkedHashMap<>(skills));
+        }
     }
 
     /** 2026-11-29 天赋系统：天赋等级缓存（登录加载、学习/升级时更新）。 */
@@ -6262,10 +6292,8 @@ public class Character extends AbstractCharacterObject {
     }
 
     public byte getSkillLevel(Skill skill) {
-        if (skills.get(skill) == null) {
-            return 0;
-        }
-        return skills.get(skill).skillLevel;
+        var entry = skills.get(skill);
+        return entry == null ? 0 : entry.skillLevel;
     }
 
     public long getSkillExpiration(int skill) {
@@ -6277,10 +6305,8 @@ public class Character extends AbstractCharacterObject {
     }
 
     public long getSkillExpiration(Skill skill) {
-        if (skills.get(skill) == null) {
-            return -1;
-        }
-        return skills.get(skill).expiration;
+        var entry = skills.get(skill);
+        return entry == null ? -1 : entry.expiration;
     }
 
     public int getSlot() {
@@ -8272,13 +8298,15 @@ public class Character extends AbstractCharacterObject {
     }
 
     private List<CharacterSaveRows.Skill> snapshotSkillsForSave() {
-        var rows = new ArrayList<CharacterSaveRows.Skill>(skills.size());
-        for (Entry<Skill, SkillEntry> entry : skills.entrySet()) {
-            SkillEntry skill = entry.getValue();
-            rows.add(new CharacterSaveRows.Skill(entry.getKey().getId(), skill.skillLevel,
-                    skill.masterLevel, skill.expiration));
+        synchronized (skills) {
+            var rows = new ArrayList<CharacterSaveRows.Skill>(skills.size());
+            for (Entry<Skill, SkillEntry> entry : skills.entrySet()) {
+                SkillEntry skill = entry.getValue();
+                rows.add(new CharacterSaveRows.Skill(entry.getKey().getId(), skill.skillLevel,
+                        skill.masterLevel, skill.expiration));
+            }
+            return rows;
         }
-        return rows;
     }
 
     private byte[] saveQuickSlots(Connection con) throws SQLException {
@@ -8392,7 +8420,7 @@ public class Character extends AbstractCharacterObject {
                 ItemFactory.INVENTORY.saveItems(itemsWithType, id, con,
                         getInventory(InventoryType.EQUIP).storeVersion(), transaction.versions());
 
-                CharacterDataStore.skills(con, id, snapshotSkillsForSave(), true);
+                transaction.skills(skillWrites, id, this::snapshotSkillsForSave, true);
 
                 SlotPurchaseService.writeCharacterCard(con, this);
                 transaction.commit();
@@ -8736,7 +8764,7 @@ public class Character extends AbstractCharacterObject {
                 ItemFactory.INVENTORY.saveItems(itemsWithType, id, con,
                         getInventory(InventoryType.EQUIP).storeVersion(), transaction.versions());
 
-                details.skills(snapshotSkillsForSave());
+                transaction.skills(skillWrites, id, this::snapshotSkillsForSave, false);
 
                 var locations = new ArrayList<CharacterSaveRows.Location>();
                 for (SavedLocationType type : SavedLocationType.values()) {

@@ -13,7 +13,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 
 /** 角色存档的分批写入。事务、游戏锁及提交后的内存标志全部由上层管理。 */
@@ -131,7 +135,8 @@ public final class CharacterDataStore {
             if (!skills.isEmpty()) {
                 // 轮回技能有另一条直接删行的路径。即使内存未变也重新写入这些行。
                 var pending = skills;
-                if (previous != null && previous.revision == revision && skills.equals(previous.skills)) {
+                if (previous != null && previous.revision == revision
+                        && checkpoint.skillRevision.get() == revision && skills.equals(previous.skills)) {
                     pending = skills.stream().filter(s -> ReincarnationSkills.isReincarnationSkill(s.skillId())).toList();
                 }
                 if (pending.isEmpty()) {
@@ -189,6 +194,71 @@ public final class CharacterDataStore {
     }
 
     /**
+     * 每个角色独享技能写入次序。只覆盖本次技能 SQL，不持角色锁申请连接或发送封包。
+     * 删除先摘除内存记录，随后才借连接。存档也能代为提交尚未成功的删行。
+     */
+    public static final class SkillWrites {
+        private final ReentrantLock gate = new ReentrantLock(true);
+        private final Map<Integer, Removal> pending = new ConcurrentHashMap<>();
+
+        // 同一技能可能删后重学再删，回执只能清理自己对应的那一次删除。
+        public static final class Removal {
+            private final int skillId;
+
+            private Removal(int skillId) {
+                this.skillId = skillId;
+            }
+        }
+
+        public Removal remove(int skillId, BooleanSupplier forget) {
+            gate.lock();
+            try {
+                if (!forget.getAsBoolean()) return null;
+                var removal = new Removal(skillId);
+                pending.put(skillId, removal);
+                return removal;
+            } finally {
+                gate.unlock();
+            }
+        }
+
+        /** 使用锁外已取得的独立连接。没有自动提交保证时留待下次角色事务补删。 */
+        public void flush(Connection con, int id, Removal removal, BooleanSupplier relearned) throws SQLException {
+            if (!con.getAutoCommit() || id <= 0) throw new SQLException();
+            gate.lock();
+            try {
+                if (pending.get(removal.skillId) != removal) return;
+                if (!relearned.getAsBoolean()) delete(con, id, removal.skillId);
+                pending.remove(removal.skillId, removal);
+            } finally {
+                gate.unlock();
+            }
+        }
+
+        private void delete(Connection con, int id, int skillId) throws SQLException {
+            int rows = BorrowedMapper.call(con, CharacterSaveMapper.class, m -> m.deleteSkill(id, skillId));
+            if (rows < 0 || rows > 1) throw new SQLException();
+        }
+
+        private Runnable save(Connection con, int id, Details details, Supplier<List<CharacterSaveRows.Skill>> source)
+                throws SQLException {
+            gate.lock();
+            try {
+                var rows = source.get();
+                var deletes = Map.copyOf(pending);
+                for (int skillId : deletes.keySet()) {
+                    if (rows.stream().noneMatch(row -> row.skillId() == skillId)) delete(con, id, skillId);
+                }
+                if (details == null) CharacterDataStore.skills(con, id, rows, true);
+                else details.skills(rows);
+                return () -> deletes.forEach((key, removal) -> pending.remove(key, removal));
+            } finally {
+                gate.unlock();
+            }
+        }
+    }
+
+    /**
      * 仅供角色自己新开的连接使用。资源退出路径也覆盖 Error 及提前 return。
      * 回滚失败时直接抛出，绝不通过恢复隔离级别或自动提交隐式提交半份存档。
      */
@@ -198,12 +268,20 @@ public final class CharacterDataStore {
         private boolean committed;
         private boolean closed;
         private Details details;
+        private Runnable savedSkills;
         private final ItemContainerVersion.Batch versions = new ItemContainerVersion.Batch();
 
         public Details details(Checkpoint checkpoint, int id, boolean incremental) {
             if (closed || committed || details != null) throw new IllegalStateException();
             details = checkpoint.begin(connection, id, incremental);
             return details;
+        }
+
+        public void skills(SkillWrites writes, int id, Supplier<List<CharacterSaveRows.Skill>> source, boolean creating)
+                throws SQLException {
+            if (closed || committed || savedSkills != null || creating != (details == null)
+                    || details != null && details.id != id) throw new IllegalStateException();
+            savedSkills = writes.save(connection, id, details, source);
         }
 
         public ItemContainerVersion.Batch versions() {
@@ -224,6 +302,7 @@ public final class CharacterDataStore {
             connection.commit();
             committed = true;
             if (details != null) details.committed();
+            if (savedSkills != null) savedSkills.run();
             versions.committed();
         }
 

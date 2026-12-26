@@ -89,6 +89,9 @@
             (#{id}, #{row.key}, #{row.type}, #{row.action})
         </foreach>
     </insert>
+    <delete id="deleteSkill">
+        DELETE FROM skills WHERE characterid = #{id} AND skillid = #{skillId}
+    </delete>
     <insert id="insertSkills">
         INSERT INTO skills (`characterid`, `skillid`, `skilllevel`, `masterlevel`, `expiration`) VALUES
         <foreach collection="rows" item="row" separator=",">
