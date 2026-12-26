@@ -1,6 +1,14 @@
 var status = -1;
 
 function end(mode, type, selection) {
+    if (status < 6 && (qm.getPlayer().nextCannoneerJob() != 501 || qm.isQuestCompleted(2570))) {
+        qm.dispose();
+        return;
+    }
+    if (status == 5 && (mode != 1 || type != 12)) {
+        qm.dispose();
+        return;
+    }
     if (mode == 0 && type == 0) {
         status--;
     } else if (mode == -1) {
@@ -22,24 +30,14 @@ function end(mode, type, selection) {
     } else if (status == 5) {
         qm.sendAcceptDecline("现在，你现在就决定吧。你想加入海盗队吗？如果你成为一名炮手，我会很高兴的。");
     } else if (status == 6) {
-        if (mode == 0 && qm.isQuestCompleted(2570)) { //decline
-            qm.sendNext("Oh. So...you want to be something else? I understand...but Cutter might not...");
+        if (!qm.getPlayer().advanceCannoneer(501)) {
+            qm.sendOk("请先达到 10 级，并在装备栏留出一格。");
             qm.dispose();
-        } else {
-            if (!qm.isQuestCompleted(2570)) {
-                qm.gainItem(1532000);
-                qm.gainItem(1002610);
-                qm.gainItem(1052095);
-                qm.changeJobById(501);
-                qm.forceCompleteQuest();
-                qm.forceCompleteQuest(29900);
-                qm.teachSkill(109, 1, 1, -1);
-                qm.teachSkill(110, 0, -1, -1); //? blessing
-                qm.teachSkill(111, 1, 1, -1);
-                qm.showItemGain(1532000, 1002610, 1052095);
-            }
-            qm.sendNext("好了，现在你也是海盗中的一员了。现在你有了很多海盗技能，打开技能窗看看吧。我给了你一些SP，你可以用它提升技能。等级提高之后，你可以使用更多的技能。希望你努力修炼。");
+            return;
         }
+        qm.forceCompleteQuest();
+        if (qm.isQuestStarted(29900)) qm.forceCompleteQuest(29900);
+        qm.sendNext("欢迎成为火炮手！我送了你 #v1532000# #t1532000#。打开技能窗就能分配技能点了。");
     } else if (status == 7) {
         qm.sendNextPrev("光是技能还不行。请你打开属性窗，按照海盗的需要对自己的属性进行分配。火炮手必须拿着沉重的火炮，因此必须以力量为中心。不知道的话，可以使用#b自动分配#k。");
     } else if (status == 8) {
@@ -47,7 +45,7 @@ function end(mode, type, selection) {
     } else if (status == 9) {
         qm.sendNextPrev("'啊，还有一件事不能忘记。你成为了海盗，在战斗的时候必须注意管理体力。死亡的话，之前技能的经验值会受到损失。好不容易获得的经验值，如果损失的话，岂不是太可惜了。");
     } else if (status == 10) {
-        qm.sendNextPrev("好了！我能教你的就是这些。我给了你几件适合你使用的武器，你去一边旅行，一边锻炼自己吧。如果遇到了黑魔法师的部下，一定要除掉他们！明白了吗？");
+        qm.sendNextPrev("好了！我能教你的就是这些。好好使用你的手炮，你去一边旅行，一边锻炼自己吧。如果遇到了黑魔法师的部下，一定要除掉他们！明白了吗？");
         qm.forceStartQuest(2945, "1");
     } else if (status == 11) {
         qm.dispose(); //let them go back :P

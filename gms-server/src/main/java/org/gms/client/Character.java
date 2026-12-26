@@ -30,6 +30,7 @@ import org.gms.client.autoban.AutobanManager;
 import org.gms.client.creator.CharacterFactoryRecipe;
 import org.gms.client.inventory.*;
 import org.gms.client.inventory.Equip.StatUpgrade;
+import org.gms.client.inventory.manipulator.DropCapacity;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.client.keybind.KeyBinding;
 import org.gms.client.keybind.QuickslotBinding;
@@ -1276,17 +1277,72 @@ public class Character extends AbstractCharacterObject {
         }, 777);
     }
 
-    public synchronized void changeJob(Job newJob) {
-        if (newJob == null) {
-            return;//the fuck you doing idiot!
-        }
+    /** 0 表示当前角色不走这条路线，避免把 501 按尾号当成三转。 */
+    public int nextCannoneerJob() {
+        if (isCannoneerBeginner()) return Job.CANNONEER1.getId();
+        return switch (job) {
+            case CANNONEER1 -> Job.CANNONEER2.getId();
+            case CANNONEER2 -> Job.CANNONEER3.getId();
+            case CANNONEER3 -> Job.CANNONEER4.getId();
+            default -> 0;
+        };
+    }
 
-        if (canRecvPartySearchInvite && getParty() == null) {
-            this.updatePartySearchAvailability(false);
-            this.job = newJob;
-            this.updatePartySearchAvailability(true);
-        } else {
-            this.job = newJob;
+    public int nextCannoneerLevel() {
+        return nextCannoneerJob() == 0 ? 0 : GameConstants.getJobMaxLevel(job);
+    }
+
+    /** 快速转职、凯琳和任务 2570 共用。确认重验原阶段，背包放不下时不改职业。 */
+    public synchronized boolean advanceCannoneer(int target) {
+        if (target <= 0 || target != nextCannoneerJob() || level < nextCannoneerLevel()) return false;
+        int gift = target == 501 ? 1532000 : target == 530 ? 1352920 : 0;
+        if (gift == 0) return applyJobChange(Job.getById(target), null);
+        if (client == null || client.getPlayer() != this) return false;
+        var items = ItemInformationProvider.getInstance();
+        if (!items.itemExists(gift)) return false;
+        Item equip = items.getEquipById(gift);
+        if (equip == null) return false;
+        var bag = getInventory(InventoryType.EQUIP);
+        InventoryTransfer award;
+        bag.lockInventory();
+        try {
+            var plan = DropCapacity.plan(client, List.of(equip));
+            if (plan == null || plan.size() != 1 || plan.get(0).inventory() != bag) return false;
+            award = InventoryTransfer.receive(plan);
+        } finally {
+            bag.unlockInventory();
+        }
+        if (award == null || !applyJobChange(Job.getById(target), award)) return false;
+        award.notifyPlayer(this);
+        sendPacket(PacketCreator.getShowItemGain(gift, (short) 1));
+        return true;
+    }
+
+    public synchronized void changeJob(Job newJob) {
+        if (newJob == null) return;
+        if (!isGM() && Job.isCannoneer(newJob.getId())) {
+            advanceCannoneer(newJob.getId());
+            return;
+        }
+        applyJobChange(newJob, null);
+    }
+
+    private boolean applyJobChange(Job newJob, InventoryTransfer award) {
+        boolean searchable = canRecvPartySearchInvite && getParty() == null;
+        if (searchable) updatePartySearchAvailability(false);
+        try {
+            // 背包再次确认原格和数量后才切换职业。放入同一临界区，不在锁里发包。
+            if (award == null) {
+                job = newJob;
+            } else if (!award.apply(() -> {
+                if (client == null || client.getPlayer() != this || nextCannoneerJob() != newJob.getId()) return false;
+                job = newJob;
+                return true;
+            })) {
+                return false;
+            }
+        } finally {
+            if (searchable) updatePartySearchAvailability(true);
         }
 
         int spGain = 1;
@@ -1411,6 +1467,7 @@ public class Character extends AbstractCharacterObject {
                 broadcastAcquaintances(6, I18nUtil.getMessage("Character.Job.Change.message", getName(), GameConstants.ordinal(GameConstants.getJobBranch(newJob)), GameConstants.getJobName(this.job.getId())));        // thanks Vcoc for noticing job name appearing in uppercase here
             }
         }
+        return true;
     }
 
     public void broadcastAcquaintances(int type, String message) {

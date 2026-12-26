@@ -35,7 +35,24 @@ jobType = 5;
 
 var advQuest = 0;
 
+var cannonOffer = 0;
+
 function start() {
+    var player = cm.getPlayer();
+    cannonOffer = player.nextCannoneerJob();
+    if (cannonOffer > 0) {
+        var needLevel = player.nextCannoneerLevel();
+        if (player.getLevel() < needLevel) {
+            cm.sendOk("Come back at level #b" + needLevel + "#k for your next Cannoneer advancement.");
+            cm.dispose();
+            return;
+        }
+        var name = {501: "Cannoneer", 530: "Cannoneer II", 531: "Cannoneer III", 532: "Cannon Master"}[cannonOffer];
+        cm.sendYesNo("Are you ready to become a #b" + name + "#k?"
+                + (cannonOffer == 501 ? "\r\nKeep an Equip slot free for your #v1532000# #t1532000#."
+                : cannonOffer == 530 ? "\r\nKeep an Equip slot free for your #v1352920# #t1352920#." : ""));
+        return;
+    }
     const GameConstants = Java.type('org.gms.constants.game.GameConstants');
     if (cm.isQuestStarted(6330)) {
         if (cm.getEventInstance() != null) {    // missing script for skill test found thanks to Jade™
@@ -102,6 +119,20 @@ function start() {
 }
 
 function action(mode, type, selection) {
+    if (cannonOffer != 0) {
+        var target = cannonOffer;
+        cannonOffer = -1;
+        if (target > 0 && mode == 1 && type == 1) {
+            if (cm.getPlayer().advanceCannoneer(target)) {
+                if (target == 501 && cm.isQuestStarted(2570)) cm.forceCompleteQuest(2570);
+                cm.sendOk("You advanced! Open the Skills window to spend your new SP.");
+            } else {
+                cm.sendOk("Please check your job, level and Equip space before trying again.");
+            }
+        }
+        cm.dispose();
+        return;
+    }
     status++;
     if (mode == -1 && selection == -1) {
         cm.dispose();

@@ -21,6 +21,7 @@ function start() {
     status = -1;
     choices = [];
     offeredJob = cm.getJobId();
+    if (cm.getPlayer().nextCannoneerJob() > 0) return openGuide(1090000);
     // 与地图 NPC 共用同一组逐段等级、确认及发装检查，切勿按尾数跳职业。
     if (offeredJob == 2001 || offeredJob == 2200 || (offeredJob >= 2210 && offeredJob <= 2218)) {
         return openGuide(1013000);

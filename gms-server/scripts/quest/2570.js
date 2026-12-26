@@ -1,6 +1,14 @@
 var status = -1;
 
 function end(mode, type, selection) {
+    if (status < 6 && (qm.getPlayer().nextCannoneerJob() != 501 || qm.isQuestCompleted(2570))) {
+        qm.dispose();
+        return;
+    }
+    if (status == 5 && (mode != 1 || type != 12)) {
+        qm.dispose();
+        return;
+    }
     if (mode == 0 && type == 0) {
         status--;
     } else if (mode == -1) {
@@ -22,24 +30,14 @@ function end(mode, type, selection) {
     } else if (status == 5) {
         qm.sendAcceptDecline("Now, it's all up to you. Do you wish to join the pirates? I would be quite pleased if you became a Cannoneer. ");
     } else if (status == 6) {
-        if (mode == 0 && qm.isQuestCompleted(2570)) {//decline
-            qm.sendNext("Oh. So...you want to be something else? I understand...but Cutter might not...");
+        if (!qm.getPlayer().advanceCannoneer(501)) {
+            qm.sendOk("Reach level 10 and keep one Equip slot free.");
             qm.dispose();
-        } else {
-            if (!qm.isQuestCompleted(2570)) {
-                qm.gainItem(1532000);
-                qm.gainItem(1002610);
-                qm.gainItem(1052095);
-                qm.changeJobById(501);
-                qm.forceCompleteQuest();
-                qm.forceCompleteQuest(29900);
-                qm.teachSkill(109, 1, 1, -1);
-                qm.teachSkill(110, 0, -1, -1);//? blessing
-                qm.teachSkill(111, 1, 1, -1);
-                qm.showItemGain(1532000, 1002610, 1052095);
-            }
-            qm.sendNext("Well, you are truly one of us now. Open up your Skill window and check out your new Pirate abilities. I also gave you a few extra SP, so you can go ahead and boost some of your new skills. You'll get more skills at higher levels, so I suggest you have a plan for your training.");
+            return;
         }
+        qm.forceCompleteQuest();
+        if (qm.isQuestStarted(29900)) qm.forceCompleteQuest(29900);
+        qm.sendNext("Welcome, Cannoneer! You received #v1532000# #t1532000#. Open the Skills window to spend your SP.");
     } else if (status == 7) {
         qm.sendNextPrev("Skills alone do not make you a great pirate. You have to distribute your stats like a pirate, too! If you're hoping to become a Cannoneer, invest heavily in STR so you can hold that heavy cannon of yours. And if you just have no idea, use the #bauto-distribute#k option. Simple, and effective.");
     } else if (status == 8) {
@@ -47,7 +45,7 @@ function end(mode, type, selection) {
     } else if (status == 9) {
         qm.sendNextPrev("Now, there is one last thing that you need to remember. More than anything else, you need to keep your HP up. If you fall in battle, you'll lose some of your EXP. And I'm SURE you don't want that, right?");
     } else if (status == 10) {
-        qm.sendNextPrev("Well, that's it! I have taught you everything you need to know. I also gave you a few decent weapons, so make good use of them. Now, go forth, grow stronger, and kick around the Black Mage's minions, if you get the chance!");
+        qm.sendNextPrev("Well, that's it! I have taught you everything you need to know. Make good use of your hand cannon. Now, go forth, grow stronger, and kick around the Black Mage's minions, if you get the chance!");
         qm.forceStartQuest(2945, "1");
     } else if (status == 11) {
         qm.dispose();//let them go back :P

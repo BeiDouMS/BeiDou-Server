@@ -35,7 +35,24 @@ jobType = 5;
 
 var advQuest = 0;
 
+var cannonOffer = 0;
+
 function start() {
+    var player = cm.getPlayer();
+    cannonOffer = player.nextCannoneerJob();
+    if (cannonOffer > 0) {
+        var needLevel = player.nextCannoneerLevel();
+        if (player.getLevel() < needLevel) {
+            cm.sendOk("达到 #b" + needLevel + "#k 级后再来找我，就可以继续火炮手的修炼了。");
+            cm.dispose();
+            return;
+        }
+        var name = {501: "火炮手", 530: "火炮手（二转）", 531: "火炮手（三转）", 532: "火炮手（四转）"}[cannonOffer];
+        cm.sendYesNo("你准备好转职为 #b" + name + "#k 了吗？"
+                + (cannonOffer == 501 ? "\r\n请在装备栏留出一格，我会送你 #v1532000# #t1532000#。"
+                : cannonOffer == 530 ? "\r\n请在装备栏留出一格，我会送你 #v1352920# #t1352920#。" : ""));
+        return;
+    }
     const GameConstants = Java.type('org.gms.constants.game.GameConstants');
     if (cm.isQuestStarted(6330)) {
         if (cm.getEventInstance() != null) {    // missing script for skill test found thanks to Jade™
@@ -102,6 +119,20 @@ function start() {
 }
 
 function action(mode, type, selection) {
+    if (cannonOffer != 0) {
+        var target = cannonOffer;
+        cannonOffer = -1;
+        if (target > 0 && mode == 1 && type == 1) {
+            if (cm.getPlayer().advanceCannoneer(target)) {
+                if (target == 501 && cm.isQuestStarted(2570)) cm.forceCompleteQuest(2570);
+                cm.sendOk("转职成功！打开技能窗，分配新的技能点吧。");
+            } else {
+                cm.sendOk("转职未完成。请确认职业、等级和装备栏空间后再试。");
+            }
+        }
+        cm.dispose();
+        return;
+    }
     status++;
     if (mode == -1 && selection == -1) {
         cm.dispose();
