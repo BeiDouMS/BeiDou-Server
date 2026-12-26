@@ -455,6 +455,9 @@ public class Character extends AbstractCharacterObject {
     private final Map<Integer, Integer> talentLevels = new LinkedHashMap<>();
     private final Map<Integer, Integer> activeCoupons = new LinkedHashMap<>();
     private final Map<Integer, Integer> activeCouponRates = new LinkedHashMap<>();
+    private static final BuffStat[] CANNONEER_BLESSING_SLOTS = {
+            BuffStat.ACC, BuffStat.AVOID
+    };
     private final EnumMap<BuffStat, BuffStatValueHolder> effects = new EnumMap<>(BuffStat.class);
     private final Map<BuffStat, Byte> buffEffectsCount = new LinkedHashMap<>();
     private final Map<Disease, Long> diseaseExpires = new LinkedHashMap<>();
@@ -8060,6 +8063,23 @@ public class Character extends AbstractCharacterObject {
                 this.combatStatProfile = org.gms.combat.provider.CombatProfileService.resolve(this, sbForProfile);
             } catch (Throwable ignored) {
                 this.combatStatProfile = org.gms.combat.stat.CombatStatProfile.EMPTY;
+            }
+
+            // 与客户端同取能精确表示等级的命中、回避位。覆盖、取消和到期均走现有属性重算。
+            StatEffect cannonBlessing = null;
+            for (var slot : CANNONEER_BLESSING_SLOTS) {
+                var active = effects.get(slot);
+                if (active != null) cannonBlessing = CannoneerTraining.strongerBlessing(cannonBlessing, active.effect);
+            }
+            if (cannonBlessing != null) {
+                int amount = cannonBlessing.getPartyStat();
+                localstr += amount;
+                localdex += amount;
+                localint_ += amount;
+                localluk += amount;
+                localmagic += amount;
+                localMaxHp += cannonBlessing.getPartyHp();
+                localMaxMp += cannonBlessing.getPartyMp();
             }
 
             localmagic = Math.min(localmagic, 2000);

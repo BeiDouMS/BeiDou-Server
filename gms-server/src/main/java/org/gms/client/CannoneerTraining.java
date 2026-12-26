@@ -1,5 +1,7 @@
 package org.gms.client;
 
+import org.gms.server.StatEffect;
+
 import java.util.List;
 import java.util.function.IntUnaryOperator;
 
@@ -43,6 +45,16 @@ public final class CannoneerTraining {
             if (boost > 0) hp = 2 * boost + 2;
         }
         return new Passives(both + str, both, attack, hp);
+    }
+
+    /** 同一祝福占据四个状态位。只取最强的有效一层，不能按状态位或施放人数累加。 */
+    static StatEffect strongerBlessing(StatEffect best, StatEffect next) {
+        if (next == null || !next.isSkill()
+                || (next.getSourceId() != 5301003 && next.getSourceId() != 5320008)) return best;
+        if (best == null || next.getPartyStat() > best.getPartyStat()) return next;
+        // 基础祝福的相邻等级可能同为 3*ceil(x/2)，此时较高等级仍多给 20 HP/MP。
+        if (next.getPartyStat() == best.getPartyStat() && next.getPartyHp() > best.getPartyHp()) return next;
+        return best;
     }
 
     static final List<Integer> ACTIVE = List.of(5321054, 5321052, 5321053);
