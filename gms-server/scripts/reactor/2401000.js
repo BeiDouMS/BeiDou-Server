@@ -25,12 +25,16 @@
 */
 
 function act() {
-    rm.changeMusic("Bgm14/HonTale");
-    if (rm.getReactor().getMap().getMonsterById(8810026) == null) {
-        rm.getReactor().getMap().spawnHorntailOnGroundBelow(new java.awt.Point(71, 260));
+    var eim = rm.getEventInstance();
+    var map = rm.getReactor().getMap();
+    if (eim == null || map.getEventInstance() != eim || eim.isEventDisposed() || eim.isEventCleared() || eim.getTimeLeft() <= 0
+            || map.getId() != 240060200 || map.getMonsterById(8810026) != null
+            || map.getMonsterById(8810018) != null) return;
+    // The introduction disappears while the actual fight is still running.
+    if (eim.setProperty("horntailSummoned", "1", true) != null) return;
 
-        var eim = rm.getEventInstance();
-        eim.restartEventTimer(60 * 60000);
-    }
+    map.spawnHorntailOnGroundBelow(new java.awt.Point(71, 260));
+    rm.changeMusic("Bgm14/HonTale");
+    eim.restartEventTimer(60 * 60000);
     rm.mapMessage(6, "From the depths of his cave, here comes Horntail!");
 }
