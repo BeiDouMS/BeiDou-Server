@@ -38,6 +38,10 @@ public enum Job {
     CLERIC(230, I18nUtil.getMessage("job.name.230")), PRIEST(231, I18nUtil.getMessage("job.name.231")), BISHOP(232, I18nUtil.getMessage("job.name.232")),
 
     BOWMAN(300, I18nUtil.getMessage("job.name.300")),
+    PATHFINDER1(301, I18nUtil.getMessage("job.name.301")),
+    PATHFINDER2(330, I18nUtil.getMessage("job.name.330")),
+    PATHFINDER3(331, I18nUtil.getMessage("job.name.331")),
+    PATHFINDER4(332, I18nUtil.getMessage("job.name.332")),
     HUNTER(310, I18nUtil.getMessage("job.name.310")), RANGER(311, I18nUtil.getMessage("job.name.311")), BOWMASTER(312, I18nUtil.getMessage("job.name.312")),
     CROSSBOWMAN(320, I18nUtil.getMessage("job.name.320")), SNIPER(321, I18nUtil.getMessage("job.name.321")), MARKSMAN(322, I18nUtil.getMessage("job.name.322")),
 
@@ -147,11 +151,18 @@ public enum Job {
 
     public boolean isA(Job basejob) {  // thanks Steve (kaito1410) for pointing out an improvement here
         // 501 与 500 共用海盗装备，拳手和火枪手并不属于 501 一转。
+        if (isPathfinder(basejob.id)) {
+            return isPathfinder(id) && id >= basejob.id;
+        }
         if (isCannoneer(basejob.id)) {
             return isCannoneer(id) && id >= basejob.id;
         }
         int basebranch = basejob.getId() / 10;
         return (getId() / 10 == basebranch && getId() >= basejob.getId()) || (basebranch % 10 == 0 && getId() / 100 == basejob.getId() / 100);
+    }
+
+    public static boolean isPathfinder(int id) {
+        return id == 301 || (id >= 330 && id <= 332);
     }
 
     public static boolean isCannoneer(int id) {

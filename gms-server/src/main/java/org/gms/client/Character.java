@@ -1429,7 +1429,7 @@ public class Character extends AbstractCharacterObject {
         }
 
         // thanks xinyifly for finding out missing AP awards (AP Reset can be used as a compass)
-        if (newJob != Job.CANNONEER1 && newJob.getId() % 100 >= 1) {
+        if (newJob != Job.CANNONEER1 && newJob != Job.PATHFINDER1 && newJob.getId() % 100 >= 1) {
             if (this.isCygnus()) {
                 gainAp(7, true);
             } else {
@@ -1455,7 +1455,7 @@ public class Character extends AbstractCharacterObject {
             addhp += Randomizer.rand(200, 250);
         } else if (job_ == 200) {               // 1st mage
             addmp += Randomizer.rand(100, 150);
-        } else if (job == Job.CANNONEER1 || job_ % 100 == 0) { // 1st others
+        } else if (job == Job.CANNONEER1 || job == Job.PATHFINDER1 || job_ % 100 == 0) { // 1st others
             addhp += Randomizer.rand(100, 150);
             addmp += Randomizer.rand(25, 50);
         } else if (job_ > 0 && job_ < 200) {    // 2nd~4th warrior
