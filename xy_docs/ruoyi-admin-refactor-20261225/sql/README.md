@@ -1,5 +1,7 @@
 # BeiDou 管理端与游戏端 SQL 盘点
 
+[千人同图端到端延迟与存档](split-combat.md)记录两轮 31 分钟完整 083 加密联测、混合存档对照、线程数与冷启动异常、宠物和 HEXA 事务回归。可查看[汇总数据](split-combat.csv)、[客户端窗口](split-client.csv)、[服务端采样](split-server.csv)和[进程采样](split-resource.csv)。
+
 [083 加密联测与事务验收](encrypted-combat.md)记录入站隔离、普通 MTS 上架取件、独立迁移与千人施法存档结果，可下载[三次压测数据](encrypted-combat.csv)。
 
 上一轮的[千人同图联测与物品一致性记录](continuous-combat.md)包含队列、锁等待、索引及数据库回读结果。
