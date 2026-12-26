@@ -56,11 +56,12 @@ class CharacterSavePacerTest {
         long window = SECONDS.toNanos(100);
         assertEquals(0, pacer.passOffsetNanos(window, 10, 12, 0, false));
         // 12 轮的第 0、10、11 轮均为完整存档，其他轮的预算是它们的一半。
-        long half = MILLISECONDS.toNanos(6200);
+        // 120 个任务各预留 8ms，在 93s 中扣除 960ms 后再按 15 份分配。
+        long half = MILLISECONDS.toNanos(6136);
         assertEquals(2 * half, pacer.passOffsetNanos(window, 10, 12, 1, false));
         assertEquals(11 * half, pacer.passOffsetNanos(window, 10, 12, 10, false));
         assertEquals(13 * half, pacer.passOffsetNanos(window, 10, 12, 11, false));
-        assertEquals(SECONDS.toNanos(31), pacer.passOffsetNanos(window, 10, 3, 1, true));
+        assertEquals(MILLISECONDS.toNanos(30_920), pacer.passOffsetNanos(window, 10, 3, 1, true));
         assertEquals(0, pacer.passOffsetNanos(window, 1, 1, 0, true));
         // 太短的窗口不插入额外等待，也不能压缩实际放行成本。
         assertEquals(MILLISECONDS.toNanos(6500), pacer.passOffsetNanos(1, 10, 12, 11, false));
@@ -69,6 +70,20 @@ class CharacterSavePacerTest {
         assertThrows(IllegalArgumentException.class, () -> pacer.passOffsetNanos(window, 10, 12, 12, false));
         assertThrows(IllegalArgumentException.class, () -> pacer.passOffsetNanos(window, 10, 12, -1, false));
         assertThrows(ArithmeticException.class, () -> pacer.passOffsetNanos(window, Integer.MAX_VALUE, 2, 1, false));
+    }
+
+    @Test void denseWindowKeepsEnoughTimeForLateDatabaseContention() {
+        var pacer = new CharacterSavePacer();
+        long window = SECONDS.toNanos(1861);
+        long next = 0;
+        for (int pass = 0; pass < 31; pass++) {
+            long due = pacer.passOffsetNanos(window, 1000, 31, pass, false);
+            // 早期每千人增量 48 秒，后段 8 轮受资源争用影响增加到 75 秒，全量 83 秒。
+            long seconds = pass % 10 == 0 ? 83 : pass < 22 ? 48 : 75;
+            next = Math.max(next, due) + SECONDS.toNanos(seconds);
+        }
+        assertEquals(SECONDS.toNanos(1844), next);
+        assertTrue(next < window);
     }
 
     @Test void thousandPlayersHaveRoomForTimerRoundingAndDelayedCompletion() {

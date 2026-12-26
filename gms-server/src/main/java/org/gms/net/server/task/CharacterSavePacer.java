@@ -67,7 +67,7 @@ public final class CharacterSavePacer {
 
     /**
      * 多轮存档的第 pass 轮（从 0 开始）最早启动偏移。仅在每轮开头等待，不额外投递定时任务。
-     * 依照本实例两类间隔的实际成本分配空闲时间，在窗口末端预留 7% 给调度延迟和慢提交。
+     * 先按每次准入一段定时误差和末尾 7% 的提交余量留出时间，剩余空闲才按成本分配。
      * 窗口本来就不够时不追加等待，不会提速补发。每次实际保存仍必须调用 acquire。
      */
     public long passOffsetNanos(long windowNanos, int players, int passes, int pass, boolean fullOnly) {
@@ -77,7 +77,9 @@ public final class CharacterSavePacer {
         // 把当前轮当作显式末轮，然后扣掉这一整轮，得到之前已安排的完整保存数。
         int earlierFull = fullCount(players, pass + 1, fullOnly) - players;
         long prefix = cost(players * pass, earlierFull);
-        long slack = Math.max(0L, (long) (windowNanos * WINDOW_SHARE) - total);
+        // 紧凑窗口不能把早期空闲都分给轮间等待，后续 JVM / JDBC 停顿可能消耗这些余量。
+        long spare = Math.max(0L, (long) (windowNanos * WINDOW_SHARE) - total);
+        long slack = Math.max(0L, spare - count * TIMER_SLICE);
         return prefix + Math.round(slack * ((double) prefix / total));
     }
 
