@@ -73,6 +73,20 @@ class CannoneerCommonTest {
     }
 
     @Test
+    void emergencyRetreatAndMiniCannonUseTheTemplateDurationAndStock() {
+        var fields = common(Map.of("time", "2+d(x/5)", "prop", "25+3*x", "z", "-15-3*x"));
+        var effect = StatEffect.loadVSkillEffectFromCommon(fields, 5011002, 10, false);
+        assertEquals(-45, effect.getMonsterStati().get(org.gms.client.status.MonsterStatus.SPEED));
+        assertEquals(4000, effect.getDuration());
+        var mini = new CannonAmmunition(5, 4_000);
+        for (int i = 0; i < 5; i++) assertTrue(mini.consume(101, 500L * i));
+        assertEquals(1500, mini.waitMillis(101, 2500));
+        assertFalse(mini.consume(101, 3999));
+        assertTrue(mini.consume(101, 4000));
+        assertEquals(4000, mini.waitMillis(101, 4000));
+    }
+
+    @Test
     void explosiveDamageUsesTheFieldsNamedByTheSkillDescriptions() {
         var fields = common(Map.of("q", "800+32*x", "q2", "5", "u", "15"));
         var missile = StatEffect.loadVSkillEffectFromCommon(fields, 400051024, 30, false);

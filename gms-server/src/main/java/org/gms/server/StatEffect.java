@@ -327,6 +327,10 @@ public class StatEffect {
         // 施放时 AbstractDealDamageHandler.java:592-593 调 getMonsterStati().isEmpty() → NPE，
         // 表现为"5/6转伤害包发了但怪不死/触发普攻"。对齐 loadFromData:535/:913 的空 EnumMap 语义。
         ret.monsterStatus = new EnumMap<>(MonsterStatus.class);
+        if (sourceid == 5011002) {
+            int slow = DataTool.parseEval("z", common, level, 0);
+            if (slow < 0) ret.monsterStatus.put(MonsterStatus.SPEED, slow);
+        }
         // 同类防御：statups 同为引用型无默认值，VSkill 作为 buff applyTo 时 getStatups()
         // 若为 null 会重演 NPE——对齐 cureDebuffs 的默认空集合语义置空列表。
         ret.statups = new ArrayList<>();

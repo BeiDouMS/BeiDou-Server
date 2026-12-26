@@ -47,6 +47,7 @@ import org.gms.net.packet.InPacket;
 import org.gms.net.packet.Packet;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.gms.server.CannonAmmunition;
 import org.gms.server.ItemInformationProvider;
 import org.gms.server.StatEffect;
 import org.gms.util.PacketCreator;
@@ -57,6 +58,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 
 public final class RangedAttackHandler extends AbstractDealDamageHandler {
     private static final Logger log = LoggerFactory.getLogger(RangedAttackHandler.class);
+    private static final CannonAmmunition MINI_CANNON = new CannonAmmunition(5, 4_000);
 
     @Override
     public void handlePacket(InPacket p, Client c) {
@@ -219,6 +221,16 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
             }
 
             if (noAmmoNeeded || projectile != 0 || soulArrow || attack.skill == 11101004 || attack.skill == 15111007 || attack.skill == 14101006 || attack.skill == 4111004 || attack.skill == 13101005) {
+                long miniCooldown = 0;
+                if (attack.skill == 5311013) {
+                    long now = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime());
+                    if (!chr.isAlive() || chr.isChangingMaps() || chr.isBanned() || chr.getMap().isOwnershipRestricted(chr)
+                            || !MINI_CANNON.consume(chr.getId(), now)) {
+                        c.sendPacket(PacketCreator.enableActions());
+                        return;
+                    }
+                    miniCooldown = Math.max(500, MINI_CANNON.waitMillis(chr.getId(), now));
+                }
                 int visProjectile = projectile; //visible projectile sent to players
                 if (ItemConstants.isThrowingStar(projectile)) {
                     Inventory cash = chr.getInventory(InventoryType.CASH);
@@ -250,8 +262,9 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                 chr.getMap().broadcastMessage(chr, packet, false, true);
 
                 if (effect != null && effect.getCooldown() > 0) {
-                    c.sendPacket(PacketCreator.skillCooldown(attack.skill, effect.getCooldown()));
-                    chr.addCooldown(attack.skill, currentServerTime(), SECONDS.toMillis(effect.getCooldown()));
+                    long delay = miniCooldown > 0 ? miniCooldown : SECONDS.toMillis(effect.getCooldown());
+                    c.sendPacket(PacketCreator.skillCooldown(attack.skill, (int) Math.ceilDiv(delay, 1000L)));
+                    chr.addCooldown(attack.skill, currentServerTime(), delay);
                 }
 
                 if (chr.getSkillLevel(SkillFactory.getSkill(NightWalker.VANISH)) > 0 && chr.getBuffedValue(BuffStat.DARKSIGHT) != null && attack.numAttacked > 0 && chr.getBuffSource(BuffStat.DARKSIGHT) != 9101004) {
