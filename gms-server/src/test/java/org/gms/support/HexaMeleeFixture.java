@@ -21,7 +21,6 @@ import org.gms.server.life.MonsterHit;
 import org.gms.server.life.MonsterStats;
 import org.gms.server.maps.MapleMap;
 import org.gms.service.VCoreEvents;
-import org.gms.service.VCoreService;
 import org.springframework.context.ApplicationContext;
 
 import java.awt.Point;
@@ -79,13 +78,10 @@ public abstract class HexaMeleeFixture {
     protected static int attack(Client client, int count) {
         var data = Unpooled.buffer(80);
         try (var server = mockStatic(Server.class);
-             var matrix = mockStatic(VCoreService.class);
              var events = mockStatic(VCoreEvents.class);
              var casts = mockStatic(VSkillCast.class);
              var auras = mockStatic(VSkillAuras.class);
              var elements = mockStatic(ElementalEnchantService.class)) {
-            matrix.when(() -> VCoreService.effectiveSkillLevel(anyInt(), anyInt(), anyInt()))
-                    .thenAnswer(call -> call.getArgument(2));
             server.when(Server::getInstance).thenReturn(mock(Server.class));
             data.writeByte(0).writeByte(count).writeIntLE(HERO).writeZero(8)
                     .writeZero(4).writeByte(4).writeZero(4).writeIntLE(9).writeZero(14);
