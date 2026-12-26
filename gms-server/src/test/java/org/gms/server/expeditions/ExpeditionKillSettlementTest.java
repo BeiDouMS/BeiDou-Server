@@ -13,7 +13,11 @@ import org.gms.util.PacketCreator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.Timestamp;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -30,6 +34,8 @@ import static org.mockito.Mockito.*;
 /** 仅模拟事件、玩家、持久层与发包，不启动服务或访问数据库。 */
 @ExtendWith(OfflineGameContext.class)
 class ExpeditionKillSettlementTest {
+    @TempDir Path pending;
+
     @Test
     void transformationsUseOneHpPoolWithoutRecountingCallbacksOrRewards() {
         var phases = new Expedition.PhaseDamage();
@@ -96,28 +102,28 @@ class ExpeditionKillSettlementTest {
         when(event.isEventCleared()).thenReturn(true);
         when(other.isEventCleared()).thenReturn(true);
         var onlyOne = new Expedition.KillSettlement();
-        onlyOne.capture(event, first);
-        onlyOne.capture(event, first);
-        onlyOne.capture(other, second);
+        onlyOne.capture(event, first, Map.of());
+        onlyOne.capture(event, first, Map.of());
+        onlyOne.capture(other, second, Map.of());
         assertNull(onlyOne.claim(true));
 
         var aborted = new Expedition.KillSettlement();
-        aborted.capture(event, first);
-        aborted.capture(event, second);
+        aborted.capture(event, first, Map.of());
+        aborted.capture(event, second, Map.of());
         assertNull(aborted.claim(false));
         assertNull(aborted.claim(true));
 
         var forcedExit = new Expedition.KillSettlement();
         when(event.isEventCleared()).thenReturn(false);
-        forcedExit.capture(event, first);
-        forcedExit.capture(event, second);
+        forcedExit.capture(event, first, Map.of());
+        forcedExit.capture(event, second, Map.of());
         assertNull(forcedExit.claim(true));
         when(event.isEventCleared()).thenReturn(true);
         assertNull(forcedExit.claim(true));
 
         var cleared = new Expedition.KillSettlement();
-        cleared.capture(event, second);
-        cleared.capture(event, first);
+        cleared.capture(event, second, Map.of());
+        cleared.capture(event, first, Map.of());
         assertSame(first, cleared.claim(true));
     }
 
@@ -126,8 +132,8 @@ class ExpeditionKillSettlementTest {
         var event = mock(EventInstanceManager.class);
         var state = new Expedition.KillSettlement();
         var last = scarga(9420549);
-        state.capture(event, scarga(9420544));
-        state.capture(event, last);
+        state.capture(event, scarga(9420544), Map.of());
+        state.capture(event, last, Map.of());
         when(event.isEventCleared()).thenReturn(true);
         Callable<Boolean> claim = () -> state.claim(true) != null;
         int winners = 0;
@@ -140,24 +146,34 @@ class ExpeditionKillSettlementTest {
         state.finish(false);
         assertSame(last, state.claim(true));
         state.finish(true);
-        state.capture(event, last);
+        state.capture(event, last, Map.of());
         assertNull(state.claim(true));
     }
 
     @Test
     void noAnnouncementOnZeroRowsAndLinkedHorntailAnnouncesOnceAfterInsert() throws Throwable {
-        withMessages(this::checkInsertAndAnnouncement);
+        withMessages(() -> checkInsertAndAnnouncement(false));
+    }
+
+    @Test
+    void recoveredBeforeSecondCallbackDoesNotRepublish() throws Throwable {
+        withMessages(() -> checkInsertAndAnnouncement(true));
     }
 
     @Test
     void twoMembersKeepFinalBlowAndCombinedMvpSeparate() throws Throwable {
         withMessages(() -> {
-            checkTeamSettlement(PIERRE, 8900103);
-            checkTeamSettlement(CQ, 8920106);
+            checkTeamSettlement(PIERRE, 8900103, false);
+            checkTeamSettlement(CQ, 8920106, false);
         });
     }
 
-    private void checkTeamSettlement(ExpeditionType type, int rewardId) throws Exception {
+    @Test
+    void onlineFormerMemberKeepsDamageButNotPartyFlagOrNotice() throws Throwable {
+        withMessages(() -> checkTeamSettlement(PIERRE, 8900103, true));
+    }
+
+    private void checkTeamSettlement(ExpeditionType type, int rewardId, boolean left) throws Exception {
         var killer = mock(Character.class);
         var main = mock(Character.class);
         var field = mock(MapleMap.class, RETURNS_DEEP_STUBS);
@@ -168,6 +184,9 @@ class ExpeditionKillSettlementTest {
         when(main.getName()).thenReturn("Main");
         when(killer.getMap()).thenReturn(field);
         when(killer.getEventInstance()).thenReturn(event);
+        when(main.getEventInstance()).thenReturn(event);
+        when(main.getMap()).thenReturn(field);
+        when(event.getPlayerById(11)).thenReturn(main);
         when(field.getEventInstance()).thenReturn(event);
         when(field.getId()).thenReturn(type.getBattleMap());
         when(event.getTimeLeft()).thenReturn(120000L);
@@ -185,6 +204,11 @@ class ExpeditionKillSettlementTest {
         when(form.getTakenDamageSnapshot()).thenReturn(Map.of(11, 140L, 22, 10L));
         run.recordPhase(event, form, true);
         run.recordPhase(event, form, true);
+        if (left) {
+            when(event.getPlayerById(11)).thenReturn(null);
+            when(main.getEventInstance()).thenReturn(null);
+            when(main.getMap()).thenReturn(null);
+        }
         var reward = mock(Monster.class);
         when(reward.getMap()).thenReturn(field);
         when(reward.getId()).thenReturn(rewardId);
@@ -199,15 +223,17 @@ class ExpeditionKillSettlementTest {
         when(boss.getHighestDamagerId()).thenReturn(22);
         when(boss.getTakenDamageSnapshot()).thenReturn(Map.of(11, 10L, 22, 40L));
         var count = new AtomicInteger();
+        var notice = mock(Packet.class);
         try (var store = mockStatic(ExpeditionBossAuditStore.class);
              var events = mockStatic(ExpeditionEventStore.class);
              var packets = mockStatic(PacketCreator.class)) {
+            packets.when(() -> PacketCreator.serverNotice(eq(0), anyString())).thenReturn(notice);
             store.when(() -> ExpeditionBossAuditStore.buildDamageDetailJson(
                     anyMap(), anyMap(), anyInt(), anySet(), anyLong())).thenCallRealMethod();
             store.when(() -> ExpeditionBossAuditStore.insert(any())).thenAnswer(call -> {
                 AuditRow row = call.getArgument(0);
                 assertEquals(2, row.participantCount());
-                assertEquals(2, row.partyMemberCount());
+                assertEquals(left ? 1 : 2, row.partyMemberCount());
                 assertEquals(22, row.killerCid());
                 assertEquals(11, row.mvpCid());
                 assertEquals(150L, row.mvpDamage());
@@ -219,20 +245,25 @@ class ExpeditionKillSettlementTest {
                     int cid = member.get("cid").asInt();
                     assertEquals(expected.remove(cid), Long.valueOf(member.get("damage").asLong()));
                     boolean mvp = cid == 11;
-                    assertTrue(member.get("inParty").asBoolean());
+                    assertEquals(!left || cid == 22, member.get("inParty").asBoolean());
                     assertEquals(mvp, member.get("isMvp").asBoolean());
                     assertEquals(mvp ? 75.0 : 25.0, member.get("ratio").asDouble());
                 }
                 assertTrue(expected.isEmpty());
                 count.incrementAndGet();
-                return null;
+                return true;
             });
             run.monsterKilled(killer, boss);
             assertEquals(0, count.get());
+            // 胜利脚本可以在结算前清掉地图与实例关联。击杀时在场的人仍应收到一次通知。
+            when(event.getPlayerById(22)).thenReturn(null);
+            when(killer.getEventInstance()).thenReturn(null);
             when(event.isEventCleared()).thenReturn(true);
             run.settleKill(true);
             run.settleKill(true);
             assertEquals(1, count.get());
+            verify(killer).sendPacket(notice);
+            verify(main, times(left ? 0 : 1)).sendPacket(notice);
         }
     }
 
@@ -240,6 +271,8 @@ class ExpeditionKillSettlementTest {
         // Channel resolves ServiceProperty in its static initializer, after
         // OfflineGameContext has already released its bootstrap mock.
         var context = mock(org.springframework.context.ApplicationContext.class);
+        when(context.getBean(ExpeditionBossAuditRetry.class))
+                .thenReturn(new ExpeditionBossAuditRetry(pending, ExpeditionBossAuditStore::writeOnce));
         var settings = new org.gms.property.ServiceProperty();
         settings.setLanguage("zh-CN");
         when(context.getBean(org.gms.property.ServiceProperty.class)).thenReturn(settings);
@@ -252,7 +285,7 @@ class ExpeditionKillSettlementTest {
         }
     }
 
-    private void checkInsertAndAnnouncement() throws Exception {
+    private void checkInsertAndAnnouncement(boolean recovered) throws Exception {
         var hero = mock(Character.class);
         var map = mock(MapleMap.class, RETURNS_DEEP_STUBS);
         var event = mock(EventInstanceManager.class);
@@ -286,6 +319,15 @@ class ExpeditionKillSettlementTest {
             return RETURNS_DEFAULTS.answer(invocation);
         });
         var packet = mock(Packet.class);
+        var connection = mock(Connection.class);
+        when(connection.getAutoCommit()).thenReturn(true);
+        when(service.connection()).thenReturn(connection);
+        when(service.acquireAuditLock(anyString())).thenReturn(1);
+        when(service.releaseAuditLock(anyString())).thenReturn(1);
+        if (recovered) {
+            when(service.auditRecorded(anyInt(), anyInt(), anyString(), anyInt(), any(Timestamp.class),
+                    any(Timestamp.class), anyLong(), any(), any(), anyLong())).thenReturn(false, true);
+        }
         try (var store = mockStatic(ExpeditionBossAuditDataService.class);
              var events = mockStatic(ExpeditionEventStore.class);
              var packets = mockStatic(PacketCreator.class)) {
@@ -304,6 +346,13 @@ class ExpeditionKillSettlementTest {
             events.verifyNoInteractions();
             run.settleKill(true);
             run.settleKill(true);
+            if (recovered) {
+                assertEquals(1, calls.get());
+                assertTrue(run.getBossLogs().isEmpty());
+                verify(hero, never()).sendPacket(any());
+                events.verifyNoInteractions();
+                return;
+            }
             assertEquals(2, calls.get());
             assertEquals(1, run.getBossLogs().size());
             verify(hero).sendPacket(packet);

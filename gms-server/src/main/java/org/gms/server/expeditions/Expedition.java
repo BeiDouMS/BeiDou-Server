@@ -44,7 +44,6 @@ import org.gms.util.PacketCreator;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
@@ -52,7 +51,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Properties;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledFuture;
@@ -397,20 +395,23 @@ public class Expedition {
         }
         long totalDamage = 0;
         for (long value : damage.values()) totalDamage += value;
-        List<Character> active = getActiveMembers();
         Map<Integer, String> names = getMembers();
-        Set<Integer> partyCids = new HashSet<>();
-        for (Character member : active) {
+        // 招募名单中的在线成员也可能已经退出副本。击杀时冻结名单，脚本随后可能先清图再结算。
+        Map<Integer, Character> audience = new HashMap<>();
+        for (Character member : getActiveMembers()) {
             names.put(member.getId(), member.getName());
-            partyCids.add(member.getId());
+            if (member.getMap() == field && member.getEventInstance() == event
+                    && event.getPlayerById(member.getId()) == member) {
+                audience.put(member.getId(), member);
+            }
         }
-        String detail = ExpeditionBossAuditStore.buildDamageDetailJson(damage, names, mvpCid, partyCids, totalDamage);
+        String detail = ExpeditionBossAuditStore.buildDamageDetailJson(damage, names, mvpCid, audience.keySet(), totalDamage);
         settlement.capture(event, new AuditRow(
                 startMap.getWorldServer().getId(), startMap.getChannelServer().getId(),
                 type.name(), mob.getId(), mob.getName(), leader.getId(), leader.getName(),
-                startTime, killAt, Math.max(0L, killAt - startTime), damage.size(), active.size(),
+                startTime, killAt, Math.max(0L, killAt - startTime), damage.size(), audience.size(),
                 chr.getId(), chr.getName() == null ? names.get(chr.getId()) : chr.getName(),
-                mvpCid == 0 ? null : mvpCid, names.get(mvpCid), damage.getOrDefault(mvpCid, 0L), totalDamage, detail));
+                mvpCid == 0 ? null : mvpCid, names.get(mvpCid), damage.getOrDefault(mvpCid, 0L), totalDamage, detail), audience);
     }
 
     /** 同一远征的两个回调可能并发。只在锁中移交快照，不持锁执行数据库和网络操作。 */
@@ -418,10 +419,11 @@ public class Expedition {
         private EventInstanceManager source;
         private int firstScarga;
         private AuditRow pending;
+        private Map<Integer, Character> audience = Map.of();
         private boolean closed;
         private boolean inserting;
 
-        synchronized void capture(EventInstanceManager event, AuditRow row) {
+        synchronized void capture(EventInstanceManager event, AuditRow row, Map<Integer, Character> recipients) {
             if (closed || pending != null || (source != null && source != event)) return;
             source = event;
             if (ExpeditionType.SCARGA.name().equals(row.expeditionType())) {
@@ -432,6 +434,7 @@ public class Expedition {
                 if (firstScarga == row.bossMobId()) return;
             }
             pending = row;
+            audience = Map.copyOf(recipients);
         }
 
         synchronized AuditRow claim(boolean completed) {
@@ -439,7 +442,10 @@ public class Expedition {
             if (!closed) {
                 closed = true;
                 // NPC 主动结束也调用 dispose(true)。仅接受原实例 setEventCleared 的确认。
-                if (!completed || source == null || !source.isEventCleared()) pending = null;
+                if (!completed || source == null || !source.isEventCleared()) {
+                    pending = null;
+                    audience = Map.of();
+                }
                 source = null;
             }
             if (!completed || pending == null) return null;
@@ -447,33 +453,41 @@ public class Expedition {
             return pending;
         }
 
-        synchronized void finish(boolean inserted) {
-            if (inserted) pending = null;
+        synchronized Map<Integer, Character> finish(boolean inserted) {
+            var recipients = audience;
+            if (inserted) {
+                pending = null;
+                audience = Map.of();
+            }
             inserting = false;
+            return recipients;
         }
     }
 
     void settleKill(boolean completed) {
         AuditRow row = settlement.claim(completed);
         if (row == null) return;
+        boolean inserted;
         try {
-            ExpeditionBossAuditStore.insert(row);
+            inserted = ExpeditionBossAuditStore.insert(row);
         } catch (RuntimeException e) {
             // 未写入时不给玩家报成功。保留已确认的快照，后续通关回调可以重试。
             settlement.finish(false);
             log.warn(I18nUtil.getLogMessage("Expedition.kill.audit.fail", type.name(), row.bossMobId(), e.toString()), e);
             return;
         }
-        settlement.finish(true);
+        var recipients = settlement.finish(true);
+        // 同一快照可能已由后台或上次断线前的提交写入。补账不能重放游戏侧副作用。
+        if (!inserted) return;
         // 主表已落库，后续通知或附属日志异常均不得使主表重复插入。
         try {
-            publishKill(row);
+            publishKill(row, recipients);
         } catch (RuntimeException e) {
             log.warn(I18nUtil.getLogMessage("Expedition.event.fail"), type.name(), ExpeditionEventStore.EV_KILL, e.toString(), e);
         }
     }
 
-    private void publishKill(AuditRow row) {
+    private void publishKill(AuditRow row, Map<Integer, Character> recipients) {
         String timeStamp = new SimpleDateFormat("HH:mm:ss").format(new Date(row.killAt()));
         long sec = row.durationMs() / 1000;
         String elapsed = I18nUtil.getMessage("Expedition.getTimeString.message1", (int) (sec / 60), (int) (sec % 60));
@@ -485,7 +499,10 @@ public class Expedition {
         String durationHms = String.format(Locale.ROOT, "%02d:%02d:%02d", sec / 3600, (sec % 3600) / 60, sec % 60);
         String notice = I18nUtil.getMessage("Expedition.kill.notice", row.killerName(),
                 String.valueOf(row.channelId()), row.bossName(), durationHms);
-        broadcastExped(PacketCreator.serverNotice(0, notice));
+        Packet packet = PacketCreator.serverNotice(0, notice);
+        for (Character member : getActiveMembers()) {
+            if (recipients.get(member.getId()) == member) member.sendPacket(packet);
+        }
 
         ExpeditionEventStore.logEvent(row.worldId(), row.channelId(), type.name(), row.killerCid(),
                 row.killerName(), ExpeditionEventStore.EV_KILL,
