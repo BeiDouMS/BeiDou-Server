@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntConsumer;
 
 import static org.gms.server.VSkillRule.*;
 
@@ -224,10 +225,13 @@ final class VSkillSeries extends VSkillArea {
                         rect(crosshair, -155, -155, 155, 155)));
             }
             case MAGAZINE -> {
-                if (count >= 8 || owner.getMp() < 150 || !owner.applyHpMpChange(0, 0, -150)) return;
+                long pressed = now();
+                boolean facing = owner.isFacingLeft();
+                if (count >= 8 || end - pressed <= 270 || owner.getMp() < 150
+                        || !owner.applyHpMpChange(0, 0, -150)) return;
                 count++;
-                ready = now() + 420;
-                series(0, 90, 4, i -> {
+                ready = pressed + 420;
+                volley(pressed, facing, 4, 90, i -> {
                     Point point = here();
                     var list = nearby(point, 811, 1, rect(point, -780, -190, 10, 100));
                     if (list.isEmpty()) return;
@@ -469,6 +473,17 @@ final class VSkillSeries extends VSkillArea {
         return incoming;
     }
 
+    // 增益开启和实际出手可以相隔几十秒。每轮独立保存方向，迟到的上一轮仍使用原来的朝向。
+    private void volley(long pressed, boolean facing, int shots, int interval, IntConsumer fire) {
+        for (int i = 0; i < shots; i++) {
+            int index = i;
+            at(pressed + (long) index * interval, () -> {
+                left = facing;
+                fire.accept(index);
+            });
+        }
+    }
+
     void direct(int skill, Monster target, Map<Integer, Integer> hits) {
         if (!valid() || now() < fireReady && !(rule == INSTINCT && (skill == 400011001 || skill == 400011002))) return;
         Point point = present(target) ? new Point(target.getPosition()) : here();
@@ -477,10 +492,11 @@ final class VSkillSeries extends VSkillArea {
                 if (skill == 400011001 || skill == 400011002) {
                     strike(8, point, 390 + 16 * level, 1, 6, m -> hits.containsKey(m.getObjectId()));
                 } else if (skill == 1121008 || skill == 1121010) {
-                    fireReady = now() + 360;
+                    long pressed = now();
+                    fireReady = pressed + 360;
                     int[][] size = {{-365,-260,-35,65}, {-400,-245,-50,90}, {-445,-160,130,130}};
                     Point center = here();
-                    series(0, 120, 3, i -> attack(i == 0 ? 1 : 5 + i, center,
+                    volley(pressed, owner.isFacingLeft(), 3, 120, i -> attack(i == 0 ? 1 : 5 + i, center,
                             size[i][0], size[i][1], size[i][2], size[i][3]));
                 }
             }
@@ -537,6 +553,7 @@ final class VSkillSeries extends VSkillArea {
             }
             case SPREAD -> {
                 if (skill != 4121007 && skill != 4121013) return;
+                left = owner.isFacingLeft();
                 int ways = skill == 4121007 ? 4 : 3;
                 for (int i = 0; i < ways; i++) {
                     Point center = ahead(here(), 250, (2 * i - ways + 1) * 45);

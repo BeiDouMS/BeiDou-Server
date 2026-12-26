@@ -1,5 +1,6 @@
 package org.gms.server;
 
+import org.gms.client.BuffStat;
 import org.gms.client.Character;
 import org.gms.client.Disease;
 import org.gms.client.Job;
@@ -2285,5 +2286,121 @@ class VSkillCastTest {
         assertEquals(1, VSkillAuras.multiplier(owner, mob, Element.LIGHTING, true));
         verify(field, times(30)).hitMonster(owner, mob, 8710L * 8);
         verify(owner).addCooldown(eq(400021094), anyLong(), eq(120000L - 9990L));
+    }
+
+    @Test
+    void magazineSamplesDirectionAtEachPaidBurstAndKeepsAllFourShots() {
+        equipRule(VSkillRule.MAGAZINE);
+        when(owner.applyHpMpChange(0, 0, -150)).thenReturn(true);
+        when(mob.getPosition()).thenReturn(new Point(-287, 21));
+        var right = enemy(790, 313, 21);
+        when(field.getMonsters()).thenReturn(List.of(mob, right));
+        castRule(VSkillRule.MAGAZINE);
+        when(owner.isFacingLeft()).thenReturn(false);
+        castRule(VSkillRule.MAGAZINE);
+        advance(90);
+        when(owner.isFacingLeft()).thenReturn(true);
+        advance(419);
+        castRule(VSkillRule.MAGAZINE);
+        advance(420);
+        castRule(VSkillRule.MAGAZINE);
+        advance(690);
+        var shots = events(VSkillRule.MAGAZINE, 1);
+        assertEquals(8, shots.size());
+        for (int i = 0; i < 8; i++) {
+            assertEquals(i < 4 ? 0 : 1, shots.get(i).get(13));
+            assertEquals(i < 4 ? right.getPosition() : mob.getPosition(), pointAt(shots.get(i), 23));
+        }
+        verify(owner, times(2)).applyHpMpChange(0, 0, -150);
+    }
+
+    @Test
+    void instinctComboUsesTheTriggerFacingForAllStagesAndTheNextComboCanReverse() {
+        equipRule(VSkillRule.INSTINCT);
+        when(owner.getSkillLevel(1121008)).thenReturn(30);
+        when(owner.getBuffedValue(BuffStat.COMBO)).thenReturn(5);
+        when(mob.getPosition()).thenReturn(new Point(-287, 21));
+        var right = enemy(790, 313, 21);
+        when(field.getMonsters()).thenReturn(List.of(mob, right));
+        castRule(VSkillRule.INSTINCT);
+        when(owner.isFacingLeft()).thenReturn(false);
+        VSkillCast.ownerAttacked(owner, 1121008, Map.of(790, 1));
+        advance(1);
+        when(owner.isFacingLeft()).thenReturn(true);
+        advance(360);
+        VSkillCast.ownerAttacked(owner, 1121008, Map.of(789, 1));
+        advance(600);
+        for (int phase : new int[]{1, 6, 7}) {
+            var hits = events(VSkillRule.INSTINCT, phase);
+            assertEquals(2, hits.size());
+            assertEquals(0, hits.getFirst().get(13));
+            assertEquals(right.getPosition(), pointAt(hits.getFirst(), 23));
+            assertEquals(1, hits.getLast().get(13));
+            assertEquals(mob.getPosition(), pointAt(hits.getLast(), 23));
+        }
+    }
+
+    @Test
+    void eachSpreadUsesTheFacingOfItsThrowRatherThanTheStartOfTheBuff() {
+        equipRule(VSkillRule.SPREAD);
+        when(mob.getPosition()).thenReturn(new Point(-287, 21));
+        var right = enemy(790, 313, 21);
+        when(field.getMonsters()).thenReturn(List.of(mob, right));
+        castRule(VSkillRule.SPREAD);
+        when(owner.isFacingLeft()).thenReturn(false);
+        VSkillCast.ownerAttacked(owner, 4121007, Map.of(790, 3));
+        when(owner.isFacingLeft()).thenReturn(true);
+        VSkillCast.ownerAttacked(owner, 4121007, Map.of(789, 3));
+        var fans = events(VSkillRule.SPREAD, 1);
+        assertEquals(4, fans.size());
+        for (int i = 0; i < 4; i++) {
+            assertEquals(i < 2 ? 0 : 1, fans.get(i).get(13));
+            assertEquals(i < 2 ? 263 : -237, pointAt(fans.get(i), 14).x);
+            assertEquals(i < 2 ? right.getPosition() : mob.getPosition(), pointAt(fans.get(i), 23));
+        }
+    }
+
+    @Test
+    void magazinePreservesBothBurstsDuringStallAndWontChargeForATruncatedOne() {
+        equipRule(VSkillRule.MAGAZINE);
+        when(owner.applyHpMpChange(0, 0, -150)).thenReturn(true);
+        when(mob.getPosition()).thenReturn(new Point(-287, 21));
+        var right = enemy(790, 313, 21);
+        when(field.getMonsters()).thenReturn(List.of(mob, right));
+        castRule(VSkillRule.MAGAZINE);
+        when(owner.isFacingLeft()).thenReturn(false);
+        castRule(VSkillRule.MAGAZINE);
+        time.set(420);
+        when(owner.isFacingLeft()).thenReturn(true);
+        castRule(VSkillRule.MAGAZINE);
+        time.set(690);
+        while (!queue.isEmpty() && queue.peek().at() <= time.get()) queue.remove().action().run();
+        var shots = events(VSkillRule.MAGAZINE, 1);
+        assertEquals(8, shots.size());
+        for (int i = 0; i < 8; i++) {
+            assertEquals(i < 4 ? right.getPosition() : mob.getPosition(), pointAt(shots.get(i), 23));
+        }
+        advance(59730);
+        castRule(VSkillRule.MAGAZINE);
+        advance(59999);
+        castRule(VSkillRule.MAGAZINE);
+        verify(owner, times(2)).applyHpMpChange(0, 0, -150);
+    }
+
+    @Test
+    void magazineKeepsTheLastShotWhenPaymentTakesOneMillisecond() {
+        equipRule(VSkillRule.MAGAZINE);
+        when(mob.getPosition()).thenReturn(new Point(-287, 21));
+        castRule(VSkillRule.MAGAZINE);
+        when(owner.isFacingLeft()).thenReturn(true);
+        when(owner.applyHpMpChange(0, 0, -150)).thenAnswer(call -> {
+            time.incrementAndGet();
+            return true;
+        });
+        advance(59729);
+        castRule(VSkillRule.MAGAZINE);
+        advance(59999);
+        verify(owner).applyHpMpChange(0, 0, -150);
+        assertEquals(4, events(VSkillRule.MAGAZINE, 1).size());
     }
 }
