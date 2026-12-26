@@ -260,7 +260,7 @@ class SplitCombatScratchTest {
                 if (LOGIN) System.out.printf("FIELD_WIRE frames=%d flushes=%d peakOut=%d%n",
                         fieldFrames, fieldFlushes, fieldPeak);
                 battling = true;
-                drive(commands, scene, extra, db, pool);
+                drive(commands, scene, extra, db, pool, loops);
                 skills.verifyServerEnd(PLAYERS, ROUNDS);
                 MapleMapSustainedCombatTest.verifySaved(db, true, PASSES);
                 extra.verify(db, PASSES);
@@ -297,7 +297,7 @@ class SplitCombatScratchTest {
     }
 
     private void drive(PrintWriter commands, MapleMapBroadcastFixture scene, EncryptedSaveFixture extra,
-                       Connection db, PooledDataSource pool) throws Exception {
+                       Connection db, PooledDataSource pool, NioEventLoopGroup loops) throws Exception {
         var gate = new CountDownLatch(LANES);
         var go = new CountDownLatch(1);
         var cancel = new CountDownLatch(1);
@@ -379,31 +379,50 @@ class SplitCombatScratchTest {
             start = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
             commands.println("GO_AFTER 3000");
             go.countDown();
-            long mark = start;
-            int tick = 0;
-            while (received.getCount() > 0 || tasks.stream().anyMatch(t -> !t.isDone())) {
-                check();
-                if (System.nanoTime() > start + WINDOW + TimeUnit.SECONDS.toNanos(150)) fail("Incomplete traffic");
-                Thread.sleep(50);
-                long now = System.nanoTime();
-                if (now - mark < TimeUnit.SECONDS.toNanos(1)) continue;
-                long current = writes(db);
-                long rate = Math.round((current - previous) * 1e9 / (now - mark));
-                peakWrites = Math.max(peakWrites, rate);
-                mark = now;
-                previous = current;
-                long pending = 0, handled = 0, flushed = 0;
-                for (var peer : peers.subList(0, PLAYERS)) {
-                    var stats = peer.outbox.stats();
-                    pending += stats.queued();
-                    flushed += stats.flushes() - peer.priorFlushes;
-                    handled += peer.input.stats().processed() - (LOGIN ? 1 : 0);
+            try (var pulse = timing == null ? null : new SplitPulse("SERVER", loops, start, WINDOW)) {
+                long mark = start;
+                int tick = 0;
+                long pendingTotal = 0, bucketPeak = 0;
+                int observations = 0;
+                long bucket = 1;
+                while (received.getCount() > 0 || tasks.stream().anyMatch(t -> !t.isDone())) {
+                    check();
+                    if (System.nanoTime() > start + WINDOW + TimeUnit.SECONDS.toNanos(150)) fail("Incomplete traffic");
+                    Thread.sleep(50);
+                    long now = System.nanoTime();
+                    if (now - mark < TimeUnit.SECONDS.toNanos(1)) continue;
+                    long current = writes(db);
+                    long rate = Math.round((current - previous) * 1e9 / (now - mark));
+                    peakWrites = Math.max(peakWrites, rate);
+                    mark = now;
+                    previous = current;
+                    long measured = System.nanoTime() - start;
+                    long pending = 0, handled = 0, flushed = 0;
+                    for (var peer : peers.subList(0, PLAYERS)) {
+                        var stats = peer.outbox.stats();
+                        pending += stats.queued();
+                        flushed += stats.flushes() - peer.priorFlushes;
+                        handled += peer.input.stats().processed() - (LOGIN ? 1 : 0);
+                    }
+                    peakPending = Math.max(peakPending, pending);
+                    if (measured < WINDOW) {
+                        long currentBucket = 1 + measured / TimeUnit.SECONDS.toNanos(30);
+                        if (bucket != currentBucket) {
+                            reportQueue(bucket, observations, pendingTotal, bucketPeak);
+                            bucket = currentBucket;
+                            pendingTotal = bucketPeak = 0;
+                            observations = 0;
+                        }
+                        pendingTotal += pending;
+                        observations++;
+                        bucketPeak = Math.max(bucketPeak, pending);
+                    }
+                    if (++tick % 10 == 0 || tick == 1) {
+                        System.out.printf("GAME_PROGRESS sec=%d casts=%d queued=%d flushes=%d dbWritesPerSec=%d%n",
+                                tick, handled, pending, flushed, rate);
+                    }
                 }
-                peakPending = Math.max(peakPending, pending);
-                if (++tick % 10 == 0 || tick == 1) {
-                    System.out.printf("GAME_PROGRESS sec=%d casts=%d queued=%d flushes=%d dbWritesPerSec=%d%n",
-                            tick, handled, pending, flushed, rate);
-                }
+                reportQueue(bucket, observations, pendingTotal, bucketPeak);
             }
             for (var task : tasks) task.get();
             await(() -> peers.subList(0, PLAYERS).stream().allMatch(p -> p.input.stats().queued() == 0),
@@ -435,9 +454,14 @@ class SplitCombatScratchTest {
         }
     }
 
+    private static void reportQueue(long bucket, int observations, long total, long peak) {
+        if (observations > 0) System.out.printf(Locale.ROOT,
+                "QUEUE_SAMPLE bucket=%d count=%d sum=%d peak=%d%n", bucket, observations, total, peak);
+    }
+
     private void report() throws InterruptedException {
         check();
-        if (timing != null) timing.reportServer(wait, game);
+        if (timing != null) timing.reportServer(wait, game, PLAYERS, DIVISOR);
         long frames = 0, flushes = 0, full = 0, delta = 0, written = 0, skipped = 0;
         int peakIn = 0, peakOut = 0;
         for (var peer : peers.subList(0, PLAYERS)) {

@@ -10,6 +10,7 @@ import org.gms.net.packet.Packet;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.function.ToLongFunction;
@@ -78,7 +79,42 @@ final class SplitTiming {
         return result;
     }
 
-    static void reportClient(long[] lag, AtomicLongArray replies, AtomicLongArray writes) throws InterruptedException {
+    // 按原计划的序号分段。等全部写完成和回包后再排序，保留跨窗口迟到及不足 30 秒的最后一段。
+    static int boundary(int bucket, int players, int divisor, int count) {
+        return (int) Math.min(count, Math.ceilDiv(30L * bucket * players, divisor));
+    }
+
+    static double p99(long[] values, int from, int to) {
+        var copy = Arrays.copyOfRange(values, from, to);
+        Arrays.sort(copy);
+        return copy[copy.length - 1 - copy.length / 100] / 1e6;
+    }
+
+    private static void clientWindows(int players, int divisor, long[] lag, long[] writes,
+                                      long[] reply, long[] planned) {
+        for (int from = 0, bucket = 1; from < lag.length; bucket++) {
+            int to = boundary(bucket, players, divisor, lag.length);
+            if (to <= from) continue;
+            System.out.printf(Locale.ROOT, "CLIENT_SLICE bucket=%d samples=%d lag99=%.3f write99=%.3f "
+                            + "reply99=%.3f planned99=%.3f%n", bucket, to - from, p99(lag, from, to),
+                    p99(writes, from, to), p99(reply, from, to), p99(planned, from, to));
+            from = to;
+        }
+    }
+
+    private static void serverWindows(int players, int divisor, long[] wait, long[] game, long[] out) {
+        for (int from = 0, bucket = 1; from < wait.length; bucket++) {
+            int to = boundary(bucket, players, divisor, wait.length);
+            if (to <= from) continue;
+            System.out.printf(Locale.ROOT, "SERVER_SLICE bucket=%d samples=%d wait99=%.3f cast99=%.3f "
+                            + "out99=%.3f%n", bucket, to - from, p99(wait, from, to), p99(game, from, to),
+                    p99(out, from, to));
+            from = to;
+        }
+    }
+
+    static void reportClient(long[] lag, AtomicLongArray replies, AtomicLongArray writes,
+                             int players, int divisor) throws InterruptedException {
         int n = lag.length;
         var planned = new long[n];
         var sorted = new long[n];
@@ -87,6 +123,7 @@ final class SplitTiming {
             sorted[i] = replies.get(i);
             planned[i] = lag[i] + sorted[i];
         }
+        clientWindows(players, divisor, lag, flush, sorted, planned);
         Arrays.sort(sorted);
         long cutoff = sorted[(int) Math.ceil(n * .99) - 1];
         System.out.println("CLIENT_TIMING " + percentiles("plannedReply", planned) + " " + percentiles("clientWrite", flush));
@@ -107,9 +144,10 @@ final class SplitTiming {
         return percentiles(name, slowest.stream().mapToLong(value).toArray());
     }
 
-    void reportServer(long[] wait, long[] game) throws InterruptedException {
+    void reportServer(long[] wait, long[] game, int players, int divisor) throws InterruptedException {
         assertFalse(slowest.isEmpty());
         var all = finished(egress);
+        serverWindows(players, divisor, wait, game, all);
         System.out.println("SERVER_TIMING " + percentiles("egress", all));
         // 回包、调度等待、业务和本地写完成是重叠计时，不能用分位数相减估计传输时间。
         System.out.println("TAIL_TIMING samples=" + slowest.size()

@@ -217,7 +217,10 @@ public final class EncryptedLoadClient implements AutoCloseable {
         long delayMs = Long.parseLong(go.substring(9).trim());
         if (delayMs < 0 || delayMs > 60000) throw new IOException("Stale start time");
         start = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delayMs);
-        long end = runCasts();
+        long end;
+        try (var pulse = writes == null ? null : new SplitPulse("CLIENT", group, start, divisor * SECOND * rounds)) {
+            end = runCasts();
+        }
         check();
         skills.verifyClientEnd(players, rounds);
         long frameCount = frames();
@@ -230,7 +233,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
                 metric("first30Reply", 0, opening, true, false),
                 metric("first30Lag", 0, opening, false, false));
         int skip = warmup * players;
-        if (writes != null) SplitTiming.reportClient(sendLag, replied, writes);
+        if (writes != null) SplitTiming.reportClient(sendLag, replied, writes, players, divisor);
         else {
             long[] planned = new long[sent];
             for (int i = 0; i < sent; i++) planned[i] = sendLag[i] + replied.get(i);
