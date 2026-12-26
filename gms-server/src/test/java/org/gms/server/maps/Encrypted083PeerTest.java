@@ -2,6 +2,8 @@ package org.gms.server.maps;
 
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelPromise;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioSocketChannel;
@@ -23,6 +25,7 @@ import java.nio.channels.ServerSocketChannel;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -205,6 +208,46 @@ class Encrypted083PeerTest {
             }
         } finally {
             pending.release();
+            loop.shutdownGracefully(0, 5, TimeUnit.SECONDS).syncUninterruptibly();
+        }
+    }
+
+    @Test
+    void batchedFramesUseIndependentHeadersAndDrainBeforeClose() throws Exception {
+        var loop = new NioEventLoopGroup(1);
+        try (var listener = ServerSocketChannel.open()) {
+            listener.bind(new InetSocketAddress("127.0.0.1", 0));
+            try (Socket remote = connect(listener); var peer = new Link(loop, listener, remote)) {
+                var batches = new AtomicInteger();
+                var frames = new AtomicInteger();
+                var future = peer.channel.eventLoop().submit(() -> {
+                    var pipeline = peer.channel.pipeline();
+                    pipeline.addBefore(pipeline.context(peer.outbox).name(), "observer",
+                            new ChannelOutboundHandlerAdapter() {
+                                @Override public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
+                                    if (msg instanceof ChannelOutbox.Batch batch) {
+                                        batches.incrementAndGet();
+                                        frames.addAndGet(batch.count());
+                                    }
+                                    ctx.write(msg, promise);
+                                }
+                            });
+                    for (int i = 0; i < 350; i++) {
+                        byte[] plain = packet(i, 5);
+                        assertTrue(peer.outbox.offer(ChannelOutbox.Frame.of(() -> plain)));
+                    }
+                    peer.outbox.finish();
+                    assertFalse(peer.outbox.offer(() -> packet(351, 5)));
+                });
+                future.sync();
+                for (int i = 0; i < 350; i++) assertArrayEquals(packet(i, 5), peer.wire.receive());
+                assertTrue(peer.channel.closeFuture().await(5, TimeUnit.SECONDS));
+                assertTrue(batches.get() > 1 && batches.get() < 350);
+                assertTrue(frames.get() >= 340);
+                assertEquals(350, peer.outbox.stats().written());
+                assertEquals(0, peer.outbox.stats().queued());
+            }
+        } finally {
             loop.shutdownGracefully(0, 5, TimeUnit.SECONDS).syncUninterruptibly();
         }
     }

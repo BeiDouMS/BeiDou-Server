@@ -5,11 +5,14 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.EventLoop;
 import io.netty.util.concurrent.ScheduledFuture;
+import org.gms.net.encryption.PacketCodec;
 import org.gms.net.packet.ByteBufOutPacket;
 import org.gms.net.packet.Packet;
 
 import java.util.ArrayDeque;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 
@@ -41,6 +44,63 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         private int bytes() { return content.length + 4; }
     }
 
+    // 仅密集地图广播共用短窗口。每次 offer 仍入各自 FIFO，绝不跨会话复用加密结果。
+    private static final long BURST_NANOS = TimeUnit.MILLISECONDS.toNanos(20);
+    private static final int WINDOW_MS = 6;
+    private static final ConcurrentHashMap<EventLoop, Window> WINDOWS = new ConcurrentHashMap<>();
+
+    private static final class Window implements Runnable {
+        private final EventLoop loop;
+        private int connections;
+        private ArrayDeque<ChannelOutbox> senders = new ArrayDeque<>();
+
+        Window(EventLoop loop) {
+            this.loop = loop;
+        }
+
+        synchronized void add(ChannelOutbox sender) {
+            if (senders.isEmpty()) loop.schedule(this, WINDOW_MS, TimeUnit.MILLISECONDS);
+            senders.addLast(sender);
+        }
+
+        @Override public void run() {
+            ArrayDeque<ChannelOutbox> batch;
+            synchronized (this) {
+                batch = senders;
+                senders = new ArrayDeque<>(batch.size());
+            }
+            // 发送不持窗口锁。一个连接失败不会中断同循环的其他连接。
+            while (!batch.isEmpty()) {
+                var box = batch.removeFirst();
+                try {
+                    box.drain();
+                } catch (RuntimeException failure) {
+                    box.channel.pipeline().fireExceptionCaught(failure);
+                }
+            }
+        }
+    }
+
+    private volatile Window window;
+    private long previousBroadcast;
+    /** 一次网络写入中的多个有序独立封包。只交给支持该类型的 083 pipeline。 */
+    public static final class Batch {
+        private final Frame[] frames;
+        private int bytes;
+        private int count;
+
+        private Batch(int capacity) { frames = new Frame[capacity]; }
+        private void append(Frame packet) {
+            frames[count++] = packet;
+            bytes += packet.bytes();
+        }
+
+        public int bytes() { return bytes; }
+        public int count() { return count; }
+        public Packet packet(int index) { return frames[index]; }
+    }
+
+    private boolean canBatch;
     private final Channel channel;
     private final ArrayDeque<Frame> pending = new ArrayDeque<>();
     private final Runnable sender = this::drain;
@@ -56,6 +116,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
     public boolean offer(Packet packet) {
         Frame frame = Frame.of(packet);
         boolean start = false;
+        boolean batch = false;
         synchronized (this) {
             if (closing || stopped || !channel.isActive()) return false;
             if (pending.size() == MAX_PACKETS || frame.bytes() > MAX_BYTES - bytes) {
@@ -66,14 +127,42 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                 accepted++;
                 peakPackets = Math.max(peakPackets, pending.size());
                 peakBytes = Math.max(peakBytes, bytes);
+                if (packet instanceof Frame) {
+                    long now = System.nanoTime();
+                    batch = previousBroadcast != 0 && now - previousBroadcast < BURST_NANOS;
+                    previousBroadcast = now;
+                }
                 if (scheduled || paused) return true;
                 scheduled = true;
                 start = true;
             }
         }
+        if (start && batch) return submitBroadcast();
         if (start) return submit();
         channel.close();
         return false;
+    }
+
+    @Override public void handlerAdded(ChannelHandlerContext ctx) {
+        canBatch = ctx.pipeline().get(PacketCodec.class) != null;
+        window = WINDOWS.compute(ctx.channel().eventLoop(), (loop, shared) -> {
+            if (shared == null) shared = new Window(loop);
+            shared.connections++;
+            return shared;
+        });
+    }
+
+    private boolean submitBroadcast() {
+        try {
+            Window selected = window;
+            if (selected == null) return submit();
+            selected.add(this);
+            return true;
+        } catch (RejectedExecutionException rejected) {
+            stop();
+            channel.close();
+            return false;
+        }
     }
 
     private boolean submit() {
@@ -92,16 +181,30 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         int size = 0;
         try {
             while (sent < SLICE && size < SLICE_BYTES && channel.isWritable()) {
-                Frame packet;
+                Object message;
                 synchronized (this) {
                     if (stopped) return;
-                    packet = pending.pollFirst();
+                    Frame packet = pending.pollFirst();
                     if (packet == null) break;
-                    bytes -= packet.bytes();
+                    int limit = Math.min(pending.size() + 1, SLICE - sent);
+                    if (canBatch && limit > 1 && size + packet.bytes() < SLICE_BYTES) {
+                        Batch batch = new Batch(limit);
+                        batch.append(packet);
+                        while (batch.count < limit && size + batch.bytes + pending.getFirst().bytes() <= SLICE_BYTES) {
+                            batch.append(pending.removeFirst());
+                        }
+                        bytes -= batch.bytes;
+                        size += batch.bytes;
+                        sent += batch.count;
+                        message = batch;
+                    } else {
+                        bytes -= packet.bytes();
+                        size += packet.bytes();
+                        sent++;
+                        message = packet;
+                    }
                 }
-                channel.write(packet).addListener(ChannelFutureListener.CLOSE_ON_FAILURE);
-                size += packet.bytes();
-                sent++;
+                channel.write(message).addListener(ChannelFutureListener.CLOSE_ON_FAILURE);
             }
             if (sent > 0) channel.flush();
             boolean again;
@@ -208,6 +311,12 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
 
     @Override public void handlerRemoved(ChannelHandlerContext ctx) {
         stop();
+        Window selected = window;
+        window = null;
+        if (selected != null) {
+            WINDOWS.computeIfPresent(selected.loop, (loop, current) ->
+                    current == selected && --current.connections == 0 ? null : current);
+        }
     }
 
     public synchronized Stats stats() {
