@@ -390,6 +390,7 @@ class SplitCombatScratchTest {
             }, 200, 200, TimeUnit.MILLISECONDS);
             long initial = writes(db), previous = initial;
             // 远端墙钟可能不同。各进程用自己的单调时钟计时，发送到回包的时长只在客户端计算。
+            reportWindows("FIELD");
             start = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
             commands.println("GO_AFTER 3000");
             go.countDown();
@@ -469,12 +470,22 @@ class SplitCombatScratchTest {
     }
 
     private static void reportQueue(long bucket, int observations, long total, long peak) {
+        if (observations > 0) reportWindows(Long.toString(bucket));
         if (observations > 0) System.out.printf(Locale.ROOT,
                 "QUEUE_SAMPLE bucket=%d count=%d sum=%d peak=%d%n", bucket, observations, total, peak);
     }
 
+    private static void reportWindows(String phase) {
+        var v = ChannelOutbox.windowStats();
+        System.out.printf(Locale.ROOT, "WINDOW_TOTAL phase=%s windows=%d dense=%d expiredSenders=%d late=%d "
+                        + "maxLateMs=%.3f maxBatch=%d maxReady=%d recoverySlices=%d maxFirstTurnMs=%.3f%n",
+                phase, v.windows(), v.denseWindows(), v.expiredSenders(), v.lateWindows(),
+                v.maxLateNanos() / 1e6, v.maxBatch(), v.maxReady(), v.recoverySlices(), v.maxWaitNanos() / 1e6);
+    }
+
     private void report() throws InterruptedException {
         check();
+        reportWindows("END");
         if (timing != null) timing.reportServer(wait, game, PLAYERS, DIVISOR);
         long frames = 0, flushes = 0, full = 0, delta = 0, written = 0, skipped = 0;
         int peakIn = 0, peakOut = 0;
