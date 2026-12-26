@@ -48,7 +48,6 @@ import java.util.function.BooleanSupplier;
 
 import static org.gms.server.maps.MapleMapSustainedCombatTest.Metrics.percentiles;
 import static org.gms.server.maps.MapleMapSustainedCombatTest.assign;
-import static org.gms.server.maps.MapleMapSustainedCombatTest.waitFor;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -230,6 +229,7 @@ class SplitCombatScratchTest {
                        Connection db, PooledDataSource pool) throws Exception {
         var gate = new CountDownLatch(LANES);
         var go = new CountDownLatch(1);
+        var cancel = new CountDownLatch(1);
         var tasks = new ArrayList<Future<?>>();
         var workers = Executors.newScheduledThreadPool(LANES + 1);
         try {
@@ -248,7 +248,8 @@ class SplitCombatScratchTest {
                         gate.countDown();
                         go.await();
                         for (int n = lane; n < saves.length; n += LANES) {
-                            waitFor(start + WINDOW / saves.length * n);
+                            long remaining = start + WINDOW / saves.length * n - System.nanoTime();
+                            if (cancel.await(remaining, TimeUnit.NANOSECONDS) || failure.get() != null) return;
                             var player = peers.get(n % PLAYERS).getPlayer();
                             int pass = n / PLAYERS;
                             if (pass == 0 || pass == PASSES - 1) {
@@ -312,8 +313,14 @@ class SplitCombatScratchTest {
             assertTrue(total > 0);
             System.out.printf("DB_IO writes=%d peakPerSec=%d%n", total, peakWrites);
         } finally {
-            workers.shutdownNow();
-            assertTrue(workers.awaitTermination(40, TimeUnit.SECONDS));
+            // 网络失败时唤醒所有等待者，已经进入 JDBC 的角色走完事务，禁止继续下一次存档。
+            cancel.countDown();
+            go.countDown();
+            workers.shutdown();
+            if (!workers.awaitTermination(40, TimeUnit.SECONDS)) {
+                workers.shutdownNow();
+                throw new AssertionError("Save workers still active during shutdown", failure.get());
+            }
         }
     }
 
