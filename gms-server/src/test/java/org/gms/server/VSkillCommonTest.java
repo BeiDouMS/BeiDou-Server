@@ -7,6 +7,8 @@ import org.gms.provider.Data;
 import org.gms.provider.wz.DataType;
 import org.junit.jupiter.api.Test;
 
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -105,5 +107,27 @@ class VSkillCommonTest {
         assertEquals(30, StatEffect.loadVSkillEffectFromCommon(common, 400011131, 1, false).getCooldown());
         assertFalse(StatEffect.loadVSkillEffectFromCommon(common, 400001004, 1, false).isMonsterRiding());
         assertEquals(30, StatEffect.loadVSkillEffectFromCommon(common, 91000001, 1, false).getCooldown());
+    }
+
+    @Test
+    void heroAttackRangeMirrorsOnlyTheDeclaredMainRectangle() {
+        Data common = common(Map.of("attackCount", "14"));
+        Data left = mock(Data.class);
+        Data right = mock(Data.class);
+        when(left.getData()).thenReturn(new Point(-690, -350));
+        when(right.getData()).thenReturn(new Point(520, 190));
+        when(common.getChildByPath("lt")).thenReturn(left);
+        when(common.getChildByPath("rb")).thenReturn(right);
+        var effect = StatEffect.loadVSkillEffectFromCommon(common, 400011027, 25, false);
+        Point origin = new Point(-123, 455);
+        Rectangle mob = new Rectangle(550, 266, 41, 37);
+        assertTrue(effect.hasBoundingBox());
+        assertTrue(effect.calculateBoundingBox(origin, false).intersects(mob));
+        assertFalse(effect.calculateBoundingBox(origin, true).intersects(mob));
+        assertFalse(effect.calculateBoundingBox(origin, false).contains(580, 303));
+        assertEquals(14, effect.getAttackCount());
+        when(right.getData()).thenReturn(new Point(-690, -350));
+        assertFalse(StatEffect.loadVSkillEffectFromCommon(common, 400011027, 25, false).hasBoundingBox());
+        assertFalse(StatEffect.loadVSkillEffectFromCommon(common, 91000001, 25, false).hasBoundingBox());
     }
 }

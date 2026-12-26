@@ -37,6 +37,7 @@ import org.gms.constants.skills.SuperGM;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.net.server.Server;
+import org.gms.server.BlessedHammer;
 import org.gms.server.StatEffect;
 import org.gms.server.life.Monster;
 import org.gms.util.I18nUtil;
@@ -179,9 +180,13 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
 
     static void castFifthMove(InPacket p, Client c, Character chr, Skill skill, long now) {
         int skillid = skill.getId();
+        if (BlessedHammer.handles(skillid)) {
+            BlessedHammer.use(chr, skillid, now);
+            return;
+        }
         int skillLevel = VSkillUse.level(chr, skill);
-        // 恶魔爆炸的生命消耗和攻击绑定，不能通过非攻击施放包触发。
-        if (skillid == 400011038 || skillLevel <= 0 || chr.skillIsCooling(skillid)) {
+        // 恶魔爆炸和空间斩的消耗与攻击绑定，不能通过非攻击施放包触发。
+        if (skillid == 400011038 || skillid == 400011027 || skillLevel <= 0 || chr.skillIsCooling(skillid)) {
             c.sendPacket(PacketCreator.enableActions());
             return;
         }

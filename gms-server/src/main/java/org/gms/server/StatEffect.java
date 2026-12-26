@@ -136,7 +136,7 @@ public class StatEffect {
     private short mhpRRate, mmpRRate, mobSkill, mobSkillLevel;
     private byte mhpR, mmpR;
     private short mpCon, hpCon;
-    private int mpRCon, hpRCon;
+    private int mpRCon, hpRCon, attackDelay;
     private int duration, target, barrier, mob;
     private boolean overTime, repeatEffect;
     private int sourceid,expbuff;
@@ -288,6 +288,15 @@ public class StatEffect {
                 ret.bulletCount = (short) DataTool.parseEval("BulletCount", common, level, 1);
             }
             ret.bulletConsume = (short) Math.clamp(DataTool.parseEval("bulletConsume", common, level, 0), 0, 255);
+            // 五转攻击盒沿用 083 的朝向与怪物包围盒判定。不合并 lt2 等后续阶段的范围。
+            Data left = common == null ? null : common.getChildByPath("lt");
+            Data right = common == null ? null : common.getChildByPath("rb");
+            if (left != null && right != null && left.getData() instanceof Point a
+                    && right.getData() instanceof Point b && a.x < b.x && a.y < b.y) {
+                ret.lt = new Point(a);
+                ret.rb = new Point(b);
+            }
+            ret.attackDelay = DataTool.parseEval("attackDelay", common, level, 0);
             ret.hpRCon = DataTool.parseEval("hpRCon", common, level, 0);
             ret.mpRCon = DataTool.parseEval("mpRCon", common, level, 0);
             // Tms282SkillService.cooldownSeconds：优先秒值，缺失时毫秒向上取整。
@@ -1703,7 +1712,8 @@ public class StatEffect {
     }
 
     private boolean isPartyBuff() {
-        if (lt == null || rb == null) {
+        // 五转 common 的攻击范围不授予旧版队伍增益。
+        if (VSkillUse.isFifthJob(sourceid) || lt == null || rb == null) {
             return false;
         }
         // wk charges have lt and rb set but are neither player nor monster buffs
@@ -2067,6 +2077,10 @@ public class StatEffect {
 
     public int getDamage() {
         return damage;
+    }
+
+    int attackDelayMillis() {
+        return attackDelay;
     }
 
     public int getAttackCount() {

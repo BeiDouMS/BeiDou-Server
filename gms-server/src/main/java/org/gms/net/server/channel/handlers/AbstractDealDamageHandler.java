@@ -43,6 +43,7 @@ import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.net.server.PlayerBuffValueHolder;
 import org.gms.scripting.AbstractPlayerInteraction;
+import org.gms.server.BlessedHammer;
 import org.gms.server.StatEffect;
 import org.gms.server.TimerManager;
 import org.gms.server.life.Element;
@@ -323,6 +324,10 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                                 distanceHackWorstCheckPos = new Point(distanceSample.checkPos);
                                 distanceHackWorstUsedTeleportContext = distanceSample.usedTeleportContext;
                                 distanceHackWorstUsedMovementContext = distanceSample.usedMovementContext;
+                            }
+                            // 空间斩的主框与位移补偿全部落空时只保留告警采样，不再对该目标结算。
+                            if (attack.skill == 400011027) {
+                                continue;
                             }
                         }
                     }
@@ -823,6 +828,11 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         ret.ranged = ranged;
         ret.magic = magic;
 
+        if (BlessedHammer.handles(ret.skill)) {
+            // 祝福之锤由服务器逐轮结算，不能叠加客户端的普通攻击包。
+            chr.sendPacket(PacketCreator.enableActions());
+            return null;
+        }
         if (VSkillUse.isFifthJob(ret.skill)) {
             Skill fifthSkill = SkillFactory.getSkill(ret.skill);
             ret.skilllevel = VSkillUse.level(chr, fifthSkill);
@@ -1233,7 +1243,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
      * 优先用技能自身的范围框判断本次攻击是否合法命中怪物。
      * 命中技能框时，跳过后续基于中心点距离的 DISTANCE_HACK 检测。
      */
-    private static boolean isWithinAttackBox(Character player, Monster monster, StatEffect attackEffect, AttackInfo attack, Point alternatePlayerPos, Point secondaryAlternatePlayerPos) {
+    static boolean isWithinAttackBox(Character player, Monster monster, StatEffect attackEffect, AttackInfo attack, Point alternatePlayerPos, Point secondaryAlternatePlayerPos) {
         Rectangle monsterBounds = getMonsterBounds(monster);
         Point monsterPos = monster.getPosition();
         boolean directionFacingLeft = isFacingLeftByDirection(attack.direction);
