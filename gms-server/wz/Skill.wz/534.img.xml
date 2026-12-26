@@ -995,5 +995,77 @@
             <int name="holding" value="1" />
             <int name="psd" value="1" />
         </imgdir>
+        <imgdir name="5341501">
+            <imgdir name="info">
+                <int name="type" value="1" />
+                <int name="areaAttack" value="1" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="1110+37*x" />
+                <string name="mobCount" value="15" />
+                <string name="attackCount" value="5" />
+                <vector name="lt" x="-1200" y="-800" value="-1200, -800" />
+                <vector name="rb" x="1200" y="800" value="1200, 800" />
+            </imgdir>
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="randomHitOrigin" value="50" />
+                    <int name="randomHitAngle" value="1" />
+                    <int name="onCoverFieldDamage" value="2001" />
+                    <int name="hitSoundProb" value="60" />
+                </imgdir>
+            </imgdir>
+            <int name="processtype" value="1" />
+            <imgdir name="additional_process">
+                <int name="0" value="27" />
+                <int name="1" value="35" />
+                <int name="2" value="36" />
+                <int name="3" value="55" />
+                <int name="4" value="69" />
+                <int name="5" value="77" />
+                <int name="6" value="85" />
+                <int name="7" value="95" />
+                <int name="8" value="100" />
+            </imgdir>
+            <int name="invisible" value="1" />
+            <int name="weapon" value="53" />
+            <int name="origin" value="1" />
+            <int name="notIncBuffDuration" value="1" />
+            <int name="notCooltimeReset" value="1" />
+        </imgdir>
+        <imgdir name="5341503">
+            <imgdir name="info">
+                <int name="type" value="1" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="30" />
+                <string name="damage" value="870+174*x" />
+                <string name="mobCount" value="15" />
+                <string name="attackCount" value="15" />
+                <vector name="lt" x="-1200" y="-800" value="-1200, -800" />
+                <vector name="rb" x="1200" y="800" value="1200, 800" />
+            </imgdir>
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="randomHitOrigin" value="75" />
+                    <int name="randomHitAngle" value="1" />
+                </imgdir>
+            </imgdir>
+            <int name="processtype" value="1" />
+            <imgdir name="additional_process">
+                <int name="0" value="35" />
+                <int name="1" value="36" />
+                <int name="2" value="85" />
+                <int name="3" value="95" />
+                <int name="4" value="69" />
+                <int name="5" value="27" />
+                <int name="6" value="55" />
+            </imgdir>
+            <int name="notCooltimeReset" value="1" />
+            <int name="weapon" value="53" />
+            <int name="ascent" value="1" />
+            <int name="invisible" value="1" />
+        </imgdir>
     </imgdir>
 </imgdir>

@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<imgdir name="501.img">
+    <imgdir name="info">
+    </imgdir>
+    <imgdir name="skill">
+        <imgdir name="5011000">
+            <imgdir name="info">
+                <int name="type" value="2" />
+            </imgdir>
+            <imgdir name="action">
+                <string name="0" value="flamesplash" />
+            </imgdir>
+            <imgdir name="effect">
+            </imgdir>
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="useZ" value="1" />
+                    <int name="z" value="1" />
+                    <int name="randomHitOrigin" value="20" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="20" />
+                <string name="mpCon" value="6+u(x/4)" />
+                <string name="damage" value="55+x" />
+                <vector name="lt" x="-410" y="-90" value="-410, -90" />
+                <vector name="rb" x="-20" y="20" value="-20, 20" />
+                <string name="mobCount" value="6" />
+                <string name="attackCount" value="4" />
+            </imgdir>
+            <imgdir name="PVPcommon">
+                <int name="maxLevel" value="20" />
+                <string name="mpCon" value="6+u(x/4)" />
+                <string name="damage" value="145+3*x" />
+                <vector name="lt" x="-170" y="-100" value="-170, -100" />
+                <vector name="rb" x="100" y="10" value="100, 10" />
+                <string name="mobCount" value="3" />
+                <string name="range" value="450" />
+            </imgdir>
+            <int name="weapon" value="53" />
+        </imgdir>
+        <imgdir name="5011001">
+            <imgdir name="info">
+                <int name="type" value="1" />
+                <int name="areaAttack" value="1" />
+            </imgdir>
+            <imgdir name="action">
+                <string name="0" value="cannonSmash" />
+            </imgdir>
+            <imgdir name="effect">
+            </imgdir>
+            <imgdir name="effect0">
+                <int name="z" value="-2" />
+            </imgdir>
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="useZ" value="1" />
+                    <int name="z" value="1" />
+                    <int name="randomHitOrigin" value="20" />
+                </imgdir>
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="15" />
+                <string name="mpCon" value="5+2*u(x/10)" />
+                <string name="damage" value="75+x" />
+                <string name="attackCount" value="4" />
+                <string name="mobCount" value="1" />
+                <vector name="lt" x="-250" y="-80" value="-250, -80" />
+                <vector name="rb" x="0" y="10" value="0, 10" />
+            </imgdir>
+            <imgdir name="PVPcommon">
+                <int name="maxLevel" value="20" />
+                <string name="mpCon" value="5+2*u(x/10)" />
+                <string name="damage" value="75+x" />
+                <string name="attackCount" value="3" />
+                <string name="mobCount" value="1" />
+                <vector name="lt" x="-250" y="-80" value="-250, -80" />
+                <vector name="rb" x="0" y="10" value="0, 10" />
+            </imgdir>
+            <int name="weapon" value="53" />
+        </imgdir>
+        <imgdir name="5011002">
+            <imgdir name="info">
+                <int name="type" value="2" />
+                <int name="multiTargeting" value="1" />
+                <int name="rectBasedOnTarget" value="1" />
+                <int name="casterMove" value="1" />
+                <string name="delay" value="1200" />
+                <string name="mes" value="slow" />
+                <int name="mesToBoss" value="1" />
+            </imgdir>
+            <imgdir name="info2">
+                <string name="mes" value="slow" />
+                <int name="mesToBoss" value="1" />
+            </imgdir>
+            <imgdir name="action">
+                <string name="0" value="giganticBackstep" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="10" />
+                <string name="mpCon" value="45-5*d(x/3)" />
+                <string name="damage" value="175+5*x" />
+                <string name="mobCount" value="3" />
+                <string name="time" value="2+d(x/5)" />
+                <string name="prop" value="25+3*x" />
+                <string name="z" value="-15-3*x" />
+                <vector name="lt" x="-350" y="-70" value="-350, -70" />
+                <vector name="rb" x="-50" y="40" value="-50, 40" />
+                <string name="x" value="250+d(x/4)*70" />
+                <string name="y" value="260+d(x/4)*30" />
+                <string name="hcTime" value="1" />
+            </imgdir>
+            <imgdir name="effect">
+                <int name="fix" value="1" />
+            </imgdir>
+            <imgdir name="effect0">
+            </imgdir>
+            <imgdir name="mob">
+                <int name="pos" value="2" />
+                <int name="repeat" value="1" />
+            </imgdir>
+            <imgdir name="hit">
+                <imgdir name="0">
+                    <int name="useZ" value="1" />
+                    <int name="z" value="1" />
+                </imgdir>
+            </imgdir>
+            <int name="weapon" value="53" />
+            <int name="hideBullet" value="1" />
+            <int name="ignoreSpecialCore" value="1" />
+        </imgdir>
+        <imgdir name="5010003">
+            <int name="skillType" value="1" />
+            <imgdir name="common">
+                <int name="maxLevel" value="10" />
+                <string name="padX" value="2*x" />
+                <string name="pddX" value="25*x" />
+                <string name="mddX" value="25*x" />
+            </imgdir>
+            <int name="psd" value="1" />
+            <imgdir name="info">
+                <int name="type" value="50" />
+            </imgdir>
+        </imgdir>
+        <imgdir name="5010004">
+            <int name="invisible" value="1" />
+            <imgdir name="common">
+                <int name="maxLevel" value="1" />
+                <string name="prop" value="7" />
+                <string name="damage" value="200" />
+            </imgdir>
+            <imgdir name="PVPcommon">
+                <int name="maxLevel" value="1" />
+                <string name="prop" value="7" />
+                <string name="damage" value="200" />
+            </imgdir>
+            <imgdir name="info">
+                <int name="type" value="51" />
+                <int name="showFromTheHead" value="1" />
+            </imgdir>
+            <imgdir name="special">
+                <int name="pos" value="2" />
+            </imgdir>
+        </imgdir>
+        <imgdir name="5011006">
+            <imgdir name="common">
+                <int name="maxLevel" value="5" />
+                <string name="mpCon" value="20-2*x" />
+                <string name="x" value="350+80*x" />
+                <string name="y" value="250+50*x" />
+                <string name="speedMax" value="4*x" />
+                <string name="psdSpeed" value="2+4*x" />
+            </imgdir>
+            <imgdir name="info">
+                <int name="type" value="40" />
+                <int name="casterMove" value="1" />
+                <int name="avaliableInJumpingState" value="1" />
+            </imgdir>
+            <imgdir name="effect">
+            </imgdir>
+            <int name="psd" value="1" />
+        </imgdir>
+        <imgdir name="5011007">
+            <imgdir name="summon">
+                <imgdir name="summoned">
+                </imgdir>
+                <imgdir name="move">
+                </imgdir>
+                <imgdir name="stand">
+                </imgdir>
+                <imgdir name="attack1">
+                </imgdir>
+                <imgdir name="attack2">
+                </imgdir>
+                <imgdir name="attack3">
+                </imgdir>
+                <imgdir name="attack4">
+                </imgdir>
+                <imgdir name="piratebless">
+                </imgdir>
+                <imgdir name="rushBoom">
+                </imgdir>
+                <imgdir name="cannonSlam">
+                </imgdir>
+                <imgdir name="noiseWave">
+                </imgdir>
+                <imgdir name="slumber">
+                </imgdir>
+                <imgdir name="jump">
+                </imgdir>
+                <imgdir name="hit1">
+                </imgdir>
+                <imgdir name="die1">
+                </imgdir>
+                <imgdir name="die2">
+                </imgdir>
+                <imgdir name="5thBFCanonBall">
+                </imgdir>
+                <imgdir name="6thBarrelOfMonkeys">
+                </imgdir>
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="1" />
+                <string name="x" value="65" />
+                <string name="y" value="0" />
+            </imgdir>
+            <imgdir name="PVPcommon">
+                <int name="maxLevel" value="1" />
+                <string name="x" value="65" />
+                <string name="y" value="0" />
+            </imgdir>
+            <imgdir name="info">
+                <int name="type" value="33" />
+            </imgdir>
+            <int name="fixLevel" value="1" />
+        </imgdir>
+        <imgdir name="5011008">
+            <imgdir name="info">
+                <int name="type" value="2" />
+                <int name="casterMove" value="1" />
+                <int name="areaAttack" value="1" />
+                <int name="pvp" value="0" />
+            </imgdir>
+            <imgdir name="action">
+                <string name="0" value="cannonJump" />
+            </imgdir>
+            <imgdir name="common">
+                <int name="maxLevel" value="5" />
+                <string name="mpCon" value="20-2*x" />
+                <string name="damage" value="280+2*x" />
+                <string name="mobCount" value="6" />
+                <string name="x" value="0" />
+                <string name="y" value="975+30*x" />
+                <vector name="lt" x="-60" y="-80" value="-60, -80" />
+                <vector name="rb" x="60" y="80" value="60, 80" />
+            </imgdir>
+            <imgdir name="effect">
+            </imgdir>
+            <imgdir name="hit">
+                <imgdir name="0">
+                </imgdir>
+            </imgdir>
+            <int name="weapon" value="53" />
+            <int name="ignoreSpecialCore" value="1" />
+        </imgdir>
+    </imgdir>
+</imgdir>
