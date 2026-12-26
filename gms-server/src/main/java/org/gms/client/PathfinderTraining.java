@@ -1,6 +1,7 @@
 package org.gms.client;
 
 import java.util.List;
+import java.util.function.IntPredicate;
 import java.util.function.IntUnaryOperator;
 
 /** 282 古迹猎人四本技能书在 083 的学习条件。不按技能尾号推断隐藏、固定或超级技能。 */
@@ -8,6 +9,16 @@ public final class PathfinderTraining {
     private PathfinderTraining() {}
 
     public static final int CARDINAL_DELUGE = 3011004;
+    public static final int BOW = 1592000;
+    public static final int RELIC = 1353700;
+
+    /** 与职业选择页同一组可见技能。必须已生成效果等级，不能只凭技能号或地图开放。 */
+    public static boolean ready(IntUnaryOperator maxLevel, IntPredicate hasGear) {
+        return maxLevel.applyAsInt(CARDINAL_DELUGE) == 20 && maxLevel.applyAsInt(3300002) == 10
+                && maxLevel.applyAsInt(3311002) == 20 && maxLevel.applyAsInt(3320002) == 20
+                && hasGear.test(BOW) && hasGear.test(RELIC);
+    }
+
     static final List<Integer> FIXED = List.of(3010001, 3300000, 3300001, 3310000, 3320000, 3320001, 3321042);
     static final List<Integer> FOURTH = List.of(3320002, 3320008, 3320009, 3320010, 3320011,
             3321012, 3321014, 3321022, 3321023, 3321024);

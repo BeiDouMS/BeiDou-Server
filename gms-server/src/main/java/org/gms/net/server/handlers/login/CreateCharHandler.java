@@ -24,6 +24,9 @@ package org.gms.net.server.handlers.login;
 import lombok.extern.slf4j.Slf4j;
 import org.gms.client.Character;
 import org.gms.client.Client;
+import org.gms.client.PathfinderTraining;
+import org.gms.client.SkillFactory;
+import org.gms.server.ItemInformationProvider;
 import org.gms.client.creator.MakeCharInfoValidator;
 import org.gms.client.creator.JobType;
 import org.gms.client.creator.novice.JobTypeCreator;
@@ -43,8 +46,17 @@ import org.gms.util.PacketCreator;
 public final class CreateCharHandler extends AbstractPacketHandler {
 
     static int appearanceJob(int packetJob) {
-        // 083 火炮手从冒险家创建页选外观，仍需经过默认池及 MakeCharInfo 双重校验。
-        return packetJob == JobType.CANNONEER.getType() ? 1 : packetJob;
+        // 083 火炮手、古迹猎人共用冒险家外观，仍需经过默认池及 MakeCharInfo 双重校验。
+        return packetJob == JobType.CANNONEER.getType() || packetJob == JobType.PATHFINDER.getType() ? 1 : packetJob;
+    }
+
+    private static boolean pathfinderAvailable() {
+        if (!GameConfig.getServerBoolean("enable_adventurers")) return false;
+        var items = ItemInformationProvider.getInstance();
+        return PathfinderTraining.ready(id -> {
+            var skill = SkillFactory.getSkill(id);
+            return skill == null ? 0 : skill.getMaxLevel();
+        }, id -> items.itemExists(id) && items.getReqLevel(id) <= 10);
     }
 
     @Override
@@ -63,8 +75,12 @@ public final class CreateCharHandler extends AbstractPacketHandler {
         int weapon = p.readInt();
         int gender = p.readByte();
 
-        // 192 模式 job 字段 = 100000 + JobType.type。083 支持原 0..4 和火炮手 13。
+        // 192 模式 job 字段 = 100000 + JobType.type。083 支持 0..4、火炮手 13、古迹猎人 22。
         JobType type192 = JobType.fromPacketJob(job);
+        if (type192 == JobType.PATHFINDER && !pathfinderAvailable()) {
+            rejectCreation(c, name, -3);
+            return;
+        }
         if (type192 == JobType.CANNONEER && !GameConfig.getServerBoolean("enable_adventurers")) {
             rejectCreation(c, name, -3);
             return;
@@ -141,6 +157,11 @@ public final class CreateCharHandler extends AbstractPacketHandler {
             case 4: // Dual Blade #双刀（本端扩展 CREATE_CHAR job=4）
                 status = !Boolean.TRUE.equals(GameConfig.getServerObject("enable_dual_blade", Boolean.TRUE)) ? -3
                         : DualBladeCreator.createCharacter(c, name, face, hair + hairColor, skinColor, top, bottom, shoes, weapon, gender);
+                break;
+            case 22:
+                status = !pathfinderAvailable() ? -3
+                        : JobTypeCreator.createCharacter(c, name, JobType.PATHFINDER, face, hair + hairColor,
+                        skinColor, top, bottom, shoes, weapon, gender);
                 break;
             case 13: // 火炮手，与 192 的 100013 共用出生规格，不跳过 083 校验。
                 status = !GameConfig.getServerBoolean("enable_adventurers") ? -3

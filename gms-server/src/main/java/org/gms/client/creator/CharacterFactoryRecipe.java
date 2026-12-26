@@ -77,6 +77,10 @@ public class CharacterFactoryRecipe {
         creationType = type;
     }
 
+    public boolean isPathfinderStart() {
+        return creationType == JobType.PATHFINDER;
+    }
+
     public boolean isCannoneerStart() {
         return creationType == JobType.CANNONEER;
     }

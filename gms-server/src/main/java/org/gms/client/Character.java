@@ -1387,34 +1387,73 @@ public class Character extends AbstractCharacterObject {
         return nextCannoneerJob() == 0 ? 0 : GameConstants.getJobMaxLevel(job);
     }
 
+    public int nextPathfinderJob() {
+        if (isPathfinderBeginner()) return Job.PATHFINDER1.getId();
+        return switch (job) {
+            case PATHFINDER1 -> Job.PATHFINDER2.getId();
+            case PATHFINDER2 -> Job.PATHFINDER3.getId();
+            case PATHFINDER3 -> Job.PATHFINDER4.getId();
+            default -> 0;
+        };
+    }
+
+    public int nextPathfinderLevel() {
+        return nextPathfinderJob() == 0 ? 0 : GameConstants.getJobMaxLevel(job);
+    }
+
+    public synchronized boolean advancePathfinder(int target) {
+        if (target <= 0 || target != nextPathfinderJob() || level < nextPathfinderLevel()
+                || client == null || client.getPlayer() != this) return false;
+        if (target == Job.PATHFINDER1.getId()) {
+            return advanceWithEquipment(target, PathfinderTraining.BOW, PathfinderTraining.RELIC);
+        }
+        return applyJobChange(Job.getById(target), null);
+    }
+
     /** 快速转职、凯琳和任务 2570 共用。确认重验原阶段，背包放不下时不改职业。 */
     public synchronized boolean advanceCannoneer(int target) {
         if (target <= 0 || target != nextCannoneerJob() || level < nextCannoneerLevel()) return false;
         int gift = target == 501 ? 1532000 : target == 530 ? 1352920 : 0;
         if (gift == 0) return applyJobChange(Job.getById(target), null);
+        return advanceWithEquipment(target, gift);
+    }
+
+    // 一次预留所有新装备，并在同一批背包编辑成功后才对外报告转职。
+    private boolean advanceWithEquipment(int target, int... gifts) {
         if (client == null || client.getPlayer() != this) return false;
         var items = ItemInformationProvider.getInstance();
-        if (!items.itemExists(gift)) return false;
-        Item equip = items.getEquipById(gift);
-        if (equip == null) return false;
+        List<Item> equipment = new ArrayList<>(gifts.length);
+        for (int gift : gifts) {
+            if (!items.itemExists(gift)) return false;
+            Item equip = items.getEquipById(gift);
+            if (equip == null) return false;
+            equipment.add(equip);
+        }
         var bag = getInventory(InventoryType.EQUIP);
         InventoryTransfer award;
         bag.lockInventory();
         try {
-            var plan = DropCapacity.plan(client, List.of(equip));
-            if (plan == null || plan.size() != 1 || plan.get(0).inventory() != bag) return false;
+            var plan = DropCapacity.plan(client, equipment);
+            if (plan == null || plan.size() != equipment.size()
+                    || plan.stream().anyMatch(part -> part.inventory() != bag)) return false;
             award = InventoryTransfer.receive(plan);
         } finally {
             bag.unlockInventory();
         }
         if (award == null || !applyJobChange(Job.getById(target), award)) return false;
         award.notifyPlayer(this);
-        sendPacket(PacketCreator.getShowItemGain(gift, (short) 1));
+        for (int gift : gifts) sendPacket(PacketCreator.getShowItemGain(gift, (short) 1));
         return true;
     }
 
     public synchronized void changeJob(Job newJob) {
         if (newJob == null) return;
+        if (!isGM() && Job.isPathfinder(newJob.getId())) {
+            advancePathfinder(newJob.getId());
+            return;
+        }
+        // 防止普通冒险家导师把带出生标记的新手转入 300，或把 330 转入其他弓手分支。
+        if (!isGM() && nextPathfinderJob() != 0) return;
         if (!isGM() && Job.isCannoneer(newJob.getId())) {
             advanceCannoneer(newJob.getId());
             return;
@@ -1430,7 +1469,8 @@ public class Character extends AbstractCharacterObject {
             if (award == null) {
                 job = newJob;
             } else if (!award.apply(() -> {
-                if (client == null || client.getPlayer() != this || nextCannoneerJob() != newJob.getId()) return false;
+                int next = Job.isPathfinder(newJob.getId()) ? nextPathfinderJob() : nextCannoneerJob();
+                if (client == null || client.getPlayer() != this || next != newJob.getId()) return false;
                 job = newJob;
                 return true;
             })) {
@@ -6701,6 +6741,13 @@ public class Character extends AbstractCharacterObject {
     }
 
     // 与灵魂收藏、药剂罐一样借用独立负号，不依赖可能被出生脚本改写的地图或活动任务。
+    private static final short PATHFINDER_AREA = -28212;
+    private static final String PATHFINDER_ORIGIN = "pathfinder";
+
+    public boolean isPathfinderBeginner() {
+        return job == Job.BEGINNER && PATHFINDER_ORIGIN.equals(area_info.get(PATHFINDER_AREA));
+    }
+
     private static final short CANNONEER_AREA = -28211;
     private static final String CANNONEER_ORIGIN = "cannoneer";
 
@@ -8615,12 +8662,14 @@ public class Character extends AbstractCharacterObject {
                 this.id = row.getId();
 
                 // 与角色、装备同事务落库。首次登录、切换频道和常规存档都沿用 area_info。
-                if (recipe.isCannoneerStart()) {
-                    var origin = new CharacterSaveRows.Area(CANNONEER_AREA, CANNONEER_ORIGIN);
+                if (recipe.isCannoneerStart() || recipe.isPathfinderStart()) {
+                    short area = recipe.isPathfinderStart() ? PATHFINDER_AREA : CANNONEER_AREA;
+                    String route = recipe.isPathfinderStart() ? PATHFINDER_ORIGIN : CANNONEER_ORIGIN;
+                    var origin = new CharacterSaveRows.Area(area, route);
                     int saved = BorrowedMapper.call(con, CharacterSaveMapper.class,
                             mapper -> mapper.insertAreas(id, List.of(origin)));
                     if (saved != 1) throw new SQLException();
-                    area_info.put(CANNONEER_AREA, CANNONEER_ORIGIN);
+                    area_info.put(area, route);
                 }
 
                 // Select a keybinding method
