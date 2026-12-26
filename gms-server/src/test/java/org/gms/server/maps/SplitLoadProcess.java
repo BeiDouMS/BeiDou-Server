@@ -48,6 +48,7 @@ final class SplitLoadProcess {
             command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
         }
         command.addAll(List.of("-Xms256m", "-Xmx960m", "-Dmaple.login=" + (login != 0),
+                "-Dmaple.preciseDispatch=" + Boolean.getBoolean("maple.preciseDispatch"),
                 "-Dmaple.diagnose=" + timing, "-XX:ActiveProcessorCount=10"));
         if (remote) {
             command.addAll(List.of("-jar", "cold083-client.jar"));

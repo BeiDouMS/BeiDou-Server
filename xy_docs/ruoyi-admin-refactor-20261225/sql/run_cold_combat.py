@@ -101,6 +101,8 @@ def main():
     workload.add_argument("--smoke", action="store_true", help="8 users, 8 rounds, 2 saves before the full run")
     workload.add_argument("--compare", action="store_true", help="local only, 31 rounds, paired startup comparison")
     parser.add_argument("--server-cpus", type=int, help="server JVM processor budget (use 10 to repeat the previous budget)")
+    parser.add_argument("--precise-dispatch", action="store_true",
+                        help="dedicate up to one load-client CPU to 1 ms dispatch slots")
     args = parser.parse_args()
     available = getattr(os, "process_cpu_count", os.cpu_count)() or 1
     budget = args.server_cpus if args.server_cpus is not None else server_budget(available, bool(args.bundle))
@@ -125,6 +127,7 @@ def main():
     for skip in ([True, False] if args.compare else [False]):
         cmd = [mvn, "-B", "-ntp", "-o", "-Dtest=SplitCombatScratchTest", "-DreuseForks=false",
                "-Dmaple.split=true", "-Dmaple.diagnose=true", client,
+               "-Dmaple.preciseDispatch=" + str(args.precise_dispatch).lower(),
                "-Dmaple.skipPreparation=" + str(skip).lower(), "-Dmaple.login=" + str(not args.compare).lower(),
                f"-Dmaple.active={active}", f"-Dmaple.rounds={rounds}", f"-Dmaple.passes={passes}",
                f"-Dmaple.slow={slow}", f"-DargLine=-Xms220m -Xmx1500m -XX:ActiveProcessorCount={budget}", "surefire:test"]
@@ -138,7 +141,7 @@ def main():
             props = {node.get("name"): node.get("value") for node in suite.findall("./properties/property")}
             for option in cmd:
                 if option.startswith(("-Dmaple.active=", "-Dmaple.rounds=", "-Dmaple.passes=", "-Dmaple.login=",
-                                      "-Dmaple.skipPreparation=", "-Dmaple.slow=")):
+                                      "-Dmaple.skipPreparation=", "-Dmaple.slow=", "-Dmaple.preciseDispatch=")):
                     key, value = option[2:].split("=", 1)
                     require(props.get(key) == value, f"Unexpected test configuration for {key}")
             require(suite.get("tests") == "1" and all(suite.get(k) == "0" for k in ("failures", "errors", "skipped")),

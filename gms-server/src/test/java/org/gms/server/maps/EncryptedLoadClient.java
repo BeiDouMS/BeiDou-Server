@@ -48,6 +48,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
     private long start;
     private int sent;
     private long sentEnd;
+    private double writerCpuMs = -1;
 
     private EncryptedLoadClient(String[] args) {
         if (args.length < 8 || args.length > 11) throw new IllegalArgumentException("Expected load test parameters");
@@ -209,8 +210,9 @@ public final class EncryptedLoadClient implements AutoCloseable {
     private void run() throws Exception {
         Thread.ofPlatform().daemon().name("load-control").start(this::readControl);
         open();
-        System.out.printf(Locale.ROOT, "LOAD_READY players=%d slow=%d rounds=%d rateDivisor=%d warmup=%d readerThreads=%d%n",
-                players, slow, rounds, divisor, warmup, threads);
+        System.out.printf(Locale.ROOT, "LOAD_READY players=%d slow=%d rounds=%d rateDivisor=%d warmup=%d readerThreads=%d precise=%s%n",
+                players, slow, rounds, divisor, warmup, threads,
+                LoadDispatch.usePreciseClock(Boolean.getBoolean("maple.preciseDispatch"), players, divisor * SECOND));
         System.out.flush();
         String go = control();
         if (!go.startsWith("GO_AFTER ")) throw new IOException("Missing start time");
@@ -260,17 +262,21 @@ public final class EncryptedLoadClient implements AutoCloseable {
         long period = divisor * SECOND;
         var dispatch = new LoadDispatch(players, start, period, sendLag, sentAt, writes,
                 failure, () -> !commands.isEmpty());
+        var cpu = java.lang.management.ManagementFactory.getThreadMXBean();
         var submitted = new CountDownLatch(1);
         var stopReports = new CountDownLatch(1);
         // 一个发送者按序编码，只提前持有下一帧。统计、输出及客户端接收都不在此线程执行。
         var writer = Thread.ofPlatform().name("load-dispatch").daemon().unstarted(() -> {
             try {
+                long before = cpu.isCurrentThreadCpuTimeSupported() ? cpu.getCurrentThreadCpuTime() : -1;
                 for (int index = 0; index < sendLag.length; index++) {
                     var peer = peers.get(index % players);
                     var frame = peer.wire.encode(skills.request(peer.id, index / players));
                     dispatch.submit(index, peer.channel, frame);
                 }
                 sentEnd = System.nanoTime();
+                long after = before >= 0 ? cpu.getCurrentThreadCpuTime() : -1;
+                if (before >= 0 && after >= before) writerCpuMs = (after - before) / 1e6;
             } catch (Throwable problem) {
                 failure.compareAndSet(null, problem);
             } finally {
@@ -304,7 +310,9 @@ public final class EncryptedLoadClient implements AutoCloseable {
                     throw new IOException("Missing replies for " + received.getCount());
                 }
             }
-            return System.nanoTime();
+            long end = System.nanoTime();
+            System.out.printf(Locale.ROOT, "LOAD_CLOCK precise=%s writerCpuMs=%.3f%n", dispatch.precise(), writerCpuMs);
+            return end;
         } finally {
             stopReports.countDown();
             writer.interrupt();

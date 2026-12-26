@@ -25,6 +25,13 @@ class LoadDispatchTest {
     private final AtomicReference<Throwable> failure = new AtomicReference<>();
     private final AtomicBoolean stopped = new AtomicBoolean();
 
+    @Test void onlyExplicitOneMillisecondSlotsUsePreciseDispatch() {
+        assertTrue(LoadDispatch.usePreciseClock(true, 1000, SECONDS.toNanos(1)));
+        assertFalse(LoadDispatch.usePreciseClock(false, 1000, SECONDS.toNanos(1)));
+        assertFalse(LoadDispatch.usePreciseClock(true, 8, SECONDS.toNanos(1)));
+        assertFalse(LoadDispatch.usePreciseClock(true, 1000, SECONDS.toNanos(2)));
+    }
+
     @Test void absoluteOffsetsSurvivePausesAndEveryCastIsSubmittedExactlyOnce() throws Exception {
         int n = 3000;
         var lag = new long[n];

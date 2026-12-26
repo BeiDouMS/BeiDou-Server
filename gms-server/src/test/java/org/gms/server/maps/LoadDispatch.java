@@ -26,6 +26,7 @@ final class LoadDispatch {
     private static final long SPIN = TimeUnit.MICROSECONDS.toNanos(20);
 
     private final int players;
+    private final boolean precise;
     private final long start, period;
     private final long[] lag;
     private final AtomicLongArray sentAt, writes;
@@ -38,15 +39,22 @@ final class LoadDispatch {
 
     LoadDispatch(int players, long start, long period, long[] lag, AtomicLongArray sentAt, AtomicLongArray writes,
                  AtomicReference<Throwable> failure, BooleanSupplier stopped) {
-        this(players, start, period, lag, sentAt, writes, failure, stopped, System::nanoTime, LoadDispatch::pause);
+        this(players, start, period, lag, sentAt, writes, failure, stopped, System::nanoTime, LoadDispatch::pause, Boolean.getBoolean("maple.preciseDispatch"));
     }
 
     LoadDispatch(int players, long start, long period, long[] lag, AtomicLongArray sentAt, AtomicLongArray writes,
                  AtomicReference<Throwable> failure, BooleanSupplier stopped, LongSupplier clock, LongConsumer wait) {
+        this(players, start, period, lag, sentAt, writes, failure, stopped, clock, wait, false);
+    }
+
+    private LoadDispatch(int players, long start, long period, long[] lag, AtomicLongArray sentAt,
+                         AtomicLongArray writes, AtomicReference<Throwable> failure, BooleanSupplier stopped,
+                         LongSupplier clock, LongConsumer wait, boolean requested) {
         if (players < 2 || players > 1000 || period < TimeUnit.SECONDS.toNanos(1)
                 || period > TimeUnit.SECONDS.toNanos(60) || lag.length != sentAt.length()
                 || writes != null && writes.length() != lag.length) throw new IllegalArgumentException();
         this.players = players;
+        this.precise = usePreciseClock(requested, players, period);
         this.start = start;
         this.period = period;
         this.lag = lag;
@@ -56,6 +64,14 @@ final class LoadDispatch {
         this.stopped = stopped;
         this.clock = clock;
         this.wait = wait;
+    }
+
+    static boolean usePreciseClock(boolean requested, int players, long period) {
+        return requested && period == TimeUnit.SECONDS.toNanos(1) && players == 1000;
+    }
+
+    boolean precise() {
+        return precise;
     }
 
     int submitted() {
@@ -105,7 +121,10 @@ final class LoadDispatch {
                 check();
                 long remaining = earliest - clock.getAsLong();
                 if (remaining <= 0) break;
-                wait.accept(Math.min(POLL, remaining));
+                // 某些 Windows 主机暂停不足 1ms 却要等一个系统时钟周期才能唤醒。
+                // 仅对明确申请独占发包线程的 1ms 时隙忙等，长等待、流控与写额度仍让出 CPU。
+                if (precise && remaining <= TimeUnit.MILLISECONDS.toNanos(1)) Thread.onSpinWait();
+                else wait.accept(Math.min(POLL, remaining));
             }
             reserve();
             reserved = true;

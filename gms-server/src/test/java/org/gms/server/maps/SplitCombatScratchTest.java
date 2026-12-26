@@ -143,7 +143,13 @@ class SplitCombatScratchTest {
                             continue;
                         }
                         System.out.println(line);
-                        if (line.startsWith("LOAD_READY ")) ready.countDown();
+                        if (line.startsWith("LOAD_READY ")) {
+                            if (LoadDispatch.usePreciseClock(Boolean.getBoolean("maple.preciseDispatch"),
+                                    PLAYERS, TimeUnit.SECONDS.toNanos(DIVISOR)) && !line.endsWith(" precise=true")) {
+                                throw new IOException("Load client does not support requested precise dispatch");
+                            }
+                            ready.countDown();
+                        }
                         if (line.startsWith("LOAD_DONE ")) received.countDown();
                     }
                     if (!stopping) throw new IOException("Unexpected load client exit");
