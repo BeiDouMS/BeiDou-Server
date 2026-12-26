@@ -282,6 +282,7 @@ public final class CharacterDataStore {
         public Details details(Checkpoint checkpoint, int id, boolean incremental) {
             if (closed || committed || details != null) throw new IllegalStateException();
             details = checkpoint.begin(connection, id, incremental);
+            if (incremental) versions.enableIncremental(connection, id, details.previous != null);
             return details;
         }
 

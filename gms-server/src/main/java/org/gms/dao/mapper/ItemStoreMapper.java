@@ -21,6 +21,10 @@ public interface ItemStoreMapper {
                             @Param("ownerId") int ownerId, @Param("inventoryType") Integer inventoryType,
                             @Param("merchant") boolean merchant);
 
+    List<ItemStoreRow> lockSnapshot(@Param("storeType") int storeType, @Param("account") boolean account,
+                            @Param("ownerId") int ownerId, @Param("inventoryType") Integer inventoryType,
+                            @Param("merchant") boolean merchant);
+
     List<ItemStoreRow> loadEquipped(@Param("account") boolean account, @Param("ownerId") int ownerId,
                                     @Param("inventoryType") Integer inventoryType);
 

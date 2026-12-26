@@ -128,7 +128,7 @@
         ON DUPLICATE KEY UPDATE revision = revision + 1
     </insert>
 
-    <select id="load" resultMap="item">
+    <sql id="containerRows">
         SELECT <include refid="columns"/>
         <if test="merchant">, m.bundles</if>
         FROM inventoryitems i
@@ -141,6 +141,14 @@
         </if>
         WHERE <include refid="owner"/>
         <if test="inventoryType != null">AND i.inventorytype = #{inventoryType}</if>
+    </sql>
+
+    <select id="load" resultMap="item">
+        <include refid="containerRows"/>
+    </select>
+
+    <select id="lockSnapshot" resultMap="item" flushCache="true" useCache="false">
+        <include refid="containerRows"/> FOR UPDATE
     </select>
 
     <select id="loadEquipped" resultMap="item">

@@ -6,9 +6,12 @@ import org.gms.dao.BorrowedMapper;
 import org.gms.dao.entity.ItemStoreRow;
 import org.gms.dao.mapper.ItemStoreMapper;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -235,7 +238,7 @@ public final class ItemStoreService {
         replaceRows(mapper, storeType, account, ownerId, rows, null);
     }
 
-    private static void replaceRows(ItemStoreMapper mapper, int storeType, boolean account, int ownerId,
+    static void replaceRows(ItemStoreMapper mapper, int storeType, boolean account, int ownerId,
                                     List<ItemStoreRow> rows, ItemContainerVersion.Batch versions) {
         boolean validStore = false;
         for (ItemFactory factory : ItemFactory.values()) {
@@ -247,6 +250,15 @@ public final class ItemStoreService {
         var moved = locked.values().stream()
                 .filter(old -> old.getStoreType() != storeType || old.getStoreOwner() != ownerId)
                 .sorted(Comparator.comparingLong(ItemStoreRow::getInstanceId)).toList();
+        boolean cacheable = moved.isEmpty() && versions != null && versions.cacheable(storeType, ownerId)
+                && Image.bounded(rows);
+        if (cacheable) {
+            Image previous = versions.baseline();
+            if (previous != null && previous.matches(mapper, storeType, account, ownerId, rows, locked)) {
+                versions.remember(previous);
+                return;
+            }
+        }
         boolean enchant = !moved.isEmpty() && mapper.hasEnchants();
         for (int from = 0; from < moved.size(); from += BATCH_SIZE) {
             var batch = moved.subList(from, Math.min(from + BATCH_SIZE, moved.size()));
@@ -289,6 +301,105 @@ public final class ItemStoreService {
             if (!existing.isEmpty()) check(mapper.bindInstances(storeType, ownerId, existing), existing.size());
             if (merchant) check(mapper.insertMerchant(ownerId, batch), batch.size());
             if (!equipment.isEmpty()) check(mapper.insertEquipment(equipment), equipment.size());
+        }
+        if (cacheable) {
+            var fresh = new Image(rows);
+            // 只复用可完整往返的值。驱动或存储层归一化过的行每次走普通保存。
+            if (fresh.matchesDatabase(mapper, storeType, account, ownerId)) versions.remember(fresh);
+        }
+    }
+
+    /** 每个持有者只保留一个已提交版本，顺序变化或任何字段不一致都回到原来的整包保存。 */
+    static final class Image {
+        // 只复制标量。扩展列自动参与比较，遇到新的可变字段则整个优化失效。
+        private static final List<Field> COLUMNS = columns();
+        private final long[] ids;
+        private final Object[][] values;
+
+        private static List<Field> columns() {
+            var columns = new ArrayList<Field>();
+            for (var field : ItemStoreRow.class.getDeclaredFields()) {
+                if (Modifier.isStatic(field.getModifiers())) continue;
+                switch (field.getName()) {
+                    // 物理键单独校验，归属由锁/查询条件校验，禁止保留移交谓词和在线对象。
+                    case "inventoryItemId", "characterId", "storeType", "storeOwner", "transferFrom" -> { continue; }
+                }
+                var type = field.getType();
+                if (!type.isPrimitive() && type != Integer.class && type != String.class) return List.of();
+                if (!field.trySetAccessible()) return List.of();
+                columns.add(field);
+            }
+            return List.copyOf(columns);
+        }
+
+        static boolean bounded(List<ItemStoreRow> rows) {
+            if (COLUMNS.isEmpty() || rows.size() > 128) return false;
+            for (var row : rows) {
+                if (row.getClass() != ItemStoreRow.class || row.getItemId() <= 0 || row.getQuantity() <= 0
+                        || row.getOwner() != null && row.getOwner().length() > 128
+                        || row.getGiftFrom() != null && row.getGiftFrom().length() > 128
+                        || row.getClaimKey() != null && row.getClaimKey().length() > 64) return false;
+            }
+            return true;
+        }
+
+        private static Object[] scalars(ItemStoreRow row) {
+            Object[] copy = new Object[COLUMNS.size()];
+            try {
+                for (int i = 0; i < copy.length; i++) copy[i] = COLUMNS.get(i).get(row);
+            } catch (IllegalAccessException invalid) {
+                throw new IllegalStateException(invalid);
+            }
+            return copy;
+        }
+
+        Image(List<ItemStoreRow> rows) {
+            ids = new long[rows.size()];
+            values = new Object[rows.size()][];
+            for (int i = 0; i < rows.size(); i++) {
+                ids[i] = rows.get(i).getInventoryItemId();
+                values[i] = scalars(rows.get(i));
+            }
+        }
+
+        // 调用前已推进本容器版本并锁住全部装备。普通叠加物没有逻辑实例，必须再核对物理行。
+        boolean matches(ItemStoreMapper mapper, int type, boolean account, int owner, List<ItemStoreRow> rows,
+                        Map<Long, ItemStoreRow> locked) {
+            if (rows.size() != ids.length) return false;
+            for (int i = 0; i < ids.length; i++) {
+                var row = rows.get(i);
+                if (!Arrays.equals(values[i], scalars(row))) return false;
+            }
+            for (int i = 0; i < ids.length; i++) {
+                var row = rows.get(i);
+                if (equipment(row)) {
+                    var old = locked.get(row.getInstanceId());
+                    if (old == null || old.getStoreType() != type || old.getStoreOwner() != owner
+                            || ids[i] != row.getInventoryItemId() || ids[i] != old.getInventoryItemId()
+                            || !row.getClaimKey().equals(old.getClaimKey())) throw new ItemContainerVersion.Conflict();
+                }
+            }
+            // 内存没变而数据库发生了预期之外的变化，不得把旧内容重新写回。
+            if (!matchesDatabase(mapper, type, account, owner)) throw new ItemContainerVersion.Conflict();
+            return true;
+        }
+
+        private boolean matchesDatabase(ItemStoreMapper mapper, int type, boolean account, int owner) {
+            var actual = mapper.lockSnapshot(type, account, owner, null, false);
+            if (actual.size() != ids.length) throw new ItemContainerVersion.Conflict();
+            var byId = new HashMap<Long, ItemStoreRow>();
+            for (var row : actual) {
+                if (row.getInventoryItemId() <= 0 || byId.put(row.getInventoryItemId(), row) != null) {
+                    throw new ItemContainerVersion.Conflict();
+                }
+            }
+            boolean matches = true;
+            for (int i = 0; i < ids.length; i++) {
+                var persisted = byId.remove(ids[i]);
+                if (persisted == null) throw new ItemContainerVersion.Conflict();
+                if (!Arrays.equals(values[i], scalars(persisted))) matches = false;
+            }
+            return matches && byId.isEmpty();
         }
     }
 

@@ -16,8 +16,8 @@ import java.util.Map;
  * 不使用线程、角色编号或连接池句柄作为进程级可变状态。
  */
 public final class ItemContainerVersion {
-    private record State(int storeType, int owner, long revision) {}
-    private static final State EMPTY = new State(0, 0, 0);
+    private record State(int storeType, int owner, long revision, ItemStoreService.Image image) {}
+    private static final State EMPTY = new State(0, 0, 0, null);
     private final ItemContainerVersion holder;
     private volatile State state;
 
@@ -52,7 +52,7 @@ public final class ItemContainerVersion {
 
     public synchronized void loaded(ItemFactory type, int owner, long revision) throws SQLException {
         if (holder != this || state != EMPTY || owner <= 0 || revision < 0) throw conflict();
-        state = new State(type.getValue(), owner, revision);
+        state = new State(type.getValue(), owner, revision, null);
     }
 
     /** 外部单向清理（如已核对并锁住收件人的包裹）不保留旧的容器持有者。 */
@@ -110,6 +110,39 @@ public final class ItemContainerVersion {
         private Connection connection;
         private boolean finished;
 
+        private int autosaving;
+        private boolean reuse;
+
+        void enableIncremental(Connection con, int id, boolean canReuse) {
+            if (finished || connection != null || id <= 0) throw new Conflict();
+            connection = con;
+            autosaving = id;
+            reuse = canReuse;
+        }
+
+        // 只允许当前角色的普通背包，随后是该存档中的点券仓库。移交链及释放来源不使用快照。
+        boolean cacheable(int type, int owner) {
+            if (autosaving <= 0 || finished || !moves.isEmpty() || !released.isEmpty() || changes.isEmpty()) return false;
+            State current = changes.getLast().next;
+            if (current.storeType != type || current.owner != owner) return false;
+            if (type == ItemFactory.INVENTORY.getValue()) return owner == autosaving;
+            if (type != ItemFactory.CASH_EXPLORER.getValue() && type != ItemFactory.CASH_CYGNUS.getValue()
+                    && type != ItemFactory.CASH_ARAN.getValue() && type != ItemFactory.CASH_OVERALL.getValue()) return false;
+            State first = changes.getFirst().next;
+            return first.storeType == ItemFactory.INVENTORY.getValue() && first.owner == autosaving;
+        }
+
+        ItemStoreService.Image baseline() {
+            return reuse ? changes.getLast().expected.image : null;
+        }
+
+        void remember(ItemStoreService.Image image) {
+            Change last = changes.getLast();
+            State next = last.next;
+            changes.set(changes.size() - 1, new Change(last.target, last.expected,
+                    new State(next.storeType, next.owner, next.revision, image)));
+        }
+
         public void track(long instance, Link link, ItemContainerVersion destination) {
             ItemContainerVersion origin = link.origin;
             if (origin == destination.holder) return;
@@ -146,7 +179,7 @@ public final class ItemContainerVersion {
             if (released.remove(version.holder, previous)) return;
             if (previous.revision() == 0) mapper.initializeVersion(type, account, owner);
             if (mapper.advanceVersion(type, owner, previous.revision()) != 1) throw new Conflict();
-            changes.add(new Change(version.holder, previous, new State(type, owner, previous.revision() + 1)));
+            changes.add(new Change(version.holder, previous, new State(type, owner, previous.revision() + 1, null)));
         }
 
         /** 仅在 JDBC commit 返回成功后调用；通信异常、回滚和投影失败不得提前推进。 */
