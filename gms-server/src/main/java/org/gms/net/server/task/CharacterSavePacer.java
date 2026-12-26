@@ -19,9 +19,12 @@ public final class CharacterSavePacer {
     public static final int MAX_FULL = 4;
     private static final double WINDOW_SHARE = 0.93;
     private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
-    private static final long POLL = TimeUnit.MILLISECONDS.toNanos(100);
+    // 非队首由交接信号唤醒，超时只用于发现外部取消。队首短睡眠后重读单调时钟。
+    private static final long POLL = TimeUnit.MILLISECONDS.toNanos(500);
+    private static final long TIMER_SLICE = TimeUnit.MILLISECONDS.toNanos(8);
 
-    private final ReentrantLock lock = new ReentrantLock(true);
+    // 排队顺序由 waiting 决定，不在同一把锁上再排一次公平队列。
+    private final ReentrantLock lock = new ReentrantLock();
     private final ArrayDeque<Slot> waiting = new ArrayDeque<>();
     private final long fullGap;
     private final long deltaGap;
@@ -89,6 +92,8 @@ public final class CharacterSavePacer {
         try {
             waiting.addLast(slot);
             while (!cancelled.getAsBoolean()) {
+                // 条件变量已发出信号、尚未重新取得锁时被中断，await 可能正常返回并保留中断标志。
+                if (Thread.interrupted()) throw new InterruptedException();
                 // 仅下一位能执行的任务等待精确截止时间。其他等待者只需定期检查取消。
                 if (eligible() != slot) {
                     slot.turn.awaitNanos(POLL);
@@ -106,7 +111,14 @@ public final class CharacterSavePacer {
                 }
                 slot.timing = true;
                 try {
-                    slot.turn.awaitNanos(Math.min(remaining, POLL));
+                    // 不在条件队列里做精确定时。重负载下长等待结束后重新排队会放大调度误差。
+                    // 释放锁让关闭、取消和归还可以继续。醒来后必须重新核对资格和截止时间。
+                    lock.unlock();
+                    try {
+                        TimeUnit.NANOSECONDS.sleep(Math.min(remaining, TIMER_SLICE));
+                    } finally {
+                        lock.lock();
+                    }
                 } finally {
                     slot.timing = false;
                 }

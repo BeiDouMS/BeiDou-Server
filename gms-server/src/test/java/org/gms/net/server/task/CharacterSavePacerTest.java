@@ -162,6 +162,56 @@ class CharacterSavePacerTest {
         }
     }
 
+    @Test void interruptBeforeImmediateAdmissionAlsoLeavesEveryPermitAvailable() throws Exception {
+        var pacer = CharacterSavePacer.perSecond(1000, 1500);
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            worker.submit(() -> {
+                assertThrows(InterruptedException.class, () -> pacer.acquire(false, () -> {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }));
+                assertFalse(Thread.currentThread().isInterrupted());
+                var held = new ArrayList<CharacterSavePacer.Slot>();
+                try {
+                    for (int i = 0; i < CharacterSavePacer.MAX_IN_FLIGHT; i++) {
+                        held.add(pacer.acquire(false, () -> false));
+                    }
+                } finally {
+                    held.forEach(CharacterSavePacer.Slot::close);
+                }
+                return null;
+            }).get(5, SECONDS);
+        }
+    }
+
+    @Test void interruptDuringTimedWaitDoesNotLeakLockOrReserveAnAdmission() throws Exception {
+        var pacer = CharacterSavePacer.perSecond(1, 20);
+        var timing = new CountDownLatch(2);
+        var interrupted = new CountDownLatch(1);
+        try (var workers = Executors.newFixedThreadPool(2);
+             var first = pacer.acquire(true, () -> false)) {
+            var head = workers.submit(() -> {
+                try (var unexpected = pacer.acquire(false, () -> {
+                    timing.countDown();
+                    return false;
+                })) {
+                    fail("Interrupted consumer must not take the slot");
+                } catch (InterruptedException expected) {
+                    interrupted.countDown();
+                }
+            });
+            assertTrue(timing.await(5, SECONDS));
+            var follower = workers.submit(() -> {
+                try (var next = pacer.acquire(false, () -> false)) {
+                    return next.admittedNanos();
+                }
+            });
+            assertTrue(head.cancel(true));
+            assertTrue(interrupted.await(5, SECONDS));
+            assertTrue(follower.get(5, SECONDS) - first.admittedNanos() >= pacer.gapNanos(true));
+        }
+    }
+
     @Test void interruptedHeadHandsItsTurnToTheNextWaiter() throws Exception {
         var pacer = CharacterSavePacer.perSecond(1000, 1500);
         var headWaiting = new CountDownLatch(1);
