@@ -781,20 +781,25 @@ public class InventoryManipulator {
             chr.cancelBuffStats(BuffStat.BOOSTER);
         }
 
-        int petIndex = ItemConstants.PETS_NAME_TAG.indexOf(dst);
-        if (petIndex != -1) {
-            Pet pet = chr.getPet(petIndex);
-            if (pet != null) {
-                chr.getMap().broadcastMessage(chr, PacketCreator.changePetName(chr, pet.getName(), (byte)petIndex), false);
-            }
-        }
-
         mods.add(new ModifyInventory(2, source, src));
         c.sendPacket(PacketCreator.modifyInventory(true, mods));
+        syncPetNameTag(chr, dst);
         chr.equipChanged();
         // 换装后统一同步机器人/心脏装备状态（197 此处为 setAndroid/checkHearts 广播；s9 仅状态+日志）
         chr.refreshAndroidHeartState();
         org.gms.reincarnation.ReincarnationSupport.onEquipped(chr, source.getItemId());
+    }
+
+    // 名牌开关随宠物名字包下发。换装回执之后只广播一次最终状态，包含主人本人。
+    private static void syncPetNameTag(Character chr, short slot) {
+        int index = ItemConstants.PETS_NAME_TAG.indexOf(slot);
+        if (index < 0) {
+            return;
+        }
+        Pet pet = chr.getPet(index);
+        if (pet != null) {
+            chr.getMap().broadcastMessage(chr, PacketCreator.changePetName(chr, pet.getName(), (byte) index), true);
+        }
     }
 
     /** 卸装和穿戴中直接丢弃都不能遗留孤立的副刀或火药桶。副手自身始终允许取下。 */
@@ -905,15 +910,8 @@ public class InventoryManipulator {
                             + "(197 src<=-1300 setAndroid / src<=-1200 updateAndroid(src,0); s9无AndroidPacket)",
                     chr.getName(), src);
         }
-        int petIndex = ItemConstants.PETS_NAME_TAG.indexOf(src);
-        if (petIndex != -1) {
-            Pet pet = chr.getPet(petIndex);
-            if (pet != null) {
-                chr.getMap().broadcastMessage(chr, PacketCreator.changePetName(chr, pet.getName(), (byte)petIndex), false);
-            }
-        }
-        
         c.sendPacket(PacketCreator.modifyInventory(true, Collections.singletonList(new ModifyInventory(2, source, src))));
+        syncPetNameTag(chr, src);
         chr.equipChanged();
         // 换装后统一同步机器人/心脏装备状态（清除已卸下的 itemId；197 为 broadcast 移除，s9 仅状态+日志）
         chr.refreshAndroidHeartState();
