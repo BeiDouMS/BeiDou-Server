@@ -22,8 +22,7 @@ public final class JobTypeCreator extends CharacterFactory {
 
     public static int createCharacter(Client c, String name, JobType type, int face, int hair,
                                       int skin, int top, int bottom, int shoes, int weapon, int gender) {
-        CharacterFactoryRecipe recipe = new CharacterFactoryRecipe(type.getJob(), type.getLevel(),
-                type.getMap(), top, bottom, shoes, weapon);
+        CharacterFactoryRecipe recipe = new CharacterFactoryRecipe(type, top, bottom, shoes, weapon);
 
         // 197 对部分高等级职业给剩余 AP/SP（CreateCharHandler.java:110-159）：
         // 神之子 level100；品克缤/超能力者等 level10。s9 通过 recipe 的 AP 补正等价落地。

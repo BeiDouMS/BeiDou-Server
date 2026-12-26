@@ -37,6 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class CharacterFactoryRecipe {
     private final Job job;
+    private JobType creationType;
     private final int level;
     private final int map;
     private final int top;
@@ -69,6 +70,15 @@ public class CharacterFactoryRecipe {
                 ap = 9;
             }
         }
+    }
+
+    public CharacterFactoryRecipe(JobType type, int top, int bottom, int shoes, int weapon) {
+        this(type.getJob(), type.getLevel(), type.getMap(), top, bottom, shoes, weapon);
+        creationType = type;
+    }
+
+    public boolean isCannoneerStart() {
+        return creationType == JobType.CANNONEER;
     }
 
     public void setStr(int v) {

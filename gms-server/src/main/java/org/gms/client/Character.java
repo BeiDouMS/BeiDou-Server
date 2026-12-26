@@ -6535,6 +6535,14 @@ public class Character extends AbstractCharacterObject {
         return job.getId() >= 2000 && job.getId() <= 2112;
     }
 
+    // 与灵魂收藏、药剂罐一样借用独立负号，不依赖可能被出生脚本改写的地图或活动任务。
+    private static final short CANNONEER_AREA = -28211;
+    private static final String CANNONEER_ORIGIN = "cannoneer";
+
+    public boolean isCannoneerBeginner() {
+        return job == Job.BEGINNER && CANNONEER_ORIGIN.equals(area_info.get(CANNONEER_AREA));
+    }
+
     public boolean isBeginnerJob() {
         return (job.getId() == 0 || job.getId() == 1000 || job.getId() == 2000 || job.getId() == 2001);
     }
@@ -8391,6 +8399,15 @@ public class Character extends AbstractCharacterObject {
                 int inserted = BorrowedMapper.call(con, CharacterSaveMapper.class, mapper -> mapper.insertCharacter(row));
                 if (inserted != 1 || row.getId() <= 0) throw new SQLException();
                 this.id = row.getId();
+
+                // 与角色、装备同事务落库。首次登录、切换频道和常规存档都沿用 area_info。
+                if (recipe.isCannoneerStart()) {
+                    var origin = new CharacterSaveRows.Area(CANNONEER_AREA, CANNONEER_ORIGIN);
+                    int saved = BorrowedMapper.call(con, CharacterSaveMapper.class,
+                            mapper -> mapper.insertAreas(id, List.of(origin)));
+                    if (saved != 1) throw new SQLException();
+                    area_info.put(CANNONEER_AREA, CANNONEER_ORIGIN);
+                }
 
                 // Select a keybinding method
                 int[] selectedKey;

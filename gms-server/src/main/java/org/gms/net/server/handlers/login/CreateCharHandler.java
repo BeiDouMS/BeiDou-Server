@@ -42,6 +42,11 @@ import org.gms.util.PacketCreator;
 @Slf4j
 public final class CreateCharHandler extends AbstractPacketHandler {
 
+    static int appearanceJob(int packetJob) {
+        // 083 火炮手从冒险家创建页选外观，仍需经过默认池及 MakeCharInfo 双重校验。
+        return packetJob == JobType.CANNONEER.getType() ? 1 : packetJob;
+    }
+
     @Override
     public void handlePacket(InPacket p, Client c) {
         String name = p.readString();
@@ -58,16 +63,20 @@ public final class CreateCharHandler extends AbstractPacketHandler {
         int weapon = p.readInt();
         int gender = p.readByte();
 
-        // [192 整链] 192 模式 job 字段 = 100000 + JobType.type；083 模式仍发 0..4。
-        // 192 分支在此早退，083 原校验/switch 一字不改，零回归。
+        // 192 模式 job 字段 = 100000 + JobType.type。083 支持原 0..4 和火炮手 13。
         JobType type192 = JobType.fromPacketJob(job);
+        if (type192 == JobType.CANNONEER && !GameConfig.getServerBoolean("enable_adventurers")) {
+            rejectCreation(c, name, -3);
+            return;
+        }
         if (type192 != null)
         {
             handle192(c, name, type192, face, hair, hairColor, skinColor, top, bottom, shoes, weapon, gender);
             return;
         }
 
-        if (!ItemConstants.isNewCharDefaultFace(job, gender, face)) {
+        int appearance = appearanceJob(job);
+        if (!ItemConstants.isNewCharDefaultFace(appearance, gender, face)) {
             log.warn("非法创建角色，使用了非默认参数 职业 {} 性别 {} 脸型 {}", job, gender, face);
             c.sendPacket(PacketCreator.deleteCharResponse(0, 9));
             return;
@@ -87,22 +96,22 @@ public final class CreateCharHandler extends AbstractPacketHandler {
             c.sendPacket(PacketCreator.deleteCharResponse(0, 9));
             return;
         }
-        if (!ItemConstants.isNewCharDefaultTop(job, gender, top)) {
+        if (!ItemConstants.isNewCharDefaultTop(appearance, gender, top)) {
             log.warn("非法创建角色，使用了非默认参数 职业 {} 性别 {} 衣服 {}", job, gender, top);
             c.sendPacket(PacketCreator.deleteCharResponse(0, 9));
             return;
         }
-        if (!ItemConstants.isNewCharDefaultBottom(job, gender, bottom)) {
+        if (!ItemConstants.isNewCharDefaultBottom(appearance, gender, bottom)) {
             log.warn("非法创建角色，使用了非默认参数 职业 {} 性别 {} 裙裤 {}", job, gender, bottom);
             c.sendPacket(PacketCreator.deleteCharResponse(0, 9));
             return;
         }
-        if (!ItemConstants.isNewCharDefaultShoes(job, shoes)) {
+        if (!ItemConstants.isNewCharDefaultShoes(appearance, shoes)) {
             log.warn("非法创建角色，使用了非默认参数 职业 {} 鞋子 {}", job, shoes);
             c.sendPacket(PacketCreator.deleteCharResponse(0, 9));
             return;
         }
-        if (!ItemConstants.isNewCharDefaultWeapon(job, weapon)) {
+        if (!ItemConstants.isNewCharDefaultWeapon(appearance, weapon)) {
             log.warn("非法创建角色，使用了非默认参数 职业 {} 武器 {}", job, weapon);
             c.sendPacket(PacketCreator.deleteCharResponse(0, 9));
             return;
@@ -132,6 +141,11 @@ public final class CreateCharHandler extends AbstractPacketHandler {
             case 4: // Dual Blade #双刀（本端扩展 CREATE_CHAR job=4）
                 status = !Boolean.TRUE.equals(GameConfig.getServerObject("enable_dual_blade", Boolean.TRUE)) ? -3
                         : DualBladeCreator.createCharacter(c, name, face, hair + hairColor, skinColor, top, bottom, shoes, weapon, gender);
+                break;
+            case 13: // 火炮手，与 192 的 100013 共用出生规格，不跳过 083 校验。
+                status = !GameConfig.getServerBoolean("enable_adventurers") ? -3
+                        : JobTypeCreator.createCharacter(c, name, JobType.CANNONEER, face, hair + hairColor,
+                                skinColor, top, bottom, shoes, weapon, gender);
                 break;
             default:
                 c.sendPacket(PacketCreator.deleteCharResponse(0, 9));
