@@ -107,6 +107,8 @@ public class Monster extends AbstractLoadedLife {
     private final EnumMap<MonsterStatus, MonsterStatusEffect> stati = new EnumMap<>(MonsterStatus.class);
     private final ArrayList<MonsterStatus> alreadyBuffed = new ArrayList<>();
     private MapleMap map;
+    // 脚本可移除仍有 HP 的对象。地图在对象锁内更新标记，发包侧不反向获取地图锁。
+    private volatile boolean bossGaugeRetired;
     private int VenomMultiplier = 0;
     private boolean fake = false;
     private boolean dropsDisabled = false;
@@ -429,8 +431,10 @@ public class Monster extends AbstractLoadedLife {
 
     public void broadcastMobHpBar(Character from) {
         if (hasBossHPBar()) {
+            MapleMap field = getMap();
+            if (field == null || field != from.getMap()) return;
             from.setPlayerAggro(this.hashCode());
-            from.getMap().broadcastBossHpMessage(this, this.hashCode(), makeBossHPBarPacket(), getPosition());
+            field.broadcastBossHpMessage(this, this.hashCode(), makeBossHPBarPacket(), getPosition());
         } else if (!isBoss()) {
             Packet packet = PacketCreator.showMonsterHP(getObjectId(), Math.max(1, getHpPercent()));
             if (from.getParty() != null) {
@@ -1138,17 +1142,52 @@ public class Monster extends AbstractLoadedLife {
         this.controllerHasPuppet = controllerHasPuppet;
     }
 
+    public void setBossGaugeRetired(boolean retired) {
+        bossGaugeRetired = retired;
+    }
+
+    public boolean isBossGaugeRetired() {
+        return bossGaugeRetired;
+    }
+
+    // 同次广播的观察者共享只读成品。缓存不决定血量，命中前仍校验当前 HP、上限、对象号及颜色。
+    // 不在客户端锁内获取怪物锁；并发替换最多多构造一个包。
+    private record GaugePacket(long hp, long max, int oid, byte color, byte bg, Packet wire) {}
+    private volatile GaugePacket lastGauge;
+
+    private Packet gaugePacket(long current) {
+        long max = getMobMaxHp();
+        int oid = getObjectId();
+        byte color = getTagColor(), bg = getTagBgColor();
+        GaugePacket last = lastGauge;
+        if (last != null && last.hp == current && last.max == max && last.oid == oid
+                && last.color == color && last.bg == bg) return last.wire;
+        Packet wire = PacketCreator.showBossHP(getId(), current, max, color, bg, oid);
+        lastGauge = new GaugePacket(current, max, oid, color, bg, wire);
+        return wire;
+    }
+
     public Packet makeBossHPBarPacket() {
-        return PacketCreator.showBossHP(getId(), getHp(), getMobMaxHp(), getTagColor(), getTagBgColor());
+        return gaugePacket(bossGaugeRetired ? 0L : Math.max(0L, getHp()));
+    }
+
+    public Packet makeBossHPClearPacket() {
+        return gaugePacket(0L);
     }
 
     public boolean hasBossHPBar() {
         return isBoss() && getTagColor() > 0 && getMobMaxHp() > 0;
     }
 
+    // 换图前排队的视野更新不应在新地图生成或删除同号对象。
+    private boolean belongsToViewerField(Client client) {
+        Character viewer = client.getPlayer();
+        return map == null || (viewer != null && viewer.getMap() == map);
+    }
+
     @Override
     public void sendSpawnData(Client client) {
-        if (hp.get() <= 0) { // mustn't monsterLock this function
+        if (hp.get() <= 0 || bossGaugeRetired || !belongsToViewerField(client)) { // mustn't monsterLock this function
             return;
         }
         if (fake) {
@@ -1158,12 +1197,15 @@ public class Monster extends AbstractLoadedLife {
         }
 
         if (hasBossHPBar()) {
-            client.announceBossHpBar(this, this.hashCode(), makeBossHPBarPacket());
+            client.showBossHpBarOnSpawn(this);
         }
     }
 
     @Override
     public void sendDestroyData(Client client) {
+        if (!belongsToViewerField(client)) return;
+        // 离开视野只清当前观察者，不能更改还在战斗的同一只怪物的 HP。
+        if (hasBossHPBar() && getObjectId() > 0) client.hideBossHpBar(this);
         client.sendPacket(PacketCreator.killMonster(getObjectId(), false));
         client.sendPacket(PacketCreator.killMonster(getObjectId(), true));
     }

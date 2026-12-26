@@ -410,13 +410,16 @@ public class MapleMap {
 
     private void putObjectLocked(int id, MapObject object) {
         mapobjects.put(id, object);
+        if (object instanceof Monster mob) mob.setBossGaugeRetired(false);
         if (rangedMapobjectTypes.contains(object.getType())) rangedObjects.put(id, object);
         else rangedObjects.remove(id);
     }
 
-    private void removeObjectLocked(int id) {
-        mapobjects.remove(id);
+    private MapObject removeObjectLocked(int id) {
         rangedObjects.remove(id);
+        MapObject removed = mapobjects.remove(id);
+        if (removed instanceof Monster mob) mob.setBossGaugeRetired(true);
+        return removed;
     }
 
     public void addPlayerNPCMapObject(PlayerNPC pnpcobject) {
@@ -523,12 +526,20 @@ public class MapleMap {
         }
     }
 
-    public void removeMapObject(int num) {
+    private MapObject detachMapObject(int num) {
         objectWLock.lock();
         try {
-            removeObjectLocked(num);
+            return removeObjectLocked(num);
         } finally {
             objectWLock.unlock();
+        }
+    }
+
+    public void removeMapObject(int num) {
+        MapObject removed = detachMapObject(num);
+        // 脚本可直接移除存活的对象，不一定进入死亡结算。退出对象锁后再清条。
+        if (removed instanceof Monster mob && mob.hasBossHPBar()) {
+            broadcastBossHpMessage(mob, mob.hashCode(), mob.makeBossHPClearPacket());
         }
     }
 
@@ -1486,10 +1497,11 @@ public class MapleMap {
             if (!NocturnalMobService.isVisitor(monster)) {
                 spawnedMonstersOnMap.decrementAndGet();
             }
-            removeMapObject(monster);
+            detachMapObject(monster.getObjectId());
             monster.disposeMapObject();
-            if (monster.hasBossHPBar()) {   // thanks resinate for noticing boss HPbar not clearing after mob defeat in certain scenarios   //感谢resinate注意到在某些情况下暴徒失败后老板HPbar没有清除
-                broadcastBossHpMessage(monster, monster.hashCode(), monster.makeBossHPBarPacket(), monster.getPosition());
+            if (monster.hasBossHPBar()) {
+                // 死亡时观察者可能已跨过视野边缘，按对象号清理本图所有观察者。
+                broadcastBossHpMessage(monster, monster.hashCode(), monster.makeBossHPClearPacket());
             }
 
             return true;

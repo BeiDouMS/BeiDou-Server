@@ -15,6 +15,7 @@ import org.mockito.ArgumentCaptor;
 import java.awt.Point;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.Set;
 
@@ -73,6 +74,10 @@ class MonsterHp64Test {
     }
 
     private static void checkGauge(Packet packet, long current, long maximum) {
+        checkGauge(packet, current, maximum, 0);
+    }
+
+    private static void checkGauge(Packet packet, long current, long maximum, int objectId) {
         var wire = ByteBuffer.wrap(packet.getBytes()).order(ByteOrder.LITTLE_ENDIAN);
         assertEquals(SendOpcode.FIELD_EFFECT.getValue(), wire.getShort());
         assertEquals(5, wire.get());
@@ -84,6 +89,10 @@ class MonsterHp64Test {
         else assertTrue(legacy > 0 && legacy < Integer.MAX_VALUE);
         assertEquals(1, wire.get());
         assertEquals(5, wire.get());
+        if (objectId > 0) {
+            assertEquals(0x3144494F, wire.getInt());
+            assertEquals(objectId, wire.getInt());
+        }
         assertEquals(0x34365048, wire.getInt());
         assertEquals(current, wire.getLong());
         assertEquals(maximum, wire.getLong());
@@ -108,7 +117,7 @@ class MonsterHp64Test {
         boss.setOverrideStats(new OverrideMonsterStats(maximum, 1, 0));
         assertEquals(2_100_000_000L, base.getHp());
         assertEquals(maximum, boss.getMaxHp());
-        checkGauge(boss.makeBossHPBarPacket(), maximum, maximum);
+        checkGauge(boss.makeBossHPBarPacket(), maximum, maximum, 42);
         assertEquals(MonsterHit.applied(3_000_000_000L, false), field.hitMonster(player, boss, 3_000_000_000L, false));
         assertEquals(6_381_000_111L, boss.getHp());
         assertEquals(MonsterHit.applied(6_381_000_110L, false), field.hitMonster(player, boss, Long.MAX_VALUE, true));
@@ -123,9 +132,9 @@ class MonsterHp64Test {
         var packets = ArgumentCaptor.forClass(Packet.class);
         verify(field, times(3)).broadcastBossHpMessage(eq(boss), eq(boss.hashCode()), packets.capture(), any(Point.class));
         var sent = packets.getAllValues();
-        checkGauge(sent.get(0), 6_381_000_111L, maximum);
-        checkGauge(sent.get(1), 1, maximum);
-        checkGauge(sent.get(2), 0, maximum);
+        checkGauge(sent.get(0), 6_381_000_111L, maximum, 42);
+        checkGauge(sent.get(1), 1, maximum, 42);
+        checkGauge(sent.get(2), 0, maximum, 42);
     }
 
     @Test void overrideHealingAndPercentageNeverWrapOrFallBackToTemplate() {
@@ -216,7 +225,7 @@ class MonsterHp64Test {
         boss.disposeMapObject();
         var clear = boss.makeBossHPBarPacket();
         client.announceBossHpBar(boss, 12, clear);
-        verify(client).sendPacket(clear);
+        verify(client).sendPacket(argThat(p -> Arrays.equals(p.getBytes(), clear.getBytes())));
         verify(player, times(1)).setTargetHpBarHash(anyInt());
         verify(player, times(1)).setTargetHpBarTime(anyLong());
     }

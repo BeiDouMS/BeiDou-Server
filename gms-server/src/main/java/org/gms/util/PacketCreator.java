@@ -4291,13 +4291,17 @@ public class PacketCreator {
         return p;
     }
 
-    public static Packet showBossHP(int oid, int currHP, int maxHP, byte tagColor, byte tagBgColor) {
-        return showBossHP(oid, (long) currHP, maxHP, tagColor, tagBgColor);
+    public static Packet showBossHP(int templateId, int currHP, int maxHP, byte tagColor, byte tagBgColor) {
+        return showBossHP(templateId, (long) currHP, maxHP, tagColor, tagBgColor);
+    }
+
+    public static Packet showBossHP(int templateId, long currHP, long maxHP, byte tagColor, byte tagBgColor) {
+        return showBossHP(templateId, currHP, maxHP, tagColor, tagBgColor, 0);
     }
 
     // Keep the 083 prefix readable on older clients. A surviving boss must
     // never round to zero, nor a damaged boss round back to a full bar.
-    public static Packet showBossHP(int oid, long currHP, long maxHP, byte tagColor, byte tagBgColor) {
+    public static Packet showBossHP(int templateId, long currHP, long maxHP, byte tagColor, byte tagBgColor, int objectId) {
         final long total = Math.max(1L, maxHP);
         final long current = Math.max(0L, Math.min(currHP, total));
         final boolean extended = total > Integer.MAX_VALUE;
@@ -4305,11 +4309,16 @@ public class PacketCreator {
         int display = legacyMonsterHp(current, total);
         final OutPacket p = OutPacket.create(SendOpcode.FIELD_EFFECT);
         p.writeByte(5);
-        p.writeInt(oid);
+        p.writeInt(templateId);
         p.writeInt(display);
         p.writeInt(displayMax);
         p.writeByte(tagColor);
         p.writeByte(tagBgColor);
+        // 083 前缀始终使用模板 ID 解析名称和头像。只有已分配的地图对象才附带实例号。
+        if (objectId > 0) {
+            p.writeInt(0x3144494F); // OID1, little endian
+            p.writeInt(objectId);
+        }
         if (extended) {
             p.writeInt(0x34365048); // HP64, little endian
             p.writeLong(current);

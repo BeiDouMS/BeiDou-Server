@@ -98,6 +98,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -123,6 +124,9 @@ public class Client extends ChannelInboundHandlerAdapter {
     private volatile ChannelIngress ingress;
     private final ReentrantLock exitLock = new ReentrantLock();
     private Character player;
+    private int bossHpTemplateId;
+    // 离开视野只影响本观察者，无须持有已销毁的怪物及其所属地图。
+    private final Set<Monster> hiddenBossGauges = Collections.newSetFromMap(new WeakHashMap<>());
     private int channel = 1;
     private int accId = -4;
     private InitialLogin initialLogin;
@@ -397,6 +401,7 @@ public class Client extends ChannelInboundHandlerAdapter {
      */
     public void setPlayer(Character player) {
         this.player = player;
+        bossHpTemplateId = 0;
         this.sysRescue = new SystemRescue();
     }
 
@@ -1379,23 +1384,41 @@ public class Client extends ChannelInboundHandlerAdapter {
         sendPacket(PacketCreator.serverMessage(this.getChannelServer().getServerMessage()));
     }
 
-    public synchronized void announceBossHpBar(Monster mm, final int mobHash, Packet packet) {
+    public synchronized void showBossHpBarOnSpawn(Monster mm) {
+        hiddenBossGauges.remove(mm);
+        announceBossHpBar(mm, mm.hashCode(), mm.makeBossHPBarPacket());
+    }
+
+    public synchronized void hideBossHpBar(Monster mm) {
+        if (player == null || (mm.getMap() != null && mm.getMap() != player.getMap())) return;
+        hiddenBossGauges.add(mm);
+        sendPacket(mm.makeBossHPClearPacket());
+    }
+
+    // 保留旧广播接口。进入本客户端锁之前的快照可能早于重入视野、后续伤害或治疗。
+    public synchronized void announceBossHpBar(Monster mm, final int mobHash, Packet ignoredSnapshot) {
+        if (player == null || (mm.getMap() != null && mm.getMap() != player.getMap())) return;
+        // 广播前已生成的正血快照可能晚于死亡/清退到达。与清条共用本客户端锁，按当前状态重建零血包。
+        if (!mm.isAlive() || mm.isBossGaugeRetired()) {
+            sendPacket(mm.makeBossHPClearPacket());
+            return;
+        }
+        if (hiddenBossGauges.contains(mm)) return;
         long timeNow = System.currentTimeMillis();
         int targetHash = player.getTargetHpBarHash();
-
         if (mobHash != targetHash) {
-            // 切换形态会先刷下一只，再移除旧形态。清除旧条不得抢占新目标。
-            if (!mm.isAlive()) {
-                sendPacket(packet);
-                return;
-            }
             int id = mm.getId();
             boolean phase = (id >= 8900100 && id <= 8900102) || (id >= 8920100 && id <= 8920103);
-            if (!phase && timeNow - player.getTargetHpBarTime() < SECONDS.toMillis(5)) return;
+            if (!phase && timeNow - player.getTargetHpBarTime() < SECONDS.toMillis(5)) {
+                // 同模板的其他实例只同步血条，不抢当前仇恨目标，不重置 5 秒窗口。
+                if (mm.getObjectId() > 0 && id == bossHpTemplateId) sendPacket(mm.makeBossHPBarPacket());
+                return;
+            }
             player.setTargetHpBarHash(mobHash);
         }
+        bossHpTemplateId = mm.getId();
         announceDisableServerMessage();
-        sendPacket(packet);
+        sendPacket(mm.makeBossHPBarPacket());
         player.setTargetHpBarTime(timeNow);
     }
 
