@@ -152,7 +152,9 @@ public class CharacterAutosaverTask extends BaseTask {
                 for (int i = 0; i < workers && !stopping(); i++) {
                     running.register();
                     try {
-                        Thread.ofVirtual().name("character-autosave").start(() -> {
+                        // JDK 21 在 synchronized(chr) 内等待 JDBC 时会固定虚拟线程的载体。
+                        // 使用本轮有界的独立消费者，避免占满登录和业务虚拟线程使用的调度器。
+                        Thread.ofPlatform().daemon().name("character-autosave").start(() -> {
                             try {
                                 savePlayers(storage, players, cursor, saved, failed);
                             } catch (InterruptedException interrupted) {

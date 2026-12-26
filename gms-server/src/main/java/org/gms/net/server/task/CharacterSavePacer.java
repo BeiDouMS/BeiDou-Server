@@ -13,8 +13,10 @@ import java.util.function.BooleanSupplier;
  * 每次以实际放行时间为起点，停顿和空闲均不积攒额度。交易和退出存档不经过本类。
  */
 public final class CharacterSavePacer {
-    public static final int MAX_IN_FLIGHT = 4;
-    public static final int MAX_FULL = 2;
+    // 仍逐个按 13/22 的额度放行。JDBC 在途超过四个间隔时允许重叠，避免慢事务挡住所有后继。
+    // 全服共享，默认 24 连接的业务池至少保留 16 个给其他任务。
+    public static final int MAX_IN_FLIGHT = 8;
+    public static final int MAX_FULL = 4;
     private static final double WINDOW_SHARE = 0.93;
     private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
     private static final long POLL = TimeUnit.MILLISECONDS.toNanos(100);

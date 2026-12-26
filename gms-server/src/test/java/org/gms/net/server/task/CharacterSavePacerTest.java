@@ -137,6 +137,31 @@ class CharacterSavePacerTest {
         }
     }
 
+    @Test void saturatedMixedWorkRetainsBoundedCapacityAndReleasesOneSlot() throws Exception {
+        var pacer = CharacterSavePacer.perSecond(1000, 1500);
+        var waiting = new CountDownLatch(1);
+        var held = new ArrayList<CharacterSavePacer.Slot>();
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            try {
+                for (int n = 0; n < 8; n++) held.add(pacer.acquire(n < 4, () -> false));
+                var ninth = worker.submit(() -> {
+                    try (var slot = pacer.acquire(false, () -> {
+                        waiting.countDown();
+                        return false;
+                    })) {
+                        return slot != null;
+                    }
+                });
+                assertTrue(waiting.await(5, SECONDS));
+                assertFalse(ninth.isDone());
+                held.getFirst().close();
+                assertTrue(ninth.get(5, SECONDS));
+            } finally {
+                held.forEach(CharacterSavePacer.Slot::close);
+            }
+        }
+    }
+
     @Test void interruptedHeadHandsItsTurnToTheNextWaiter() throws Exception {
         var pacer = CharacterSavePacer.perSecond(1000, 1500);
         var headWaiting = new CountDownLatch(1);
@@ -144,7 +169,9 @@ class CharacterSavePacerTest {
         var interrupted = new CountDownLatch(1);
         try (var workers = Executors.newFixedThreadPool(2);
              var one = pacer.acquire(true, () -> false);
-             var two = pacer.acquire(true, () -> false)) {
+             var two = pacer.acquire(true, () -> false);
+             var three = pacer.acquire(true, () -> false);
+             var four = pacer.acquire(true, () -> false)) {
             var head = workers.submit(() -> {
                 try (var unused = pacer.acquire(true, () -> {
                     headWaiting.countDown();
@@ -182,7 +209,9 @@ class CharacterSavePacerTest {
         var waiting = new CountDownLatch(1);
         try (var workers = Executors.newSingleThreadExecutor();
              var one = pacer.acquire(true, () -> false);
-             var two = pacer.acquire(true, () -> false)) {
+             var two = pacer.acquire(true, () -> false);
+             var three = pacer.acquire(true, () -> false);
+             var four = pacer.acquire(true, () -> false)) {
             var queued = workers.submit(() -> pacer.acquire(true, () -> {
                 waiting.countDown();
                 return cancel.get();

@@ -65,7 +65,9 @@ class SplitCombatScratchTest {
     private static final int ROUNDS = Integer.getInteger("maple.rounds", 1830);
     private static final int DIVISOR = Integer.getInteger("maple.interval", 1);
     private static final int PASSES = Integer.getInteger("maple.passes", 31);
-    private static final int LANES = 4;
+    // 保留既有四人倍数小场景。同一角色所有轮次必须始终归属同一条保存线程。
+    private static final int LANES = PLAYERS % CharacterSavePacer.MAX_IN_FLIGHT == 0
+            ? CharacterSavePacer.MAX_IN_FLIGHT : 4;
     private static final int WARMUP = Math.min(30, ROUNDS / 4);
     private static final int SLOW = Integer.getInteger("maple.slow", 0);
     private static final long WINDOW = TimeUnit.SECONDS.toNanos((long) ROUNDS * DIVISOR);
@@ -79,6 +81,7 @@ class SplitCombatScratchTest {
     private final List<Peer> peers = new ArrayList<>();
     private final long[] wait = new long[PLAYERS * ROUNDS], game = new long[PLAYERS * ROUNDS];
     private final SplitTiming timing = Boolean.getBoolean("maple.diagnose") ? new SplitTiming(game.length) : null;
+    private final long[] admission = new long[PLAYERS * PASSES], borrow = new long[admission.length];
     private final long[] began = new long[PLAYERS * PASSES];
     private final long[] saves = new long[PLAYERS * PASSES], completed = new long[saves.length];
     private final AtomicLong first = new AtomicLong(Long.MAX_VALUE), last = new AtomicLong();
@@ -296,7 +299,13 @@ class SplitCombatScratchTest {
                     try (var source = mockStatic(DatabaseConnection.class); var server = mockStatic(Server.class)) {
                         var offline = mock(Server.class, withSettings().stubOnly());
                         server.when(Server::getInstance).thenReturn(offline);
-                        source.when(DatabaseConnection::getConnection).thenAnswer(c -> pool.getConnection());
+                        int[] saving = {-1};
+                        source.when(DatabaseConnection::getConnection).thenAnswer(c -> {
+                            long at = System.nanoTime();
+                            var con = pool.getConnection();
+                            if (saving[0] >= 0) borrow[saving[0]] += System.nanoTime() - at;
+                            return con;
+                        });
                         try (var con = pool.getConnection()) {
                             MapleMapNetworkCombatTest.verifyInstance(con);
                             assertEquals(schema, con.getCatalog());
@@ -324,14 +333,18 @@ class SplitCombatScratchTest {
                                 extra.dirty(player, cycle);
                             }
                             boolean force = pass == 0 || pass == PASSES - 1 || fullOnly;
+                            long requested = System.nanoTime();
                             try (var slot = pacer.acquire(force || player.nextAutosaveIsFull(),
                                     () -> cancel.getCount() == 0 || failure.get() != null)) {
                                 if (slot == null) return;
+                                saving[0] = n;
                                 long at = began[n] = System.nanoTime();
+                                admission[n] = at - requested;
                                 boolean saved = force ? player.saveCharToDB(true, null) : player.saveIncremental();
                                 assertTrue(saved, "Save failed " + n);
                                 completed[n] = System.nanoTime();
                                 saves[n] = completed[n] - at;
+                                saving[0] = -1;
                             }
                         }
                     } catch (Throwable error) {
@@ -436,12 +449,17 @@ class SplitCombatScratchTest {
         }
         long overlap = Arrays.stream(completed).filter(t -> t >= first.get() && t <= last.get()).count();
         assertTrue(overlap > 0);
+        System.out.printf(Locale.ROOT, "SAVE_TIMING lanes=%d %s %s%n", LANES,
+                percentiles("admission", admission.clone()), percentiles("borrow", borrow.clone()));
         for (int pass = 0; pass < PASSES; pass++) {
             int from = pass * PLAYERS, end = from + PLAYERS;
             long opened = Arrays.stream(began, from, end).min().orElseThrow();
             long finished = Arrays.stream(completed, from, end).max().orElseThrow();
-            System.out.printf(Locale.ROOT, "SAVE_ROUND round=%d firstStartMs=%.3f lastEndMs=%.3f durationMs=%.3f%n",
-                    pass + 1, (opened - start) / 1e6, (finished - start) / 1e6, (finished - opened) / 1e6);
+            System.out.printf(Locale.ROOT, "SAVE_ROUND round=%d firstStartMs=%.3f lastEndMs=%.3f durationMs=%.3f %s %s %s%n",
+                    pass + 1, (opened - start) / 1e6, (finished - start) / 1e6, (finished - opened) / 1e6,
+                    percentiles("admission", Arrays.copyOfRange(admission, from, end)),
+                    percentiles("borrow", Arrays.copyOfRange(borrow, from, end)),
+                    percentiles("save", Arrays.copyOfRange(saves, from, end)));
         }
         long endOfSaves = Arrays.stream(completed).max().orElseThrow();
         System.out.printf(Locale.ROOT, "SAVE_DEADLINE total=%d overlap=%d remainingMs=%.3f plannedRemainingMs=%.3f%n",
