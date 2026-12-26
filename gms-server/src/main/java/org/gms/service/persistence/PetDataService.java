@@ -24,6 +24,14 @@ public class PetDataService extends MapperService<PetDataMapper> {
         return new PetDataService(DatabaseConnection.getConnection(), true);
     }
 
+    public static PetDataService using(Connection connection) {
+        return new PetDataService(connection, false);
+    }
+
+    public StoreRow lockPet(int petid) throws SQLException {
+        return mapped(m -> m.lockPet(petid));
+    }
+
     public List<StoreRow> loadFromDbSelectPets(int petid) throws SQLException {
         return mapped(m -> m.loadFromDbSelectPets(petid));
     }

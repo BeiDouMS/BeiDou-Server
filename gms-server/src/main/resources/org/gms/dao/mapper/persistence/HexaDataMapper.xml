@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="org.gms.dao.mapper.persistence.HexaDataMapper">
+    <select id="lockCharacter" resultType="java.lang.Integer">
+        SELECT id FROM characters WHERE id = #{charid} FOR UPDATE
+    </select>
     <select id="loadSkillsSelectHexaskills" resultType="org.gms.dao.model.StoreRow">
         SELECT id, charid, skillid, slv, enabled, disabled FROM hexaskills WHERE charid = #{charid} ORDER BY id ASC
     </select>

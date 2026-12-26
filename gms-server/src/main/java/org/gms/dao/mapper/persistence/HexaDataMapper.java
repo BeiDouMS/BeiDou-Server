@@ -7,6 +7,7 @@ import org.gms.dao.model.StoreRow;
 
 @Mapper
 public interface HexaDataMapper {
+    Integer lockCharacter(@Param("charid") int charid);
     List<StoreRow> loadSkillsSelectHexaskills(@Param("charid") int charid);
     List<StoreRow> loadStatsSelectHexastats(@Param("charid") int charid);
     int saveSkillsDeleteHexaskills(@Param("charid") int charid);

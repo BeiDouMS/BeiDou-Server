@@ -14,8 +14,7 @@
  * 已赋予；本服务只记录/维护 HEXA 核心配置状态（哪些 core 激活、等级、属性槽），
  * 不重复调用 Character.changeSkillLevel，避免双重赋值。
  *
- * 门禁17：V1.11.33__hexa.sql 只落文件不执行；HexaDAO 全 best-effort，
- * 表未建时内存缓存仍可用，不崩登录/存盘/其它玩法。
+ * HEXA 操作立即尝试保存；失败或保存期间的新改动由主存档继续重试。
  */
 package org.gms.service;
 
@@ -23,15 +22,19 @@ import org.gms.client.inventory.HexaSkill;
 import org.gms.client.inventory.HexaStat;
 import org.gms.constants.HexaMatrixConstants;
 import org.gms.dao.HexaDAO;
+import org.gms.dao.HexaDAO.Snapshot;
+import org.gms.service.persistence.HexaDataService;
+import org.gms.util.I18nUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** HEXA 矩阵状态缓存 + 操作（静态工具类，无 Spring；仿 VCoreService.java:52）。 */
@@ -47,70 +50,81 @@ public final class HexaMatrixService {
     public static final int CODE_NO_CONFIG = 6;       // core→connectSkill 映射不存在
 
     // ========================================================================
-    // 内存缓存（仿 VCoreService:94-100；进程内有效，DB best-effort）
+    // 只有技能和属性都读取成功才发布缓存。登录读取失败不允许用空白占位符覆盖旧数据。
     // ========================================================================
-    private static final ConcurrentHashMap<Integer, List<HexaSkill>> SKILLS = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Integer, Map<Integer, HexaStat>> STATS = new ConcurrentHashMap<>();
-    private static final Set<Integer> LOADED = ConcurrentHashMap.newKeySet();
-    /** 碎片余额（240-260 行由属性/激活操作增减；简化内存值，重启丢失）。 */
-    private static final ConcurrentHashMap<Integer, Integer> FRAGMENTS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Integer, Matrix> MATRICES = new ConcurrentHashMap<>();
+
+    private static final class Matrix {
+        private final int id;
+        private volatile List<HexaSkill> skills;
+        private volatile Map<Integer, HexaStat> stats;
+        private Snapshot persisted;
+        private Snapshot pending;
+
+        Matrix(int id, Connection con) throws SQLException {
+            this.id = id;
+            skills = List.copyOf(HexaDAO.loadSkills(con, id));
+            stats = Collections.unmodifiableMap(HexaDAO.loadStats(con, id));
+            persisted = Snapshot.capture(id, skills, stats);
+        }
+
+        // 客户端处理和旧角色逻辑仍可直接更新元素。比较不可变行而非集合引用。
+        synchronized boolean dirty() {
+            return pending != null || !persisted.equals(Snapshot.capture(id, skills, stats));
+        }
+
+        synchronized void confirmed(Snapshot saved) {
+            if (pending == saved) {
+                persisted = saved;
+                pending = null;
+            }
+        }
+    }
 
     private HexaMatrixService() {
     }
 
-    // ========================================================================
-    // 查询（供 handler 组包）
-    // ========================================================================
-
-    /** 技能列表（不可修改视图）；首次访问自动 loadOnce。 */
-    public static List<HexaSkill> getSkills(int characterId) {
-        loadOnce(characterId);
-        List<HexaSkill> list = SKILLS.get(characterId);
-        return list == null ? Collections.emptyList() : Collections.unmodifiableList(list);
-    }
-
-    /** 属性表（preset→HexaStat，不可修改视图）。 */
-    public static Map<Integer, HexaStat> getStats(int characterId) {
-        loadOnce(characterId);
-        Map<Integer, HexaStat> map = STATS.get(characterId);
-        return map == null ? Collections.emptyMap() : Collections.unmodifiableMap(map);
-    }
-
-    /** 碎片余额（默认 0）。 */
-    public static int getFragments(int characterId) {
-        loadOnce(characterId);
-        return FRAGMENTS.getOrDefault(characterId, 0);
-    }
-
-    /**
-     * 首次访问某角色时从 DB 载入（仿 VCoreService.loadOnce:152-165）。
-     * 登录预加载由 PlayerLoggedinHandler 调 load(characterId) 走同一守卫。
-     */
-    public static void loadOnce(int characterId) {
-        if (LOADED.contains(characterId)) {
-            return;
-        }
-        synchronized (LOADED) {
-            if (!LOADED.add(characterId)) {
-                return;
+    private static Matrix matrix(int id) {
+        Matrix cached = MATRICES.get(id);
+        if (cached != null) return cached;
+        // 不在 ConcurrentHashMap 的分段锁内等待连接。跨表读取与独立更新按角色串行。
+        try (var store = HexaDataService.open();
+             var tx = new CharacterDataStore.SaveTransaction(store.connection())) {
+            store.lockCharacter(id);
+            cached = MATRICES.get(id);
+            if (cached == null) {
+                cached = new Matrix(id, store.connection());
+                MATRICES.put(id, cached);
             }
+            tx.commit();
+            return cached;
+        } catch (SQLException e) {
+            log.warn(I18nUtil.getLogMessage("GameStore.failure"), "Hexa.load", e.getSQLState());
+            return null;
         }
-        HexaDAO.loadAll(characterId,
-                list -> SKILLS.put(characterId, new ArrayList<>(list)),
-                map -> STATS.put(characterId, new LinkedHashMap<>(map)));
-        log.info("[HEXA] 载入完成 cid={} skills={} stats={} fragments={}",
-                characterId, getSkillsCacheSize(characterId), STATS.getOrDefault(characterId, Collections.emptyMap()).size(),
-                FRAGMENTS.getOrDefault(characterId, 0));
     }
 
-    /** 登录预加载别名（与 loadOnce 等价）。 */
+    public static List<HexaSkill> getSkills(int characterId) {
+        Matrix value = matrix(characterId);
+        return value == null ? List.of() : value.skills;
+    }
+
+    public static Map<Integer, HexaStat> getStats(int characterId) {
+        Matrix value = matrix(characterId);
+        return value == null ? Map.of() : value.stats;
+    }
+
+    /** 碎片余额本版与旧实现一致，未启用增减。 */
+    public static int getFragments(int characterId) {
+        return 0;
+    }
+
+    public static void loadOnce(int characterId) {
+        matrix(characterId);
+    }
+
     public static void load(int characterId) {
         loadOnce(characterId);
-    }
-
-    private static int getSkillsCacheSize(int characterId) {
-        List<HexaSkill> l = SKILLS.get(characterId);
-        return l == null ? 0 : l.size();
     }
 
     // ========================================================================
@@ -130,22 +144,27 @@ public final class HexaMatrixService {
             log.warn("[HEXA] 激活失败：core 未登记 connectSkill cid={} coreId={}", characterId, coreId);
             return CODE_NO_CONFIG;
         }
-        List<HexaSkill> list = new ArrayList<>(getSkills(characterId));
-        // 去重：同一 skillId 已激活则拒绝（TMS282 HexaSkill 每技能一行）。
-        for (HexaSkill sk : list) {
-            for (int skillId : connect) {
-                if (sk.getSkillId() == skillId) {
-                    log.info("[HEXA] 重复激活 cid={} coreId={} skillId={}", characterId, coreId, skillId);
-                    return CODE_INVALID_STATE;
+        Matrix value = matrix(characterId);
+        if (value == null) return CODE_INVALID_STATE;
+        synchronized (value) {
+            if (MATRICES.get(characterId) != value) return CODE_INVALID_STATE;
+            List<HexaSkill> list = new ArrayList<>(value.skills);
+            // 去重：同一 skillId 已激活则拒绝（TMS282 HexaSkill 每技能一行）。
+            for (HexaSkill sk : list) {
+                for (int skillId : connect) {
+                    if (sk.getSkillId() == skillId) {
+                        log.info("[HEXA] 重复激活 cid={} coreId={} skillId={}", characterId, coreId, skillId);
+                        return CODE_INVALID_STATE;
+                    }
                 }
             }
+            // 取主 connectSkill（列表第一个）落库；其余 connectSkill 为同 core 的辅助技能，
+            // 其等级已由快速转职.js 赋予，不重复建行（避免 hexaskills 多行同 core 冲突）。
+            HexaSkill sk = new HexaSkill(connect[0], HexaMatrixConstants.MAX_HEXA_LEVEL);
+            sk.setCharId(characterId);
+            list.add(sk);
+            value.skills = List.copyOf(list);
         }
-        // 取主 connectSkill（列表第一个）落库；其余 connectSkill 为同 core 的辅助技能，
-        // 其等级已由快速转职.js 赋予，不重复建行（避免 hexaskills 多行同 core 冲突）。
-        HexaSkill sk = new HexaSkill(connect[0], HexaMatrixConstants.MAX_HEXA_LEVEL);
-        sk.setCharId(characterId);
-        list.add(sk);
-        SKILLS.put(characterId, list);
         touch(characterId);
         log.info("[HEXA] 激活成功 cid={} coreId={} skillId={} level={}",
                 characterId, coreId, connect[0], HexaMatrixConstants.MAX_HEXA_LEVEL);
@@ -177,18 +196,19 @@ public final class HexaMatrixService {
             return CODE_NO_CONFIG;
         }
         int preset = HexaMatrixConstants.getStatPreset(coreId);
-        Map<Integer, HexaStat> map = new LinkedHashMap<>(getStats(characterId));
-        HexaStat st = map.get(preset);
-        if (st == null) {
-            st = new HexaStat(coreId, preset);
+        Matrix value = matrix(characterId);
+        if (value == null) return CODE_INVALID_STATE;
+        synchronized (value) {
+            if (MATRICES.get(characterId) != value) return CODE_INVALID_STATE;
+            Map<Integer, HexaStat> map = new LinkedHashMap<>(value.stats);
+            HexaStat st = new HexaStat(coreId, preset);
             st.setCharId(characterId);
+            st.setStat(0, s1, 0);
+            st.setStat(1, s2, 0);
+            st.setStat(2, s3, 0);
+            map.put(preset, st);
+            value.stats = Collections.unmodifiableMap(map);
         }
-        st.setCoreId(coreId);
-        st.setStat(0, s1, 0);
-        st.setStat(1, s2, 0);
-        st.setStat(2, s3, 0);
-        map.put(preset, st);
-        STATS.put(characterId, map);
         touch(characterId);
         log.info("[HEXA] 属性更新 cid={} coreId={} preset={} s1={} s2={} s3={}",
                 characterId, coreId, preset, s1, s2, s3);
@@ -206,16 +226,44 @@ public final class HexaMatrixService {
     // 落库 / 清理
     // ========================================================================
 
-    /** 将某角色 HEXA 状态写回 DB（best-effort）。 */
-    public static void touch(int characterId) {
-        HexaDAO.saveAll(characterId, getSkills(characterId), getStats(characterId));
+    /** 不在角色存档内触发懒加载。外层拥有事务，只在 commit 成功后执行返回的回执。 */
+    public static Runnable saveToDb(Connection con, int characterId) throws SQLException {
+        if (con.getAutoCommit()) throw new SQLException(null, "25000");
+        Matrix value = MATRICES.get(characterId);
+        if (value == null || !value.dirty()) return () -> {};
+        var store = HexaDataService.using(con);
+        store.lockCharacter(characterId);
+        Snapshot next;
+        synchronized (value) {
+            if (MATRICES.get(characterId) != value) return () -> {};
+            next = Snapshot.capture(characterId, value.skills, value.stats);
+            if (value.pending == null && value.persisted.equals(next)) return () -> {};
+            value.pending = next;
+        }
+        next.write(store);
+        return () -> value.confirmed(next);
     }
 
-    /** 掉线/测试清理缓存（不删 DB 行）。 */
+    /** 保留激活和属性操作的即时落库。失败时仍有脏快照，角色存档会重试。 */
+    public static void touch(int characterId) {
+        Matrix value = MATRICES.get(characterId);
+        if (value == null || !value.dirty()) return;
+        try (var store = HexaDataService.open();
+             var tx = new CharacterDataStore.SaveTransaction(store.connection())) {
+            var saved = saveToDb(store.connection(), characterId);
+            tx.commit();
+            saved.run();
+        } catch (SQLException e) {
+            log.warn(I18nUtil.getLogMessage("GameStore.failure"), "Hexa.save", e.getSQLState());
+        }
+    }
+
+    /** 掉线和测试清理只可移除已确认的版本。不能丢弃未确认或失败的写入。 */
     public static void clearCache(int characterId) {
-        SKILLS.remove(characterId);
-        STATS.remove(characterId);
-        FRAGMENTS.remove(characterId);
-        LOADED.remove(characterId);
+        Matrix value = MATRICES.get(characterId);
+        if (value == null) return;
+        synchronized (value) {
+            if (!value.dirty()) MATRICES.remove(characterId, value);
+        }
     }
 }

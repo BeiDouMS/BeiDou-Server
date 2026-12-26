@@ -4,6 +4,9 @@
     <select id="loadFromDbSelectPets" resultType="org.gms.dao.model.StoreRow">
         SELECT name, level, closeness, fullness, summoned, flag FROM pets WHERE petid = #{petid}
     </select>
+    <select id="lockPet" resultType="org.gms.dao.model.StoreRow">
+        SELECT name, level, closeness, fullness, summoned, flag FROM pets WHERE petid = #{petid} FOR UPDATE
+    </select>
     <update id="saveToDbUpdatePets">
         UPDATE pets SET name = #{name}, level = #{level}, closeness = #{closeness}, fullness = #{fullness}, summoned = #{summoned}, flag = #{flag} WHERE petid = #{petid}
     </update>

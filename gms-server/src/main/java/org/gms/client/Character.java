@@ -8537,14 +8537,6 @@ public class Character extends AbstractCharacterObject {
 
         Server.getInstance().updateCharacterEntry(this);
 
-        // 2026-11-30 HEXA 矩阵：存盘时 best-effort 写回核心技能/属性（V1.11.33 只落文件未执行，
-        // 表不存在时 HexaDAO WARN 降级，不影响角色主存盘流程）。
-        try {
-            org.gms.service.HexaMatrixService.touch(getId());
-        } catch (Exception ignored) {
-            // HEXA 落库失败不影响角色主存盘
-        }
-
         try (Connection con = DatabaseConnection.getConnection()) {
             try (var transaction = new CharacterDataStore.SaveTransaction(con)) {
                 CharacterSaveData row = new CharacterSaveData();
@@ -8680,9 +8672,12 @@ public class Character extends AbstractCharacterObject {
                     petLock.unlock();
                 }
 
-                for (Pet pet : petList) {
-                    pet.saveToDb();
+                // 召唤列表和现金栏共享宠物实例，按数据库身份核对并只保存一次。
+                for (Item item : getInventory(InventoryType.CASH).list()) {
+                    if (item.getPet() != null) petList.add(item.getPet());
                 }
+                var savedPets = Pet.saveToDb(con, petList);
+                var savedHexa = HexaMatrixService.saveToDb(con, getId());
 
                 var keys = new ArrayList<CharacterSaveRows.Key>(keymap.size());
                 for (Entry<Integer, KeyBinding> entry : keymap.entrySet()) {
@@ -8798,6 +8793,8 @@ public class Character extends AbstractCharacterObject {
                     merchantReloadRequired = true;
                 }
                 transaction.commit();
+                savedPets.run();
+                savedHexa.run();
                 if (savingStorage) savedStorageVersion = savingVersion;
                 if (settlement != null) {
                     if (!petLock.tryLock()) return false;

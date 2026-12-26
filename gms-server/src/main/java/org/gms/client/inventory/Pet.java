@@ -22,6 +22,7 @@
 package org.gms.client.inventory;
 
 import org.gms.dao.model.StoreRow;
+import org.gms.service.CharacterDataStore;
 import org.gms.service.persistence.PetDataService;
 
 import org.gms.client.Character;
@@ -35,8 +36,11 @@ import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 
 import java.awt.*;
+import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeMap;
 
 /**
  * @author Matze
@@ -52,6 +56,18 @@ public class Pet extends Item {
     private int stance;
     private boolean summoned;
     private int petAttribute = 0;
+    // 已知数据库状态和本次事务尝试分别保留，不能因回滚或迟到的回执丢掉更新。
+    private State persisted;
+    private State pending;
+
+    private record State(int petId, String name, int level, int tameness, int fullness,
+                         boolean summoned, int flags) {
+        static State read(int petId, StoreRow row) throws SQLException {
+            if (row == null) throw new SQLException(null, "02000");
+            return new State(petId, row.getString("name"), row.getInt("level"), row.getInt("closeness"),
+                    row.getInt("fullness"), row.getInt("summoned") == 1, row.getInt("flag"));
+        }
+    }
     // 2026-12-07: 192宠物拾取3s去重时间戳(内存态)。
     private long lastTryPickUp = 0;
 
@@ -79,16 +95,14 @@ public class Pet extends Item {
         Pet ret = new Pet(itemid, position, petid);
         try (var store = PetDataService.open()) { // Get the pet details...
 
-            {
-                StoreRow rs = StoreRow.required(store.loadFromDbSelectPets(petid));
-
-                ret.setName(rs.getString("name"));
-                ret.setTameness(Math.min(rs.getInt("closeness"), 30000));
-                ret.setLevel((byte) Math.min(rs.getByte("level"), 30));
-                ret.setFullness(Math.min(rs.getInt("fullness"), 100));
-                ret.setSummoned(rs.getInt("summoned") == 1);
-                ret.setPetAttribute(rs.getInt("flag"));
-            }
+            State saved = State.read(petid, StoreRow.required(store.loadFromDbSelectPets(petid)));
+            ret.setName(saved.name());
+            ret.setTameness(Math.min(saved.tameness(), 30000));
+            ret.setLevel((byte) Math.min(saved.level(), 30));
+            ret.setFullness(Math.min(saved.fullness(), 100));
+            ret.setSummoned(saved.summoned());
+            ret.setPetAttribute(saved.flags());
+            ret.persisted = saved;
             return ret;
         } catch (SQLException e) {
             e.printStackTrace();
@@ -106,9 +120,69 @@ public class Pet extends Item {
         }
     }
 
+    private synchronized State snapshot() {
+        return new State(uniqueid, name, level, tameness, fullness, summoned, petAttribute);
+    }
+
+    private synchronized boolean dirty() {
+        return pending != null || !snapshot().equals(persisted);
+    }
+
+    private synchronized void confirmed(State saved) {
+        // 对象身份区分内容相同的两次保存，即使回执迟到也只确认对应版本。
+        if (pending == saved) {
+            persisted = saved;
+            pending = null;
+        }
+    }
+
+    /** 调用方已按 petid 持有数据库行锁；与独立喂养、召唤写入串行后再取最新值。 */
+    private synchronized State stage(State observed) throws SQLException {
+        State next = snapshot();
+        if (next.petId() != observed.petId() || (!observed.equals(persisted)
+                && !observed.equals(pending) && !observed.equals(next))) {
+            throw new SQLException(null, "40001");
+        }
+        persisted = observed;
+        pending = next;
+        return next;
+    }
+
+    /** 角色主存档共用一条连接，不借新连接，不自行提交。调用方只在 commit 成功后执行回执。 */
+    public static Runnable saveToDb(Connection con, List<Pet> pets) throws SQLException {
+        if (con.getAutoCommit()) throw new SQLException(null, "25000");
+        var ordered = new TreeMap<Integer, Pet>();
+        for (Pet pet : pets) {
+            int id = pet.getUniqueId();
+            Pet other = ordered.putIfAbsent(id, pet);
+            // 现金栏和已召唤列表通常是同一实例；独立副本谁更新无法判定，拒绝覆盖。
+            if (id <= 0 || (other != null && other != pet)) throw new SQLException(null, "40001");
+        }
+        var receipts = new ArrayList<Runnable>();
+        var store = PetDataService.using(con);
+        for (var entry : ordered.entrySet()) {
+            Pet pet = entry.getValue();
+            if (!pet.dirty()) continue;
+            int id = entry.getKey();
+            State observed = State.read(id, store.lockPet(id));
+            State next = pet.stage(observed);
+            if (!observed.equals(next) && store.saveToDbUpdatePets(next.name(), next.level(), next.tameness(),
+                    next.fullness(), next.summoned() ? 1 : 0, next.flags(), id) != 1) {
+                throw new SQLException(null, "40001");
+            }
+            receipts.add(() -> pet.confirmed(next));
+        }
+        return () -> receipts.forEach(Runnable::run);
+    }
+
+    /** 独立宠物操作仍立即结算，失败时保留快照供下一次角色存档重试。 */
     public void saveToDb() {
-        try (var store = PetDataService.open()) {
-            store.saveToDbUpdatePets(getName(), getLevel(), getTameness(), getFullness(), isSummoned() ? 1 : 0, getPetAttribute(), getUniqueId());
+        if (!dirty()) return;
+        try (var store = PetDataService.open();
+             var tx = new CharacterDataStore.SaveTransaction(store.connection())) {
+            var saved = saveToDb(store.connection(), List.of(this));
+            tx.commit();
+            saved.run();
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -140,15 +214,15 @@ public class Pet extends Item {
         return name;
     }
 
-    public void setName(String name) {
+    public synchronized void setName(String name) {
         this.name = name;
     }
 
-    public int getUniqueId() {
+    public synchronized int getUniqueId() {
         return uniqueid;
     }
 
-    public void setUniqueId(int id) {
+    public synchronized void setUniqueId(int id) {
         this.uniqueid = id;
     }
 
@@ -156,7 +230,7 @@ public class Pet extends Item {
         return tameness;
     }
 
-    public void setTameness(int tameness) {
+    public synchronized void setTameness(int tameness) {
         this.tameness = tameness;
     }
 
@@ -172,44 +246,50 @@ public class Pet extends Item {
         byte slot = owner.getPetIndex(this);
         boolean enjoyed;
 
-        //will NOT increase pet's tameness if tried to feed pet with 100% fullness
-        // unless forceEnjoy == true (cash shop)
-        if (fullness < 100 || incFullness == 0 || forceEnjoy) {   //incFullness == 0: command given
-            int newFullness = fullness + incFullness;
-            if (newFullness > 100) {
-                newFullness = 100;
-            }
-            fullness = newFullness;
+        int gainedLevels = 0;
+        synchronized (this) {
+            //will NOT increase pet's tameness if tried to feed pet with 100% fullness
+            // unless forceEnjoy == true (cash shop)
+            if (fullness < 100 || incFullness == 0 || forceEnjoy) {   //incFullness == 0: command given
+                int newFullness = fullness + incFullness;
+                if (newFullness > 100) {
+                    newFullness = 100;
+                }
+                fullness = newFullness;
 
-            if (incTameness > 0 && tameness < 30000) {
-                int newTameness = tameness + incTameness;
-                if (newTameness > 30000) {
-                    newTameness = 30000;
+                if (incTameness > 0 && tameness < 30000) {
+                    int newTameness = tameness + incTameness;
+                    if (newTameness > 30000) {
+                        newTameness = 30000;
+                    }
+
+                    tameness = newTameness;
+                    while (newTameness >= ExpTable.getTamenessNeededForLevel(level)) {
+                        level += 1;
+                        gainedLevels++;
+                    }
+                }
+
+                enjoyed = true;
+            } else {
+                int newTameness = tameness - 1;
+                if (newTameness < 0) {
+                    newTameness = 0;
                 }
 
                 tameness = newTameness;
-                while (newTameness >= ExpTable.getTamenessNeededForLevel(level)) {
-                    level += 1;
-                    owner.sendPacket(PacketCreator.showOwnPetLevelUp(slot));
-                    owner.getMap().broadcastMessage(PacketCreator.showPetLevelUp(owner, slot));
+                if (level > 1 && newTameness < ExpTable.getTamenessNeededForLevel(level - 1)) {
+                    level -= 1;
                 }
-            }
 
-            enjoyed = true;
-        } else {
-            int newTameness = tameness - 1;
-            if (newTameness < 0) {
-                newTameness = 0;
+                enjoyed = false;
             }
-
-            tameness = newTameness;
-            if (level > 1 && newTameness < ExpTable.getTamenessNeededForLevel(level - 1)) {
-                level -= 1;
-            }
-
-            enjoyed = false;
         }
-
+        // 不在宠物监视器内调用角色、地图或持有数据库连接。
+        for (int i = 0; i < gainedLevels; i++) {
+            owner.sendPacket(PacketCreator.showOwnPetLevelUp(slot));
+            owner.getMap().broadcastMessage(PacketCreator.showPetLevelUp(owner, slot));
+        }
         owner.getMap().broadcastMessage(PacketCreator.petFoodResponse(owner.getId(), slot, enjoyed, owner.hasPetChatballoon(slot)));
         saveToDb();
 
@@ -219,7 +299,7 @@ public class Pet extends Item {
         }
     }
 
-    public void setLevel(byte level) {
+    public synchronized void setLevel(byte level) {
         this.level = level;
     }
 
@@ -227,7 +307,7 @@ public class Pet extends Item {
         return fullness;
     }
 
-    public void setFullness(int fullness) {
+    public synchronized void setFullness(int fullness) {
         this.fullness = fullness;
     }
 
@@ -259,7 +339,7 @@ public class Pet extends Item {
         return summoned;
     }
 
-    public void setSummoned(boolean yes) {
+    public synchronized void setSummoned(boolean yes) {
         this.summoned = yes;
     }
 
@@ -267,12 +347,12 @@ public class Pet extends Item {
         return this.petAttribute;
     }
 
-    private void setPetAttribute(int flag) {
+    private synchronized void setPetAttribute(int flag) {
         this.petAttribute = flag;
     }
 
     public void addPetAttribute(Character owner, PetAttribute flag) {
-        this.petAttribute |= flag.getValue();
+        synchronized (this) { this.petAttribute |= flag.getValue(); }
         saveToDb();
 
         Item petz = owner.getInventory(InventoryType.CASH).getItem(getPosition());
@@ -282,7 +362,7 @@ public class Pet extends Item {
     }
 
     public void removePetAttribute(Character owner, PetAttribute flag) {
-        this.petAttribute &= 0xFFFFFFFF ^ flag.getValue();
+        synchronized (this) { this.petAttribute &= ~flag.getValue(); }
         saveToDb();
 
         Item petz = owner.getInventory(InventoryType.CASH).getItem(getPosition());

@@ -28,6 +28,11 @@ public class HexaDataService extends MapperService<HexaDataMapper> {
         return new HexaDataService(connection, false);
     }
 
+    public void lockCharacter(int charid) throws SQLException {
+        Integer locked = mapped(m -> m.lockCharacter(charid));
+        if (locked == null || locked != charid) throw new SQLException(null, "02000");
+    }
+
     public List<StoreRow> loadSkillsSelectHexaskills(int charid) throws SQLException {
         return mapped(m -> m.loadSkillsSelectHexaskills(charid));
     }
