@@ -152,7 +152,11 @@ public final class VSkillAuras {
 
     /** 同种祝福只取一份。天使标记仅在首次符合条件的圣属性攻击中消费。 */
     public static double multiplier(Character owner, Monster mob, Element element, boolean magic) {
-        double result = VSkillExpansion.multiplier(owner, mob, element, magic);
+        return multiplier(owner, mob, element, magic, 0);
+    }
+
+    static double multiplier(Character owner, Monster mob, Element element, boolean magic, int skill) {
+        double result = VSkillExpansion.multiplier(owner, mob, element, magic, skill);
         Aura peace = PEACE.get(owner);
         if (peace != null && peace.valid(owner)) result *= 1 + peace.value / 100.0;
         Aura legend = LEGEND.get(owner);

@@ -231,7 +231,13 @@ final class VSkillExpansion {
     private record Boost(long end, double damage, int attackPercent) {}
     private record Bonuses(double stance, List<Boost> skills) {}
 
+    private record Charge(Monster target, long end) {}
+
     static double multiplier(Character owner, Monster target, Element element, boolean magic) {
+        return multiplier(owner, target, element, magic, 0);
+    }
+
+    static double multiplier(Character owner, Monster target, Element element, boolean magic, int skill) {
         var session = SESSIONS.get(owner);
         if (session == null || owner.getMap() != session.map) return 1;
         var bonuses = session.bonuses;
@@ -252,7 +258,7 @@ final class VSkillExpansion {
             double applied = profile == null ? 1.0 : profile.attackPercentMultiplier(false);
             if (applied > 0) multiplier *= 1 + attackPercent / (100.0 * applied);
         }
-        if (element == Element.LIGHTING && target == session.charged) multiplier *= 1.12;
+        if (element == Element.LIGHTING && session.conducts(target, skill)) multiplier *= 1.12;
         return multiplier;
     }
 
@@ -266,7 +272,23 @@ final class VSkillExpansion {
         final Map<VSkillRule, VSkillSeries> active = new EnumMap<>(VSkillRule.class);
         final Set<VSkillTimeline> lingering = new HashSet<>();
         private volatile Bonuses bonuses = new Bonuses(1, List.of());
-        volatile Monster charged;
+        private volatile Charge charge;
+
+        void attach(Monster target, long end) {
+            charge = new Charge(target, end);
+        }
+
+        void detach() {
+            charge = null;
+        }
+
+        // 触电只增幅本施法者的其他雷击。读取同一快照，不让迟到的清理或复用的 OID 延长附着。
+        private boolean conducts(Monster target, int skill) {
+            Charge current = charge;
+            if (current == null || target == null || target != current.target() || time() >= current.end()) return false;
+            if (skill == JUPITER.id || skill == 400021112 || skill == 2241503 || skill == 2241504) return false;
+            return target.isAlive() && map.getMonsterByOid(target.getObjectId()) == target;
+        }
 
         Session(Character player, LongSupplier clock, long serverTime) {
             this.owner = player;

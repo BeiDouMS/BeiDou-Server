@@ -95,7 +95,7 @@ abstract class VSkillTimeline {
         session.active.remove(source, this);
         session.updateBonus();
         if (source == JUPITER) {
-            session.charged = null;
+            session.detach();
             long duration = effect.getCooldown() * 1000L - (30 - count) * 3400L - (now() - start);
             session.cooldown(JUPITER, duration, now());
         }

@@ -13,6 +13,7 @@ import org.gms.combat.stat.CombatStatProfile;
 import org.gms.constants.skills.NightWalker;
 import org.gms.net.opcodes.SendOpcode;
 import org.gms.net.packet.Packet;
+import org.gms.server.life.Element;
 import org.gms.server.life.Monster;
 import org.gms.server.life.MonsterHit;
 import org.gms.server.life.MonsterStats;
@@ -2206,5 +2207,83 @@ class VSkillCastTest {
         for (int i = 0; i < 7; i++) {
             assertEquals(new Point(13 - 200 * (i + 1), 21), pointAt(steps.get(i), 14));
         }
+    }
+
+    @Test
+    void attachedOrbSurvivesATemporaryImmunityButCannotAttachBeforeFirstContact() {
+        equipRule(VSkillRule.JUPITER);
+        when(mob.isBuffed(MonsterStatus.MAGIC_IMMUNITY)).thenReturn(true);
+        castRule(VSkillRule.JUPITER);
+        advance(420);
+        assertEquals(1, VSkillAuras.multiplier(owner, mob, Element.LIGHTING, true));
+        when(mob.isBuffed(MonsterStatus.MAGIC_IMMUNITY)).thenReturn(false);
+        advance(750);
+        assertEquals(1.12, VSkillAuras.multiplier(owner, mob, Element.LIGHTING, true), 1e-6);
+        when(mob.isBuffed(MonsterStatus.MAGIC_IMMUNITY)).thenReturn(true);
+        advance(1080);
+        when(mob.isBuffed(MonsterStatus.MAGIC_IMMUNITY)).thenReturn(false);
+        assertEquals(1.12, VSkillAuras.multiplier(owner, mob, Element.LIGHTING, true), 1e-6);
+        advance(1410);
+        verify(field, times(2)).hitMonster(owner, mob, 8710L * 8);
+    }
+
+    @Test
+    void orbDropsRemovedTargetAtOnceEvenIfItsOidIsReused() {
+        equipRule(VSkillRule.JUPITER);
+        castRule(VSkillRule.JUPITER);
+        advance(420);
+        var replacement = enemy(789, -180, 21);
+        when(field.getMonsters()).thenReturn(List.of(replacement));
+        assertEquals(1, VSkillAuras.multiplier(owner, mob, Element.LIGHTING, true));
+        assertEquals(1, VSkillAuras.multiplier(owner, replacement, Element.LIGHTING, true));
+        advance(750);
+        assertEquals(1.12, VSkillAuras.multiplier(owner, replacement, Element.LIGHTING, true), 1e-6);
+        assertEquals(replacement.getPosition(), pointAt(events(VSkillRule.JUPITER, 1).getLast(), 14));
+        when(replacement.isAlive()).thenReturn(false);
+        assertEquals(1, VSkillAuras.multiplier(owner, replacement, Element.LIGHTING, true));
+    }
+
+    @Test
+    void orbBoostHasAnAbsoluteLifetimeEvenWhenTheTimerIsStalled() {
+        equipRule(VSkillRule.JUPITER);
+        castRule(VSkillRule.JUPITER);
+        advance(420);
+        time.set(39999);
+        assertEquals(1.12, VSkillAuras.multiplier(owner, mob, Element.LIGHTING, true), 1e-6);
+        time.set(40000);
+        assertEquals(1, VSkillAuras.multiplier(owner, mob, Element.LIGHTING, true));
+    }
+
+    @Test
+    void jupiterIgnoresItsOwnChargeButIncreasesTheWallAndNotTheSplashVictim() {
+        equipRule(VSkillRule.JUPITER);
+        equipRule(VSkillRule.THUNDER_BREAK);
+        var other = enemy(791, -400, 21);
+        when(field.getMonsters()).thenReturn(List.of(mob, other));
+        castRule(VSkillRule.JUPITER);
+        advance(420);
+        for (int id : new int[]{400021094, 400021112, 2241503, 2241504}) {
+            assertEquals(1, VSkillAuras.multiplier(owner, mob, Element.LIGHTING, true, id));
+        }
+        assertEquals(1, VSkillAuras.multiplier(owner, other, Element.LIGHTING, true));
+        assertEquals(1, VSkillAuras.multiplier(owner, mob, Element.ICE, true));
+        assertEquals(1, VSkillAuras.multiplier(mock(Character.class), mob, Element.LIGHTING, true));
+        castRule(VSkillRule.THUNDER_BREAK);
+        advance(750);
+        verify(field, times(2)).hitMonster(owner, mob, 8710L * 8);
+        verify(field).hitMonster(owner, mob, 9632L * 15);
+        verify(field, times(2)).hitMonster(owner, other, 5130L * 4);
+    }
+
+    @Test
+    void jupiterLastShockStopsChargeAndRefundsOnlyUnusedSuccessfulHits() {
+        equipRule(VSkillRule.JUPITER);
+        castRule(VSkillRule.JUPITER);
+        advance(420 + 29 * 330 - 1);
+        assertEquals(1.12, VSkillAuras.multiplier(owner, mob, Element.LIGHTING, true), 1e-6);
+        advance(420 + 29 * 330);
+        assertEquals(1, VSkillAuras.multiplier(owner, mob, Element.LIGHTING, true));
+        verify(field, times(30)).hitMonster(owner, mob, 8710L * 8);
+        verify(owner).addCooldown(eq(400021094), anyLong(), eq(120000L - 9990L));
     }
 }

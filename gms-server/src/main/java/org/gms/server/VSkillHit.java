@@ -197,7 +197,7 @@ final class VSkillHit {
             if (pattern == VSkillPattern.SALAMANDER) amount *= 1 + embers / 100.0;
             boolean holy = special ? impact.element() == Element.HOLY : pattern == VSkillPattern.CROSS || pattern == VSkillPattern.DIVINE;
             amount *= VSkillAuras.multiplier(owner, mob, special ? impact.element()
-                    : holy ? Element.HOLY : attribute.toElement(), magic);
+                    : holy ? Element.HOLY : attribute.toElement(), magic, special ? impact.id() : effect.getSourceId());
             var main = ElementalDamageResolver.resolve(snapshot, attribute, charge, 0,
                     code -> mob.getElementalEffectiveness(code.toElement()), config);
             amount *= main.getMainMult();

@@ -189,7 +189,7 @@ abstract class VSkillArea extends VSkillTimeline {
             Point from = new Point(anchor);
             if (!present(focus)) {
                 focus = null;
-                session.charged = null;
+                session.detach();
                 if (elapsed >= 1200) {
                     stop();
                     return;
@@ -207,12 +207,14 @@ abstract class VSkillArea extends VSkillTimeline {
                 send(1, anchor, List.of());
             } else {
                 anchor = new Point(focus.getPosition());
-                session.charged = null;
                 if (strike(1, anchor, damage(), 8, 1, m -> m == focus)) {
                     count++;
+                    if (present(focus) && valid()) session.attach(focus, end);
                     strike(6, anchor, 243 + 9 * level, 4, 2,
                             rect(anchor, -450, -400, 450, 225).and(m -> m != focus));
-                    if (present(focus) && valid()) session.charged = focus;
+                }
+                if (!present(focus)) {
+                    session.detach();
                 }
             }
             // 飞行只在水平方向扫过，贴附点的竖向偏差按该点单独判定。
