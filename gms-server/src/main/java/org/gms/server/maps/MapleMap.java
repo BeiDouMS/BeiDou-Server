@@ -1409,6 +1409,12 @@ public class MapleMap {
     }
 
     private MonsterHit resolveHit(Character chr, Monster monster, long damage, boolean stayAlive) {
+        // The linked soul is debited by its live parts. Its eight death forms
+        // must survive area hits until the last part triggers the scripted kill.
+        if (monster.getParentMobOid() > 0 && (monster.getId() == MobId.HORNTAIL
+                || MobId.isDeadHorntailPart(monster.getId()))) {
+            return MonsterHit.BLOCKED;
+        }
         if (monster.getId() == MobId.ZAKUM_1) {
             for (MapObject object : chr.getMap().getMapObjects()) {
                 Monster mons = chr.getMap().getMonsterByOid(object.getObjectId());
