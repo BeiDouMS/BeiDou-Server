@@ -10,6 +10,11 @@
 var status = -1;
 var offeredJob = -1;
 var pathfinderOffer = 0;
+
+// 古迹猎人当前只开放到四转。目录和旧档可能已有 V / HEXA，不能据此提前发放。
+function pathfinderAtLimit(jobid) {
+    return Number(jobid) === 332 || Number(cm.getJobId()) === 332;
+}
 var choices = [];
 
 function openGuide(npc) {
@@ -21,6 +26,13 @@ function openGuide(npc) {
 function start() {
     status = -1;
     choices = [];
+    if (Number(cm.getJobId()) === 332) {
+        status = 99;
+        pathfinderOffer = 0;
+        cm.sendOk(Java.type('org.gms.util.I18nUtil').getMessage("Pathfinder.advance.fourth"));
+        cm.dispose();
+        return;
+    }
     // 古迹猎人从 301 起独立，避免新手进入通用弓手分支或用 301 + 1 计算转职目标。
     pathfinderOffer = cm.getPlayer().nextPathfinderJob();
     if (pathfinderOffer > 0) {
@@ -50,6 +62,12 @@ function start() {
 }
 
 function action(mode, type, selection) {
+    if (pathfinderAtLimit(offeredJob)) {
+        status = 99;
+        pathfinderOffer = 0;
+        cm.dispose();
+        return;
+    }
     if (pathfinderOffer > 0) {
         var target = pathfinderOffer;
         pathfinderOffer = 0;
@@ -398,6 +416,7 @@ var FIFTH_JOB_SKILLS = {
 };
 
 function grantFifthJobSkills(jobid) {
+    if (pathfinderAtLimit(jobid)) return 0;
     var list = FIFTH_JOB_SKILLS[jobid];
     if (!list) {
         return 0;
@@ -464,6 +483,7 @@ function hasFifthSkills(jobid) {
 }
 
 function grantSixthJobSkills(jobid) {
+    if (pathfinderAtLimit(jobid)) return 0;
     var list = SIXTH_JOB_SKILLS[jobid];
     if (!list) return 0;
     var SkillFactory = Java.type('org.gms.client.SkillFactory');
