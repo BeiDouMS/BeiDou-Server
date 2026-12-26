@@ -51,8 +51,8 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
 
     static final class Window implements Runnable {
         // 限制一次唤醒占用的连接数和耗时，避免同循环的读事件、心跳和关闭回调整窗等待。
-        static final int MAX_SENDERS = 32;
-        private static final long BUDGET = TimeUnit.MILLISECONDS.toNanos(1);
+        static final int MAX_SENDERS = 16;
+        private static final long BUDGET = TimeUnit.MICROSECONDS.toNanos(500);
         private final EventLoop loop;
         private int connections;
         private ArrayDeque<ChannelOutbox> senders = new ArrayDeque<>();
@@ -66,34 +66,58 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
             senders.addLast(sender);
         }
 
+        // 只在本 EventLoop 访问。所有到期窗口和超出单连接额度的续写共用一条轮转队列。
+        private final ArrayDeque<ChannelOutbox> ready = new ArrayDeque<>();
+        private final Runnable continuation = this::drainWindow;
+        private boolean draining;
+
         @Override public void run() {
             ArrayDeque<ChannelOutbox> batch;
             synchronized (this) {
                 batch = senders;
                 senders = new ArrayDeque<>(batch.size());
             }
-            drainWindow(batch);
+            ready.addAll(batch);
+            if (!draining && !ready.isEmpty()) {
+                draining = true;
+                drainWindow();
+            }
         }
 
-        private void drainWindow(ArrayDeque<ChannelOutbox> batch) {
+        // 调用点在 drain 内，始终持有连接所属事件循环。新消息仍由各自 FIFO 保证顺序。
+        void resumeLater(ChannelOutbox sender) {
+            ready.addLast(sender);
+            if (!draining) {
+                draining = true;
+                yieldToNetwork();
+            }
+        }
+
+        private void drainWindow() {
             long started = System.nanoTime();
-            int count = 0;
-            // 发送不持窗口锁。一个连接失败不会中断同循环的其他连接。
-            while (!batch.isEmpty()) {
-                var box = batch.removeFirst();
+            int quota = Math.min(MAX_SENDERS, ready.size());
+            // 每个连接本轮最多一个 slice，堆积的连接移至队尾，不能连续抢占。
+            while (quota-- > 0) {
+                var box = ready.removeFirst();
                 try {
                     box.drain();
                 } catch (RuntimeException failure) {
                     box.channel.pipeline().fireExceptionCaught(failure);
                 }
-                if (++count == MAX_SENDERS || System.nanoTime() - started >= BUDGET) break;
+                if (System.nanoTime() - started >= BUDGET) break;
             }
-            if (batch.isEmpty()) return;
-            // 剩余连接保留 scheduled，继续用本次快照，不能重新等待 6 ms 窗口。
+            if (ready.isEmpty()) draining = false;
+            else yieldToNetwork();
+        }
+
+        private void yieldToNetwork() {
             try {
-                loop.execute(() -> drainWindow(batch));
+                // 同一循环只挂一次续写。零延时定时任务在下一次轮询取出，给读事件和写就绪机会。
+                loop.schedule(continuation, 0, TimeUnit.NANOSECONDS);
             } catch (RejectedExecutionException shutdown) {
-                for (var box : batch) {
+                draining = false;
+                while (!ready.isEmpty()) {
+                    var box = ready.removeFirst();
                     box.stop();
                     box.channel.close();
                 }
@@ -147,12 +171,13 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                 accepted++;
                 peakPackets = Math.max(peakPackets, pending.size());
                 peakBytes = Math.max(peakBytes, bytes);
+                // 已经排队的连接不需要为每个收件人重复读取时钟。
+                if (scheduled || paused) return true;
                 if (packet instanceof Frame) {
                     long now = System.nanoTime();
                     batch = previousBroadcast != 0 && now - previousBroadcast < BURST_NANOS;
                     previousBroadcast = now;
                 }
-                if (scheduled || paused) return true;
                 scheduled = true;
                 start = true;
             }
@@ -228,6 +253,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
             }
             if (sent > 0) channel.flush();
             boolean again;
+            boolean finishing;
             synchronized (this) {
                 written += sent;
                 if (sent > 0) flushes++;
@@ -238,11 +264,16 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                     return;
                 }
                 again = !pending.isEmpty();
+                finishing = closing;
                 if (again) scheduled = true;
                 else if (!closing) return;
             }
-            if (again) submit();
-            else channel.writeAndFlush(Unpooled.EMPTY_BUFFER).addListener(ChannelFutureListener.CLOSE);
+            if (again) {
+                Window selected = window;
+                // 关服或换线的末包优先刷完，不再等下一次轮询。
+                if (selected == null || finishing) submit();
+                else selected.resumeLater(this);
+            } else channel.writeAndFlush(Unpooled.EMPTY_BUFFER).addListener(ChannelFutureListener.CLOSE);
         } catch (RuntimeException failure) {
             stop();
             channel.close();

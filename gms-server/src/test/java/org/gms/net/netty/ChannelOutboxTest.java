@@ -22,6 +22,8 @@ class ChannelOutboxTest {
 
         BusyWindow() {
             doAnswer(call -> { tasks.addLast(call.getArgument(0)); return null; }).when(loop).execute(any(Runnable.class));
+            doAnswer(call -> { tasks.addLast(call.getArgument(0)); return null; }).when(loop)
+                    .schedule(any(Runnable.class), eq(0L), eq(TimeUnit.NANOSECONDS));
             when(transport.isActive()).thenReturn(true);
             when(transport.isWritable()).thenReturn(true);
             when(transport.eventLoop()).thenReturn(loop);
@@ -60,7 +62,8 @@ class ChannelOutboxTest {
 
     @Test void rejectingContinuationClosesOnlyTheRemainingSenders() {
         var window = new BusyWindow();
-        doThrow(new java.util.concurrent.RejectedExecutionException()).when(window.loop).execute(any(Runnable.class));
+        doThrow(new java.util.concurrent.RejectedExecutionException()).when(window.loop)
+                .schedule(any(Runnable.class), eq(0L), eq(TimeUnit.NANOSECONDS));
         window.run();
         int closed = 0;
         for (var box : window.boxes) {
@@ -73,6 +76,65 @@ class ChannelOutboxTest {
         }
         assertTrue(closed > 0 && closed < window.boxes.size());
         verify(window.transport, times(closed)).close();
+    }
+
+    @Test void multipleReadySendersShareOneContinuationAndRetainFifo() {
+        var window = new BusyWindow();
+        window.run();
+        var senders = window.boxes;
+        for (var sender : senders) {
+            assertTrue(sender.offer(() -> new byte[]{42}));
+            window.tasks.removeLast();
+            window.batch.resumeLater(sender);
+        }
+        assertEquals(1, window.tasks.size());
+        window.tasks.removeFirst().run();
+        assertTrue(senders.getFirst().stats().written() == 2 && senders.getLast().stats().written() == 1);
+        assertEquals(1, window.tasks.size());
+        while (!window.tasks.isEmpty()) window.tasks.removeFirst().run();
+        for (var sender : senders) assertEquals(2, sender.stats().written());
+    }
+
+    @Test void expiringWindowJoinsPendingContinuationWithoutReordering() {
+        var window = new BusyWindow();
+        window.batch.run();
+        assertEquals(1, window.tasks.size());
+        var last = new ChannelOutbox(window.transport);
+        assertTrue(last.offer(() -> new byte[]{7}));
+        window.tasks.removeLast();
+        window.batch.add(last);
+        window.batch.run();
+        assertEquals(1, window.tasks.size());
+        assertEquals(0, last.stats().written());
+        while (!window.tasks.isEmpty()) window.tasks.removeFirst().run();
+        assertEquals(1, last.stats().written());
+        assertTrue(window.boxes.stream().allMatch(box -> box.stats().written() == 1));
+    }
+
+    @Test void activeSenderYieldsAndCompletesMultipleSlicesInOrder() {
+        var channel = new EmbeddedChannel();
+        var box = new ChannelOutbox(channel);
+        channel.pipeline().addLast(box);
+        try {
+            for (int i = 0; i < 300; i++) {
+                byte value = (byte) i;
+                assertTrue(box.offer(() -> new byte[]{value}));
+            }
+            for (int cycle = 0; cycle < 4; cycle++) {
+                channel.advanceTimeBy(1, TimeUnit.MILLISECONDS);
+                channel.runPendingTasks();
+                channel.runScheduledPendingTasks();
+            }
+            assertEquals(0, box.stats().queued());
+            for (int i = 0; i < 300; i++) {
+                Packet packet = channel.readOutbound();
+                assertNotNull(packet);
+                assertEquals((byte) i, packet.getBytes()[0]);
+            }
+            assertTrue(channel.isActive());
+        } finally {
+            channel.finishAndReleaseAll();
+        }
     }
 
     @Test void senderBatchesAndProtectsBytesUntilNormalClose() {
