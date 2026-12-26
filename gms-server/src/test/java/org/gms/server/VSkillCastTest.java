@@ -1999,6 +1999,23 @@ class VSkillCastTest {
     }
 
     @Test
+    void quiverKeepsSixLockedVisualsWithoutHitsAfterTheMonsterLeaves() {
+        equipRule(VSkillRule.QUIVER);
+        castRule(VSkillRule.QUIVER);
+        VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 1));
+        mob.getPosition().translate(400, 0);
+        advance(400);
+        var arrows = events(VSkillRule.QUIVER, 1);
+        assertEquals(6, arrows.size());
+        for (var packet : arrows) {
+            assertEquals(new Point(-90, 21), pointAt(packet, 14));
+            assertEquals(23, packet.limit());
+            assertEquals(0, packet.get(22));
+        }
+        verify(field, never()).hitMonster(eq(owner), eq(mob), anyLong());
+    }
+
+    @Test
     void quiverDoesNotSpendOnLostTargetsOrDoubleTriggerAndCancelsPendingArrows() {
         equipRule(VSkillRule.QUIVER);
         castRule(VSkillRule.QUIVER);

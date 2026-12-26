@@ -275,7 +275,7 @@ abstract class VSkillTimeline {
                 rule.magic(), rule.element(), allowed, landed::add);
         var points = hit.applySpecial(impact, center, this::valid, selected);
         if (!points.isEmpty() || rule == SHARK || rule == GALE || rule == PEACEMAKER
-                || rule == JUPITER || rule == THUNDER_BREAK) {
+                || rule == JUPITER || rule == THUNDER_BREAK || rule == QUIVER) {
             send(phase, center, points);
         }
         return points;
