@@ -252,16 +252,27 @@ abstract class VSkillTimeline {
 
     final boolean strike(int phase, Point center, int percent, int lines, int targets, int crit, int ignore,
                          Predicate<Monster> allowed) {
+        return !resolveStrike(phase, center, percent, lines, targets, crit, ignore, allowed, null).isEmpty();
+    }
+
+    // 下一跳从本次实际下发的命中坐标出发。死亡或击退后再读怪物坐标会偏移。
+    final Point jump(int phase, Point origin, Monster target, int percent, int lines) {
+        var points = resolveStrike(phase, origin, percent, lines, 1, 0, 0, this::present, target);
+        return points.isEmpty() ? null : points.getFirst();
+    }
+
+    private List<Point> resolveStrike(int phase, Point center, int percent, int lines, int targets, int crit, int ignore,
+                                      Predicate<Monster> allowed, Monster selected) {
         landed.clear();
-        if (!valid() || center == null) return false;
+        if (!valid() || center == null) return List.of();
         var impact = new VSkillImpact(rule.id, percent, lines, targets, crit, ignore,
                 rule.ignoresReflection() || rule == EVISCERATE && fixed,
                 rule.magic(), rule.element(), allowed, landed::add);
-        var points = hit.applySpecial(impact, center, this::valid);
+        var points = hit.applySpecial(impact, center, this::valid, selected);
         if (!points.isEmpty() || rule == SHARK || rule == GALE || rule == PEACEMAKER || rule == JUPITER) {
             send(phase, center, points);
         }
-        return !points.isEmpty();
+        return points;
     }
 
     final void move(Point destination) {

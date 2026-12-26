@@ -182,7 +182,9 @@ final class VSkillExpansion {
                 }
                 if (!cast.passive) cast.direct(skill, target, hits);
             }
-            if (skill > 0) session.onDirectHit(skill, target);
+            if (skill > 0 || skill == 0 && player.getJob() == Job.THUNDERBREAKER4) {
+                session.onDirectHit(skill, target);
+            }
         }
     }
 

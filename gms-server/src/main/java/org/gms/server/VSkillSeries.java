@@ -8,7 +8,10 @@ import org.gms.server.life.Monster;
 import org.gms.server.maps.FieldLimit;
 
 import java.awt.Point;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -580,13 +583,7 @@ final class VSkillSeries extends VSkillArea {
                 var found = nearby(point, 400, 4, m -> true);
                 if (found.isEmpty()) return;
                 fireReady = now() + 3000;
-                for (Monster enemy : found) {
-                    if (found.size() == 1) {
-                        strike(6, point, 400 + 16 * level, 7, 1, m -> m == enemy);
-                    } else {
-                        strike(1, point, damage(), lines(), 1, m -> m == enemy);
-                    }
-                }
+                lightningChains(found);
             }
             case BLIZZARD -> {
                 if (!present(target) || curseUntil.getOrDefault(target.getObjectId(), 0L) <= now()) return;
@@ -613,7 +610,7 @@ final class VSkillSeries extends VSkillArea {
     }
 
     void openPassive() {
-        send(0, anchor, List.of());
+        send(0, rule == LIGHTNING ? here() : anchor, List.of());
         switch (rule) {
             case AFTERIMAGE -> {
                 gauge.arrows = 0;
@@ -628,12 +625,48 @@ final class VSkillSeries extends VSkillArea {
             }
             case LIGHTNING -> {
                 gauge.chainAt = now() + 6000;
-                strike(1, anchor, damage(), 6, 1, mob -> mob == focus);
+                lightningChains(List.of(focus));
             }
             case WIND_WALL -> whirlwinds();
             default -> throw new IllegalStateException(rule.name());
         }
         arm();
+    }
+
+    private void lightningChains(List<Monster> roots) {
+        boolean strong = !passive && roots.size() == 1;
+        int rate = strong ? 400 + 16 * level : damage();
+        int segments = strong ? 7 : lines();
+        int phase = strong ? 6 : 1;
+        var candidates = map.getMonsters().stream().filter(Monster.class::isInstance).map(Monster.class::cast).toList();
+        var used = new HashSet<Integer>();
+        var origins = new ArrayList<Point>();
+        Point caster = here();
+        for (var root : roots) {
+            if (!valid()) return;
+            if (!used.add(root.getObjectId()) || !present(root) || passive && root.isBoss()) continue;
+            Point hit = jump(phase, caster, root, rate, segments);
+            if (hit != null) origins.add(hit);
+        }
+
+        // 083 适配：同轮各链不抢同一个目标，按距离再按 OID；w=10 按初始倍率逐跳扣减。
+        for (int hop = 1; hop < Math.min(5, targets()) && !origins.isEmpty(); hop++) {
+            var next = new ArrayList<Point>();
+            for (Point from : origins) {
+                if (!valid()) return;
+                var target = candidates.stream()
+                        .filter(m -> !used.contains(m.getObjectId()) && m.getPosition() != null
+                                && from.distanceSq(m.getPosition()) <= 400L * 400)
+                        .filter(m -> present(m) && (!passive || !m.isBoss()))
+                        .min(Comparator.comparingDouble((Monster m) -> from.distanceSq(m.getPosition()))
+                                .thenComparingInt(Monster::getObjectId)).orElse(null);
+                if (target == null) continue;
+                used.add(target.getObjectId());
+                Point hit = jump(phase, from, target, rate * (100 - 10 * hop) / 100, segments);
+                if (hit != null) next.add(hit);
+            }
+            origins = next;
+        }
     }
 
     private void whirlwinds() {

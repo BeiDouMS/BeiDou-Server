@@ -119,11 +119,17 @@ final class VSkillHit {
 
     /** 其余五转按服务器给出的范围过滤，命中、追伤和实际击杀走同一结算路径。 */
     List<Point> applySpecial(VSkillImpact impact, Point origin, BooleanSupplier valid) {
+        return applySpecial(impact, origin, valid, null);
+    }
+
+    List<Point> applySpecial(VSkillImpact impact, Point origin, BooleanSupplier valid, Monster selected) {
         struckBoss = false;
         killedNormal = 0;
         if (!valid.getAsBoolean()) return List.of();
-        var targets = map.getMonsters().stream().filter(Monster.class::isInstance).map(Monster.class::cast)
-                .filter(m -> m.isAlive() && !m.isFake() && !m.getStats().isFriendly() && m.getPosition() != null)
+        var candidates = selected == null
+                ? map.getMonsters().stream().filter(Monster.class::isInstance).map(Monster.class::cast)
+                : List.of(selected).stream();
+        var targets = candidates.filter(m -> m.isAlive() && !m.isFake() && !m.getStats().isFriendly() && m.getPosition() != null)
                 .filter(impact.allowed())
                 .sorted(targetOrder(null, origin)).limit(impact.targets()).toList();
         return resolve(null, null, VSkillCast.ATTACK, false, 0, valid, targets, impact);

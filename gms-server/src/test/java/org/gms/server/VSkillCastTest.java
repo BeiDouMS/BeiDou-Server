@@ -1816,4 +1816,95 @@ class VSkillCastTest {
         assertEquals(2, phases(1));
         verify(cost, never()).applyTo(owner);
     }
+
+    private Monster enemy(int oid, int x, int y) {
+        Monster enemy = mock(Monster.class);
+        when(enemy.getObjectId()).thenReturn(oid);
+        when(enemy.getPosition()).thenReturn(new Point(x, y));
+        when(enemy.getStats()).thenReturn(mock(MonsterStats.class));
+        when(enemy.isAlive()).thenReturn(true);
+        when(enemy.getHp()).thenReturn(500_000L);
+        when(field.getMonsterByOid(oid)).thenReturn(enemy);
+        when(field.hitMonster(eq(owner), eq(enemy), anyLong()))
+                .thenAnswer(call -> MonsterHit.applied(call.getArgument(2), false));
+        return enemy;
+    }
+
+    private List<ByteBuffer> events(VSkillRule rule, int phase) {
+        return packets.stream().filter(b -> b.length >= 23 && b[11] == phase)
+                .map(VSkillCastTest::bytes).filter(b -> b.getInt(6) == rule.id).toList();
+    }
+
+    private static Point pointAt(ByteBuffer packet, int offset) {
+        return new Point(packet.getShort(offset), packet.getShort(offset + 2));
+    }
+
+    @Test
+    void lightningRootsAreReservedBeforeJumpingAndUseLastDamageCoordinates() {
+        equipRule(VSkillRule.LIGHTNING);
+        var second = enemy(790, -190, 21);
+        var third = enemy(791, -290, 21);
+        var fourth = enemy(792, -390, 21);
+        var fifth = enemy(793, -790, 21);
+        var sixth = enemy(794, -1190, 21);
+        var tooFar = enemy(795, -1591, 21);
+        when(field.getMonsters()).thenReturn(List.of(tooFar, sixth, fifth, fourth, third, second, mob));
+        doAnswer(call -> {
+            fourth.getPosition().translate(60, 0);
+            return MonsterHit.applied(call.getArgument(2), false);
+        }).when(field).hitMonster(eq(owner), eq(fourth), anyLong());
+        castRule(VSkillRule.LIGHTNING);
+        VSkillCast.ownerAttacked(owner, 0, Map.of(789, 1));
+        var sparks = events(VSkillRule.LIGHTNING, 1);
+        assertEquals(6, sparks.size());
+        for (int i = 0; i < 4; i++) assertEquals(owner.getPosition(), pointAt(sparks.get(i), 14));
+        assertEquals(new Point(-390, 21), pointAt(sparks.get(3), 23));
+        assertEquals(pointAt(sparks.get(3), 23), pointAt(sparks.get(4), 14));
+        assertEquals(pointAt(sparks.get(4), 23), pointAt(sparks.get(5), 14));
+        assertEquals(new Point(-1190, 21), pointAt(sparks.get(5), 23));
+        verify(field).hitMonster(owner, fourth, 49530L);
+        verify(field).hitMonster(owner, fifth, 44580L);
+        verify(field).hitMonster(owner, sixth, 39624L);
+        verify(field, never()).hitMonster(eq(owner), eq(tooFar), anyLong());
+        advance(2999);
+        VSkillCast.ownerAttacked(owner, 0, Map.of(789, 1));
+        assertEquals(6, phases(1));
+    }
+
+    @Test
+    void oneActiveBoltUsesSevenLinesAndCanFireAgainAtThreeSeconds() {
+        equipRule(VSkillRule.LIGHTNING);
+        castRule(VSkillRule.LIGHTNING);
+        VSkillCast.ownerAttacked(owner, 15111001, Map.of(789, 1));
+        advance(3000);
+        VSkillCast.ownerAttacked(owner, 0, Map.of(789, 1));
+        verify(field, times(2)).hitMonster(owner, mob, 78232L);
+        assertEquals(2, phases(6));
+    }
+
+    @Test
+    void coolingLightningFromBasicAttackStopsAtFiveOrdinaryTargetsOrFirstFailedHit() {
+        equipRule(VSkillRule.LIGHTNING);
+        when(owner.skillIsCooling(400051007)).thenReturn(true);
+        castRule(VSkillRule.LIGHTNING);
+        Monster boss = enemy(790, -100, 21);
+        when(boss.isBoss()).thenReturn(true);
+        var a = enemy(791, -490, 21);
+        var b = enemy(792, -890, 21);
+        var c = enemy(793, -1290, 21);
+        var d = enemy(794, -1690, 21);
+        var e = enemy(795, -2090, 21);
+        when(field.getMonsters()).thenReturn(List.of(boss, mob, a, b, c, d, e));
+        VSkillCast.ownerAttacked(owner, 0, Map.of(789, 1));
+        assertEquals(5, phases(1));
+        assertEquals(owner.getPosition(), pointAt(events(VSkillRule.LIGHTNING, 0).getFirst(), 14));
+        verify(field).hitMonster(owner, d, 23400L);
+        verify(field, never()).hitMonster(eq(owner), eq(boss), anyLong());
+        verify(field, never()).hitMonster(eq(owner), eq(e), anyLong());
+        advance(6000);
+        doReturn(MonsterHit.NONE).when(field).hitMonster(eq(owner), eq(a), anyLong());
+        VSkillCast.ownerAttacked(owner, 0, Map.of(789, 1));
+        assertEquals(6, phases(1));
+        verify(field, times(1)).hitMonster(eq(owner), eq(b), anyLong());
+    }
 }
