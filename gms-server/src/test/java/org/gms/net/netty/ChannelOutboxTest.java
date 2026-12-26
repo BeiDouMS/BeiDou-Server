@@ -2,11 +2,13 @@ package org.gms.net.netty;
 
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelPipeline;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.gms.net.packet.Packet;
 import org.junit.jupiter.api.Test;
 
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -109,6 +111,120 @@ class ChannelOutboxTest {
         while (!window.tasks.isEmpty()) window.tasks.removeFirst().run();
         assertEquals(1, last.stats().written());
         assertTrue(window.boxes.stream().allMatch(box -> box.stats().written() == 1));
+    }
+
+    @Test void firstBroadcastSharesOneImmediateTaskAndYieldsBeforeTheLastRecipient() {
+        var window = new BusyWindow();
+        window.run();
+        var ctx = mock(ChannelHandlerContext.class);
+        when(ctx.channel()).thenReturn(window.transport);
+        when(ctx.pipeline()).thenReturn(mock(ChannelPipeline.class));
+        try {
+            var frame = ChannelOutbox.Frame.of(() -> new byte[]{42});
+            for (var sender : window.boxes) {
+                sender.handlerAdded(ctx);
+                assertTrue(sender.offer(frame));
+            }
+            assertEquals(1, window.tasks.size());
+            window.tasks.removeFirst().run();
+            long sent = window.boxes.stream().mapToLong(box -> box.stats().written() - 1).sum();
+            assertTrue(sent > 0 && sent <= ChannelOutbox.Window.MAX_SENDERS);
+            assertEquals(1, window.tasks.size());
+            while (!window.tasks.isEmpty()) window.tasks.removeFirst().run();
+            for (var sender : window.boxes) assertEquals(2, sender.stats().written());
+        } finally {
+            for (var sender : window.boxes) sender.handlerRemoved(ctx);
+        }
+    }
+
+    @Test void privateResponseWakesOnlyItsOwnFifoWithoutWaitingForTheBroadcastTimer() {
+        var channel = new EmbeddedChannel();
+        channel.freezeTime();
+        var box = new ChannelOutbox(channel, () -> 1L);
+        channel.pipeline().addLast(box);
+        try {
+            assertTrue(box.offer(ChannelOutbox.Frame.of(() -> new byte[]{0})));
+            channel.runPendingTasks();
+            assertEquals(1, box.stats().written());
+            assertTrue(box.offer(ChannelOutbox.Frame.of(() -> new byte[]{1})));
+            channel.runPendingTasks();
+            assertEquals(1, box.stats().queued());
+            assertTrue(box.offer(() -> new byte[]{2}));
+            assertTrue(box.offer(ChannelOutbox.Frame.of(() -> new byte[]{3})));
+            channel.runPendingTasks();
+            assertEquals(4, box.stats().written());
+            assertEquals(2, box.stats().flushes());
+
+            // 原有窗口尚未到期。它只能接管新的队尾，不能重复投递已提前发出的连接。
+            assertTrue(box.offer(ChannelOutbox.Frame.of(() -> new byte[]{4})));
+            channel.runPendingTasks();
+            assertEquals(1, box.stats().queued());
+            channel.advanceTimeBy(7, TimeUnit.MILLISECONDS);
+            channel.runPendingTasks();
+            for (int i = 0; i < 5; i++) {
+                Packet packet = channel.readOutbound();
+                assertArrayEquals(new byte[]{(byte) i}, packet.getBytes());
+            }
+            assertNull(channel.readOutbound());
+            assertEquals(5, box.stats().written());
+            assertEquals(3, box.stats().flushes());
+        } finally {
+            channel.finishAndReleaseAll();
+        }
+    }
+
+    @Test void eitherPressureThresholdWakesTheBatchBeforeTheTimer() {
+        for (int count : new int[]{ChannelOutbox.EARLY_PACKETS, 2}) {
+            var channel = new EmbeddedChannel();
+            channel.freezeTime();
+            var box = new ChannelOutbox(channel, () -> 1L);
+            channel.pipeline().addLast(box);
+            try {
+                int size = count == 2 ? ChannelOutbox.EARLY_BYTES / 2 - 4 : 8;
+                var frame = ChannelOutbox.Frame.of(() -> new byte[size]);
+                assertTrue(box.offer(frame));
+                channel.runPendingTasks();
+                for (int i = 0; i < count - 1; i++) assertTrue(box.offer(frame));
+                channel.runPendingTasks();
+                assertEquals(count - 1, box.stats().queued());
+                assertTrue(box.offer(frame));
+                channel.runPendingTasks();
+                assertEquals(0, box.stats().queued());
+                assertEquals(count + 1, box.stats().written());
+                assertEquals(2, box.stats().flushes());
+                assertFalse(box.stats().overloaded());
+            } finally {
+                channel.finishAndReleaseAll();
+            }
+        }
+    }
+
+    @Test void rejectedEarlyWakeClearsItsQueueAndCannotBeRetriedByTheOldTimer() {
+        var window = new BusyWindow();
+        window.run();
+        var ctx = mock(ChannelHandlerContext.class);
+        when(ctx.channel()).thenReturn(window.transport);
+        when(ctx.pipeline()).thenReturn(mock(ChannelPipeline.class));
+        var box = new ChannelOutbox(window.transport, () -> 1L);
+        box.handlerAdded(ctx);
+        try {
+            var frame = ChannelOutbox.Frame.of(() -> new byte[]{10});
+            assertTrue(box.offer(frame));
+            window.tasks.removeFirst().run();
+            doAnswer(call -> { window.tasks.addLast(call.getArgument(0)); return null; })
+                    .when(window.loop).schedule(any(Runnable.class), anyLong(), eq(TimeUnit.MILLISECONDS));
+            assertTrue(box.offer(frame));
+            doThrow(new RejectedExecutionException()).when(window.loop).execute(any(Runnable.class));
+            assertFalse(box.offer(() -> new byte[]{11}));
+            assertFalse(box.offer(frame));
+            assertEquals(0, box.stats().queued());
+            window.tasks.removeFirst().run();
+            assertEquals(1, box.stats().written());
+            assertTrue(window.tasks.isEmpty());
+            verify(window.transport).close();
+        } finally {
+            box.handlerRemoved(ctx);
+        }
     }
 
     @Test void activeSenderYieldsAndCompletesMultipleSlicesInOrder() {

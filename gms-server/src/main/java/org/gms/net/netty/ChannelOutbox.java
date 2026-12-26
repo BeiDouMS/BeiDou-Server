@@ -15,6 +15,7 @@ import java.util.ArrayDeque;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 /**
  * 单个频道连接的有界 FIFO。发布端只入队，事件循环负责写、刷和恢复。
@@ -44,7 +45,9 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         private int bytes() { return content.length + 4; }
     }
 
-    // 仅密集地图广播共用短窗口。每次 offer 仍入各自 FIFO，绝不跨会话复用加密结果。
+    // 首次广播直接进入轮转，只有连续广播才等合并窗口。积累到四分之一批即可提前排队。
+    static final int EARLY_PACKETS = SLICE / 4;
+    static final int EARLY_BYTES = SLICE_BYTES / 4;
     private static final long BURST_NANOS = TimeUnit.MILLISECONDS.toNanos(20);
     private static final int WINDOW_MS = 6;
     private static final ConcurrentHashMap<EventLoop, Window> WINDOWS = new ConcurrentHashMap<>();
@@ -55,15 +58,38 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         private static final long BUDGET = TimeUnit.MICROSECONDS.toNanos(500);
         private final EventLoop loop;
         private int connections;
-        private ArrayDeque<ChannelOutbox> senders = new ArrayDeque<>();
+        private final ArrayDeque<ChannelOutbox> senders = new ArrayDeque<>();
+        private final ArrayDeque<ChannelOutbox> immediate = new ArrayDeque<>();
+        private final Runnable wake = () -> dispatch(immediate);
+        private boolean timerArmed;
 
         Window(EventLoop loop) {
             this.loop = loop;
         }
 
+        // 发布和提早唤醒都在同一把窗口锁下判定。若私人回包先于广播线程到达，
+        // 它已撤销 deferred 标记，迟到的广播线程直接走即时队列，不会错过唤醒。
+        synchronized void enqueue(ChannelOutbox sender) {
+            if (sender.deferred) add(sender);
+            else enqueueNow(sender);
+        }
+
         synchronized void add(ChannelOutbox sender) {
-            if (senders.isEmpty()) loop.schedule(this, WINDOW_MS, TimeUnit.MILLISECONDS);
+            if (!timerArmed) {
+                loop.schedule(this, WINDOW_MS, TimeUnit.MILLISECONDS);
+                timerArmed = true;
+            }
             senders.addLast(sender);
+        }
+
+        private void enqueueNow(ChannelOutbox sender) {
+            if (immediate.isEmpty()) loop.execute(wake);
+            immediate.addLast(sender);
+        }
+
+        // 仅提升本连接在等待合并的发送机会。已移入就绪队列或正在发送时，不能再排第二次。
+        synchronized void promote(ChannelOutbox sender) {
+            if (senders.removeFirstOccurrence(sender)) enqueueNow(sender);
         }
 
         // 只在本 EventLoop 访问。所有到期窗口和超出单连接额度的续写共用一条轮转队列。
@@ -72,12 +98,16 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         private boolean draining;
 
         @Override public void run() {
-            ArrayDeque<ChannelOutbox> batch;
+            dispatch(senders);
+        }
+
+        // 只在事件循环内把两个入口合流。释放窗口锁后才能进入各连接的 drain。
+        private void dispatch(ArrayDeque<ChannelOutbox> queue) {
             synchronized (this) {
-                batch = senders;
-                senders = new ArrayDeque<>(batch.size());
+                if (queue == senders) timerArmed = false;
+                ready.addAll(queue);
+                queue.clear();
             }
-            ready.addAll(batch);
             if (!draining && !ready.isEmpty()) {
                 draining = true;
                 drainWindow();
@@ -126,6 +156,8 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
     }
 
     private volatile Window window;
+    private final LongSupplier clock;
+    private volatile boolean deferred;
     private long previousBroadcast;
     /** 一次网络写入中的多个有序独立封包。只交给支持该类型的 083 pipeline。 */
     public static final class Batch {
@@ -154,13 +186,19 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
     private ScheduledFuture<?> watchdog, closeDeadline;
 
     public ChannelOutbox(Channel channel) {
+        this(channel, System::nanoTime);
+    }
+
+    ChannelOutbox(Channel channel, LongSupplier clock) {
         this.channel = channel;
+        this.clock = clock;
     }
 
     public boolean offer(Packet packet) {
         Frame frame = Frame.of(packet);
         boolean start = false;
-        boolean batch = false;
+        boolean promote = false;
+        Window broadcasts = null;
         synchronized (this) {
             if (closing || stopped || !channel.isActive()) return false;
             if (pending.size() == MAX_PACKETS || frame.bytes() > MAX_BYTES - bytes) {
@@ -171,18 +209,39 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                 accepted++;
                 peakPackets = Math.max(peakPackets, pending.size());
                 peakBytes = Math.max(peakBytes, bytes);
-                // 已经排队的连接不需要为每个收件人重复读取时钟。
-                if (scheduled || paused) return true;
-                if (packet instanceof Frame) {
-                    long now = System.nanoTime();
-                    batch = previousBroadcast != 0 && now - previousBroadcast < BURST_NANOS;
-                    previousBroadcast = now;
+                if (paused) return true;
+                if (scheduled) {
+                    // 私人回包必须排在本连接已有消息之后，但无需等合并窗口耗尽。
+                    if (!deferred || packet instanceof Frame && pending.size() < EARLY_PACKETS && bytes < EARLY_BYTES) {
+                        return true;
+                    }
+                    deferred = false;
+                    promote = true;
+                    broadcasts = window;
+                } else {
+                    scheduled = true;
+                    start = true;
+                    if (packet instanceof Frame && window != null) {
+                        long now = clock.getAsLong();
+                        deferred = previousBroadcast != 0 && now - previousBroadcast < BURST_NANOS && bytes < EARLY_BYTES;
+                        previousBroadcast = now;
+                        broadcasts = window;
+                    }
                 }
-                scheduled = true;
-                start = true;
             }
         }
-        if (start && batch) return submitBroadcast();
+        // 不在连接锁内调度，也不让地图发布线程等待任何网络写入。
+        if (broadcasts != null) {
+            try {
+                if (promote) broadcasts.promote(this);
+                else broadcasts.enqueue(this);
+                return true;
+            } catch (RejectedExecutionException rejected) {
+                stop();
+                channel.close();
+                return false;
+            }
+        }
         if (start) return submit();
         channel.close();
         return false;
@@ -195,19 +254,6 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
             shared.connections++;
             return shared;
         });
-    }
-
-    private boolean submitBroadcast() {
-        try {
-            Window selected = window;
-            if (selected == null) return submit();
-            selected.add(this);
-            return true;
-        } catch (RejectedExecutionException rejected) {
-            stop();
-            channel.close();
-            return false;
-        }
     }
 
     private boolean submit() {
@@ -255,6 +301,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
             boolean again;
             boolean finishing;
             synchronized (this) {
+                deferred = false;
                 written += sent;
                 if (sent > 0) flushes++;
                 scheduled = false;
@@ -347,6 +394,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
 
     private synchronized void stop() {
         stopped = true;
+        deferred = false;
         scheduled = false;
         resume();
         if (closeDeadline != null) closeDeadline.cancel(false);
