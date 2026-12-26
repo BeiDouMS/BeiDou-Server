@@ -6,6 +6,7 @@ import io.netty.channel.socket.nio.NioSocketChannel;
 import org.apache.ibatis.datasource.pooled.PooledDataSource;
 import org.gms.client.Client;
 import org.gms.client.LoginVerification;
+import org.gms.net.netty.ChannelIngress;
 import org.gms.config.GameConfig;
 import org.gms.dao.BorrowedMapper;
 import org.gms.dao.mapper.GameLoginMapper;
@@ -140,7 +141,8 @@ final class ScratchLogin implements AutoCloseable {
                 .when(server).getInetSocket(any(Client.class), eq(0), eq(1));
         // BCrypt(12) 的长队列不能阻塞已获准角色交接。认证按处理器预算并行，另有六个交接线程，共用临时库。
         field = new ScratchFieldEntry(server, world, scene, players, skills, extra);
-        passwords = new ScratchLoginQueue(players, LoginVerification.parallelism(), threads("scratch-password-"));
+        assertEquals(0, LoginVerification.stats().started(), "Run this fixture in a fresh JVM");
+        passwords = new ScratchLoginQueue();
         workers = new ThreadPoolExecutor(6, 6, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32),
                 threads("scratch-transition-"));
     }
@@ -245,7 +247,9 @@ final class ScratchLogin implements AutoCloseable {
             this.socket = socket;
         }
 
-        @Override public void channelActive(ChannelHandlerContext ctx) {}
+        @Override public void channelActive(ChannelHandlerContext ctx) {
+            bindTransport(ctx, (ChannelIngress) ctx.handler());
+        }
         @Override public boolean isSessionActive() { return socket.isActive(); }
         @Override public void closeSession() { socket.close(); }
         @Override public void sendPacket(Packet packet) { replies.add(packet); }
@@ -281,10 +285,15 @@ final class ScratchLogin implements AutoCloseable {
 
         @Override public void channelRead(ChannelHandlerContext ctx, Object message) throws Exception {
             if (!(message instanceof InPacket request)) throw new IllegalArgumentException("Not a login packet");
-            // 每个连接由 ChannelIngress 串行派发。密码请求先独立复制再入有界队列，避免阻塞其看门狗。
+            // 每个连接由 ChannelIngress 串行派发。直接进入生产验证器，避免在验证器前另排一次队。
             if (stage == Stage.HANDSHAKE) {
                 stage = Stage.PASSWORD;
-                passwords.submit(request, packet -> handle(packet, true), this::failLogin);
+                passwords.dispatch(request, packet -> {
+                    // 与生产端相同，在当前连接的入站虚拟线程执行处理器，等待 CPU 池时让出载体。
+                    try (var ignored = offline()) {
+                        handle(packet, true);
+                    }
+                });
             } else {
                 assertEquals(Stage.AUTHENTICATED, stage);
                 stage = Stage.SELECTING;
@@ -296,7 +305,6 @@ final class ScratchLogin implements AutoCloseable {
         private void handle(InPacket request, boolean first) throws Exception {
             // 只允许本次分配的账号和角色。直接调用原处理器以免通用异常日志记录凭据。
             assertTrue(socket.isActive() && !stopping);
-            bindWorker();
             ThreadLocalUtil.setCurrentClient(this);
             try {
                 short opcode = request.readShort();
@@ -409,9 +417,16 @@ final class ScratchLogin implements AutoCloseable {
             }
             assertFalse(rows.next());
         }
+        var poolStats = LoginVerification.stats();
+        assertEquals(stats.approved(), poolStats.started());
+        assertEquals(poolStats.started(), poolStats.guarded(), "Missing ingress login budget");
+        assertEquals(0, poolStats.queued());
+        assertTrue(poolStats.largestPool() <= LoginVerification.parallelism());
         System.out.printf(Locale.ROOT, "LOGIN_BURST requests=%d peakInFlight=%d approved=%d arrivalMs=%.3f "
-                        + "peakWorkers=%d maxWaitMs=%.3f%n", stats.requests(), stats.peakInFlight(),
-                stats.approved(), stats.arrivalMs(), stats.peakWorkers(), stats.maxWaitMs());
+                        + "peakWorkers=%d maxWaitMs=%.3f meanWaitMs=%.3f peakQueued=%d guarded=%d%n",
+                stats.requests(), stats.peakInFlight(), stats.approved(), stats.arrivalMs(),
+                poolStats.largestPool(), poolStats.maxWaitNanos() / 1e6,
+                poolStats.waitNanos() / 1e6 / poolStats.started(), poolStats.peakQueued(), poolStats.guarded());
     }
 
     private void logout(int id, LoginPeer login) throws Exception {
