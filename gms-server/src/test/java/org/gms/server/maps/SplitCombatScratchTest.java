@@ -120,20 +120,18 @@ class SplitCombatScratchTest {
         }
     }
 
-    private Process client(int port, EncryptedSkillScene skills) throws Exception {
+    private Process client(int port, int loginPort, EncryptedSkillScene skills) throws Exception {
         var ids = skills.targetIds();
         String cp = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
         var file = Files.createTempFile("wire083-", ".args");
         try {
             Files.writeString(file, "-cp \"" + cp.replace('\\', '/') + "\"\n", StandardCharsets.UTF_8);
-            var builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                    "-Xms256m", "-Xmx960m", "-Dmaple.login=" + LOGIN, "-Dmaple.diagnose=" + (timing != null), "-XX:ActiveProcessorCount=10", "@" + file,
-                    EncryptedLoadClient.class.getName(), Integer.toString(port), Integer.toString(PLAYERS),
+            var builder = SplitLoadProcess.builder(port, loginPort, file, timing != null,
+                    List.of(Integer.toString(port), Integer.toString(PLAYERS),
                     Integer.toString(ROUNDS), Integer.toString(SLOW), Integer.toString(ids[0]), Integer.toString(ids[1]),
                     Integer.toString(ids[2]), Boolean.toString(skills.longLines()),
-                    Integer.getInteger("maple.readers", 8).toString(), Integer.toString(DIVISOR), Integer.toString(WARMUP));
-            builder.environment().keySet().removeIf(k -> k.startsWith("BD_") || k.contains("MYSQL"));
-            Process child = builder.redirectErrorStream(true).start();
+                    Integer.getInteger("maple.readers", 8).toString(), Integer.toString(DIVISOR), Integer.toString(WARMUP)));
+            Process child = builder.start();
             Thread.ofPlatform().daemon().start(() -> {
                 try (BufferedReader output = child.inputReader()) {
                     for (String line; (line = output.readLine()) != null;) {
@@ -152,7 +150,8 @@ class SplitCombatScratchTest {
                     try { Files.deleteIfExists(file); } catch (IOException ignored) {}
                 }
             });
-            System.out.println("SPLIT_PID server=" + ProcessHandle.current().pid() + " client=" + child.pid());
+            System.out.println("SPLIT_PID server=" + ProcessHandle.current().pid()
+                    + (System.getProperty("maple.clientSsh", "").isEmpty() ? " client=" : " ssh=") + child.pid());
             return child;
         } catch (Exception ex) {
             Files.deleteIfExists(file);
@@ -209,7 +208,7 @@ class SplitCombatScratchTest {
             ctor.setAccessible(true);
             var processor = ctor.newInstance();
             processor.registerHandler(RecvOpcode.MAGIC_ATTACK, new MagicDamageHandler());
-            child = client(port, skills);
+            child = client(port, loginPort, skills);
             try (var commands = new PrintWriter(child.outputWriter(), true)) {
                 if (LOGIN) commands.println("FIXTURE " + loginPort + " " + port + " " + password);
                 var timeout = System.nanoTime() + TimeUnit.SECONDS.toNanos(LOGIN ? 900 : 150);
@@ -339,9 +338,9 @@ class SplitCombatScratchTest {
                 catch (Throwable error) { failure.compareAndSet(null, error); }
             }, 200, 200, TimeUnit.MILLISECONDS);
             long initial = writes(db), previous = initial;
-            long epoch = System.currentTimeMillis() + 3000;
-            start = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(epoch - System.currentTimeMillis());
-            commands.println("GO " + epoch);
+            // 远端墙钟可能不同。各进程用自己的单调时钟计时，发送到回包的时长只在客户端计算。
+            start = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            commands.println("GO_AFTER 3000");
             go.countDown();
             long mark = start;
             int tick = 0;

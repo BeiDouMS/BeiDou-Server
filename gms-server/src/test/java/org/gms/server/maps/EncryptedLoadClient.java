@@ -27,7 +27,7 @@ import java.util.concurrent.locks.LockSupport;
 
 /**
  * 独立 JVM 的压测接收端。只使用父进程新建的本机回环端口和管道，不接收服务器地址、账号或游戏资源。
- * 父进程等待 LOAD_READY，发 GO 加计划起始毫秒，收到 LOAD_DONE 后核对服务端状态再发 CLOSE。
+ * 父进程等待 LOAD_READY，发 GO_AFTER 加相对延时毫秒，收到 LOAD_DONE 后核对服务端状态再发 CLOSE。
  * 两端绝对时钟仅约定起点。每个耗时均在本进程使用单调时钟计算。
  */
 public final class EncryptedLoadClient implements AutoCloseable {
@@ -149,9 +149,9 @@ public final class EncryptedLoadClient implements AutoCloseable {
                 players, slow, rounds, divisor, warmup, threads);
         System.out.flush();
         String go = control();
-        if (!go.startsWith("GO ")) throw new IOException("Missing start time");
-        long delayMs = Long.parseLong(go.substring(3).trim()) - System.currentTimeMillis();
-        if (delayMs < -1000 || delayMs > 60000) throw new IOException("Stale start time");
+        if (!go.startsWith("GO_AFTER ")) throw new IOException("Missing start time");
+        long delayMs = Long.parseLong(go.substring(9).trim());
+        if (delayMs < 0 || delayMs > 60000) throw new IOException("Stale start time");
         start = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delayMs);
         long progress = start + 30 * SECOND;
         long period = divisor * SECOND;
