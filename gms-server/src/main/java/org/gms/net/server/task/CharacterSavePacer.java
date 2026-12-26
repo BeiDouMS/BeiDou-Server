@@ -13,7 +13,7 @@ import java.util.function.BooleanSupplier;
  * 每次以实际放行时间为起点，停顿和空闲均不积攒额度。交易和退出存档不经过本类。
  */
 public final class CharacterSavePacer {
-    // 仍逐个按 13/22 的额度放行。JDBC 在途超过四个间隔时允许重叠，避免慢事务挡住所有后继。
+    // JDBC 在途超过四个间隔时允许重叠，避免慢事务挡住所有后继。
     // 全服共享，默认 24 连接的业务池至少保留 16 个给其他任务。
     public static final int MAX_IN_FLIGHT = 8;
     public static final int MAX_FULL = 4;
@@ -27,20 +27,33 @@ public final class CharacterSavePacer {
     private final ReentrantLock lock = new ReentrantLock();
     private final ArrayDeque<Slot> waiting = new ArrayDeque<>();
     private final long fullGap;
+    private final long warmupGap;
     private final long deltaGap;
+    private final long alternateGap;
+    private boolean alternate;
     private long next;
     private boolean started;
     private int active;
     private int activeFull;
 
-    /** 全部为完整存档时最多 13 次/秒，全部为增量时最多 22 次/秒，混合时共用时间预算。 */
+    /**
+     * 千人联测中，完整保存和强制存档后首次增量的每秒表写入均远高于普通增量。
+     * 前两类分别最多 10 / 16 次每秒。普通增量交替使用 2、3 个 15.625ms 时钟刻度，
+     * 平均每次 39.0625ms，避免粗时钟将每一次等待都向上取整为 3 个刻度。
+     */
     public CharacterSavePacer() {
-        this(Math.ceilDiv(SECOND, 13), Math.ceilDiv(SECOND, 22));
+        this(SECOND / 10, SECOND / 16, SECOND / 32, 3 * SECOND / 64);
     }
 
     private CharacterSavePacer(long fullGap, long deltaGap) {
+        this(fullGap, deltaGap, deltaGap, deltaGap);
+    }
+
+    private CharacterSavePacer(long fullGap, long warmupGap, long deltaGap, long alternateGap) {
         this.fullGap = fullGap;
+        this.warmupGap = warmupGap;
         this.deltaGap = deltaGap;
+        this.alternateGap = alternateGap;
     }
 
     public static CharacterSavePacer perSecond(int full, int incremental) {
@@ -73,22 +86,32 @@ public final class CharacterSavePacer {
     public long passOffsetNanos(long windowNanos, int players, int passes, int pass, boolean fullOnly) {
         if (windowNanos <= 0 || players <= 0 || pass < 0 || pass >= passes) throw new IllegalArgumentException();
         int count = Math.multiplyExact(players, passes);
-        long total = cost(count, fullCount(players, passes, fullOnly));
+        // 首轮强制保存不保留容器快照。仅第二轮为增量时计一次重写，周期校正仍属于自动保存。
+        int warmup = !fullOnly && passes > 2 ? players : 0;
+        long total = cost(count, fullCount(players, passes, fullOnly), warmup);
         // 把当前轮当作显式末轮，然后扣掉这一整轮，得到之前已安排的完整保存数。
         int earlierFull = fullCount(players, pass + 1, fullOnly) - players;
-        long prefix = cost(players * pass, earlierFull);
+        long prefix = cost(players * pass, earlierFull, pass >= 2 ? warmup : 0);
         // 紧凑窗口不能把早期空闲都分给轮间等待，后续 JVM / JDBC 停顿可能消耗这些余量。
         long spare = Math.max(0L, (long) (windowNanos * WINDOW_SHARE) - total);
         long slack = Math.max(0L, spare - count * TIMER_SLICE);
         return prefix + Math.round(slack * ((double) prefix / total));
     }
 
-    private long cost(int count, int full) {
-        return Math.addExact(Math.multiplyExact(fullGap, full), Math.multiplyExact(deltaGap, count - full));
+    private long cost(int count, int full, int warmup) {
+        int normal = count - full - warmup;
+        long heavy = Math.addExact(Math.multiplyExact(fullGap, full), Math.multiplyExact(warmupGap, warmup));
+        long light = Math.addExact(Math.multiplyExact(deltaGap, normal - normal / 2),
+                Math.multiplyExact(alternateGap, normal / 2));
+        return Math.addExact(heavy, light);
     }
 
-    /** 取消信号须为无阻塞查询。返回 null 表示放行之前已取消，不占用名额。 */
     public Slot acquire(boolean full, BooleanSupplier cancelled) throws InterruptedException {
+        return acquire(full, false, cancelled);
+    }
+
+    /** 取消信号须为无阻塞查询。返回 null 表示放行之前已取消，不占用名额或改变节奏。 */
+    public Slot acquire(boolean full, boolean warmup, BooleanSupplier cancelled) throws InterruptedException {
         var slot = new Slot(full);
         lock.lockInterruptibly();
         try {
@@ -107,7 +130,8 @@ public final class CharacterSavePacer {
                     active++;
                     if (full) activeFull++;
                     slot.admitted = now;
-                    next = now + gapNanos(full);
+                    next = now + gapNanos(full, warmup, alternate);
+                    if (!full && !warmup) alternate = !alternate;
                     started = true;
                     return slot;
                 }
@@ -149,7 +173,13 @@ public final class CharacterSavePacer {
     }
 
     long gapNanos(boolean full) {
-        return full ? fullGap : deltaGap;
+        return gapNanos(full, false, false);
+    }
+
+    long gapNanos(boolean full, boolean warmup, boolean odd) {
+        if (full) return fullGap;
+        if (warmup) return warmupGap;
+        return odd ? alternateGap : deltaGap;
     }
 
     public final class Slot implements AutoCloseable {

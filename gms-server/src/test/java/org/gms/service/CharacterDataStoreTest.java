@@ -209,6 +209,37 @@ class CharacterDataStoreTest {
         }
     }
 
+    @Test void containerCostHintFollowsOnlyCommittedExplicitSavesWithoutChangingTheFullCycle() throws Exception {
+        var con = connection();
+        var checkpoint = new CharacterDataStore.Checkpoint();
+        try (var bridge = mockStatic(BorrowedMapper.class)) {
+            route(bridge);
+            assertFalse(checkpoint.needsContainerBaseline(41));
+            try (var tx = new CharacterDataStore.SaveTransaction(con)) {
+                empty(tx, checkpoint, 41, false);
+                assertFalse(checkpoint.needsContainerBaseline(41));
+                tx.commit();
+            }
+            assertFalse(checkpoint.nextIsFull(41));
+            assertTrue(checkpoint.needsContainerBaseline(41));
+            assertFalse(checkpoint.needsContainerBaseline(42));
+            try (var tx = new CharacterDataStore.SaveTransaction(con)) {
+                empty(tx, checkpoint, 41, true);
+            }
+            assertTrue(checkpoint.needsContainerBaseline(41));
+            for (int i = 1; i <= 10; i++) {
+                assertEquals(i == 10, checkpoint.nextIsFull(41));
+                try (var tx = new CharacterDataStore.SaveTransaction(con)) {
+                    empty(tx, checkpoint, 41, true);
+                    tx.commit();
+                }
+                assertFalse(checkpoint.needsContainerBaseline(41));
+            }
+            assertEquals(2, checkpoint.stats().full());
+            assertEquals(9, checkpoint.stats().incremental());
+        }
+    }
+
     @Test void partialOverlapOrUnknownCommitCannotInstallAnUnconfirmedBaseline() throws Exception {
         var con = connection();
         var checkpoint = new CharacterDataStore.Checkpoint();

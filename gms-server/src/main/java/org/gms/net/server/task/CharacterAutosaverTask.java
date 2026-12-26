@@ -112,8 +112,9 @@ public class CharacterAutosaverTask extends BaseTask {
             try {
                 while (!stopping() && chr.isLoggedIn() && storage.getCharacterById(chr.getId()) == chr) {
                     boolean full = chr.nextAutosaveIsFull();
+                    boolean warmup = !full && chr.nextAutosaveNeedsContainerBaseline();
                     // 工作线程到达后才计放行时间，避免线程调度停顿后积攒一批待执行任务。
-                    try (var slot = PACER.acquire(full, this::stopping)) {
+                    try (var slot = PACER.acquire(full, warmup, this::stopping)) {
                         if (slot == null || stopping()) return;
                         if (storage.getCharacterById(chr.getId()) != chr || !chr.isLoggedIn()) break;
                         prepare.accept(chr);
@@ -124,6 +125,8 @@ public class CharacterAutosaverTask extends BaseTask {
                             if (!chr.isLoggedIn() || storage.getCharacterById(chr.getId()) != chr) break;
                             // 等待时手动存档可能丢失提交回执。基线失效必须重新申请全量名额。
                             if (!full && chr.nextAutosaveIsFull()) continue;
+                            // 等待期间完成强制存档时，普通增量名额不能直接用于容器重写。
+                            if (!full && !warmup && chr.nextAutosaveNeedsContainerBaseline()) continue;
                             if (save.test(chr)) saved.incrementAndGet();
                             else failed.incrementAndGet();
                         }

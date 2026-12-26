@@ -224,6 +224,17 @@ class CharacterAutosaverTaskTest {
     }
 
     @Test
+    void forcedSaveWhileWaitingRequiresNewContainerPermit() throws Exception {
+        var character = player(1);
+        when(character.nextAutosaveNeedsContainerBaseline()).thenReturn(false, true, true);
+        var task = new CharacterAutosaverTask(world(0, character), Character::saveIncremental, () -> {});
+        runEnabled(task);
+        assertTrue(task.awaitIdle(10, SECONDS));
+        verify(character, times(3)).nextAutosaveNeedsContainerBaseline();
+        verify(character).saveIncremental();
+    }
+
+    @Test
     void disabledAutosaveSkipsCharactersAndGlobalWork() {
         var world = mock(World.class);
         var finish = mock(Runnable.class);

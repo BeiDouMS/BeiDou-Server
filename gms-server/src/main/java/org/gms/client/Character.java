@@ -8747,6 +8747,10 @@ public class Character extends AbstractCharacterObject {
         return detailCheckpoint.nextIsFull(getId());
     }
 
+    public boolean nextAutosaveNeedsContainerBaseline() {
+        return detailCheckpoint.needsContainerBaseline(getId());
+    }
+
     public CharacterDataStore.SaveStats detailSaveStats() {
         return detailCheckpoint.stats();
     }

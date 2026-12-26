@@ -337,7 +337,7 @@ class SplitCombatScratchTest {
                             }
                             boolean force = pass == 0 || pass == PASSES - 1 || fullOnly;
                             long requested = System.nanoTime();
-                            try (var slot = pacer.acquire(force || player.nextAutosaveIsFull(),
+                            try (var slot = pacer.acquire(force || player.nextAutosaveIsFull(), player.nextAutosaveNeedsContainerBaseline(),
                                     () -> cancel.getCount() == 0 || failure.get() != null)) {
                                 if (slot == null) return;
                                 saving[0] = n;

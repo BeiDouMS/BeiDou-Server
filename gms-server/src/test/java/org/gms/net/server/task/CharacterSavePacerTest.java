@@ -31,21 +31,27 @@ class CharacterSavePacerTest {
 
     @Test void defaultAndWindowBudgetsReserveTimeForSchedulerAndCompletion() {
         var normal = new CharacterSavePacer();
-        assertEquals(76_923_077L, normal.gapNanos(true));
-        assertEquals(45_454_546L, normal.gapNanos(false));
-        long planned = 4000 * normal.gapNanos(true) + 27000 * normal.gapNanos(false);
-        assertTrue(planned > SECONDS.toNanos(1534) && planned < SECONDS.toNanos(1535));
-        // 模拟系统以 15.625ms 粒度向上取整每次等待。实际调度和事务耗时仍由联测验证。
-        long tick = 15_625_000L;
-        long coarse = 4000 * Math.ceilDiv(normal.gapNanos(true), tick) * tick
-                + 27000 * Math.ceilDiv(normal.gapNanos(false), tick) * tick;
-        assertEquals(MILLISECONDS.toNanos(1_578_125L), coarse);
-        assertTrue(coarse < SECONDS.toNanos(1861));
+        assertEquals(100_000_000L, normal.gapNanos(true));
+        assertEquals(62_500_000L, normal.gapNanos(false, true, false));
+        assertEquals(31_250_000L, normal.gapNanos(false, false, false));
+        assertEquals(46_875_000L, normal.gapNanos(false, false, true));
+        // 4 轮完整、1 轮重建容器基线、26 轮普通增量。极短窗口没有额外轮间等待。
+        long planned = normal.passOffsetNanos(1, 1000, 31, 30, false) + 1000 * normal.gapNanos(true);
+        assertEquals(MILLISECONDS.toNanos(1_478_125L), planned);
+        assertEquals(SECONDS.toNanos(100), normal.passOffsetNanos(1, 1000, 31, 1, false));
+        assertEquals(MILLISECONDS.toNanos(162_500), normal.passOffsetNanos(1, 1000, 31, 2, false));
+        assertEquals(SECONDS.toNanos(100), normal.passOffsetNanos(1, 1000, 2, 1, false));
+        assertEquals(SECONDS.toNanos(200), normal.passOffsetNanos(1, 1000, 3, 2, true));
+        // 人数为奇数，普通增量的长短间隔跨轮交替，不因周期校正而重置。
+        assertEquals(193_750_000L, normal.passOffsetNanos(1, 1, 5, 3, false));
+        assertEquals(240_625_000L, normal.passOffsetNanos(1, 1, 5, 4, false));
         long window = SECONDS.toNanos(61);
         var burst = CharacterSavePacer.forWindow(window, 5000, 2000);
         long cost = 2000 * burst.gapNanos(true) + 3000 * burst.gapNanos(false);
         assertTrue(cost >= window * 93 / 100 && cost <= window * 93 / 100 + 5000);
         assertTrue(burst.gapNanos(true) > burst.gapNanos(false));
+        assertEquals(burst.gapNanos(false), burst.gapNanos(false, true, false));
+        assertEquals(burst.gapNanos(false), burst.gapNanos(false, false, true));
         assertThrows(IllegalArgumentException.class, () -> CharacterSavePacer.perSecond(0, 19));
         assertThrows(IllegalArgumentException.class, () -> CharacterSavePacer.forWindow(1, 1, 2));
         assertThrows(IllegalArgumentException.class, () -> CharacterSavePacer.forWindow(0, 1, 1));
@@ -72,17 +78,47 @@ class CharacterSavePacerTest {
         assertThrows(ArithmeticException.class, () -> pacer.passOffsetNanos(window, Integer.MAX_VALUE, 2, 1, false));
     }
 
+    @Test void mixedCostsUseOneClockWithoutMovingTheDeltaPairOnCancellationOrHeavySaves() throws Exception {
+        var pacer = new CharacterSavePacer();
+        long first;
+        try (var slot = pacer.acquire(false, false, () -> false)) {
+            first = slot.admittedNanos();
+        }
+        assertNull(pacer.acquire(false, false, () -> true));
+        long warmup;
+        try (var slot = pacer.acquire(false, true, () -> false)) {
+            warmup = slot.admittedNanos();
+            assertTrue(warmup - first >= 31_250_000L);
+        }
+        long full;
+        try (var slot = pacer.acquire(true, true, () -> false)) {
+            full = slot.admittedNanos();
+            assertTrue(full - warmup >= 62_500_000L);
+        }
+        long second;
+        try (var slot = pacer.acquire(false, false, () -> false)) {
+            second = slot.admittedNanos();
+            assertTrue(second - full >= 100_000_000L);
+        }
+        try (var slot = pacer.acquire(false, false, () -> false)) {
+            assertTrue(slot.admittedNanos() - second >= 46_875_000L);
+        }
+    }
+
     @Test void denseWindowKeepsEnoughTimeForLateDatabaseContention() {
         var pacer = new CharacterSavePacer();
         long window = SECONDS.toNanos(1861);
         long next = 0;
         for (int pass = 0; pass < 31; pass++) {
             long due = pacer.passOffsetNanos(window, 1000, 31, pass, false);
-            // 早期每千人增量 48 秒，后段 8 轮受资源争用影响增加到 75 秒，全量 83 秒。
-            long seconds = pass % 10 == 0 ? 83 : pass < 22 ? 48 : 75;
-            next = Math.max(next, due) + SECONDS.toNanos(seconds);
+            // 在新节流间隔上叠加额外开销。完整每人 7ms，首次增量 8ms，后段 8 轮增量各 30ms。
+            long delay = pass % 10 == 0 ? 7 : pass == 1 ? 8 : pass < 22 ? 3 : 30;
+            next = Math.max(next, due);
+            for (int i = 0; i < 1000; i++) {
+                next += pacer.gapNanos(pass % 10 == 0, pass == 1, i % 2 == 1) + MILLISECONDS.toNanos(delay);
+            }
         }
-        assertEquals(SECONDS.toNanos(1844), next);
+        assertEquals(MILLISECONDS.toNanos(1_808_125L), next);
         assertTrue(next < window);
     }
 
@@ -105,12 +141,15 @@ class CharacterSavePacerTest {
                 assertTrue(window - offset >= SECONDS.toNanos(200));
             }
             next = Math.max(next, offset);
-            long gap = pacer.gapNanos(pass % 10 == 0);
             // 每次都按 Windows 粗时钟向上取整，再模拟额外 8ms 调度开销，绝不追赶。
-            next += players * (Math.ceilDiv(gap, tick) * tick + MILLISECONDS.toNanos(8));
-            completed += players;
+            for (int i = 0; i < players; i++) {
+                long gap = pacer.gapNanos(pass % 10 == 0, pass == 1, i % 2 == 1);
+                next += Math.ceilDiv(gap, tick) * tick + MILLISECONDS.toNanos(8);
+                completed++;
+            }
         }
         assertEquals(31_000, completed);
+        assertEquals(MILLISECONDS.toNanos(1_763_625L), next);
         assertTrue(window - next >= SECONDS.toNanos(30));
     }
 

@@ -41,6 +41,12 @@ public final class CharacterDataStore {
             return !canReuse(current, id);
         }
 
+        /** 强制存档不建立容器增量基线，下一次虽可复用角色明细，背包仍须重写。仅作调度提示。 */
+        public boolean needsContainerBaseline(int id) {
+            var saved = current;
+            return canReuse(saved, id) && !saved.autosave;
+        }
+
         private static boolean canReuse(Snapshot saved, int id) {
             return saved != null && saved.id == id && saved.sinceFull < Details.FULL_INTERVAL - 1;
         }
@@ -81,7 +87,7 @@ public final class CharacterDataStore {
         }
     }
 
-    private record Snapshot(int id, int sinceFull, long revision, List<CharacterSaveRows.Key> keys,
+    private record Snapshot(int id, int sinceFull, boolean autosave, long revision, List<CharacterSaveRows.Key> keys,
                             List<CharacterSaveRows.Macro> macros, List<CharacterSaveRows.Skill> skills,
                             List<CharacterSaveRows.Location> locations, List<CharacterSaveRows.Rock> rocks,
                             List<CharacterSaveRows.Area> areas, List<CharacterSaveRows.Event> events,
@@ -97,6 +103,7 @@ public final class CharacterDataStore {
         private final Connection con;
         private final int id;
         private final Snapshot previous;
+        private final boolean autosave;
         private final long revision;
         private List<CharacterSaveRows.Key> keys;
         private List<CharacterSaveRows.Macro> macros;
@@ -109,6 +116,7 @@ public final class CharacterDataStore {
             this.checkpoint = checkpoint;
             this.con = con;
             this.id = id;
+            this.autosave = incremental;
             var saved = checkpoint.current;
             previous = incremental && Checkpoint.canReuse(saved, id) ? saved : null;
             revision = checkpoint.skillRevision.get();
@@ -162,7 +170,7 @@ public final class CharacterDataStore {
                             List<CharacterSaveRows.Event> events, List<CharacterSaveRows.Quest> quests)
                 throws SQLException {
             require(2);
-            next = new Snapshot(id, previous == null ? 0 : previous.sinceFull + 1, revision, keys, macros, skills,
+            next = new Snapshot(id, previous == null ? 0 : previous.sinceFull + 1, autosave, revision, keys, macros, skills,
                     List.copyOf(locations), List.copyOf(rocks), List.copyOf(areas),
                     events == null ? null : List.copyOf(events), quests.stream().map(QuestImage::capture).toList());
             // null 表示当前角色没有加载此组，空集合则是一次真实清空。
