@@ -27,7 +27,7 @@ public final class WeatherMapVisibility {
     private static final ConcurrentHashMap<Integer, Boolean> visibleByMap = new ConcurrentHashMap<>();
 
     private static final Set<String> SKY_BASES = new HashSet<>(Arrays.asList(
-            "sandBeach#0", "toyCastle#0", "timeTemple#0", "grassySoil#0", "minar#0", "dragonValley#0", "skyStation#0", "midForest#0", "mureung#0", "dryRock#0", "shineWood#0", "ereb#0", "snowyLightrock#0", "backcho#0", "desert#0", "omegaSector#0", "mushCatle#0", "Rien#0", "darkMountain#0", "event#20", "vicportTown#0", "folkvillige#0", "dryRock2#0", "highLand_MY#0", "ancientForest#0", "folkvillige#23", "WeddingGL#0", "snowyDarkrock#0", "citySG#0", "sunsetCity#0", "Christmas#2", "metroCity#0", "nautilusPort#0", "ThemeBack1#0", "eurel#0", "ShanghaiCN#0", "globalJP#0", "shineWood3#0", "desert#29", "nightDesert#0", "boatquay1SG#0", "globalJP3_ghost#0", "grassySoil#8", "halloween#0", "minar#31", "neoCity#10", "CBDfieldSG#0", "Rien#18", "folkvillige#16", "boatquay2SG#0", "boatquay3SG#0", "changiAirSG#0", "desert#1", "eurel#27", "neoCity#0", "nightDesert#27", "thai#0"));
+            "sandBeach#0", "toyCastle#0", "timeTemple#0", "grassySoil#0", "minar#0", "dragonValley#0", "skyStation#0", "midForest#0", "mureung#0", "dryRock#0", "shineWood#0", "ereb#0", "snowyLightrock#0", "backcho#0", "desert#0", "omegaSector#0", "mushCatle#0", "Rien#0", "darkMountain#0", "event#20", "vicportTown#0", "folkvillige#0", "dryRock2#0", "highLand_MY#0", "ancientForest#0", "folkvillige#23", "WeddingGL#0", "WeddingG#0", "QQ206600672_Z1#1", "QQ206600672_Z1#2", "snowyDarkrock#0", "citySG#0", "sunsetCity#0", "Christmas#2", "metroCity#0", "nautilusPort#0", "ThemeBack1#0", "eurel#0", "ShanghaiCN#0", "globalJP#0", "shineWood3#0", "desert#29", "nightDesert#0", "boatquay1SG#0", "globalJP3_ghost#0", "grassySoil#8", "halloween#0", "minar#31", "neoCity#10", "CBDfieldSG#0", "Rien#18", "folkvillige#16", "boatquay2SG#0", "boatquay3SG#0", "changiAirSG#0", "desert#1", "eurel#27", "neoCity#0", "nightDesert#27", "thai#0"));
 
     // Generated from client/weather_nosky_maps.inc. Keep this in sync when its manual
     // exclusions change; binary search keeps this cold map-load check allocation-free.
@@ -55,7 +55,7 @@ public final class WeatherMapVisibility {
                 return false;
             }
             String bank = DataTool.getString(base.getChildByPath("bS"), "");
-            int index = DataTool.getInt(base.getChildByPath("no"), 0);
+            int index = DataTool.getInt(base.getChildByPath("no"), -1);
             return !bank.isEmpty() && SKY_BASES.contains(bank + '#' + index);
         } catch (Exception ignored) {
             return false;
