@@ -96,6 +96,7 @@ import java.util.HashSet;
 import java.util.function.Function;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.locks.Lock;
@@ -407,16 +408,19 @@ public class Client extends ChannelInboundHandlerAdapter {
         this.sendPacket(PacketCreator.getCharList(this, server, 0));
     }
 
-    public List<Character> loadCharacters(int serverId) {
-        List<Character> chars = new ArrayList<>(15);
-        try {
-            for (var cni : loadCharactersInternal(serverId)) {
-                chars.add(Character.loadCharFromDB(cni.id(), this, false));
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
+    /** 列表查询失败或某个完整存档加载失败时，不能把空列表或部分角色发给选角页。 */
+    public Optional<List<Character>> loadCharacters(int serverId) {
+        List<GameLoginMapper.CharacterRow> rows =
+                accountData("characters", mapper -> mapper.characters(getAccID(), serverId), null);
+        if (rows == null) return Optional.empty();
+
+        List<Character> chars = new ArrayList<>(rows.size());
+        for (var row : rows) {
+            var character = Character.loadCharFromDB(row.id(), this, false);
+            if (character == null) return Optional.empty();
+            chars.add(character);
         }
-        return chars;
+        return Optional.of(chars);
     }
 
     public List<String> loadCharacterNames(int worldId) {

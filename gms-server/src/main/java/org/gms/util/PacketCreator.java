@@ -1299,9 +1299,12 @@ public class PacketCreator {
      * <br> 21: Verify account via email<br>
      */
     public static Packet getCharList(Client c, int serverId, int status) {
+        var loaded = c.loadCharacters(serverId);
+        if (loaded.isEmpty()) return getLoginFailed(6);
+
         final OutPacket p = OutPacket.create(SendOpcode.CHARLIST);
         p.writeByte(status);
-        List<Character> chars = c.loadCharacters(serverId);
+        List<Character> chars = loaded.get();
         p.writeByte((byte) chars.size());
         for (Character chr : chars) {
             addCharEntry(p, chr, false);
