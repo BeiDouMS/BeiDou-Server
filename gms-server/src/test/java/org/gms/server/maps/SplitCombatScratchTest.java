@@ -60,6 +60,7 @@ import static org.mockito.Mockito.*;
 @EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_PASSWORD", matches = ".+")
 @EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_PORT", matches = "[1-9][0-9]{3,4}")
 class SplitCombatScratchTest {
+    private static final boolean LOGIN = Boolean.getBoolean("maple.login");
     private static final int PLAYERS = Integer.getInteger("maple.active", 1000);
     private static final int ROUNDS = Integer.getInteger("maple.rounds", 1830);
     private static final int DIVISOR = Integer.getInteger("maple.interval", 1);
@@ -105,7 +106,12 @@ class SplitCombatScratchTest {
                     for (int i = 0; i < PLAYERS; i++) skills.prepare(scene.clients[i].getPlayer());
                     var extra = EncryptedSaveFixture.populate(db, scene, PLAYERS, pool);
                     System.out.println("SPLIT_SEEDED players=" + PLAYERS);
-                    run(scene, skills, extra, db, pool);
+                    byte[] nonce = new byte[24];
+                    new java.security.SecureRandom().nextBytes(nonce);
+                    String password = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(nonce);
+                    try (var auth = LOGIN ? ScratchLogin.seed(db, pool, scene, PLAYERS, password) : null) {
+                        run(scene, skills, extra, db, pool, auth, password);
+                    }
                 } finally {
                     pool.forceCloseAll();
                     for (int id = 1; id <= PLAYERS; id++) HexaMatrixService.clearCache(id);
@@ -121,7 +127,7 @@ class SplitCombatScratchTest {
         try {
             Files.writeString(file, "-cp \"" + cp.replace('\\', '/') + "\"\n", StandardCharsets.UTF_8);
             var builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                    "-Xms256m", "-Xmx960m", "-Dmaple.diagnose=" + (timing != null), "-XX:ActiveProcessorCount=10", "@" + file,
+                    "-Xms256m", "-Xmx960m", "-Dmaple.login=" + LOGIN, "-Dmaple.diagnose=" + (timing != null), "-XX:ActiveProcessorCount=10", "@" + file,
                     EncryptedLoadClient.class.getName(), Integer.toString(port), Integer.toString(PLAYERS),
                     Integer.toString(ROUNDS), Integer.toString(SLOW), Integer.toString(ids[0]), Integer.toString(ids[1]),
                     Integer.toString(ids[2]), Boolean.toString(skills.longLines()),
@@ -167,8 +173,18 @@ class SplitCombatScratchTest {
         check();
     }
 
+    private NioSocketChannel accept(ServerSocketChannel listener, long deadline) throws Exception {
+        while (System.nanoTime() < deadline) {
+            check();
+            var socket = listener.accept();
+            if (socket != null) return new NioSocketChannel(socket);
+            Thread.sleep(1);
+        }
+        throw new IOException("Incomplete handshake");
+    }
+
     private void run(MapleMapBroadcastFixture scene, EncryptedSkillScene skills, EncryptedSaveFixture extra,
-                     Connection db, PooledDataSource pool) throws Exception {
+                     Connection db, PooledDataSource pool, ScratchLogin auth, String password) throws Exception {
         long cold = System.nanoTime();
         int prepared = Boolean.getBoolean("maple.skipPreparation") ? 0 : org.gms.net.netty.ChannelPreparation.prepare();
         System.out.printf(Locale.ROOT, "SPLIT_PREPARE frames=%d ms=%.3f%n", prepared, (System.nanoTime() - cold) / 1e6);
@@ -176,7 +192,16 @@ class SplitCombatScratchTest {
         var loops = new NioEventLoopGroup(threads);
         System.out.println("SPLIT_IO workers=" + loops.executorCount());
         Process child = null;
-        try (var listener = ServerSocketChannel.open()) {
+        var logins = new ArrayList<NioSocketChannel>();
+        var admissions = new ArrayList<ChannelIngress>();
+        try (var listener = ServerSocketChannel.open();
+             var entry = LOGIN ? ServerSocketChannel.open() : null) {
+            int loginPort = 0;
+            if (entry != null) {
+                entry.bind(new InetSocketAddress("127.0.0.1", 0));
+                entry.configureBlocking(false);
+                loginPort = ((InetSocketAddress) entry.getLocalAddress()).getPort();
+            }
             listener.bind(new InetSocketAddress("127.0.0.1", 0));
             listener.configureBlocking(false);
             int port = ((InetSocketAddress) listener.getLocalAddress()).getPort();
@@ -186,13 +211,24 @@ class SplitCombatScratchTest {
             processor.registerHandler(RecvOpcode.MAGIC_ATTACK, new MagicDamageHandler());
             child = client(port, skills);
             try (var commands = new PrintWriter(child.outputWriter(), true)) {
-                var timeout = System.nanoTime() + TimeUnit.SECONDS.toNanos(150);
+                if (LOGIN) commands.println("FIXTURE " + loginPort + " " + port + " " + password);
+                var timeout = System.nanoTime() + TimeUnit.SECONDS.toNanos(LOGIN ? 900 : 150);
                 while (peers.size() < PLAYERS + SLOW) {
-                    check();
-                    assertTrue(System.nanoTime() < timeout, "Incomplete handshake");
-                    var socket = listener.accept();
-                    if (socket == null) { Thread.sleep(1); continue; }
-                    var peer = new Peer(scene.clients[peers.size()].getPlayer(), processor, new NioSocketChannel(socket));
+                    int id = peers.size() + 1;
+                    if (LOGIN && id <= PLAYERS) {
+                        var channel = accept(entry, timeout);
+                        logins.add(channel);
+                        channel.config().setTcpNoDelay(true);
+                        var client = auth.login(id, channel, port);
+                        var greeting = new Encrypted083Peer.Handshake();
+                        var input = new ChannelIngress(client);
+                        admissions.add(input);
+                        channel.pipeline().addLast(greeting.codec(), input);
+                        loops.register(channel).sync();
+                        greeting.hello(channel, client);
+                    }
+                    var peer = new Peer(scene.clients[id - 1].getPlayer(), processor, accept(listener, timeout),
+                            id <= PLAYERS ? auth : null);
                     peers.add(peer);
                     var hello = new Encrypted083Peer.Handshake();
                     peer.channel.config().setTcpNoDelay(true);
@@ -208,6 +244,7 @@ class SplitCombatScratchTest {
                 skills.verifyServerEnd(PLAYERS, ROUNDS);
                 MapleMapSustainedCombatTest.verifySaved(db, true, PASSES);
                 extra.verify(db, PASSES);
+                if (LOGIN) auth.verify(db);
                 report();
                 stopping = true;
                 commands.println("CLOSE");
@@ -216,6 +253,7 @@ class SplitCombatScratchTest {
             }
         } finally {
             stopping = true;
+            for (var channel : logins) channel.close();
             for (var peer : peers) peer.channel.close();
             if (child != null && child.isAlive()) {
                 child.destroy();
@@ -226,10 +264,12 @@ class SplitCombatScratchTest {
             }
             loops.shutdownGracefully(0, 10, TimeUnit.SECONDS).sync();
             long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            while (peers.stream().anyMatch(p -> !p.input.stats().stopped()) && System.nanoTime() < until) {
+            while ((peers.stream().anyMatch(p -> !p.input.stats().stopped())
+                    || admissions.stream().anyMatch(input -> !input.stats().stopped())) && System.nanoTime() < until) {
                 Thread.sleep(10);
             }
             assertTrue(peers.stream().allMatch(p -> p.input.stats().stopped()));
+            assertTrue(admissions.stream().allMatch(input -> input.stats().stopped()));
         }
     }
 
@@ -321,7 +361,7 @@ class SplitCombatScratchTest {
                     var stats = peer.outbox.stats();
                     pending += stats.queued();
                     flushed += stats.flushes();
-                    handled += peer.input.stats().processed();
+                    handled += peer.input.stats().processed() - (LOGIN ? 1 : 0);
                 }
                 peakPending = Math.max(peakPending, pending);
                 if (++tick % 10 == 0 || tick == 1) {
@@ -368,13 +408,13 @@ class SplitCombatScratchTest {
             var in = peer.input.stats();
             var out = peer.outbox.stats();
             assertTrue(peer.channel.isActive());
-            assertEquals(ROUNDS, in.processed());
+            assertEquals(ROUNDS + (LOGIN ? 1 : 0), in.processed());
             assertEquals(0, in.rejected() + in.queued() + out.queued());
-            assertEquals((long) ROUNDS * (PLAYERS + 3), out.written());
+            assertEquals((long) ROUNDS * (PLAYERS + 3) + (LOGIN ? 1 : 0), out.written());
             assertFalse(out.overloaded() || in.overloaded());
             peakIn = Math.max(peakIn, in.peakPackets());
             peakOut = Math.max(peakOut, out.peakPackets());
-            frames += out.written();
+            frames += out.written() - (LOGIN ? 1 : 0);
             flushes += out.flushes();
             var details = peer.getPlayer().detailSaveStats();
             full += details.full();
@@ -406,21 +446,29 @@ class SplitCombatScratchTest {
         final ChannelOutbox outbox;
         final ChannelIngress input;
         final SplitTiming.Outbound trace;
+        final ScratchLogin auth;
+        boolean claimed;
         int requests;
 
-        Peer(Character player, PacketProcessor processor, NioSocketChannel channel) {
+        Peer(Character player, PacketProcessor processor, NioSocketChannel channel, ScratchLogin auth) {
             super(Type.CHANNEL, player.getId(), "127.0.0.1", processor, 0, 1);
             this.id = player.getId();
             this.channel = channel;
-            setPlayer(player);
-            setAccID(player.getAccountId());
-            player.setClient(this);
+            this.auth = auth;
+            if (auth == null) {
+                setPlayer(player);
+                setAccID(player.getAccountId());
+                player.setClient(this);
+            }
             trace = timing == null || id > PLAYERS ? null : timing.new Outbound();
             outbox = new ChannelOutbox(channel);
-            input = new ChannelIngress(this, waitTime -> wait[requests * PLAYERS + id - 1] = waitTime);
+            input = new ChannelIngress(this, waitTime -> {
+                if (auth == null || claimed) wait[requests * PLAYERS + id - 1] = waitTime;
+            });
         }
 
-        @Override public boolean isLoggedIn() { return true; }
+        @Override public boolean isLoggedIn() { return auth == null || super.isLoggedIn(); }
+        @Override public boolean isSessionActive() { return channel.isActive(); }
         @Override public void channelActive(ChannelHandlerContext ctx) {}
         @Override public void channelInactive(ChannelHandlerContext ctx) {
             if (!stopping && id <= PLAYERS) failure.compareAndSet(null, new IOException("Premature close " + id));
@@ -429,7 +477,7 @@ class SplitCombatScratchTest {
             if (!stopping && id <= PLAYERS) failure.compareAndSet(null, problem);
         }
         @Override public void sendPacket(Packet packet) {
-            if (trace != null && !(packet instanceof ChannelOutbox.Frame)) {
+            if (trace != null && requests > 0 && !(packet instanceof ChannelOutbox.Frame)) {
                 trace.observe(packet, (requests - 1) * PLAYERS + id - 1);
             }
             if (!outbox.offer(packet) && id <= PLAYERS && !stopping) {
@@ -437,6 +485,11 @@ class SplitCombatScratchTest {
             }
         }
         @Override public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
+            if (auth != null && !claimed) {
+                auth.claim(this, id, (org.gms.net.packet.InPacket) msg);
+                claimed = true;
+                return;
+            }
             int index = requests++ * PLAYERS + id - 1;
             long at = System.nanoTime();
             first.accumulateAndGet(at, Math::min);

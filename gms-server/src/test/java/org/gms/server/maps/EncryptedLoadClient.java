@@ -110,8 +110,13 @@ public final class EncryptedLoadClient implements AutoCloseable {
 
     private void open() throws Exception {
         var endpoint = new InetSocketAddress("127.0.0.1", port);
+        var login = Boolean.getBoolean("maple.login") ? new ScratchLoginPeer(control()) : null;
+        var latencies = new long[players];
+        long began = System.nanoTime();
         for (int id = 1; id <= players + slow; id++) {
             check();
+            long at = System.nanoTime();
+            if (login != null && id <= players) login.select(id);
             var socket = SocketChannel.open().socket();
             sockets.add(socket);
             if (id > players) socket.setReceiveBufferSize(1024);
@@ -121,10 +126,19 @@ public final class EncryptedLoadClient implements AutoCloseable {
             var wire = new Encrypted083Peer(socket);
             // 观察连接握手后不读游戏包，由服务端验证有界队列将它们关闭。
             if (id > players) continue;
+            if (login != null) {
+                login.enter(wire, id);
+                latencies[id - 1] = System.nanoTime() - at;
+                if (id % 100 == 0) System.out.println("LOGIN_PROGRESS completed=" + id);
+            }
             var peer = new Receiver(id, wire, new NioSocketChannel(socket.getChannel()));
             peers.add(peer);
             peer.channel.pipeline().addLast(peer);
             group.register(peer.channel).sync();
+        }
+        if (login != null) {
+            System.out.printf(Locale.ROOT, "LOGIN_DONE selected=%d entered=%d elapsedMs=%.3f %s%n", players, players,
+                    (System.nanoTime() - began) / 1e6, MapleMapSustainedCombatTest.Metrics.percentiles("login", latencies));
         }
     }
 
