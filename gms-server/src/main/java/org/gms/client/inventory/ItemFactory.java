@@ -52,7 +52,9 @@ public enum ItemFactory {
     MARRIAGE_GIFTS(8, false),
     DUEY(9, false),
     // 2026-11-30 收纳背包（5 类独立额外储物空间，per-character；account=false → keyed by characterid）。
-    BAG_EQUIP(10, false), BAG_USE(11, false), BAG_SETUP(12, false), BAG_ETC(13, false), BAG_CASH(14, false);
+    BAG_EQUIP(10, false), BAG_USE(11, false), BAG_SETUP(12, false), BAG_ETC(13, false), BAG_CASH(14, false),
+    // 15、16 用于拍卖和 MTS 寄存。神之子商城按账号独立存储。
+    CASH_ZERO(17, true);
 
     private final int value;
     private final boolean account;

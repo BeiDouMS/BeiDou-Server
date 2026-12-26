@@ -105,6 +105,9 @@ public class CashShop {
                 case 2:
                     factory = ItemFactory.CASH_ARAN;
                     break;
+                case 10: // Zero (10112). Keep separate when shared cash storage is off.
+                    factory = ItemFactory.CASH_ZERO;
+                    break;
             }
         } else {
             factory = ItemFactory.CASH_OVERALL;

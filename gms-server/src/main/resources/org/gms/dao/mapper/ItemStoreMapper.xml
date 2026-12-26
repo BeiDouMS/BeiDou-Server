@@ -135,7 +135,7 @@
         LEFT JOIN inventoryequipment e ON e.inventoryitemid = i.inventoryitemid
         LEFT JOIN bd_equipment_instance s ON s.inventory_item_id = i.inventoryitemid
             AND e.inventoryequipmentid IS NOT NULL AND s.template_id = i.itemid AND s.store_type = i.type
-            AND s.store_owner = CASE WHEN i.type IN (2,3,4,5,7) THEN i.accountid ELSE i.characterid END
+            AND s.store_owner = CASE WHEN i.type IN (2,3,4,5,7,17) THEN i.accountid ELSE i.characterid END
         <if test="merchant">
             LEFT JOIN inventorymerchant m ON m.inventoryitemid = i.inventoryitemid AND m.characterid = i.characterid
         </if>
@@ -158,7 +158,7 @@
         LEFT JOIN inventoryequipment e ON e.inventoryitemid = i.inventoryitemid
         LEFT JOIN bd_equipment_instance s ON s.inventory_item_id = i.inventoryitemid
             AND e.inventoryequipmentid IS NOT NULL AND s.template_id = i.itemid AND s.store_type = i.type
-            AND s.store_owner = CASE WHEN i.type IN (2,3,4,5,7) THEN i.accountid ELSE i.characterid END
+            AND s.store_owner = CASE WHEN i.type IN (2,3,4,5,7,17) THEN i.accountid ELSE i.characterid END
         WHERE
         <choose>
             <when test="account">c.accountid = #{ownerId}</when>
@@ -227,7 +227,7 @@
         LEFT JOIN inventoryitems i ON i.inventoryitemid = s.inventory_item_id
             AND i.type = s.store_type AND i.itemid = s.template_id
             AND i.inventorytype IN (-1,1) AND i.quantity = 1
-            AND s.store_owner = CASE WHEN i.type IN (2,3,4,5,7) THEN i.accountid ELSE i.characterid END
+            AND s.store_owner = CASE WHEN i.type IN (2,3,4,5,7,17) THEN i.accountid ELSE i.characterid END
         LEFT JOIN inventoryequipment e ON e.inventoryitemid = i.inventoryitemid
         WHERE s.instance_id IN <include refid="instanceIds"/>
         ORDER BY s.instance_id FOR UPDATE
@@ -241,7 +241,7 @@
         <foreach collection="rows" item="row" separator=" OR ">
             (i.inventoryitemid = #{row.inventoryItemId} AND i.type = #{row.storeType}
              AND i.itemid = #{row.itemId} AND i.inventorytype IN (-1,1)
-             AND CASE WHEN i.type IN (2,3,4,5,7) THEN i.accountid ELSE i.characterid END = #{row.storeOwner})
+             AND CASE WHEN i.type IN (2,3,4,5,7,17) THEN i.accountid ELSE i.characterid END = #{row.storeOwner})
         </foreach>
     </delete>
 

@@ -551,7 +551,11 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
             c.sendPacket(PacketCreator.updateGender(player));
             player.checkMessenger();
             c.sendPacket(PacketCreator.enableReport());
-            player.changeSkillLevel(SkillFactory.getSkill(10000000 * player.getJobType() + 12), (byte) (player.getLinkedLevel() / 10), 20, -1);
+            // Ported families such as Zero need not define a legacy fairy blessing.
+            var fairyBlessing = SkillFactory.getSkill(10000000 * player.getJobType() + 12);
+            if (fairyBlessing != null) {
+                player.changeSkillLevel(fairyBlessing, (byte) (player.getLinkedLevel() / 10), 20, -1);
+            }
             player.checkBerserk(player.isHidden());
 
             // A full character load also rebuilds the quest log after changing channels.
