@@ -41,6 +41,9 @@ package org.gms.net.server.channel.handlers;
 
 import org.gms.client.Character;
 import org.gms.client.Client;
+import org.gms.client.HexaSkillUse;
+import org.gms.client.SkillFactory;
+import org.gms.constants.HexaMatrixConstants;
 import org.gms.client.inventory.HexaSkill;
 import org.gms.client.inventory.HexaStat;
 import org.gms.net.AbstractPacketHandler;
@@ -78,8 +81,8 @@ public final class HexaMatrixHandler extends AbstractPacketHandler {
         log.info("[HEXA] 收到请求 cid={} type={} avail={}", cid, type, p.available());
         try {
             switch (type) {
-                case TYPE_ACTIVATE -> handleActivate(c, cid, p);
-                case TYPE_ENFORCE -> handleEnforce(c, cid, p);
+                case TYPE_ACTIVATE -> handleActivate(c, chr, p);
+                case TYPE_ENFORCE -> handleEnforce(c, chr, p);
                 case TYPE_STAT -> handleStat(c, cid, p);
                 case TYPE_WEIGHT -> handleWeight(c, cid, p);
                 case TYPE_PRESET -> handlePreset(c, cid, p);
@@ -99,18 +102,21 @@ public final class HexaMatrixHandler extends AbstractPacketHandler {
     }
 
     /** type 0 激活：读 coreId，成功后回 ACTIVATE_RESULT(0) + 单技能 SKILL_UPDATE + 全量 INFORMATION。 */
-    private static void handleActivate(Client c, int cid, InPacket p) {
+    private static void handleActivate(Client c, Character chr, InPacket p) {
+        int cid = chr.getId();
         if (p.available() < 4) {
             c.sendPacket(activateResult(1));
             return;
         }
-        int coreId = p.readInt();                 // Tms282HexaMatrixRequest.java:11 coreId
-        int code = HexaMatrixService.activate(cid, coreId);
+        int coreId = resolveCore(p.readInt());
+        int skillId = HexaMatrixConstants.getPrimaryConnectSkill(coreId);
+        // 激活写入永久 30 级配置。不能将临时或未获得的主动技转成永久技能。
+        int code = HexaSkillUse.isActive(skillId) && !permanentlyGranted(chr, skillId)
+                ? HexaMatrixService.CODE_INVALID_STATE : HexaMatrixService.activate(cid, coreId);
         c.sendPacket(activateResult(code == HexaMatrixService.CODE_OK ? 0 : 1));
         c.sendPacket(message(TYPE_ACTIVATE, code, coreId));
         if (code == HexaMatrixService.CODE_OK) {
             // 客户端激活后即时拿到该 core 的 connectSkill（满级 30）。
-            int skillId = org.gms.constants.HexaMatrixConstants.getPrimaryConnectSkill(coreId);
             for (HexaSkill sk : HexaMatrixService.getSkills(cid)) {
                 if (sk.getSkillId() == skillId) {
                     c.sendPacket(skillUpdate(sk));
@@ -121,16 +127,32 @@ public final class HexaMatrixHandler extends AbstractPacketHandler {
         }
     }
 
-    /** type 1 强化：读 coreId + levels + costs（Tms282HexaMatrixRequest.java:11-12）。 */
-    private static void handleEnforce(Client c, int cid, InPacket p) {
+    // 旧端传核心号，当前 XY 矩阵传图标对应技能号。仅适配唯一的主动技能映射。
+    private static int resolveCore(int request) {
+        int activeCore = HexaMatrixConstants.activeCoreId(request);
+        return activeCore == 0 ? request : activeCore;
+    }
+
+    private static boolean permanentlyGranted(Character chr, int skillId) {
+        var skill = SkillFactory.getSkill(skillId);
+        if (skill == null || skill.getMaxLevel() <= 0) return false;
+        var learned = chr.getSkills().get(skill);
+        return learned != null && learned.expiration == -1
+                && learned.skillLevel >= HexaMatrixConstants.MAX_HEXA_LEVEL;
+    }
+
+    /** type 1 强化：读 coreId + levels + costs（Tms282HexaMatrixRequest.java:12）。 */
+    private static void handleEnforce(Client c, Character chr, InPacket p) {
         if (p.available() < 12) {
             c.sendPacket(message(TYPE_ENFORCE, HexaMatrixService.CODE_INVALID_STATE, 0));
             return;
         }
-        int coreId = p.readInt();                 // :11 coreId
-        int levels = p.readInt();                 // :12 levels
-        int costs = p.readInt();                  // :12 costs
-        int code = HexaMatrixService.enforce(cid, coreId, levels, costs);
+        int coreId = resolveCore(p.readInt());
+        int levels = p.readInt();
+        int costs = p.readInt();
+        int skillId = HexaMatrixConstants.getPrimaryConnectSkill(coreId);
+        int code = HexaSkillUse.isActive(skillId) && HexaSkillUse.level(chr, SkillFactory.getSkill(skillId)) == 0
+                ? HexaMatrixService.CODE_INVALID_STATE : HexaMatrixService.enforce(chr.getId(), coreId, levels, costs);
         c.sendPacket(message(TYPE_ENFORCE, code, coreId));
     }
 
