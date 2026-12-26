@@ -28,6 +28,7 @@ class JobProgressionTest {
     @Test
     void standardBranchesAreUnchanged() {
         for (int[] line : new int[][] {
+                {0, 501, 530, 531, 532}, {0, 500, 520, 521, 522},
                 {0, 400, 410, 411, 412}, {0, 400, 420, 421, 422},
                 {1000, 1400, 1410, 1411, 1412}, {2000, 2100, 2110, 2111, 2112}
         }) {

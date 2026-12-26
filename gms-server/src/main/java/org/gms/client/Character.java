@@ -974,7 +974,7 @@ public class Character extends AbstractCharacterObject {
         } else {
             if (job.isA(Job.PIRATE) || job.isA(Job.THUNDERBREAKER1)) {
                 double weapMulti = 3;
-                if (job.getId() % 100 != 0) {
+                if (job != Job.CANNONEER1 && job.getId() % 100 != 0) {
                     weapMulti = 4.2;
                 }
 
@@ -1307,7 +1307,7 @@ public class Character extends AbstractCharacterObject {
         }
 
         // thanks xinyifly for finding out missing AP awards (AP Reset can be used as a compass)
-        if (newJob.getId() % 100 >= 1) {
+        if (newJob != Job.CANNONEER1 && newJob.getId() % 100 >= 1) {
             if (this.isCygnus()) {
                 gainAp(7, true);
             } else {
@@ -1333,7 +1333,7 @@ public class Character extends AbstractCharacterObject {
             addhp += Randomizer.rand(200, 250);
         } else if (job_ == 200) {               // 1st mage
             addmp += Randomizer.rand(100, 150);
-        } else if (job_ % 100 == 0) {           // 1st others
+        } else if (job == Job.CANNONEER1 || job_ % 100 == 0) { // 1st others
             addhp += Randomizer.rand(100, 150);
             addmp += Randomizer.rand(25, 50);
         } else if (job_ > 0 && job_ < 200) {    // 2nd~4th warrior
@@ -8196,6 +8196,10 @@ public class Character extends AbstractCharacterObject {
                 case 400:
                 case 1400:
                     tdex = 25;
+                    tsp += ((getLevel() - 10) * 3);
+                    break;
+                case 501:
+                    tstr = 20;
                     tsp += ((getLevel() - 10) * 3);
                     break;
                 case 500:

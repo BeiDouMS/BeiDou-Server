@@ -321,6 +321,7 @@ public class GameConstants {
             530000, 550000, 570000, 590000, 610000, 630000, 650000, 670000, 690000, 710000, 730000, 750000, 770000, 790000, 810000, 830000, 850000, 870000, 890000, 910000};
 
     public static String getJobName(int jobid) {
+        if (Job.isCannoneer(jobid)) return Job.getById(jobid).getName();
         String name = jobNames.get(jobid);
 
         if (name == null) {
@@ -477,7 +478,7 @@ public class GameConstants {
             // 双刀 431、432 同属二转。按尾号计算会让 433、434 超出上面两张表。
             return switch (jobId) {
                 case 2001 -> 0;
-                case 430, 2200 -> 1;
+                case 430, 501, 2200 -> 1;
                 case 431, 432, 2210, 2211, 2212 -> 2;
                 case 433, 2213, 2214, 2215 -> 3;
                 case 434, 2216, 2217, 2218 -> 4;
@@ -576,6 +577,10 @@ public class GameConstants {
 
     public static boolean isInJobTree(int skillId, int jobId) {
         int skillJob = skillId / 10000;
+
+        // 火炮手从 501 起独立，不能按百位同时继承 500，反向也不向其他海盗开放。
+        if (Job.isCannoneer(skillJob)) return Job.isCannoneer(jobId) && skillJob <= jobId;
+        if (Job.isCannoneer(jobId) && skillJob / 100 == 5) return false;
 
         if (!isInBranchJobTree(skillJob, jobId, 0)) {
             for (int i = 1; i <= 3; i++) {

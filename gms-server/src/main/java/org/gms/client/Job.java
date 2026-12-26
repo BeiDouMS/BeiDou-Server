@@ -50,6 +50,10 @@ public enum Job {
     BLADE_MASTER(434, I18nUtil.getMessage("job.name.434")),
 
     PIRATE(500, I18nUtil.getMessage("job.name.500")),
+    CANNONEER1(501, I18nUtil.getMessage("job.name.501")),
+    CANNONEER2(530, I18nUtil.getMessage("job.name.530")),
+    CANNONEER3(531, I18nUtil.getMessage("job.name.531")),
+    CANNONEER4(532, I18nUtil.getMessage("job.name.532")),
     BRAWLER(510, I18nUtil.getMessage("job.name.510")), MARAUDER(511, I18nUtil.getMessage("job.name.511")), BUCCANEER(512, I18nUtil.getMessage("job.name.512")),
     GUNSLINGER(520, I18nUtil.getMessage("job.name.520")), OUTLAW(521, I18nUtil.getMessage("job.name.521")), CORSAIR(522, I18nUtil.getMessage("job.name.522")),
 
@@ -142,8 +146,16 @@ public enum Job {
     }
 
     public boolean isA(Job basejob) {  // thanks Steve (kaito1410) for pointing out an improvement here
+        // 501 与 500 共用海盗装备，拳手和火枪手并不属于 501 一转。
+        if (isCannoneer(basejob.id)) {
+            return isCannoneer(id) && id >= basejob.id;
+        }
         int basebranch = basejob.getId() / 10;
         return (getId() / 10 == basebranch && getId() >= basejob.getId()) || (basebranch % 10 == 0 && getId() / 100 == basejob.getId() / 100);
+    }
+
+    public static boolean isCannoneer(int id) {
+        return id == 501 || (id >= 530 && id <= 532);
     }
 
     public int getJobNiche() {
@@ -175,7 +187,7 @@ public enum Job {
         } else if (jobtype == THIEF.getId() / 100 || jobtype == NIGHTWALKER1.getId() / 100) {
             return THIEF;
         } else if (jobtype == PIRATE.getId() / 100 || jobtype == THUNDERBREAKER1.getId() / 100) {
-            if (opt == (byte) 0x80) {
+            if (isCannoneer(jobid) || opt == (byte) 0x80) {
                 return BRAWLER;
             } else {
                 return GUNSLINGER;
