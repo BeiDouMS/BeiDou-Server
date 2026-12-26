@@ -22,6 +22,7 @@
 package org.gms.net.server.handlers.login;
 
 import lombok.extern.slf4j.Slf4j;
+import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.creator.MakeCharInfoValidator;
 import org.gms.client.creator.JobType;
@@ -142,8 +143,17 @@ public final class CreateCharHandler extends AbstractPacketHandler {
             String message = I18nUtil.getMessage("CreateCharHandler.handlePacket.serverNotice.disableJob", jobname);
             c.sendPacket(PacketCreator.serverNotice(1,message));    //由于未找到不弹窗结束客户端请求等待，所以先发出未知错误的提示，再发送弹窗提示，这样不会被未知错误窗口挡住
             c.sendPacket(PacketCreator.getLoginFailed(1));       //断开客户端请求，避免客户端假死
-        } else if(status != 0) {
-            c.sendPacket(PacketCreator.deleteCharResponse(0, 9));       //发送未知错误的弹窗提示
+        } else if (status != 0) {
+            rejectCreation(c, name, status);
+        }
+    }
+
+    private static void rejectCreation(Client c, String name, int status) {
+        // -1 也可能是禁用字、格式或改名预留。只有查到同名角色才能回送 0x0D 的占用结果。
+        if (status == -1 && Character.getIdByName(name) > 0) {
+            c.sendPacket(PacketCreator.charNameResponse(name, true));
+        } else {
+            c.sendPacket(PacketCreator.deleteCharResponse(0, 9));
         }
     }
 
@@ -179,7 +189,7 @@ public final class CreateCharHandler extends AbstractPacketHandler {
         }
 
         if (status != 0) {
-            c.sendPacket(PacketCreator.deleteCharResponse(0, 9));
+            rejectCreation(c, name, status);
         }
     }
 }
