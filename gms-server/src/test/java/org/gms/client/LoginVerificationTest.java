@@ -9,6 +9,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -35,6 +37,29 @@ class LoginVerificationTest {
         assertTrue(after.maxWaitNanos() >= after.waitNanos() - before.waitNanos());
         assertTrue(after.largestPool() > 0 && after.largestPool() <= LoginVerification.parallelism());
         assertEquals(0, after.queued());
+        assertEquals(0, after.running());
+        assertEquals(before.completed() + 1, after.completed());
+        assertTrue(after.workNanos() > before.workNanos());
+        assertTrue(after.peakRunning() > 0 && after.peakRunning() <= after.largestPool());
+        assertTrue(after.cpuSamples() == before.cpuSamples() || after.cpuSamples() == before.cpuSamples() + 1);
+        assertTrue(after.cpuNanos() >= before.cpuNanos());
+    }
+
+    @Test void deadlineReachedBeforeStartingWorkSkipsEvenAnOtherwiseValidRequest() throws Exception {
+        var executor = mock(ThreadPoolExecutor.class);
+        var result = new AtomicReference<FutureTask<?>>();
+        doAnswer(invocation -> {
+            FutureTask<?> task = invocation.getArgument(0);
+            result.set(task);
+            Thread.sleep(20);
+            task.run();
+            return null;
+        }).when(executor).execute(any());
+        String stored = BCrypt.hashpw("test", BCrypt.gensalt(4));
+        assertEquals(LoginVerification.Result.BUSY,
+                LoginVerification.verify(executor, "test", stored, 1, TimeUnit.MILLISECONDS));
+        assertNotNull(result.get());
+        assertNull(result.get().get());
     }
 
     @Test void timeoutOrOverloadCannotAuthenticateOrRunOnTheCaller() throws Exception {

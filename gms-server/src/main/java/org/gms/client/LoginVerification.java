@@ -3,6 +3,8 @@ package org.gms.client;
 import org.gms.net.netty.ChannelIngress;
 import org.gms.util.BCrypt;
 
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
@@ -10,15 +12,22 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.TimeoutException;
 
 /** CPU 密集的密码校验与频道调度分离。只在读库连接归还后调用，不缓存口令或校验结果。 */
 public final class LoginVerification {
     private static final int THREADS = threads(Runtime.getRuntime().availableProcessors());
     private static final ThreadPoolExecutor WORKERS = create(THREADS, 1536);
 
+    private static final ThreadMXBean CPU = ManagementFactory.getThreadMXBean();
+    private static final AtomicInteger running = new AtomicInteger();
+    private static final AtomicInteger peakRunning = new AtomicInteger();
+    private static final AtomicLong completed = new AtomicLong();
+    private static final AtomicLong workNanos = new AtomicLong();
+    private static final AtomicLong cpuNanos = new AtomicLong();
+    private static final AtomicLong cpuSamples = new AtomicLong();
     private static final AtomicLong started = new AtomicLong();
     private static final AtomicLong guarded = new AtomicLong();
     private static final AtomicLong maxWait = new AtomicLong();
@@ -27,11 +36,13 @@ public final class LoginVerification {
 
     /** 进程内累计。只统计开始执行的任务，取消后未运行的任务不进入等待时间样本。 */
     public record Stats(long started, long guarded, long waitNanos, long maxWaitNanos,
-                        int peakQueued, int largestPool, int queued) {}
+                        int peakQueued, int largestPool, int queued, int running, int peakRunning,
+                        long completed, long workNanos, long cpuNanos, long cpuSamples) {}
 
     public static Stats stats() {
         return new Stats(started.get(), guarded.get(), waitTotal.get(), maxWait.get(),
-                peakQueued.get(), WORKERS.getLargestPoolSize(), WORKERS.getQueue().size());
+                peakQueued.get(), WORKERS.getLargestPoolSize(), WORKERS.getQueue().size(),
+                running.get(), peakRunning.get(), completed.get(), workNanos.get(), cpuNanos.get(), cpuSamples.get());
     }
 
     private LoginVerification() {}
@@ -69,15 +80,33 @@ public final class LoginVerification {
     static Result verify(ThreadPoolExecutor pool, ChannelIngress input, String password, String encoded, long budget) {
         if (budget <= 0 || Thread.currentThread().isInterrupted()) return Result.BUSY;
         long start = System.nanoTime();
-        var task = new FutureTask<>(() -> {
-            if (pool == WORKERS) {
-                long elapsed = System.nanoTime() - start;
-                waitTotal.addAndGet(elapsed);
-                maxWait.accumulateAndGet(elapsed, Math::max);
-                if (input != null) guarded.incrementAndGet();
-                started.incrementAndGet();
+        var task = new FutureTask<Boolean>(() -> {
+            // 载体调度落后时，调用方的超时回调也可能尚未执行。过期排队项不再占用昂贵校验。
+            long begin = System.nanoTime();
+            if (begin - start >= budget) return null;
+            if (pool != WORKERS) return BCrypt.checkpw(password, encoded);
+            long elapsed = begin - start;
+            waitTotal.addAndGet(elapsed);
+            maxWait.accumulateAndGet(elapsed, Math::max);
+            if (input != null) guarded.incrementAndGet();
+            started.incrementAndGet();
+            peakRunning.accumulateAndGet(running.incrementAndGet(), Math::max);
+            try {
+                long cpu = CPU.isCurrentThreadCpuTimeSupported() ? CPU.getCurrentThreadCpuTime() : -1;
+                boolean result = BCrypt.checkpw(password, encoded);
+                if (cpu >= 0) {
+                    long end = CPU.getCurrentThreadCpuTime();
+                    if (end >= cpu) {
+                        cpuNanos.addAndGet(end - cpu);
+                        cpuSamples.incrementAndGet();
+                    }
+                }
+                return result;
+            } finally {
+                workNanos.addAndGet(System.nanoTime() - begin);
+                running.decrementAndGet();
+                completed.incrementAndGet();
             }
-            return BCrypt.checkpw(password, encoded);
         });
         if (input != null && !input.beginLoginVerification(task)) return Result.BUSY;
 
@@ -89,8 +118,8 @@ public final class LoginVerification {
             if (pool == WORKERS) peakQueued.accumulateAndGet(pool.getQueue().size(), Math::max);
             long remaining = budget - (System.nanoTime() - start);
             if (remaining <= 0) return Result.BUSY;
-            boolean match = task.get(remaining, TimeUnit.NANOSECONDS);
-            if (System.nanoTime() - start >= budget || Thread.currentThread().isInterrupted()) return Result.BUSY;
+            Boolean match = task.get(remaining, TimeUnit.NANOSECONDS);
+            if (match == null || System.nanoTime() - start >= budget || Thread.currentThread().isInterrupted()) return Result.BUSY;
             outcome = match ? Result.MATCH : Result.MISMATCH;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
