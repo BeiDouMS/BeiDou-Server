@@ -30,6 +30,8 @@ import org.gms.client.CannoneerSkillUse;
 import org.gms.client.Character;
 import org.gms.client.HexaSkillUse;
 import org.gms.client.Job;
+import org.gms.client.PathfinderSkillUse;
+import org.gms.client.PathfinderTraining;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
 import org.gms.client.VSkillUse;
@@ -114,7 +116,9 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             }
             boolean activeHexa = HexaSkillUse.isActive(mySkill.getId());
             boolean cannon = CannoneerSkillUse.handles(mySkill.getId());
-            int skillLevel = cannon ? CannoneerSkillUse.level(chr, mySkill, true)
+            int skillLevel = mySkill.getId() == PathfinderTraining.CARDINAL_DELUGE
+                    ? PathfinderSkillUse.cardinalLevel(chr, mySkill, ranged, magic, numAttacked, numDamage)
+                    : cannon ? CannoneerSkillUse.level(chr, mySkill, true)
                     : activeHexa ? HexaSkillUse.level(chr, mySkill) : VSkillUse.level(chr, mySkill);
             if (cannon && skillLevel <= 0) return null;
             if (skillLevel == 0 && !activeHexa && !VSkillUse.isFifthJob(mySkill.getId())
@@ -178,7 +182,8 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     return;
                 }
 
-                boolean enforceCost = VSkillUse.isFifthJob(attack.skill) || CannoneerSkillUse.handles(attack.skill);
+                boolean enforceCost = attack.skill == PathfinderTraining.CARDINAL_DELUGE
+                        || VSkillUse.isFifthJob(attack.skill) || CannoneerSkillUse.handles(attack.skill);
                 if (!enforceCost && player.getMp() < attackEffect.getMpCon()) {
                     AutobanFactory.MPCON.addPoint(player.getAutoBanManager(), "技能: " + attack.skill + "; 玩家 MP: " + player.getMp() + "; MP 需要: " + attackEffect.getMpCon());
                 }
@@ -966,7 +971,14 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             chr.sendPacket(PacketCreator.enableActions());
             return null;
         }
-        if (CannoneerSkillUse.handles(ret.skill)) {
+        if (ret.skill == PathfinderTraining.CARDINAL_DELUGE) {
+            ret.skilllevel = PathfinderSkillUse.cardinalLevel(chr, SkillFactory.getSkill(ret.skill),
+                    ranged, magic, ret.numAttacked, ret.numDamage);
+            if (ret.skilllevel == 0 || chr.skillIsCooling(ret.skill)) {
+                chr.sendPacket(PacketCreator.enableActions());
+                return null;
+            }
+        } else if (CannoneerSkillUse.handles(ret.skill)) {
             Skill cannonSkill = SkillFactory.getSkill(ret.skill);
             ret.skilllevel = CannoneerSkillUse.attackLevel(chr, cannonSkill, magic);
             if (!ranged || ret.skilllevel == 0
