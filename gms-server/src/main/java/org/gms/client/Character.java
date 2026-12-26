@@ -1181,6 +1181,13 @@ public class Character extends AbstractCharacterObject {
 
     /** 四转可见普通技能沿用本端模板上限。登录阶段仅修正快照，进图后才单发技能变动。 */
     public synchronized void refreshCannoneerSkills(boolean announce) {
+        if (!Job.isCannoneer(job.getId())) return;
+        if (learnedSkillRank(CannoneerTraining.COMPANION) == 0) {
+            Skill companion = SkillFactory.getSkill(CannoneerTraining.COMPANION);
+            if (companion != null && companion.getMaxLevel() == 1) {
+                putCannoneerSkill(companion, (byte) 1, -1, announce);
+            }
+        }
         if (job != Job.CANNONEER4) return;
         for (int id : CannoneerTraining.FOURTH) {
             Skill template = SkillFactory.getSkill(id);
@@ -1227,7 +1234,7 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void setMasteries(int jobId) {
-        if (jobId == Job.CANNONEER4.getId()) {
+        if (Job.isCannoneer(jobId)) {
             refreshCannoneerSkills(true);
             return;
         }
@@ -6725,7 +6732,8 @@ public class Character extends AbstractCharacterObject {
 
         for (Entry<Skill, SkillEntry> s : this.getSkills().entrySet()) {
             Skill skill = s.getKey();
-            if (CannoneerTraining.unlockLevel(skill.getId()) != 0) continue;
+            if (skill.getId() == CannoneerTraining.COMPANION
+                    || CannoneerTraining.unlockLevel(skill.getId()) != 0) continue;
             if (GameConstants.isInJobTree(skill.getId(), jobId) && !skill.isBeginnerSkill()) {
                 spUsed += s.getValue().skillLevel;
             }

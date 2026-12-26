@@ -15,8 +15,8 @@ class CannoneerTrainingTest {
                 if (CannoneerTraining.ordinary(book * 10000 + index)) count++;
             }
         }
-        assertEquals(35, count);
-        for (int id : new int[]{5010004, 5300007, 5311014, 5311015, 5310011, 5320043, 5320051, 5321054}) {
+        assertEquals(34, count);
+        for (int id : new int[]{5010004, 5011007, 5300007, 5311014, 5311015, 5310011, 5320043, 5320051, 5321054}) {
             assertFalse(CannoneerTraining.canSpend(0, id, i -> 99));
             assertFalse(CannoneerTraining.canSpend(id, 5321000, i -> 99));
         }

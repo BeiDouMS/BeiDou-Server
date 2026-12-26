@@ -7,12 +7,13 @@ import java.util.function.IntUnaryOperator;
 public final class CannoneerTraining {
     private CannoneerTraining() {}
 
+    static final int COMPANION = 5011007; // fixLevel=1，猴子随角色解锁，不消耗普通 SP。
     static final List<Integer> FOURTH = List.of(5320007, 5320008, 5320009, 5320013,
             5321000, 5321001, 5321003, 5321004, 5321005, 5321006, 5321012);
 
     public static boolean ordinary(int skill) {
         return switch (skill) {
-            case 5010003, 5011000, 5011001, 5011002, 5011006, 5011007, 5011008,
+            case 5010003, 5011000, 5011001, 5011002, 5011006, 5011008,
                     5300004, 5300005, 5300008, 5300009, 5301000, 5301001, 5301003, 5301010,
                     5310006, 5310007, 5310009, 5311000, 5311004, 5311005, 5311010, 5311013, 5311016 -> true;
             default -> FOURTH.contains(skill);
