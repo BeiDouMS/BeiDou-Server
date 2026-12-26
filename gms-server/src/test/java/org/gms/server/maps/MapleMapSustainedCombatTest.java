@@ -164,10 +164,10 @@ class MapleMapSustainedCombatTest {
         try (var templates = mockStatic(DataProviderFactory.class)) {
             var empty = mock(DataProvider.class);
             templates.when(() -> DataProviderFactory.getDataProvider(any())).thenReturn(empty);
-            quest = mock(Quest.class);
+            quest = mock(Quest.class, withSettings().stubOnly());
         }
         when(quest.getId()).thenReturn((short) 1001);
-        var status = mock(QuestStatus.class);
+        var status = mock(QuestStatus.class, withSettings().stubOnly());
         when(status.getQuest()).thenReturn(quest);
         when(status.getStatus()).thenReturn(QuestStatus.Status.COMPLETED);
         when(status.getProgress()).thenReturn(Map.of(10, "002"));
@@ -219,13 +219,17 @@ class MapleMapSustainedCombatTest {
     }
 
     static void verifySaved(Connection db, boolean extended) throws Exception {
+        verifySaved(db, extended, SAVES);
+    }
+
+    static void verifySaved(Connection db, boolean extended, int saves) throws Exception {
         try (var sql = db.createStatement()) {
             for (String check : List.of(
                     "hexaskills WHERE skillid=1141500 AND slv=" + (SAVES + 1) + " GROUP BY charid HAVING COUNT(*)=1",
                     "characters WHERE dataString = 'cycle2'",
                     "inventoryitems WHERE type=1 GROUP BY characterid HAVING COUNT(*)=" + (extended ? 10 : 8),
                     "bd_equipment_instance WHERE inventory_item_id IS NOT NULL GROUP BY store_owner HAVING COUNT(*)=" + (extended ? 5 : 4),
-                    "bd_item_container_version WHERE store_type=1 AND revision=2",
+                    "bd_item_container_version WHERE store_type=1 AND revision=" + saves,
                     "inventoryequipment e JOIN inventoryitems i USING(inventoryitemid) GROUP BY i.characterid HAVING COUNT(*)=" + (extended ? 5 : 4),
                     "trocklocations WHERE mapid=100000000 AND vip=0",
                     "keymap GROUP BY characterid HAVING COUNT(*)=8",

@@ -1,0 +1,403 @@
+package org.gms.server.maps;
+
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.socket.nio.NioSocketChannel;
+import org.apache.ibatis.datasource.pooled.PooledDataSource;
+import org.gms.client.Character;
+import org.gms.client.Client;
+import org.gms.manager.ServerManager;
+import org.gms.net.PacketProcessor;
+import org.gms.net.netty.ChannelIngress;
+import org.gms.net.netty.ChannelOutbox;
+import org.gms.net.opcodes.RecvOpcode;
+import org.gms.net.packet.Packet;
+import org.gms.net.server.Server;
+import org.gms.net.server.channel.handlers.MagicDamageHandler;
+import org.gms.service.HexaMatrixService;
+import org.gms.support.OfflineGameContext;
+import org.gms.util.DatabaseConnection;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.api.extension.ExtendWith;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.net.InetSocketAddress;
+import java.nio.channels.ServerSocketChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
+
+import static org.gms.server.maps.MapleMapSustainedCombatTest.Metrics.percentiles;
+import static org.gms.server.maps.MapleMapSustainedCombatTest.assign;
+import static org.gms.server.maps.MapleMapSustainedCombatTest.waitFor;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+/** 仅在隔离 JVM 运行。客户端使用单独进程和回环端口，禁止把 JDBC 连接参数交给子进程。 */
+@ExtendWith(OfflineGameContext.class)
+@EnabledIfSystemProperty(named = "maple.split", matches = "true")
+@EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_DATADIR", matches = ".+")
+@EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_PASSWORD", matches = ".+")
+@EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_PORT", matches = "[1-9][0-9]{3,4}")
+class SplitCombatScratchTest {
+    private static final int PLAYERS = Integer.getInteger("maple.active", 1000);
+    private static final int ROUNDS = Integer.getInteger("maple.rounds", 1830);
+    private static final int DIVISOR = Integer.getInteger("maple.interval", 1);
+    private static final int PASSES = Integer.getInteger("maple.passes", 31);
+    private static final int LANES = 4;
+    private static final int WARMUP = Math.min(30, ROUNDS / 4);
+    private static final int SLOW = Integer.getInteger("maple.slow", 0);
+    private static final long WINDOW = TimeUnit.SECONDS.toNanos((long) ROUNDS * DIVISOR);
+    static {
+        if (PLAYERS < 8 || PLAYERS > 1000 || PLAYERS % LANES != 0 || ROUNDS < 2 || ROUNDS > 3000
+                || PASSES < 2 || PASSES > 100 || SLOW < 0 || SLOW > 10 || DIVISOR < 1 || DIVISOR > 60
+                || ROUNDS * DIVISOR > 3000) throw new IllegalArgumentException("Invalid split load parameters");
+    }
+
+    private final AtomicReference<Throwable> failure = new AtomicReference<>();
+    private final List<Peer> peers = new ArrayList<>();
+    private final long[] wait = new long[PLAYERS * ROUNDS], game = new long[PLAYERS * ROUNDS];
+    private final long[] saves = new long[PLAYERS * PASSES], completed = new long[saves.length];
+    private final AtomicLong first = new AtomicLong(Long.MAX_VALUE), last = new AtomicLong();
+    private final CountDownLatch ready = new CountDownLatch(1), received = new CountDownLatch(1);
+    private long start, peakWrites, peakPending;
+    private volatile boolean stopping;
+
+    @Test @Timeout(value = 60, unit = TimeUnit.MINUTES)
+    void sustainedEncryptedCasts() throws Exception {
+        assertNull(ServerManager.getApplicationContext());
+        var scene = new MapleMapBroadcastFixture(PLAYERS + SLOW);
+        var ds = MapleMapNetworkCombatTest.scratchDataSource();
+        String schema = "bd_wire_" + UUID.randomUUID().toString().replace("-", "");
+        try (var control = ds.getConnection(); var admin = control.createStatement()) {
+            MapleMapNetworkCombatTest.verifyInstance(control);
+            admin.execute("CREATE DATABASE " + schema);
+            try (AutoCloseable cleanup = () -> admin.execute("DROP DATABASE " + schema);
+                 var db = MapleMapNetworkCombatTest.inCatalog(ds, schema)) {
+                MapleMapSustainedCombatTest.populate(db, scene);
+                var pool = new PooledDataSource(ds);
+                pool.setPoolMaximumActiveConnections(10);
+                pool.setPoolMaximumIdleConnections(10);
+                pool.setPoolMaximumCheckoutTime(180000);
+                try (var skills = new EncryptedSkillScene(scene, ROUNDS)) {
+                    for (int i = 0; i < PLAYERS; i++) skills.prepare(scene.clients[i].getPlayer());
+                    var extra = EncryptedSaveFixture.populate(db, scene, PLAYERS, pool);
+                    System.out.println("SPLIT_SEEDED players=" + PLAYERS);
+                    run(scene, skills, extra, db, pool);
+                } finally {
+                    pool.forceCloseAll();
+                    for (int id = 1; id <= PLAYERS; id++) HexaMatrixService.clearCache(id);
+                }
+            }
+        }
+    }
+
+    private Process client(int port, EncryptedSkillScene skills) throws Exception {
+        var ids = skills.targetIds();
+        String cp = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+        var file = Files.createTempFile("wire083-", ".args");
+        try {
+            Files.writeString(file, "-cp \"" + cp.replace('\\', '/') + "\"\n", StandardCharsets.UTF_8);
+            var builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-Xms256m", "-Xmx960m", "-XX:ActiveProcessorCount=10", "@" + file,
+                    EncryptedLoadClient.class.getName(), Integer.toString(port), Integer.toString(PLAYERS),
+                    Integer.toString(ROUNDS), Integer.toString(SLOW), Integer.toString(ids[0]), Integer.toString(ids[1]),
+                    Integer.toString(ids[2]), Boolean.toString(skills.longLines()),
+                    Integer.getInteger("maple.readers", 8).toString(), Integer.toString(DIVISOR), Integer.toString(WARMUP));
+            builder.environment().keySet().removeIf(k -> k.startsWith("BD_") || k.contains("MYSQL"));
+            Process child = builder.redirectErrorStream(true).start();
+            Thread.ofPlatform().daemon().start(() -> {
+                try (BufferedReader output = child.inputReader()) {
+                    for (String line; (line = output.readLine()) != null;) {
+                        System.out.println(line);
+                        if (line.startsWith("LOAD_READY ")) ready.countDown();
+                        if (line.startsWith("LOAD_DONE ")) received.countDown();
+                    }
+                    if (!stopping) throw new IOException("Unexpected load client exit");
+                } catch (Throwable problem) {
+                    failure.compareAndSet(null, problem);
+                } finally {
+                    try { Files.deleteIfExists(file); } catch (IOException ignored) {}
+                }
+            });
+            System.out.println("SPLIT_PID server=" + ProcessHandle.current().pid() + " client=" + child.pid());
+            return child;
+        } catch (Exception ex) {
+            Files.deleteIfExists(file);
+            throw ex;
+        }
+    }
+
+    private void check() {
+        if (failure.get() != null) throw new AssertionError("Split load failed", failure.get());
+    }
+
+    private void await(BooleanSupplier condition, long deadline) throws InterruptedException {
+        while (!condition.getAsBoolean()) {
+            check();
+            if (System.nanoTime() > deadline) fail("Stage timed out");
+            Thread.sleep(10);
+        }
+        check();
+    }
+
+    private void run(MapleMapBroadcastFixture scene, EncryptedSkillScene skills, EncryptedSaveFixture extra,
+                     Connection db, PooledDataSource pool) throws Exception {
+        var loops = new NioEventLoopGroup(Integer.getInteger("maple.loops", 8));
+        Process child = null;
+        try (var listener = ServerSocketChannel.open()) {
+            listener.bind(new InetSocketAddress("127.0.0.1", 0));
+            listener.configureBlocking(false);
+            int port = ((InetSocketAddress) listener.getLocalAddress()).getPort();
+            var ctor = PacketProcessor.class.getDeclaredConstructor();
+            ctor.setAccessible(true);
+            var processor = ctor.newInstance();
+            processor.registerHandler(RecvOpcode.MAGIC_ATTACK, new MagicDamageHandler());
+            child = client(port, skills);
+            try (var commands = new PrintWriter(child.outputWriter(), true)) {
+                var timeout = System.nanoTime() + TimeUnit.SECONDS.toNanos(150);
+                while (peers.size() < PLAYERS + SLOW) {
+                    check();
+                    assertTrue(System.nanoTime() < timeout, "Incomplete handshake");
+                    var socket = listener.accept();
+                    if (socket == null) { Thread.sleep(1); continue; }
+                    var peer = new Peer(scene.clients[peers.size()].getPlayer(), processor, new NioSocketChannel(socket));
+                    peers.add(peer);
+                    var hello = new Encrypted083Peer.Handshake();
+                    peer.channel.config().setTcpNoDelay(true);
+                    if (peers.size() > PLAYERS) peer.channel.config().setSendBufferSize(1024);
+                    peer.channel.pipeline().addLast(hello.codec(), peer.outbox, peer.input);
+                    loops.register(peer.channel).sync();
+                    hello.hello(peer.channel, peer);
+                }
+                await(() -> ready.getCount() == 0, timeout);
+                drive(commands, scene, extra, db, pool);
+                skills.verifyServerEnd(PLAYERS, ROUNDS);
+                MapleMapSustainedCombatTest.verifySaved(db, true, PASSES);
+                extra.verify(db, PASSES);
+                report();
+                stopping = true;
+                commands.println("CLOSE");
+                assertTrue(child.waitFor(30, TimeUnit.SECONDS));
+                assertEquals(0, child.exitValue());
+            }
+        } finally {
+            stopping = true;
+            for (var peer : peers) peer.channel.close();
+            if (child != null && child.isAlive()) {
+                child.destroy();
+                if (!child.waitFor(5, TimeUnit.SECONDS)) {
+                    child.destroyForcibly();
+                    assertTrue(child.waitFor(5, TimeUnit.SECONDS));
+                }
+            }
+            loops.shutdownGracefully(0, 10, TimeUnit.SECONDS).sync();
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (peers.stream().anyMatch(p -> !p.input.stats().stopped()) && System.nanoTime() < until) {
+                Thread.sleep(10);
+            }
+            assertTrue(peers.stream().allMatch(p -> p.input.stats().stopped()));
+        }
+    }
+
+    private void drive(PrintWriter commands, MapleMapBroadcastFixture scene, EncryptedSaveFixture extra,
+                       Connection db, PooledDataSource pool) throws Exception {
+        var gate = new CountDownLatch(LANES);
+        var go = new CountDownLatch(1);
+        var tasks = new ArrayList<Future<?>>();
+        var workers = Executors.newScheduledThreadPool(LANES + 1);
+        try {
+            for (int i = 0; i < LANES; i++) {
+                int lane = i;
+                String schema = db.getCatalog();
+                tasks.add(workers.submit(() -> {
+                    try (var source = mockStatic(DatabaseConnection.class); var server = mockStatic(Server.class)) {
+                        var offline = mock(Server.class, withSettings().stubOnly());
+                        server.when(Server::getInstance).thenReturn(offline);
+                        source.when(DatabaseConnection::getConnection).thenAnswer(c -> pool.getConnection());
+                        try (var con = pool.getConnection()) {
+                            MapleMapNetworkCombatTest.verifyInstance(con);
+                            assertEquals(schema, con.getCatalog());
+                        }
+                        gate.countDown();
+                        go.await();
+                        for (int n = lane; n < saves.length; n += LANES) {
+                            waitFor(start + WINDOW / saves.length * n);
+                            var player = peers.get(n % PLAYERS).getPlayer();
+                            int pass = n / PLAYERS;
+                            if (pass == 0 || pass == PASSES - 1) {
+                                int cycle = pass == 0 ? 1 : 2;
+                                assign(player, "dataString", "cycle" + cycle);
+                                HexaMatrixService.getSkills(player.getId()).get(0).setSkillLevel(cycle + 1);
+                                extra.dirty(player, cycle);
+                            }
+                            long at = System.nanoTime();
+                            boolean saved = pass == 0 || pass == PASSES - 1 || Boolean.getBoolean("maple.fullOnly")
+                                    ? player.saveCharToDB(true, null) : player.saveIncremental();
+                            assertTrue(saved, "Save failed " + n);
+                            completed[n] = System.nanoTime();
+                            saves[n] = completed[n] - at;
+                        }
+                    } catch (Throwable error) {
+                        failure.compareAndSet(null, error);
+                    }
+                }));
+            }
+            await(() -> gate.getCount() == 0, System.nanoTime() + TimeUnit.SECONDS.toNanos(60));
+            workers.scheduleWithFixedDelay(() -> {
+                try { scene.map.runCharacterStatUpdate(); }
+                catch (Throwable error) { failure.compareAndSet(null, error); }
+            }, 200, 200, TimeUnit.MILLISECONDS);
+            long initial = writes(db), previous = initial;
+            long epoch = System.currentTimeMillis() + 3000;
+            start = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(epoch - System.currentTimeMillis());
+            commands.println("GO " + epoch);
+            go.countDown();
+            long mark = start;
+            int tick = 0;
+            while (received.getCount() > 0 || tasks.stream().anyMatch(t -> !t.isDone())) {
+                check();
+                if (System.nanoTime() > start + WINDOW + TimeUnit.SECONDS.toNanos(150)) fail("Incomplete traffic");
+                Thread.sleep(50);
+                long now = System.nanoTime();
+                if (now - mark < TimeUnit.SECONDS.toNanos(1)) continue;
+                long current = writes(db);
+                long rate = Math.round((current - previous) * 1e9 / (now - mark));
+                peakWrites = Math.max(peakWrites, rate);
+                mark = now;
+                previous = current;
+                long pending = 0, handled = 0, flushed = 0;
+                for (var peer : peers.subList(0, PLAYERS)) {
+                    var stats = peer.outbox.stats();
+                    pending += stats.queued();
+                    flushed += stats.flushes();
+                    handled += peer.input.stats().processed();
+                }
+                peakPending = Math.max(peakPending, pending);
+                if (++tick % 10 == 0 || tick == 1) {
+                    System.out.printf("GAME_PROGRESS sec=%d casts=%d queued=%d flushes=%d dbWritesPerSec=%d%n",
+                            tick, handled, pending, flushed, rate);
+                }
+            }
+            for (var task : tasks) task.get();
+            await(() -> peers.subList(0, PLAYERS).stream().allMatch(p -> p.input.stats().queued() == 0),
+                    System.nanoTime() + TimeUnit.SECONDS.toNanos(10));
+            long total = writes(db) - initial;
+            assertTrue(total > 0);
+            System.out.printf("DB_IO writes=%d peakPerSec=%d%n", total, peakWrites);
+        } finally {
+            workers.shutdownNow();
+            assertTrue(workers.awaitTermination(40, TimeUnit.SECONDS));
+        }
+    }
+
+    /** 按隔离库统计表级写操作，包含事务期间的全部写，不等同于更新行数或磁盘物理写。 */
+    private static long writes(Connection db) throws SQLException {
+        try (var sql = db.createStatement();
+             var rows = sql.executeQuery("SELECT SUM(count_write) FROM performance_schema.table_io_waits_summary_by_table"
+                     + " WHERE object_schema=DATABASE()")) {
+            assertTrue(rows.next());
+            return rows.getLong(1);
+        }
+    }
+
+    private void report() {
+        check();
+        long frames = 0, flushes = 0, full = 0, delta = 0, written = 0, skipped = 0;
+        int peakIn = 0, peakOut = 0;
+        for (var peer : peers.subList(0, PLAYERS)) {
+            var in = peer.input.stats();
+            var out = peer.outbox.stats();
+            assertTrue(peer.channel.isActive());
+            assertEquals(ROUNDS, in.processed());
+            assertEquals(0, in.rejected() + in.queued() + out.queued());
+            assertEquals((long) ROUNDS * (PLAYERS + 3), out.written());
+            assertFalse(out.overloaded() || in.overloaded());
+            peakIn = Math.max(peakIn, in.peakPackets());
+            peakOut = Math.max(peakOut, out.peakPackets());
+            frames += out.written();
+            flushes += out.flushes();
+            var details = peer.getPlayer().detailSaveStats();
+            full += details.full();
+            delta += details.incremental();
+            written += details.writtenGroups();
+            skipped += details.skippedGroups();
+        }
+        assertEquals(saves.length, full + delta);
+        if (PASSES > 2 && !Boolean.getBoolean("maple.fullOnly")) assertTrue(delta > 0 && skipped > 0);
+        for (var peer : peers.subList(PLAYERS, peers.size())) {
+            assertTrue(peer.outbox.stats().overloaded() && !peer.channel.isActive());
+        }
+        long overlap = Arrays.stream(completed).filter(t -> t >= first.get() && t <= last.get()).count();
+        assertTrue(overlap > 0);
+        long duration = last.get() - first.get();
+        if (ROUNDS > 1800) assertTrue(duration > TimeUnit.MINUTES.toNanos(30));
+        System.out.printf(Locale.ROOT, "SPLIT_DONE players=%d slowClosed=%d casts=%d frames=%d flushes=%d "
+                        + "full=%d delta=%d writtenGroups=%d skippedGroups=%d savesDuringBattle=%d battleMs=%.2f "
+                        + "peakIn=%d peakOut=%d peakPending=%d %s %s %s %s%n",
+                PLAYERS, SLOW, game.length, frames, flushes, full, delta, written, skipped, overlap, duration / 1e6,
+                peakIn, peakOut, peakPending, percentiles("steadyWait", Arrays.copyOfRange(wait, WARMUP * PLAYERS, wait.length)),
+                percentiles("workerWait", wait), percentiles("cast", game), percentiles("save", saves));
+    }
+
+    private final class Peer extends Client {
+        final int id;
+        final NioSocketChannel channel;
+        final ChannelOutbox outbox;
+        final ChannelIngress input;
+        int requests;
+
+        Peer(Character player, PacketProcessor processor, NioSocketChannel channel) {
+            super(Type.CHANNEL, player.getId(), "127.0.0.1", processor, 0, 1);
+            this.id = player.getId();
+            this.channel = channel;
+            setPlayer(player);
+            setAccID(player.getAccountId());
+            player.setClient(this);
+            outbox = new ChannelOutbox(channel);
+            input = new ChannelIngress(this, waitTime -> wait[requests * PLAYERS + id - 1] = waitTime);
+        }
+
+        @Override public boolean isLoggedIn() { return true; }
+        @Override public void channelActive(ChannelHandlerContext ctx) {}
+        @Override public void channelInactive(ChannelHandlerContext ctx) {
+            if (!stopping && id <= PLAYERS) failure.compareAndSet(null, new IOException("Premature close " + id));
+        }
+        @Override public void exceptionCaught(ChannelHandlerContext ctx, Throwable problem) {
+            if (!stopping && id <= PLAYERS) failure.compareAndSet(null, problem);
+        }
+        @Override public void sendPacket(Packet packet) {
+            if (!outbox.offer(packet) && id <= PLAYERS && !stopping) {
+                failure.compareAndSet(null, new AssertionError("Overloaded " + id + " " + outbox.stats()));
+            }
+        }
+        @Override public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
+            int index = requests++ * PLAYERS + id - 1;
+            long at = System.nanoTime();
+            first.accumulateAndGet(at, Math::min);
+            super.channelRead(ctx, msg);
+            long end = System.nanoTime();
+            game[index] = end - at;
+            last.accumulateAndGet(end, Math::max);
+        }
+    }
+}

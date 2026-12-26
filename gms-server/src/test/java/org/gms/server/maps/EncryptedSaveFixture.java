@@ -155,6 +155,10 @@ final class EncryptedSaveFixture {
     }
 
     void verify(Connection db) throws SQLException {
+        verify(db, 2);
+    }
+
+    void verify(Connection db, int saves) throws SQLException {
         assertEquals(schema, db.getCatalog());
         int cashType = (GameConfig.getServerBoolean("use_joint_cash_shop_inventory")
                 ? ItemFactory.CASH_OVERALL : ItemFactory.CASH_EXPLORER).getValue();
@@ -185,8 +189,8 @@ final class EncryptedSaveFixture {
         check(db, """
                 SELECT i.accountid AS cid FROM inventoryitems i
                 JOIN bd_item_container_version v ON v.store_type=i.type AND v.store_owner=i.accountid
-                WHERE i.itemid=5050000 AND i.inventorytype=5 AND i.quantity=7 AND v.revision=2 AND i.type=
-                """ + cashType);
+                WHERE i.itemid=5050000 AND i.inventorytype=5 AND i.quantity=7 AND v.revision=%d AND i.type=%d
+                """.formatted(saves, cashType));
         try (var sql = db.createStatement();
              var rows = sql.executeQuery("""
                      SELECT i.characterid, b.instance_id FROM inventoryitems i
