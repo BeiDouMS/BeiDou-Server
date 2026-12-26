@@ -11,6 +11,8 @@ import static org.gms.server.VSkillPattern.*;
  * 083 不含高版本飞行器时钟，双方按每 30ms 移动 v 像素插值。
  */
 final class VSkillFlight {
+    // 282 shootobj p1：起点停留 60ms 后移动 1300px。与 SPHERE 一样按每 30ms 前进 v 像素。
+    static final int CANNON_TRAVEL = 1300 * 30 / 2;
     private final VSkillPattern pattern;
     private final long launch;
     private final int travel;
@@ -55,6 +57,13 @@ final class VSkillFlight {
                 to.setLocation(600 * sign, 0);
                 travel = 720;
                 halfWidth = halfHeight = 140;
+            }
+            case CANNON_BALL -> {
+                from.translate(180 * sign, -75);
+                to.setLocation(1300 * sign, 0);
+                travel = CANNON_TRAVEL;
+                halfWidth = 150;
+                halfHeight = 120;
             }
             case SPHERE -> {
                 from.translate(180 * sign, -31);

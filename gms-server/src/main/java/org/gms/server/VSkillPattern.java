@@ -48,6 +48,7 @@ enum VSkillPattern {
     MAHA(400011031, Job.ARAN4, 0, 150, 4),
     ELEMENTAL(400021012, Job.EVAN10, 0, 0, 4),
     CHAIN(400021101, Job.FP_ARCHMAGE, 540, 90, 0),
+    CANNON_BALL(400051008, Job.CANNONEER4, 720, 120, 0),
     SUPER_CANNON(5341500, Job.CANNONEER4, 120, 0, 120),
     BARREL_MONKEYS(5341502, Job.CANNONEER4, 1500, 0, 28);
 
@@ -97,7 +98,7 @@ enum VSkillPattern {
             case SONIC -> type == 133;
             case PUNCH, SERPENT -> type == 148 || type == 139;
             case BARRAGE, TRIGGER, NAUTILUS -> type == 149;
-            case SUPER_CANNON, BARREL_MONKEYS -> type == 153;
+            case SUPER_CANNON, BARREL_MONKEYS, CANNON_BALL -> type == 153;
             case SNOW, VORTEX, DIVINE, INFERNO, PRAYER, ANGEL, ZODIAC, SALAMANDER, ORBITAL, ELEMENTAL, CHAIN -> type == 137 || type == 138;
         };
     }
@@ -116,7 +117,7 @@ enum VSkillPattern {
     }
 
     boolean flight() {
-        return this == BOLT || this == SPEAR || this == SHURIKEN || this == SPHERE || this == ORBITAL || this == TORNADO;
+        return this == CANNON_BALL || this == BOLT || this == SPEAR || this == SHURIKEN || this == SPHERE || this == ORBITAL || this == TORNADO;
     }
 
     boolean cannonBurst() {
@@ -136,6 +137,7 @@ enum VSkillPattern {
             case SPEAR -> 9;
             case ORBITAL, BOLT -> 2;
             case SPHERE -> 15;
+            case CANNON_BALL -> 25;
             case BARRAGE -> 20;
             case TORNADO -> second ? 6 : 0;
             default -> 0;
@@ -205,6 +207,7 @@ enum VSkillPattern {
             case SPEAR -> 1531;
             case SHURIKEN -> 3201;
             case SPHERE -> 23_041;
+            case CANNON_BALL -> prepare + VSkillFlight.CANNON_TRAVEL + 1;
             case ORBITAL -> 2851;
             case BLADES -> 1800;
             case COSMOS -> 15_000;
@@ -297,7 +300,7 @@ enum VSkillPattern {
             case TORNADO -> inside(x, y, -270, -450, 270, 5);
             case SERPENT -> inside(x, y, -275, -145, 275, 55);
             // 飞行中的投射物由 VSkillFlight 在前后两个服务器位置之间扫掠。
-            case PRAYER, SHADOW, SPEAR, ORBITAL, SPHERE, SHURIKEN, BOLT -> false;
+            case PRAYER, SHADOW, SPEAR, ORBITAL, SPHERE, SHURIKEN, BOLT, CANNON_BALL -> false;
             case MAHA -> inside(x, y, -480, -550, 450, 190);
             case ELEMENTAL -> inside(x, y, -950, -350, 0, 0);
             case CHAIN -> phase == VSkillCast.STAGE || inside(x, y, -500, -300, 10, 200);

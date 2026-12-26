@@ -150,7 +150,7 @@ class VSkillCastTest {
             case DIVINE, INFERNO, SNOW, VORTEX, SALAMANDER, ANGEL, PRAYER, ZODIAC, ORBITAL, ELEMENTAL, CHAIN -> 138;
             case OMEN, RAPID, SHADOW, SHURIKEN -> 147;
             case BARRAGE, TRIGGER, NAUTILUS -> 149;
-            case SUPER_CANNON, BARREL_MONKEYS -> 153;
+            case SUPER_CANNON, BARREL_MONKEYS, CANNON_BALL -> 153;
         };
         when(weapon.getItemId()).thenReturn(type * 10000);
         if (pattern == ELEMENTAL) for (int child = 400021013; child <= 400021015; child++) register(child, 0, 0);
@@ -1032,6 +1032,39 @@ class VSkillCastTest {
         assertTrue(queue.isEmpty());
         assertTrue(VSkillCast.handles(pattern.child()));
         assertNull(VSkillPattern.of(pattern.child()));
+    }
+
+    @Test
+    void cannonBallMirrorsAndSweepsTheWholePathWithTheSameLimitPerTarget() {
+        for (int sign : new int[]{-1, 1}) {
+            var ball = new VSkillFlight(CANNON_BALL, new Point(), sign < 0, 0, 0);
+            assertEquals(new Point(sign * 180, -75), ball.position());
+            assertEquals(List.of(new Point(sign * 1480, -75)), ball.destination());
+            ball.advance(720, new Point());
+            assertTrue(ball.overlaps(new Point(sign * 180, -75)));
+            assertFalse(ball.overlaps(new Point(sign * 180, 46)));
+            ball.advance(10470, new Point());
+            assertEquals(new Point(sign * 830, -75), ball.position());
+            assertFalse(ball.done());
+            ball.advance(20220, new Point());
+            assertTrue(ball.done());
+            assertTrue(ball.overlaps(new Point(sign * 1250, -75)));
+        }
+        assertEquals(25, CANNON_BALL.perMobLimit(false));
+        assertEquals(20221, CANNON_BALL.lifetime(null, 0));
+    }
+
+    @Test
+    void cannonAmmunitionRecoversOneRoundAtATimePerCharacter() {
+        var stock = new CannonAmmunition(2, 30_000);
+        assertTrue(stock.consume(123, 0));
+        assertTrue(stock.consume(123, 500));
+        assertFalse(stock.consume(123, 600));
+        assertTrue(stock.consume(321, 600));
+        assertEquals(1, stock.waitMillis(123, 29_999));
+        assertTrue(stock.consume(123, 30_000));
+        assertFalse(stock.consume(123, 30_500));
+        assertEquals(0, stock.waitMillis(123, 60_000));
     }
 
     @Test

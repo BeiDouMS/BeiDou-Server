@@ -63,6 +63,7 @@ public final class VSkillCast {
     private Point bounce;
     private volatile long invincibleUntil;
     private static final VSkillLightCharges LIGHT = new VSkillLightCharges();
+    private static final CannonAmmunition CANNON_SHOTS = new CannonAmmunition(2, 30_000);
 
     private final Character owner;
     private final int cid;
@@ -231,10 +232,12 @@ public final class VSkillCast {
             }
             if (pattern == CHAIN) poison = new VSkillPoison(field);
             if (pattern == SERPENT) serpent = new VSkillSerpent(start, cost.getCooldown());
+            if (pattern == CANNON_BALL && CANNON_SHOTS.waitMillis(cid, start) > 0) return;
             if (pattern == TRIGGER || pattern == NAUTILUS || pattern == SHURIKEN) {
                 if (!payAmmo()) return;
             } else if (!pay()) return;
             paid = true;
+            if (pattern == CANNON_BALL) CANNON_SHOTS.consume(cid, start);
             if (pattern == DIVINE) {
                 if (!LIGHT.consume(cid, start)) return;
                 lightSpent = 1;
@@ -556,6 +559,10 @@ public final class VSkillCast {
         if (pattern == MAHA) seconds = Math.max(1, seconds / 2);
         int id = pattern.source();
         long duration = pattern == DIVINE ? 1500 : seconds * 1000L;
+        if (pattern == CANNON_BALL) {
+            duration = Math.max(500, CANNON_SHOTS.waitMillis(cid, now));
+            seconds = (int) Math.ceilDiv(duration, 1000L);
+        }
         if (serpent != null) {
             duration = serpent.remainingCooldown(now);
             if (duration <= 0) return;
@@ -855,7 +862,7 @@ public final class VSkillCast {
     private boolean sequenceHit(int bounds, Point center, boolean direction, StatEffect effect, boolean changed) {
         var targets = hit.apply(pattern, effect, bounds, center, direction, false, 0, this::live);
         // 旁观者可能错过起手和空转阶包，每次二阶段命中都携带阶段。空包只更新位置和形态。
-        boolean moving = pattern == SPHERE || pattern == ORBITAL || pattern == SHURIKEN;
+        boolean moving = pattern == SPHERE || pattern == ORBITAL || pattern == SHURIKEN || pattern == CANNON_BALL;
         if (live() && (!targets.isEmpty() || moving && !changed)) {
             send(bounds == STAGE ? STAGE : ATTACK, center, direction, targets);
         }
