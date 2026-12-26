@@ -165,7 +165,7 @@ public class Expedition {
     private static String getTimeString(long then) {
         long duration = System.currentTimeMillis() - then;
         int seconds = (int) (duration / SECONDS.toMillis(1)) % 60;
-        int minutes = (int) ((duration / MINUTES.toMillis(1)) % 60);
+        int minutes = (int) (duration / MINUTES.toMillis(1));
         return I18nUtil.getMessage("Expedition.getTimeString.message1", minutes, seconds);
     }
 
