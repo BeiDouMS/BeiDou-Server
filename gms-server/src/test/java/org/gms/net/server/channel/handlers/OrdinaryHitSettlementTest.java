@@ -1,5 +1,6 @@
 package org.gms.net.server.channel.handlers;
 
+import org.gms.client.CannoneerSlumber;
 import org.gms.client.Character;
 import org.gms.client.Job;
 import org.gms.client.status.MonsterStatus;
@@ -38,6 +39,7 @@ class OrdinaryHitSettlementTest {
 
     @BeforeEach void prepare() {
         when(owner.isAlive()).thenReturn(true);
+        when(owner.cannonSlumber()).thenReturn(new CannoneerSlumber());
         // 083 中不存在的 Buff 以 null 表示。Mockito 对 Integer 的默认返回 0 会误判已激活。
         when(owner.getBuffedValue(any(org.gms.client.BuffStat.class))).thenReturn(null);
         when(owner.getId()).thenReturn(7);
