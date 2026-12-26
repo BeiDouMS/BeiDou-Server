@@ -21,6 +21,10 @@
  */
 package org.gms.net.server.channel.handlers;
 
+import java.util.LinkedHashMap;
+import org.gms.service.VCoreEvents;
+import org.gms.server.VSkillAuras;
+import org.gms.combat.element.ElementalSettledDamage;
 import org.gms.client.BuffStat;
 import org.gms.client.Character;
 import org.gms.client.HexaSkillUse;
@@ -31,6 +35,12 @@ import org.gms.client.VSkillUse;
 import org.gms.client.autoban.AutobanFactory;
 import org.gms.client.status.MonsterStatus;
 import org.gms.combat.damage.DamageCalculator;
+import org.gms.combat.element.ElementCode;
+import org.gms.combat.element.ElementalConfig;
+import org.gms.combat.element.ElementalDamageResolver;
+import org.gms.combat.element.ElementalDamageResult;
+import org.gms.combat.element.ElementalEnchantService;
+import org.gms.combat.element.ElementalSnapshot;
 import org.gms.combat.stat.CombatStatProfile;
 import org.gms.client.status.MonsterStatusEffect;
 import org.gms.config.GameConfig;
@@ -45,6 +55,7 @@ import org.gms.net.packet.InPacket;
 import org.gms.net.server.PlayerBuffValueHolder;
 import org.gms.scripting.AbstractPlayerInteraction;
 import org.gms.server.BlessedHammer;
+import org.gms.server.VSkillCast;
 import org.gms.server.StatEffect;
 import org.gms.server.TimerManager;
 import org.gms.server.life.Element;
@@ -220,6 +231,12 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
 
             long totDamage = 0L;
             long dptAttackDamage = 0L;
+            boolean scripted = attack.skill == Paladin.HEAVENS_HAMMER || attack.skill == Aran.COMBO_TEMPEST;
+            boolean fixed = attackEffect != null && attackEffect.getFixDamage() > 0;
+            Element nativeElement = attack.skill == Cleric.HEAL ? Element.HOLY
+                    : theSkill == null ? Element.NEUTRAL : theSkill.getElement();
+            LinkedHashMap<Integer, Integer> positiveLines = new LinkedHashMap<>();
+            List<PendingVHit> delayed = new ArrayList<>();
             Monster distanceHackWorstMonster = null;
             double distanceHackWorstDistance = Double.NEGATIVE_INFINITY;
             double distanceHackWorstThreshold = 0.0;
@@ -335,21 +352,23 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     }
 
                     long totDamageToOneMonster = 0L;
+                    int landedLines = 0;
                     List<Long> onedList = attack.allDamage.get(oned);
 
                     if (onedList == null) {
                         continue;
                     }
 
-                    if (attack.magic) { // thanks BHB, Alex (CanIGetaPR) for noticing no immunity status check here
-                        if (monster.isBuffed(MonsterStatus.MAGIC_IMMUNITY)) {
-                            Collections.fill(onedList, 1L);
-                        }
-                    } else {
-                        if (monster.isBuffed(MonsterStatus.WEAPON_IMMUNITY)) {
-                            Collections.fill(onedList, 1L);
-                        }
+                    boolean immune = monster.isBuffed(attack.magic
+                            ? MonsterStatus.MAGIC_IMMUNITY : MonsterStatus.WEAPON_IMMUNITY);
+                    // MISS 仍为零。免疫下的 1 点不能再被天气、祈祷或独立追伤放大。
+                    if (immune) {
+                        onedList = new ArrayList<>(onedList);
+                        onedList.replaceAll(line -> line == null || line == 0 ? line : Long.valueOf(1));
+                        attack.allDamage.put(oned, onedList);
                     }
+                    boolean dojo = attack.skill == 1009 || attack.skill == 10001009 || attack.skill == 20001009;
+                    boolean ordinary = !immune && !fixed && !scripted && !dojo;
 
                     if (MobId.isDojoBoss(monster.getId())) {
                         if (attack.skill == 1009 || attack.skill == 10001009 || attack.skill == 20001009) {
@@ -369,7 +388,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     // 扣血)与攻击封包回显(attack.allDamage→第三方看到的伤害数字)同源，天然一致。
                     // 位置在免疫/dojo 夹断之后、聚合之前；FIX_DAMAGE 校验(:531)在其下游。
                     // 倍率取"技能元素×(怪物自身元素)"两轴，乘积夹在 [0.5,2.0]。
-                    {
+                    if (ordinary) {
                         final boolean visibleSky = WeatherMapVisibility.hasVisibleSky(player.getMapId());
                         final Element skillElement = attack.skill != 0 && theSkill != null
                                 ? theSkill.getElement() : Element.NEUTRAL;
@@ -389,6 +408,10 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                         }
                     }
 
+                    // 只有能实际获得加成的行才查询一次光环。圣属性标记由此查询消费。
+                    double assist = 0;
+                    long cap = ordinary ? Math.max(0L, Math.min(DamageLinesConfig.getCap(), player.computeEffectiveDamageCap())) : 0;
+                    List<Long> auraLines = null;
                     for (Long eachd : onedList) {
                         if (eachd == null) {
                             continue;
@@ -406,7 +429,16 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
 
                         // 负数只是暴击标志；真实伤害恒为非负绝对值。
                         long real = Math.abs(eachd);
-                        dptAttackDamage += real;
+                        if (ordinary && real > 1 && real < cap) {
+                            if (assist == 0) assist = VSkillAuras.multiplier(player, monster, nativeElement, attack.magic);
+                            long gain = auraGain(real, assist, cap);
+                            if (gain > 0) {
+                                if (auraLines == null) auraLines = new ArrayList<>();
+                                auraLines.add(gain);
+                                real += gain;
+                            }
+                        }
+                        if (real > 0 && !immune) landedLines++;
                         totDamageToOneMonster += real;
                     }
                     totDamage += totDamageToOneMonster;
@@ -620,62 +652,49 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                             }
                         }
                     }
-                    if (attack.skill == Paladin.HEAVENS_HAMMER) {
-                        if (!monster.isBoss()) {
-                            long trackerDamage = monster.getHp() - 1;
-                            if (trackerDamage > 0) {
-                                dptAttackDamage += trackerDamage;
+                    if (scripted) {
+                        // 这两招只在动画落地时结算一次。普通怪的保留 1 HP 语义按落地时的 HP 重算。
+                        if (monster.isAlive() && totDamageToOneMonster > 0) {
+                            long bossDamage = 0;
+                            if (monster.isBoss()) {
+                                int base = player.calculateMaxBaseDamage(player.getTotalWatk());
+                                long raw = Math.round(base * (attackEffect.getDamage() / 100.0) * (0.8 + Math.random() * 0.2));
+                                bossDamage = Math.min(DamageLinesConfig.clampDamage(raw), player.computeEffectiveDamageCap());
                             }
-                            damageMonsterWithSkill(player, map, monster, trackerDamage, attack.skill, 1777);
-                        } else {
-                            int HHDmg = (player.calculateMaxBaseDamage(player.getTotalWatk()) * (SkillFactory.getSkill(Paladin.HEAVENS_HAMMER).getEffect(player.getSkillLevel(SkillFactory.getSkill(Paladin.HEAVENS_HAMMER))).getDamage() / 100));
-                            int trackerDamage = (int) (Math.floor(Math.random() * (HHDmg / 5) + HHDmg * .8));
-                            if (trackerDamage > 0) {
-                                dptAttackDamage += trackerDamage;
-                            }
-                            damageMonsterWithSkill(player, map, monster, trackerDamage, attack.skill, 1777);
+                            delayed.add(new PendingVHit(monster, bossDamage));
                         }
-                    } else if (attack.skill == Aran.COMBO_TEMPEST) {
-                        if (!monster.isBoss()) {
-                            long trackerDamage = monster.getHp();
-                            if (trackerDamage > 0) {
-                                dptAttackDamage += trackerDamage;
-                            }
-                            damageMonsterWithSkill(player, map, monster, trackerDamage, attack.skill, 0);
-                        } else {
-                            int TmpDmg = (player.calculateMaxBaseDamage(player.getTotalWatk()) * (SkillFactory.getSkill(Aran.COMBO_TEMPEST).getEffect(player.getSkillLevel(SkillFactory.getSkill(Aran.COMBO_TEMPEST))).getDamage() / 100));
-                            int trackerDamage = (int) (Math.floor(Math.random() * (TmpDmg / 5) + TmpDmg * .8));
-                            if (trackerDamage > 0) {
-                                dptAttackDamage += trackerDamage;
-                            }
-                            damageMonsterWithSkill(player, map, monster, trackerDamage, attack.skill, 0);
-                        }
-                    } else {
-                        if (attack.skill == Aran.BODY_PRESSURE) {
-                            map.broadcastMessage(PacketCreator.damageMonster(monster.getObjectId(), totDamageToOneMonster, player.getDamageSkin()));
-                        }
+                        continue;
+                    }
 
-                        map.damageMonster(player, monster, totDamageToOneMonster);
-                        // 2026-11-29：额外伤害——主伤害之后追加一段固定值真伤害（天赋+套装+潜能总和）。
-                        // 每目标一次（不按 hit 数放大，保持固定值语义）；isAlive 守卫避免给尸体飘字；
-                        // broadcast+damageMonster 真扣血，不写回 attack.allDamage/numAttacked（规避 autoban）。
-                        long extra = player.getCombatStatProfile().extraDamage;
-                        // 2026-11-29 修复：去掉 isAlive() 守卫——主伤害一击杀怪后 isAlive=false 会吞掉额外段，
-                        // 导致"额外伤害有值却只有一段飘字"。额外段是独立一段伤害，怪死也照发飘字。
-                        if (extra > 0) {
-                            // 伤害体系 long 化——实际追加段走 long + DamageLinesConfig.clampDamage。
-                            // 上限=min(21e硬上限, 角色突破伤害上限)；高于突破上限时实际伤害取突破上限（用户拍板）。
-                            long charCap = player.computeEffectiveDamageCap();  // 破功值+武器突破，clamp[0,21e]
-                            long extraDmg = org.gms.config.DamageLinesConfig.clampDamage(extra);
-                            extraDmg = Math.min(extraDmg, Math.max(0L, charCap));
-                            // 广播飘字：带位置参数，客户端按 oid 找头坐标（死亡动画期间 oid 仍在，能显示）。
-                            map.broadcastMessage(PacketCreator.damageMonster(
-                                    monster.getObjectId(), extraDmg, player.getDamageSkin()),
-                                    monster.getPosition());
-                            // 真扣血：damageMonster 内部自带 isAlive 守卫，死怪不再重复扣血，安全。
-                            map.damageMonster(player, monster, extraDmg);
+                    if (attack.skill == Aran.BODY_PRESSURE) {
+                        map.broadcastMessage(PacketCreator.damageMonster(oned, totDamageToOneMonster, player.getDamageSkin()));
+                    }
+                    long dealt = settle(player, map, monster, totDamageToOneMonster);
+                    if (dealt <= 0) continue;
+                    dptAttackDamage += dealt;
+                    if (immune) {
+                        // 武魔反伤同时携带免疫，保留一次反伤，但不触发额外段或核心。
+                        reflectOnce(player, map, monster, attack.magic);
+                        continue;
+                    }
+                    if (landedLines == 0) continue;
+                    positiveLines.put(oned, landedLines);
+                    // 主伤已含光环。仅补发可视差值，不另扣血、不改原攻击包或核心的命中段数。
+                    if (auraLines != null && attack.skill != Aran.BODY_PRESSURE) {
+                        for (long gain : auraLines) {
+                            map.broadcastMessage(PacketCreator.damageMonster(oned, gain, player.getDamageSkin()), monster.getPosition());
                         }
                     }
+                    // 保留固定额外伤害的击杀飘字。每目标一次，已移除目标不再扣血。
+                    long extraDmg = Math.min(DamageLinesConfig.clampDamage(player.getCombatStatProfile().extraDamage),
+                            Math.max(0L, player.computeEffectiveDamageCap()));
+                    long fixedDealt = 0;
+                    if (extraDmg > 0) {
+                        map.broadcastMessage(PacketCreator.damageMonster(oned, extraDmg, player.getDamageSkin()), monster.getPosition());
+                        fixedDealt = settle(player, map, monster, extraDmg);
+                    }
+                    long elemental = applyElementalBonusDamage(player, monster, map, attack.skill, nativeElement, dealt);
+                    dptAttackDamage += fixedDealt + elemental;
                     // 2026-11-29 天赋系统：裂变——攻击主目标时把一段伤害分裂到附近单位。
                     // 复用 damageMonsterWithSkill 的 broadcast+damageMonster 范式，但不写回 attack.allDamage、
                     // 不改 attack.numAttacked（天然规避 DAMAGE_HACK/MOB_COUNT/FIX_DAMAGE autoban）。
@@ -706,24 +725,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     } catch (Throwable ignored) {
                         // 天赋未就绪/遍历异常时跳过分裂，不影响主目标结算
                     }
-                    if (monster.isBuffed(MonsterStatus.WEAPON_REFLECT) && !attack.magic) {
-                        for (MobSkillId msId : monster.getSkills()) {
-                            if (msId.type() == MobSkillType.PHYSICAL_AND_MAGIC_COUNTER) {
-                                MobSkill toUse = MobSkillFactory.getMobSkillOrThrow(MobSkillType.PHYSICAL_AND_MAGIC_COUNTER, msId.level());
-                                player.addHP(-toUse.getX());
-                                map.broadcastMessage(player, PacketCreator.damagePlayer(0, monster.getId(), player.getId(), toUse.getX(), 0, 0, false, 0, true, monster.getObjectId(), 0, 0), true);
-                            }
-                        }
-                    }
-                    if (monster.isBuffed(MonsterStatus.MAGIC_REFLECT) && attack.magic) {
-                        for (MobSkillId msId : monster.getSkills()) {
-                            if (msId.type() == MobSkillType.PHYSICAL_AND_MAGIC_COUNTER) {
-                                MobSkill toUse = MobSkillFactory.getMobSkillOrThrow(MobSkillType.PHYSICAL_AND_MAGIC_COUNTER, msId.level());
-                                player.addHP(-toUse.getY());
-                                map.broadcastMessage(player, PacketCreator.damagePlayer(0, monster.getId(), player.getId(), toUse.getY(), 0, 0, false, 0, true, monster.getObjectId(), 0, 0), true);
-                            }
-                        }
-                    }
+                    reflectOnce(player, map, monster, attack.magic);
                 }
             }
             if (teleportBeforePosForDistanceCheck != null) {
@@ -762,31 +764,158 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                         bboxInfo
                 );
             }
-            player.dptOnDamage(attack.skill, dptAttackDamage);
+            if (!delayed.isEmpty()) applyDelayedHits(player, map, attack.skill, delayed);
+            if (dptAttackDamage > 0) player.dptOnDamage(attack.skill, dptAttackDamage);
+            notifyHits(player, map, attack.skill, positiveLines);
         } catch (Exception e) {
             e.printStackTrace();
         }
     }
 
-    private static void damageMonsterWithSkill(final Character attacker, final MapleMap map, final Monster monster, final long damage, int skillid, int fixedTime) {
-        int animationTime;
-
-        if (fixedTime == 0) {
-            animationTime = SkillFactory.getSkill(skillid).getAnimationTime();
-        } else {
-            animationTime = fixedTime;
+    /**
+     * 元素属性伤害系统：主伤害元素倍率与独立追伤段结算。
+     *
+     * <p>主伤害由客户端按技能原生元素（或继承左轮）结算，服务端在反作弊上限中补回元素克制倍率；
+     * 追伤段由服务端权威计算并广播 0x374F（攻击者与同图玩家均可见）+ 真扣血。
+     */
+    static long applyElementalBonusDamage(Character player, Monster monster, MapleMap map,
+                                                  int skillId, Element nativeSkillElement, long baseMainDmg) {
+        ElementalEnchantService service = ElementalEnchantService.getInstance();
+        if (service == null || baseMainDmg <= 0 || monster == null || map == null || !monster.isAlive()
+                || map.getMonsterByOid(monster.getObjectId()) != monster) {
+            return 0;
         }
-
-        if (animationTime > 0) { // be sure to only use LIMITED ATTACKS with animation time here
-            TimerManager.getInstance().schedule(() -> {
-                map.broadcastMessage(PacketCreator.damageMonster(monster.getObjectId(), damage, attacker.getDamageSkin()), monster.getPosition());
-                map.damageMonster(attacker, monster, damage);
-            }, animationTime);
-        } else {
-            map.broadcastMessage(PacketCreator.damageMonster(monster.getObjectId(), damage), monster.getPosition());
-            map.damageMonster(attacker, monster, damage);
+        ElementalConfig cfg = ElementalConfig.load();
+        if (!cfg.isEnabled()) {
+            return 0;
         }
+        ElementalSnapshot snap = service.getSnapshot(player);
+        // 牧师治愈术 2301002：WZ elemAttr 可能为 P，按系统裁决视为 HOLY
+        ElementCode skillElem = skillId == Cleric.HEAL
+                ? ElementCode.HOLY
+                : ElementCode.fromElement(nativeSkillElement);
+        ElementCode chargeElem = ElementalEnchantService.wkChargeElement(player);
+        ElementalDamageResult result = ElementalSettledDamage.resolve(
+                snap, skillElem, chargeElem, baseMainDmg,
+                code -> monster.getElementalEffectiveness(code.toElement()), cfg);
+        if (result.getBonusDamage() <= 0) {
+            return 0;
+        }
+        long charCap = Math.max(0L, player.computeEffectiveDamageCap());
+        long bonusDmg = Math.min(DamageLinesConfig.clampDamage(result.getBonusDamage()), charCap);
+        if (bonusDmg <= 0) {
+            return 0;
+        }
+        map.broadcastMessage(PacketCreator.elementBonusDamage(player.getId(), monster.getObjectId(),
+                result.getActiveElemCode(), result.getBonusTag(), bonusDmg,
+                (byte) (result.isSameOrigin() ? 1 : 0)));
+        return settle(player, map, monster, bonusDmg);
     }
+
+    /** 反作弊上限补回元素克制倍率，避免合法高元素暴击误判 DAMAGE_HACK。 */
+    private static double elementalAntiCheatMultiplier(Character chr, int skillId,
+                                                       Element nativeSkillElement, Monster monster) {
+        ElementalEnchantService service = ElementalEnchantService.getInstance();
+        if (service == null || monster == null || !ElementalConfig.load().isEnabled()) {
+            return 1.0;
+        }
+        ElementalSnapshot snap = service.getSnapshot(chr);
+        if (snap.getActiveElem() == 0 && ElementalEnchantService.wkChargeElement(chr) == ElementCode.NEUTRAL) {
+            return 1.0;
+        }
+        ElementCode skillElem = skillId == Cleric.HEAL
+                ? ElementCode.HOLY
+                : ElementCode.fromElement(nativeSkillElement);
+        ElementCode chargeElem = ElementalEnchantService.wkChargeElement(chr);
+        ElementalDamageResult result = ElementalDamageResolver.resolve(
+                snap, skillElem, chargeElem, 1L,
+                code -> monster.getElementalEffectiveness(code.toElement()), ElementalConfig.load());
+        return Math.max(1.0, result.getMainMult());
+    }
+
+    /** 逐段取整再封顶。只返回光环净增量，不能压低原主段或放大免疫保底。 */
+    static long auraGain(long line, double multiplier, long cap) {
+        if (line <= 1 || multiplier <= 1 || !Double.isFinite(multiplier) || line >= cap) return 0;
+        return Math.max(0, Math.min(cap, Math.round(line * multiplier)) - line);
+    }
+
+    /** damageMonster 对扎昆无敌本体也可能返回 true，只认本轮实际扣除且不超过本次请求的部分。 */
+    static long settle(Character owner, MapleMap map, Monster mob, long request) {
+        if (request < 0 || !mob.isAlive() || map.getMonsterByOid(mob.getObjectId()) != mob) return 0;
+        long before = mob.getHp();
+        // 零伤仍交给原金字塔判定 MISS，不产生后续效果。
+        if (before <= 0 || !map.damageMonster(owner, mob, request)) return 0;
+        return Math.min(request, Math.max(0L, before - Math.max(0L, mob.getHp())));
+    }
+
+    static int reflectOnce(Character owner, MapleMap map, Monster mob, boolean magic) {
+        MonsterStatus status = magic ? MonsterStatus.MAGIC_REFLECT : MonsterStatus.WEAPON_REFLECT;
+        if (!owner.isAlive() || owner.getMap() != map || !mob.isBuffed(status)) return 0;
+        // 反射与免疫通常共存。优先采用当前生效的技能等级，避免逐一遍历同类技能重复反伤。
+        MonsterStatusEffect active = mob.getStati(status);
+        MobSkill counter = active == null ? null : active.getMobSkill();
+        MobSkillType single = magic ? MobSkillType.MAGIC_COUNTER : MobSkillType.PHYSICAL_COUNTER;
+        if (counter == null) {
+            for (MobSkillId id : mob.getSkills()) {
+                if (id.type() != MobSkillType.PHYSICAL_AND_MAGIC_COUNTER && id.type() != single) continue;
+                counter = MobSkillFactory.getMobSkillOrThrow(id.type(), id.level());
+                break;
+            }
+        }
+        if (counter == null) return 0;
+        int damage = magic && counter.getType() == MobSkillType.PHYSICAL_AND_MAGIC_COUNTER
+                ? counter.getY() : counter.getX();
+        if (damage <= 0) return 0;
+        owner.addHP(-damage);
+        map.broadcastMessage(owner, PacketCreator.damagePlayer(0, mob.getId(), owner.getId(), damage,
+                0, 0, false, 0, true, mob.getObjectId(), 0, 0), true);
+        return damage;
+    }
+
+    static void notifyHits(Character owner, MapleMap map, int skill, Map<Integer, Integer> actual) {
+        if (actual.isEmpty() || !owner.isAlive() || owner.getMap() != map || map.getCharacterById(owner.getId()) != owner) return;
+        VSkillCast.ownerAttacked(owner, skill, actual);
+        VCoreEvents.attack(owner, actual);
+        if (skill > 0) VCoreEvents.skill(owner);
+    }
+
+    record PendingVHit(Monster mob, long bossDamage) {}
+
+    private static void applyDelayedHits(Character owner, MapleMap map, int skill, List<PendingVHit> hits) {
+        int delay = skill == Paladin.HEAVENS_HAMMER ? 1777 : SkillFactory.getSkill(skill).getAnimationTime();
+        Runnable land = () -> landDelayed(owner, map, skill, hits);
+        if (delay > 0) TimerManager.getInstance().schedule(land, delay);
+        else land.run();
+    }
+
+    /** 神圣之锤和终极冰暴的原生扣血覆盖普通伤害。只在实际落地后统计和通知一次。 */
+    static void landDelayed(Character owner, MapleMap map, int skill, List<PendingVHit> hits) {
+        Set<Integer> visited = new HashSet<>();
+        Map<Integer, Integer> actual = new LinkedHashMap<>();
+        long total = 0;
+        for (var hit : hits) {
+            if (!owner.isAlive() || owner.getMap() != map || map.getCharacterById(owner.getId()) != owner
+                    || owner.isChangingMaps() || map.isOwnershipRestricted(owner)) break;
+            Monster target = hit.mob();
+            int oid = target.getObjectId();
+            if (map.getMonsterByOid(oid) != target || !target.isAlive() || !visited.add(oid)) continue;
+            if (target.isBuffed(MonsterStatus.WEAPON_IMMUNITY)) {
+                reflectOnce(owner, map, target, false);
+                continue;
+            }
+            long damage = target.isBoss() ? hit.bossDamage() : target.getHp() - (skill == Paladin.HEAVENS_HAMMER ? 1 : 0);
+            if (damage <= 0) continue;
+            map.broadcastMessage(PacketCreator.damageMonster(oid, damage, owner.getDamageSkin()), target.getPosition());
+            long dealt = settle(owner, map, target, damage);
+            if (dealt <= 0) continue;
+            total += Math.min(Long.MAX_VALUE - total, dealt);
+            actual.put(oid, 1);
+            reflectOnce(owner, map, target, false);
+        }
+        if (total > 0) owner.dptOnDamage(skill, total);
+        notifyHits(owner, map, skill, actual);
+    }
+
 
     /**
      * 读一条伤害行并归一成「符号编码暴击的 long」：
@@ -830,8 +959,8 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         ret.ranged = ranged;
         ret.magic = magic;
 
-        if (BlessedHammer.handles(ret.skill)) {
-            // 祝福之锤由服务器逐轮结算，不能叠加客户端的普通攻击包。
+        if (BlessedHammer.handles(ret.skill) || VSkillCast.handles(ret.skill)) {
+            // 服务器逐轮结算的攻击不能叠加客户端直发的普通攻击包。
             chr.sendPacket(PacketCreator.enableActions());
             return null;
         }
@@ -1193,7 +1322,11 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
 
                 // 把客户端未算的战斗属性乘区补进上限：attack% × damage% × final% × 官方暴击倍率。
                 // 只放宽上限（防误封），不缩小，避免 Profile 语义差异导致合法伤害被判外挂。
-                double buffered = hitDmgMax * profileAttackMul * profileDamageMul * profileFinalMul;
+                Skill elemCheckSkill = ret.skill > 0 ? SkillFactory.getSkill(ret.skill) : null;
+                double elementalMul = elementalAntiCheatMultiplier(
+                        chr, ret.skill, elemCheckSkill == null ? null : elemCheckSkill.getElement(), monster);
+                double buffered = hitDmgMax * profileAttackMul * profileDamageMul * profileFinalMul
+                        * elementalMul;
                 long maxWithCrit = (long) Math.ceil(buffered * profileCritMul);
 
                 // 防篡改：两种伤害行模式都做幅度校验，maxWithCrit 已含 Profile 乘区（防误封）。
