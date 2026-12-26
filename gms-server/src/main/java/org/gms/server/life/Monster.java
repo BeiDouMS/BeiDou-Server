@@ -329,7 +329,21 @@ public class Monster extends AbstractLoadedLife {
         return stats.getAnimationTime(name);
     }
 
+    // These battles already switch forms and spawn a single chest from their
+    // event scripts. Running the template revive chain as well resurrects a
+    // full-health form after the clear. Other instances keep normal revives.
+    static boolean hasScriptedForms(int field, int mobId) {
+        return (field == 105200211 && mobId >= 8900100 && mobId <= 8900102)
+                || (field == 105200311 && mobId >= 8920100 && mobId <= 8920103);
+    }
+
     private List<Integer> getRevives() {
+        if (map != null && hasScriptedForms(map.getId(), getId())) {
+            EventInstanceManager event = map.getEventInstance();
+            if (event != null && event.getProperty("bossPhase") != null) {
+                return List.of();
+            }
+        }
         return stats.getRevives();
     }
 
