@@ -2,6 +2,7 @@ package org.gms.server.maps;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.EventLoop;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.handler.codec.ByteToMessageDecoder;
@@ -17,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.IdentityHashMap;
 import java.util.Locale;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CountDownLatch;
@@ -45,6 +47,8 @@ public final class EncryptedLoadClient implements AutoCloseable {
     private final AtomicLongArray sentAt, replied;
     private final long[] sendLag;
     private final AtomicLongArray writes;
+    // 每个事件循环独享分段统计。避免为每个玩家再分配全部 30 秒直方图。
+    private final IdentityHashMap<EventLoop, BroadcastTiming[]> windows = new IdentityHashMap<>();
     private long start;
     private int sent;
     private long sentEnd;
@@ -61,6 +65,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
         slow = number(args[3], 0, 10);
         threads = args.length > 8 ? number(args[8], 1, 32) : 4;
         divisor = args.length > 9 ? number(args[9], 1, 60) : 1;
+        if (rounds * divisor > 3000) throw new IllegalArgumentException("Duration exceeds 3000 seconds");
         warmup = args.length > 10 ? number(args[10], 0, rounds - 1) : 0;
         if (!"true".equals(args[7]) && !"false".equals(args[7])) throw new IllegalArgumentException("longLines");
         skills = new EncryptedSkillScene(new int[]{Integer.parseInt(args[4]), Integer.parseInt(args[5]),
@@ -140,6 +145,11 @@ public final class EncryptedLoadClient implements AutoCloseable {
             peers.add(peer);
             peer.channel.pipeline().addLast(peer);
             group.register(peer.channel).sync();
+            peer.byTime = windows.computeIfAbsent(peer.channel.eventLoop(), ignored -> {
+                var parts = new BroadcastTiming[Math.ceilDiv(rounds * divisor, 30)];
+                Arrays.setAll(parts, index -> new BroadcastTiming());
+                return parts;
+            });
         }
         if (login != null) enterFields(login, began, started);
     }
@@ -210,7 +220,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
     private void run() throws Exception {
         Thread.ofPlatform().daemon().name("load-control").start(this::readControl);
         open();
-        System.out.printf(Locale.ROOT, "LOAD_READY players=%d slow=%d rounds=%d rateDivisor=%d warmup=%d readerThreads=%d precise=%s %s%n",
+        System.out.printf(Locale.ROOT, "LOAD_READY players=%d slow=%d rounds=%d rateDivisor=%d warmup=%d readerThreads=%d observers=1 precise=%s %s%n",
                 players, slow, rounds, divisor, warmup, threads,
                 LoadDispatch.usePreciseClock(Boolean.getBoolean("maple.preciseDispatch"), players, divisor * SECOND),
                 LoadDispatch.PROFILE);
@@ -226,6 +236,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
         }
         check();
         skills.verifyClientEnd(players, rounds);
+        reportObservers();
         long frameCount = frames();
         if (frameCount != (long) sent * (players + 3)) throw new AssertionError("Frame count mismatch");
         // 只在全部回包收齐后执行，保留冷启动时迟到的回包。按计划施法序号切片，不依赖两端对时。
@@ -251,6 +262,24 @@ public final class EncryptedLoadClient implements AutoCloseable {
         System.out.flush();
         if (!"CLOSE".equals(control())) throw new IOException("Expected CLOSE");
         check();
+    }
+
+    private void reportObservers() {
+        var all = new BroadcastTiming();
+        for (var peer : peers) {
+            System.out.println("OBSERVER id=" + peer.id + " " + peer.receipts.metrics((long) (players - 1) * rounds));
+            all.merge(peer.receipts);
+        }
+        int from = 0;
+        for (int bucket = 0; from < sent; bucket++) {
+            int to = Math.min(sent, Math.ceilDiv((bucket + 1) * 30 * players, divisor));
+            var slice = new BroadcastTiming();
+            for (var parts : windows.values()) slice.merge(parts[bucket]);
+            if (to > from) System.out.println("OBSERVER_SLICE bucket=" + (bucket + 1) + " "
+                    + slice.metrics((long) (to - from) * (players - 1)));
+            from = to;
+        }
+        System.out.println("OBSERVER_TOTAL observers=" + players + " " + all.metrics((long) sent * (players - 1)));
     }
 
     private long frames() {
@@ -415,6 +444,8 @@ public final class EncryptedLoadClient implements AutoCloseable {
         private final CountDownLatch entered = new CountDownLatch(1);
         private long enteredAt, barrierAt;
         private final int[] attacks = new int[players + 1];
+        private final BroadcastTiming receipts = new BroadcastTiming();
+        private BroadcastTiming[] byTime;
         private final int expected = rounds * (players + 3);
         private int stats, hp, mask;
         private volatile int frames;
@@ -455,7 +486,15 @@ public final class EncryptedLoadClient implements AutoCloseable {
                 if (actor < 1 || actor > players || actor == id || attacks[actor] >= rounds) {
                     throw new IOException("Unexpected attacker " + actor);
                 }
-                skills.verifyAttack(plain, actor, attacks[actor]++);
+                long decoded = System.nanoTime();
+                int round = attacks[actor]++;
+                skills.verifyAttack(plain, actor, round);
+                // 使用已验证的施法者和逐人轮次，不能用全局收包顺序推测广播来源。
+                int index = round * players + actor - 1;
+                long submitted = sentAt.get(index);
+                long due = start + (long) index * divisor * SECOND / players;
+                receipts.record(submitted, due, decoded);
+                byTime[index * divisor / (30 * players)].record(submitted, due, decoded);
             } else if (opcode == SendOpcode.STAT_CHANGED.getValue()) {
                 if (stats >= rounds || hp != stats * 3) throw new IOException("Unexpected stat order");
                 skills.verifyStats(plain, id, stats++);

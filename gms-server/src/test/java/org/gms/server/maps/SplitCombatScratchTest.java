@@ -137,6 +137,7 @@ class SplitCombatScratchTest {
             Process child = builder.start();
             Thread.ofPlatform().daemon().start(() -> {
                 try (BufferedReader output = child.inputReader()) {
+                    boolean measured = false;
                     for (String line; (line = output.readLine()) != null;) {
                         if (timing != null && line.startsWith("SAMPLE ")) {
                             timing.accept(line);
@@ -144,6 +145,7 @@ class SplitCombatScratchTest {
                         }
                         System.out.println(line);
                         if (line.startsWith("LOAD_READY ")) {
+                            if (!line.contains(" observers=1 ")) throw new IOException("Missing observer timing support");
                             if (LoadDispatch.usePreciseClock(Boolean.getBoolean("maple.preciseDispatch"),
                                     PLAYERS, TimeUnit.SECONDS.toNanos(DIVISOR))
                                     && !line.endsWith(" precise=true " + LoadDispatch.PROFILE)) {
@@ -151,7 +153,12 @@ class SplitCombatScratchTest {
                             }
                             ready.countDown();
                         }
-                        if (line.startsWith("LOAD_DONE ")) received.countDown();
+                        if (line.startsWith("OBSERVER_TOTAL observers=" + PLAYERS + " samples="
+                                + ((long) PLAYERS * (PLAYERS - 1) * ROUNDS) + " ")) measured = true;
+                        if (line.startsWith("LOAD_DONE ")) {
+                            if (!measured) throw new IOException("Missing observer receipts");
+                            received.countDown();
+                        }
                     }
                     if (!stopping) throw new IOException("Unexpected load client exit");
                 } catch (Throwable problem) {
