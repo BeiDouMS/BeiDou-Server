@@ -1,8 +1,7 @@
 /*
     This file is part of a Maple Story Server and is redistributed under the
     licence below
-    s9 port (2026-11-18): package org.gms.*, removed optional debuff/nocturnal
-    layers (WeatherDebuff.refreshAll / NocturnalMobService.refreshWorld).
+    s9: WeatherPackets.broadcast 同步暴雪步速并按实际在场地图刷新夜行遭遇。
 */
 package org.gms.net.server.task;
 
@@ -15,7 +14,7 @@ import org.gms.server.weather.WeatherService;
  *
  * <p>Two jobs: re-roll weather when due, and re-broadcast so client clocks cannot drift.
  * The day/night phase needs no ticking (pure function of wall time). Runs on the shared
- * TimerManager pool, so it stays cheap: no I/O, no lock held, guarded per-player sends.
+ * TimerManager pool. Per-player sends are guarded and encounters use per-map state.
  */
 public class WeatherTask extends BaseTask implements Runnable {
 
