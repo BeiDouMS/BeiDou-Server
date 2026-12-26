@@ -22,6 +22,17 @@ import static org.mockito.Mockito.*;
 @ExtendWith(OfflineGameContext.class)
 @Timeout(35)
 class CharacterSkillRemovalTest {
+    @org.junit.jupiter.api.BeforeAll
+    static void prepareConstantsBeforeWorkers() throws ClassNotFoundException {
+        // 变更技能会查询隐藏技能常量。离线测试在主线程用空地图目录初始化，禁止访问真实资源。
+        try (var providers = mockStatic(org.gms.provider.DataProviderFactory.class)) {
+            var maps = mock(org.gms.provider.DataProvider.class);
+            when(maps.getRoot()).thenReturn(mock(org.gms.provider.DataDirectoryEntry.class));
+            providers.when(() -> org.gms.provider.DataProviderFactory.getDataProvider(any())).thenReturn(maps);
+            Class.forName(org.gms.constants.game.GameConstants.class.getName());
+        }
+    }
+
     @Test void offlineRemovalUsesZeroOnlyOnTheWireAndKeepsOrdinaryZeroLevelSkills() throws Exception {
         var owner = mock(Client.class);
         var player = player(owner);
