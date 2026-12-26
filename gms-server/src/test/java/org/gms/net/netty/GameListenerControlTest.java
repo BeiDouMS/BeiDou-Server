@@ -20,6 +20,14 @@ import static org.gms.net.netty.GameListenerControl.State.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GameListenerControlTest {
+    @Test void channelWorkersRespectCpuLimitAndExplicitNettyOverride() {
+        assertEquals(1, AbstractServer.workerThreads(1, 0));
+        assertEquals(4, AbstractServer.workerThreads(4, 0));
+        assertEquals(8, AbstractServer.workerThreads(10, 0));
+        assertEquals(8, AbstractServer.workerThreads(24, -1));
+        assertEquals(12, AbstractServer.workerThreads(24, 12));
+    }
+
     private final GameListenerControl control = new GameListenerControl();
     private final List<String> actions = new ArrayList<>();
 

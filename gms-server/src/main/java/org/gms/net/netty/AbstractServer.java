@@ -46,10 +46,19 @@ public abstract class AbstractServer {
         return address;
     }
 
+    /** 每个频道都有独立的连接组。保留运维显式设置，避免每组默认按 CPU 数量翻倍。 */
+    public static int workerThreads() {
+        return workerThreads(io.netty.util.NettyRuntime.availableProcessors(), Integer.getInteger("io.netty.eventLoopThreads", 0));
+    }
+
+    static int workerThreads(int processors, int configured) {
+        return configured > 0 ? configured : Math.max(1, Math.min(processors, 8));
+    }
+
     void bind() {
         if (active()) return;
         if (parentGroup == null) parentGroup = new NioEventLoopGroup(1);
-        if (childGroup == null) childGroup = new NioEventLoopGroup();
+        if (childGroup == null) childGroup = new NioEventLoopGroup(workerThreads());
         var result = new ServerBootstrap()
                 .group(parentGroup, childGroup)
                 .channel(NioServerSocketChannel.class)

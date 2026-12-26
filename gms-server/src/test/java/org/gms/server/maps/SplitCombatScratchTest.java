@@ -8,6 +8,7 @@ import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.manager.ServerManager;
 import org.gms.net.PacketProcessor;
+import org.gms.net.netty.AbstractServer;
 import org.gms.net.netty.ChannelIngress;
 import org.gms.net.netty.ChannelOutbox;
 import org.gms.net.opcodes.RecvOpcode;
@@ -166,7 +167,9 @@ class SplitCombatScratchTest {
 
     private void run(MapleMapBroadcastFixture scene, EncryptedSkillScene skills, EncryptedSaveFixture extra,
                      Connection db, PooledDataSource pool) throws Exception {
-        var loops = new NioEventLoopGroup(Integer.getInteger("maple.loops", 8));
+        int threads = Integer.getInteger("maple.loops", AbstractServer.workerThreads());
+        var loops = new NioEventLoopGroup(threads);
+        System.out.println("SPLIT_IO workers=" + loops.executorCount());
         Process child = null;
         try (var listener = ServerSocketChannel.open()) {
             listener.bind(new InetSocketAddress("127.0.0.1", 0));
