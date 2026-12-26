@@ -418,6 +418,11 @@ final class ScratchLogin implements AutoCloseable {
             assertFalse(rows.next());
         }
         var poolStats = LoginVerification.stats();
+        var unavailable = LoginVerification.outcomes();
+        System.out.printf(Locale.ROOT, "AUTH_GUARD limit=%d processors=%d timedOut=%d rejected=%d cancelled=%d failed=%d%n",
+                LoginVerification.parallelism(), Runtime.getRuntime().availableProcessors(),
+                unavailable.timedOut(), unavailable.rejected(), unavailable.cancelled(), unavailable.failed());
+        assertEquals(0L, unavailable.timedOut() + unavailable.rejected() + unavailable.cancelled() + unavailable.failed());
         assertEquals(stats.approved(), poolStats.started());
         assertEquals(poolStats.started(), poolStats.guarded(), "Missing ingress login budget");
         assertEquals(0, poolStats.queued());
