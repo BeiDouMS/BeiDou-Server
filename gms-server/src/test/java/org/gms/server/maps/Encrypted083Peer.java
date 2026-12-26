@@ -28,7 +28,8 @@ import java.util.Objects;
  */
 final class Encrypted083Peer {
     private static final int MAX_LENGTH = 0xffff;
-    private static final int REUSE_LIMIT = 96;
+    // 三目标五段攻击广播在长伤害模式下为 221 字节，按连接和长度复用。
+    private static final int REUSE_LIMIT = 256;
 
     /** 每个服务端连接必须单独创建。注册 channel 后、发出任何游戏包前发送 hello。 */
     static final class Handshake {

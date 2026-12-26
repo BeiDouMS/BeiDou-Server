@@ -11,6 +11,7 @@ import org.gms.manager.ServerManager;
 import org.gms.model.pojo.SkillEntry;
 import org.gms.net.opcodes.RecvOpcode;
 import org.gms.net.opcodes.SendOpcode;
+import org.gms.net.server.coordinator.world.MonsterAggroCoordinator;
 import org.gms.provider.DataProvider;
 import org.gms.provider.DataProviderFactory;
 import org.gms.server.StatEffect;
@@ -33,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.withSettings;
 
 /**
  * 仅供无 Spring 的独立压测 JVM。数据模板、技能等级与客户端报伤由测试构造，
@@ -47,18 +49,33 @@ final class EncryptedSkillScene implements AutoCloseable {
     private final Monster[] monsters = new Monster[TARGETS];
     private final LongAdder[] hpPackets = {new LongAdder(), new LongAdder(), new LongAdder()};
     private final LongAdder[] statPackets = {new LongAdder(), new LongAdder()};
-    private final boolean longLines = DamageLinesConfig.isLongLines();
+    private final int[] oids = new int[TARGETS];
+    private final boolean longLines;
+    private final boolean sustained;
     private final Field registry;
     private final Object original;
     private final Skill[] skills = new Skill[2];
     private final Set<Integer> prepared = new HashSet<>();
     private final Map<Integer, Boolean> loaded;
 
-    @SuppressWarnings("unchecked")
     EncryptedSkillScene(MapleMapBroadcastFixture scene) throws Exception {
+        this(scene, 0);
+    }
+
+    /** 长测场景的每个玩家最多施放 3000 次，保留旧夹具的技能量值与伤害序列。 */
+    @SuppressWarnings("unchecked")
+    EncryptedSkillScene(MapleMapBroadcastFixture scene, int rounds) throws Exception {
+        if (rounds < 0 || rounds > 3000) throw new IllegalArgumentException("Invalid round count");
+        sustained = rounds > 0;
+        longLines = DamageLinesConfig.isLongLines();
         assertNull(ServerManager.getApplicationContext(), "Requires an isolated JVM");
         this.scene = scene;
         assertEquals(100000000, scene.map.getId());
+        if (sustained) {
+            // 该夹具本来就没有世界与仇恨调度。长压保留相同返回值，避免记录上千万次 Mockito 调用。
+            field(MapleMap.class, "aggroMonitor").set(scene.map,
+                    mock(MonsterAggroCoordinator.class, withSettings().stubOnly()));
+        }
         // V 核心为空的测试角色不应触发首次加载或外部数据库访问。
         loaded = (Map<Integer, Boolean>) field(VCoreService.class, "LOADED").get(null);
         registry = field(SkillFactory.class, "skills");
@@ -69,7 +86,7 @@ final class EncryptedSkillScene implements AutoCloseable {
             for (int i = 0; i < skills.length; i++) skills[i] = template(i);
             for (int i = 0; i < TARGETS; i++) {
                 var stats = new MonsterStats();
-                stats.setHp(MOB_HP);
+                stats.setHp(monsterHp());
                 var monster = new Monster(100100 + i, stats);
                 monster.setMap(scene.map);
                 // 无召唤物的隔离场景没有 World，跳过仅用于木偶可见性的频道延时任务。
@@ -78,10 +95,37 @@ final class EncryptedSkillScene implements AutoCloseable {
                 scene.map.addMapObject(monster);
                 for (var client : scene.clients) client.getPlayer().addVisibleMapObject(monster);
                 monsters[i] = monster;
+                oids[i] = monster.getObjectId();
             }
         }
         registry.set(null, Map.of(skills[0].getId(), skills[0], skills[1].getId(), skills[1]));
     }
+
+    /** 纯收发端只持有协议所需目标号，绝不加载技能资源、地图或数据库。 */
+    EncryptedSkillScene(int[] targetIds, boolean longLines) {
+        if (targetIds.length != TARGETS) throw new IllegalArgumentException("Expected three monsters");
+        for (int i = 0; i < TARGETS; i++) {
+            if (targetIds[i] <= 0) throw new IllegalArgumentException("Invalid target");
+            for (int j = 0; j < i; j++) {
+                if (targetIds[i] == targetIds[j]) throw new IllegalArgumentException("Duplicate target");
+            }
+            oids[i] = targetIds[i];
+        }
+        this.longLines = longLines;
+        sustained = true;
+        scene = null;
+        registry = null;
+        original = null;
+        loaded = Map.of();
+    }
+
+    int[] targetIds() { return oids.clone(); }
+
+    boolean longLines() { return longLines; }
+
+    private int monsterHp() { return sustained ? 1_500_000_000 : MOB_HP; }
+
+    private int maxMp() { return sustained ? 32000 : PLAYER_MP; }
 
     private static Field field(Class<?> type, String name) throws NoSuchFieldException {
         Field result = type.getDeclaredField(name);
@@ -101,8 +145,8 @@ final class EncryptedSkillScene implements AutoCloseable {
         return (round & 1) == 0 ? 8 : 12;
     }
 
-    private static int remainingMp(int casts) {
-        return PLAYER_MP - (casts + 1) / 2 * cost(0) - casts / 2 * cost(1);
+    private int remainingMp(int casts) {
+        return maxMp() - (casts + 1) / 2 * cost(0) - casts / 2 * cost(1);
     }
 
     private static Skill template(int round) throws ReflectiveOperationException {
@@ -145,7 +189,7 @@ final class EncryptedSkillScene implements AutoCloseable {
         } catch (ReflectiveOperationException ex) {
             throw new AssertionError("Cannot initialize mage", ex);
         }
-        player.loadHpMpPoolsFromDb(PLAYER_HP, PLAYER_MP, PLAYER_HP, PLAYER_MP);
+        player.loadHpMpPoolsFromDb(PLAYER_HP, maxMp(), PLAYER_HP, maxMp());
         player.setPosition(new Point(id % 101, 40));
         player.getEditableSkills().clear();
         for (var skill : skills) {
@@ -155,7 +199,10 @@ final class EncryptedSkillScene implements AutoCloseable {
         assertEquals(2, player.getEditableSkills().size());
     }
 
-    private static int damage(int actorId, int round, int target, int hit) {
+    private int damage(int actorId, int round, int target, int hit) {
+        // 三个目标分别编码轮次的四位，避免长压伤害线性增长。单段最高 118，
+        // 1000 人各施放 3000 次，每只怪至多承受 1,062,000,000 伤害。
+        if (sustained) return 42 + actorId % 48 + ((round >>> (target * 4)) & 15) + target * 5 + hit;
         return 100 + actorId % 64 + round * 2 + target * 3 + hit;
     }
 
@@ -175,7 +222,7 @@ final class EncryptedSkillScene implements AutoCloseable {
         packet.putLong(0).put((byte) 0).put((byte) 0).put((byte) STANCE).put((byte) 0)
                 .put((byte) SPEED).putInt(0);
         for (int i = 0; i < TARGETS; i++) {
-            packet.putInt(monsters[i].getObjectId());
+            packet.putInt(oids[i]);
             packet.position(packet.position() + 14);
             for (int line = 0; line < lines; line++) {
                 int amount = damage(actorId, round, i, line);
@@ -216,7 +263,7 @@ final class EncryptedSkillScene implements AutoCloseable {
     }
 
     private int target(int objectId) {
-        for (int i = 0; i < TARGETS; i++) if (monsters[i].getObjectId() == objectId) return i;
+        for (int i = 0; i < TARGETS; i++) if (oids[i] == objectId) return i;
         throw new AssertionError("Unknown monster " + objectId);
     }
 
@@ -240,13 +287,24 @@ final class EncryptedSkillScene implements AutoCloseable {
 
     /** 所有收发和存档任务结束后，分别核对每类技能的耗蓝回包、每个角色实际蓝量以及逐怪扣血。 */
     void verifyEnd(int players, int rounds) {
-        assertTrue(players <= scene.clients.length);
-        assertEquals(players, prepared.size());
-        assertTrue(rounds >= 2 && remainingMp(rounds) > 0);
-        scene.map.runCharacterStatUpdate();
+        verifyServerEnd(players, rounds);
+        verifyClientEnd(players, rounds);
+    }
+
+    void verifyClientEnd(int players, int rounds) {
         assertEquals((long) players * ((rounds + 1) / 2), statPackets[0].sum());
         assertEquals((long) players * (rounds / 2), statPackets[1].sum());
-        long[] remaining = {MOB_HP, MOB_HP, MOB_HP};
+        for (int i = 0; i < TARGETS; i++) {
+            assertEquals((long) players * rounds, hpPackets[i].sum(), "Missing HP packet for monster " + i);
+        }
+    }
+
+    void verifyServerEnd(int players, int rounds) {
+        assertTrue(players <= scene.clients.length);
+        assertEquals(players, prepared.size());
+        assertTrue(rounds >= (sustained ? 1 : 2) && remainingMp(rounds) > 0);
+        scene.map.runCharacterStatUpdate();
+        long[] remaining = {monsterHp(), monsterHp(), monsterHp()};
         for (int actor = 0; actor < players; actor++) {
             Character player = scene.clients[actor].getPlayer();
             assertEquals(PLAYER_HP, player.getHp());
@@ -260,13 +318,12 @@ final class EncryptedSkillScene implements AutoCloseable {
         for (int i = 0; i < TARGETS; i++) {
             assertTrue(remaining[i] > 0, "Scenario exceeds monster HP");
             assertEquals(remaining[i], monsters[i].getHp(), "Monster " + i);
-            assertEquals((long) players * rounds, hpPackets[i].sum(), "Missing HP packet for monster " + i);
         }
     }
 
     @Override
     public void close() throws IllegalAccessException {
-        registry.set(null, original);
+        if (registry != null) registry.set(null, original);
         for (int id : prepared) loaded.remove(id, true);
     }
 }
