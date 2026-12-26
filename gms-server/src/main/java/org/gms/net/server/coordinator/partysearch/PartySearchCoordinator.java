@@ -218,10 +218,17 @@ public class PartySearchCoordinator {
     private static Job getPartySearchJob(Job job) {
         if (job.getJobNiche() == 0) {
             return Job.BEGINNER;
+        } else if (job.getId() >= Job.BLADE_RECRUIT.getId() && job.getId() <= Job.BLADE_MASTER.getId()) {
+            // 083 组队检索只有飞侠、刺客、侠客三个选项。双刀归入飞侠，保留其余职业位序。
+            return Job.THIEF;
         } else if (job.getId() < 600) { // explorers
             return Job.getById((job.getId() / 10) * 10);
         } else if (job.getId() >= 1000) {
-            return Job.getById((job.getId() / 100) * 100);
+            Job group = Job.getById((job.getId() / 100) * 100);
+            if (jobTable.containsValue(group)) return group;
+            // 皮卡啾、雪人等活动职业没有独立位。按原职业大类归组，未知大类与创角新手一致。
+            Job family = Job.getById(job.getJobNiche() * 100);
+            return jobTable.containsValue(family) ? family : Job.BEGINNER;
         } else {
             return Job.MAPLELEAF_BRIGADIER;
         }
