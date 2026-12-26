@@ -1194,7 +1194,7 @@ public class Character extends AbstractCharacterObject {
         if (learnedSkillRank(CannoneerTraining.COMPANION) == 0) {
             Skill companion = SkillFactory.getSkill(CannoneerTraining.COMPANION);
             if (companion != null && companion.getMaxLevel() == 1) {
-                putCannoneerSkill(companion, (byte) 1, -1, announce);
+                putAdvancementSkill(companion, (byte) 1, -1, announce);
             }
         }
         if (job != Job.CANNONEER4) return;
@@ -1203,13 +1203,13 @@ public class Character extends AbstractCharacterObject {
             if (template == null || template.getMaxLevel() <= 0) continue;
             int rank = learnedSkillRank(id);
             if (getMasterLevel(template) >= template.getMaxLevel()) continue;
-            putCannoneerSkill(template, (byte) rank, getSkillExpiration(template), announce);
+            putAdvancementSkill(template, (byte) rank, getSkillExpiration(template), announce);
         }
         for (int id : CannoneerTraining.ACTIVE) {
             if (level < CannoneerTraining.unlockLevel(id) || learnedSkillRank(id) > 0) continue;
             Skill template = SkillFactory.getSkill(id);
             if (template != null && template.getMaxLevel() == 1) {
-                putCannoneerSkill(template, (byte) 1, -1, announce);
+                putAdvancementSkill(template, (byte) 1, -1, announce);
             }
         }
     }
@@ -1230,7 +1230,31 @@ public class Character extends AbstractCharacterObject {
         return true;
     }
 
-    private void putCannoneerSkill(Skill template, byte rank, long expires, boolean announce) {
+    public synchronized void refreshPathfinderSkills(boolean announce) {
+        if (!Job.isPathfinder(job.getId())) return;
+        for (int id : PathfinderTraining.FIXED) {
+            if (id / 10000 <= job.getId()) grantPathfinderSkill(id, announce);
+        }
+        if (job != Job.PATHFINDER4) return;
+        for (int id : PathfinderTraining.FOURTH) {
+            Skill template = SkillFactory.getSkill(id);
+            if (template == null || template.getMaxLevel() <= getMasterLevel(template)) continue;
+            putAdvancementSkill(template, (byte) learnedSkillRank(id), getSkillExpiration(template), announce);
+        }
+        for (int id : PathfinderTraining.ACTIVE) {
+            if (level >= PathfinderTraining.unlockLevel(id)) grantPathfinderSkill(id, announce);
+        }
+    }
+
+    private void grantPathfinderSkill(int id, boolean announce) {
+        if (learnedSkillRank(id) > 0) return;
+        Skill template = SkillFactory.getSkill(id);
+        if (template != null && template.getMaxLevel() == 1) {
+            putAdvancementSkill(template, (byte) 1, -1, announce);
+        }
+    }
+
+    private void putAdvancementSkill(Skill template, byte rank, long expires, boolean announce) {
         if (announce) {
             changeSkillLevel(template, rank, template.getMaxLevel(), expires);
         } else {
@@ -1243,6 +1267,10 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void setMasteries(int jobId) {
+        if (Job.isPathfinder(jobId)) {
+            refreshPathfinderSkills(true);
+            return;
+        }
         if (Job.isCannoneer(jobId)) {
             refreshCannoneerSkills(true);
             return;
@@ -6744,6 +6772,7 @@ public class Character extends AbstractCharacterObject {
 
         for (Entry<Skill, SkillEntry> s : this.getSkills().entrySet()) {
             Skill skill = s.getKey();
+            if (Job.isPathfinder(jobId) && !PathfinderTraining.ordinary(skill.getId())) continue;
             if (skill.getId() == CannoneerTraining.COMPANION
                     || CannoneerTraining.unlockLevel(skill.getId()) != 0) continue;
             if (GameConstants.isInJobTree(skill.getId(), jobId) && !skill.isBeginnerSkill()) {
@@ -6906,6 +6935,9 @@ public class Character extends AbstractCharacterObject {
         }
 
         level++;
+        if (job == Job.PATHFINDER4 && (level == 140 || level == 160 || level == 190)) {
+            refreshPathfinderSkills(true);
+        }
         if (job == Job.CANNONEER4 && (level == 140 || level == 160 || level == 190)) {
             refreshCannoneerSkills(true);
         }

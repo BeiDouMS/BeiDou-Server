@@ -24,6 +24,7 @@
 package org.gms.client.processor.stat;
 
 import org.gms.client.CannoneerTraining;
+import org.gms.client.PathfinderTraining;
 import org.gms.client.Character;
 import org.gms.client.Job;
 import org.gms.client.Client;
@@ -92,7 +93,12 @@ public class AssignSPProcessor {
                 c.sendPacket(PacketCreator.enableActions());
                 return;
             }
-            int curLevel = cannon ? player.learnedSkillRank(skillid) : player.getSkillLevel(skill);
+            boolean pathfinder = Job.isPathfinder(skillid / 10000);
+            if (pathfinder && !PathfinderTraining.canSpend(0, skillid, player::learnedSkillRank)) {
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
+            int curLevel = cannon || pathfinder ? player.learnedSkillRank(skillid) : player.getSkillLevel(skill);
             int maxLevel = JobSkillRules.learningLimit(skillid, skill.isFourthJob(),
                     skill.getMaxLevel(), player.getMasterLevel(skill));
             if (remainingSp > 0 && curLevel < maxLevel) {

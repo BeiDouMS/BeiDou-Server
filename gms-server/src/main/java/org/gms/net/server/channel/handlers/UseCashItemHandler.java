@@ -22,6 +22,7 @@
 package org.gms.net.server.channel.handlers;
 
 import org.gms.client.CannoneerTraining;
+import org.gms.client.PathfinderTraining;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.Job;
@@ -773,6 +774,8 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
         }
         int source = from / 10000;
         int target = to / 10000;
+        if (Job.isPathfinder(job.getId())
+                && (!PathfinderTraining.ordinary(from) || !PathfinderTraining.ordinary(to))) return false;
         if (Job.isCannoneer(job.getId())
                 && (!CannoneerTraining.ordinary(from) || !CannoneerTraining.ordinary(to))) return false;
         // 龙神卷覆盖相邻两个阶段，只能在各自阶段内部重置。
@@ -798,6 +801,8 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
                 || !AssignSPProcessor.canSPAssign(c, to)) {
             return false;
         }
+        if (Job.isPathfinder(player.getJob().getId())
+                && !PathfinderTraining.canSpend(from, to, player::learnedSkillRank)) return false;
         if (Job.isCannoneer(player.getJob().getId())
                 && !CannoneerTraining.canSpend(from, to, player::learnedSkillRank)) return false;
         // 只转移实际学习的点数。getSkillLevel 会混入加成等级。
