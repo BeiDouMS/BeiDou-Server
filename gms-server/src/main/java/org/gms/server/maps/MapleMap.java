@@ -1431,6 +1431,8 @@ public class MapleMap {
     }
 
     private MonsterHit resolveHit(Character chr, Monster monster, long damage, boolean stayAlive, LongConsumer feedback) {
+        // 未解封本体不是合法目标。旧布尔接口也须返回 false，防止符文等据此触发命中特效。
+        if (monster.isSealedBalrogBody()) return MonsterHit.NONE;
         // The linked soul is debited by its live parts. Its eight death forms
         // must survive area hits until the last part triggers the scripted kill.
         if (monster.getParentMobOid() > 0 && (monster.getId() == MobId.HORNTAIL
@@ -1515,7 +1517,8 @@ public class MapleMap {
     }
 
     public void killMonster(final Monster monster, final Character chr, final boolean withDrops, int animation) {
-        if (monster == null) {
+        // 直接击杀入口同样不能让封印本体提前结算或掉落。保留无击杀人的副本清理。
+        if (monster == null || (chr != null && monster.isSealedBalrogBody())) {
             return;
         }
         if (chr == null) {

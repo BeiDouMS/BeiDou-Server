@@ -110,7 +110,7 @@ public class Monster extends AbstractLoadedLife {
     // 脚本可移除仍有 HP 的对象。地图在对象锁内更新标记，发包侧不反向获取地图锁。
     private volatile boolean bossGaugeRetired;
     private int VenomMultiplier = 0;
-    private boolean fake = false;
+    private volatile boolean fake = false;
     private boolean dropsDisabled = false;
     private final Set<MobSkillId> usedSkills = new HashSet<>();
     private final Set<Integer> usedAttacks = new HashSet<>();
@@ -258,6 +258,7 @@ public class Monster extends AbstractLoadedLife {
     }
 
     public synchronized void addHp(long delta) {
+        if (delta < 0 && isSealedBalrogBody()) return;
         long current = hp.get();
         if (current > 0) hp.set(Math.max(0L, saturatedSum(current, delta)));
     }
@@ -408,6 +409,8 @@ public class Monster extends AbstractLoadedLife {
         }
 
         if (delta >= 0) {
+            // 直接扣血、持续伤害及联动伤害也必须服从封印；不阻断回血和无归属清图。
+            if (isSealedBalrogBody()) return 0L;
             if (stayAlive) {
                 curHp--;
             }
@@ -458,7 +461,7 @@ public class Monster extends AbstractLoadedLife {
         MonsterHit result = MonsterHit.BLOCKED;
         this.lockMonster();
         try {
-            if (!this.isAlive()) {
+            if (!this.isAlive() || isSealedBalrogBody()) {
                 return MonsterHit.NONE;
             }
 
@@ -1567,6 +1570,14 @@ public class Monster extends AbstractLoadedLife {
         }
     }
 
+    /** 两种难度都由脚本在双爪击破后调用 makeMonsterReal。其他假怪有各自的联动规则。 */
+    public boolean isSealedBalrogBody() {
+        // 扣血点已持有 this，不能反向获取 monsterLock。fake 由 setFake 以 volatile 发布。
+        if (!fake || map == null) return false;
+        return (getId() == 8830000 && map.getId() == 105100300)
+                || (getId() == 8830007 && map.getId() == 105100400);
+    }
+
     public void setFake(boolean fake) {
         monsterLock.lock();
         try {
@@ -1792,6 +1803,7 @@ public class Monster extends AbstractLoadedLife {
             if (damage > 0) {
                 lockMonster();
                 try {
+                    if (isSealedBalrogBody()) return;
                     applyDamage(chr, damage, true, false, -1);
                 } finally {
                     unlockMonster();
