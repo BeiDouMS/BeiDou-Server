@@ -19,6 +19,10 @@ public final class ArtisanCommand extends Command {
             chr.dropMessage(5,I18nUtil.getMessage("Artisan.busy"));
             return;
         }
+        if (params != null && params.length > 0 && "element".equalsIgnoreCase(params[0])) {
+            NPCScriptManager.getInstance().start(c,9031000,"xy083_element",chr);
+            return;
+        }
         NPCScriptManager.getInstance().start(c,9031000,"9031000",chr);
     }
 }

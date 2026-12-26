@@ -37,7 +37,7 @@ function start() {
         (s[13]===60 && s[26]<2 ? link(16,"改交后勤合同　远征印 1　周合同 "+s[26]+"/2") : "")+
         link(3,"主手打造　D 等级")+link(4,"主手进阶　W 系列")+
         link(20,"首领追货、保底与图纸灌注")+link(21,"材料来源和部位效果")+
-        link(25,"远征大厅与前置任务")+
+        link(25,"远征大厅与前置任务")+link(27,"属性解锁、附魔与增幅")+
         (cm.getPlayer().getMapId()===910001000
           ? link(22,"采集、炼制、锻造、回收与主手升星")+link(24,"离开匠人街")
           : link(23,"从普通城镇前往匠人街")));
@@ -73,7 +73,9 @@ function action(mode,type,selection) {
     }
     if (type!==4) { end(); return; }
     if (phase==="home") {
-        if (selection===25) {
+        if (selection===27) {
+            end(); cm.openNpc(9031000,"xy083_element");
+        } else if (selection===25) {
             end(); cm.openNpc(9031006);
         } else if (selection===22 && cm.getPlayer().getMapId()===910001000) {
             end(); cm.openNpc(9031000,"ArtisanStreet");
