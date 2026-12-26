@@ -448,10 +448,6 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     }
                     totDamage += totDamageToOneMonster;
                     monster.aggroMonsterDamage(player, totDamageToOneMonster);
-                    // 192 仇恨监控：战斗统计打开时把本玩家对该怪的仇恨累计记录到其自身运行时。
-                    if (player.isBattleStatsActive() && totDamageToOneMonster > 0L) {
-                        player.addBattleStatsAggroDamage(totDamageToOneMonster);
-                    }
                     if (player.getBuffedValue(BuffStat.PICKPOCKET) != null && (attack.skill == 0 || attack.skill == Rogue.DOUBLE_STAB || attack.skill == Bandit.SAVAGE_BLOW || attack.skill == ChiefBandit.ASSAULTER || attack.skill == ChiefBandit.BAND_OF_THIEVES || attack.skill == Shadower.ASSASSINATE || attack.skill == Shadower.TAUNT || attack.skill == Shadower.BOOMERANG_STEP)) {
                         Skill pickpocket = SkillFactory.getSkill(ChiefBandit.PICKPOCKET);
                         int picklv = (player.isGM()) ? pickpocket.getMaxLevel() : player.getSkillLevel(pickpocket);
@@ -609,7 +605,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                                 StatEffect mortal = mortalBlow.getEffect(skillLevel);
                                 if (monster.getHp() <= (monster.getStats().getHp() * mortal.getX()) / 100) {
                                     if (Randomizer.rand(1, 100) <= mortal.getY()) {
-                                        map.damageMonster(player, monster, Integer.MAX_VALUE);  // thanks Conrad for noticing reduced EXP gain from skill kill
+                                        dptAttackDamage += settle(player, map, monster, Integer.MAX_VALUE);
                                     }
                                 }
                             }
@@ -677,6 +673,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     long dealt = settle(player, map, monster, totDamageToOneMonster);
                     if (dealt <= 0) continue;
                     dptAttackDamage += dealt;
+                    if (player.isBattleStatsActive()) player.addBattleStatsAggroDamage(dealt);
                     if (immune) {
                         // 武魔反伤同时携带免疫，保留一次反伤，但不触发额外段或核心。
                         reflectOnce(player, map, monster, attack.magic);
@@ -723,7 +720,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                                 map.broadcastMessage(PacketCreator.damageMonster(
                                         near.getObjectId(), (int) Math.min(splitDamage, Integer.MAX_VALUE),
                                         player.getDamageSkin()), near.getPosition());
-                                map.damageMonster(player, near, splitDamage);
+                                dptAttackDamage += settle(player, map, near, splitDamage);
                                 split++;
                             }
                         }
@@ -844,13 +841,10 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         return Math.max(0, Math.min(cap, Math.round(line * multiplier)) - line);
     }
 
-    /** damageMonster 对扎昆无敌本体也可能返回 true，只认本轮实际扣除且不超过本次请求的部分。 */
+    /** 与五转共用地图实扣回执。零伤仍交给原金字塔判定 MISS，不产生后续效果。 */
     static long settle(Character owner, MapleMap map, Monster mob, long request) {
         if (request < 0 || !mob.isAlive() || map.getMonsterByOid(mob.getObjectId()) != mob) return 0;
-        long before = mob.getHp();
-        // 零伤仍交给原金字塔判定 MISS，不产生后续效果。
-        if (before <= 0 || !map.damageMonster(owner, mob, request)) return 0;
-        return Math.min(request, Math.max(0L, before - Math.max(0L, mob.getHp())));
+        return map.hitMonster(owner, mob, request).damage();
     }
 
     static int reflectOnce(Character owner, MapleMap map, Monster mob, boolean magic) {
@@ -911,9 +905,11 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             long damage = target.isBoss() ? hit.bossDamage() : target.getHp() - (skill == Paladin.HEAVENS_HAMMER ? 1 : 0);
             if (damage <= 0) continue;
             map.broadcastMessage(PacketCreator.damageMonster(oid, damage, owner.getDamageSkin()), target.getPosition());
-            long dealt = settle(owner, map, target, damage);
+            boolean leaveOne = !target.isBoss() && skill == Paladin.HEAVENS_HAMMER;
+            long dealt = leaveOne ? map.hitMonster(owner, target, damage, true).damage() : settle(owner, map, target, damage);
             if (dealt <= 0) continue;
             total += Math.min(Long.MAX_VALUE - total, dealt);
+            if (owner.isBattleStatsActive()) owner.addBattleStatsAggroDamage(dealt);
             actual.put(oid, 1);
             reflectOnce(owner, map, target, false);
         }

@@ -84,6 +84,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -116,7 +117,7 @@ public class Monster extends AbstractLoadedLife {
     private int team;
     private int parentMobOid = 0;
     private int spawnEffect = 0;
-    private final HashMap<Integer, AtomicLong> takenDamage = new HashMap<>();
+    private final Map<Integer, AtomicLong> takenDamage = new ConcurrentHashMap<>();
     private ScheduledFuture<?> monsterItemDrop = null;
     private Runnable removeAfterAction = null;
     private boolean availablePuppetUpdate = true;
@@ -422,12 +423,15 @@ public class Monster extends AbstractLoadedLife {
     }
 
     public boolean damage(Character attacker, long damage, boolean stayAlive) {
-        boolean lastHit = false;
+        return hit(attacker, damage, stayAlive, -1).killed();
+    }
 
+    public MonsterHit hit(Character attacker, long damage, boolean stayAlive, int selfDestructHp) {
+        MonsterHit result = MonsterHit.BLOCKED;
         this.lockMonster();
         try {
             if (!this.isAlive()) {
-                return false;
+                return MonsterHit.NONE;
             }
 
             Pyramid pyramid = null;
@@ -436,9 +440,8 @@ public class Monster extends AbstractLoadedLife {
             }
 
             if (damage > 0) {
-                this.applyDamage(attacker, damage, stayAlive, false);
-                if (!this.isAlive()) {  // monster just died
-                    lastHit = true;
+                result = applyDamage(attacker, damage, stayAlive, false, selfDestructHp);
+                if (result.killed()) {
                     if (pyramid != null) {
                         Pair<Integer, Integer> cool = this.getStats().getCool();
                         if (cool != null && damage >= cool.getLeft() && Randomizer.nextInt(100) < cool.getRight()) {
@@ -455,7 +458,17 @@ public class Monster extends AbstractLoadedLife {
             this.unlockMonster();
         }
 
-        return lastHit;
+        return result;
+    }
+
+    /** 与回血、移除共享监视器。后面的通知与击杀回调可能重入，回执必须先固定。 */
+    private synchronized MonsterHit debit(long damage, boolean stayAlive, int selfDestructHp) {
+        Long removed = applyAndGetHpDamage(damage, stayAlive);
+        if (removed == null) return MonsterHit.NONE;
+        if (removed == 0) return MonsterHit.BLOCKED;
+        // 自爆只认首次抵达阈值的命中，剩余 HP 不计入该玩家的输出。
+        if (!stayAlive && selfDestructHp >= 0 && hp.get() <= selfDestructHp) hp.set(0);
+        return MonsterHit.applied(removed, hp.get() == 0);
     }
 
     /**
@@ -463,21 +476,16 @@ public class Monster extends AbstractLoadedLife {
      * @param damage
      * @param stayAlive
      */
-    private void applyDamage(Character from, long damage, boolean stayAlive, boolean fake) {
-        Long trueDamage = applyAndGetHpDamage(damage, stayAlive);
-        if (trueDamage == null) {
-            return;
-        }
+    private MonsterHit applyDamage(Character from, long damage, boolean stayAlive, boolean fake, int selfDestructHp) {
+        MonsterHit hit = debit(damage, stayAlive, selfDestructHp);
+        long trueDamage = hit.damage();
+        if (trueDamage == 0) return hit;
 
         if (GameConfig.getServerBoolean("use_debug") && from.isGM()) {
             from.dropMessage(5, I18nUtil.getMessage("Monster.applyDamage.message1") + this.getId() + ", OID " + this.getObjectId());
         }
 
-        if (!fake) {
-            // 监听器接口仍是 int（本轮不改脚本 API），这里统一收窄。
-            dispatchMonsterDamaged(from, DamageLinesConfig.clampToInt(trueDamage));
-        }
-
+        takenDamage.computeIfAbsent(from.getId(), ignored -> new AtomicLong()).addAndGet(trueDamage);
         // ========== 通知事件实例记录伤害 ==========
         EventInstanceManager eim = getMap().getEventInstance();
         if (eim != null && !fake) {
@@ -485,17 +493,17 @@ public class Monster extends AbstractLoadedLife {
             eim.getArtisanRun().hit(from, getMap().getId(), getId(), trueDamage);
         }
 
-        if (!takenDamage.containsKey(from.getId())) {
-            takenDamage.put(from.getId(), new AtomicLong(trueDamage));
-        } else {
-            takenDamage.get(from.getId()).addAndGet(trueDamage);
+        if (!fake) {
+            // 监听器接口仍是 int（本轮不改脚本 API），这里统一收窄。
+            dispatchMonsterDamaged(from, DamageLinesConfig.clampToInt(trueDamage));
         }
 
         broadcastMobHpBar(from);
+        return hit;
     }
 
     public void applyFakeDamage(Character from, long damage, boolean stayAlive) {
-        applyDamage(from, damage, stayAlive, true);
+        applyDamage(from, damage, stayAlive, true, -1);
     }
 
     public void heal(int hp, int mp) {
@@ -1715,7 +1723,7 @@ public class Monster extends AbstractLoadedLife {
             if (damage > 0) {
                 lockMonster();
                 try {
-                    applyDamage(chr, damage, true, false);
+                    applyDamage(chr, damage, true, false, -1);
                 } finally {
                     unlockMonster();
                 }

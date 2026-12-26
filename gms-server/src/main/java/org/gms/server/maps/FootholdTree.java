@@ -118,7 +118,7 @@ public class FootholdTree {
         Foothold ret;
         for (Foothold f : footholds) {
             if (f.isWall() && f.getX1() >= p1.x && f.getX1() <= p2.x &&
-                    f.getY1() >= p1.y && f.getY2() <= p1.y) {
+                    Math.min(f.getY1(), f.getY2()) <= p1.y && Math.max(f.getY1(), f.getY2()) >= p1.y) {
                 return f;
             }
         }

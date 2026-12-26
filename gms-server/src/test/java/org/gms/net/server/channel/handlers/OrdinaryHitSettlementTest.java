@@ -55,12 +55,14 @@ class OrdinaryHitSettlementTest {
         when(mob.getHp()).thenAnswer(i -> hp.get());
         when(mob.isAlive()).thenAnswer(i -> hp.get() > 0);
         when(mob.getElementalEffectiveness(any())).thenReturn(ElementalEffectiveness.WEAK);
-        when(map.damageMonster(eq(owner), eq(mob), anyLong())).thenAnswer(call -> {
-            long amount = call.getArgument(2);
-            requests.add(amount);
-            hp.updateAndGet(old -> Math.max(0, old - amount));
-            return true;
-        });
+        when(map.hitMonster(eq(owner), eq(mob), anyLong())).thenAnswer(call -> apply(call.getArgument(2), 0));
+        when(map.hitMonster(eq(owner), eq(mob), anyLong(), eq(true))).thenAnswer(call -> apply(call.getArgument(2), 1));
+    }
+
+    private MonsterHit apply(long amount, int floor) {
+        requests.add(amount);
+        long before = hp.getAndUpdate(old -> Math.max(floor, old - amount));
+        return MonsterHit.applied(before - hp.get(), hp.get() == 0);
     }
 
     @Test void gainRoundsPerLineAndNeverMultipliesImmunityOrExceedsCap() {
@@ -79,7 +81,7 @@ class OrdinaryHitSettlementTest {
     }
 
     @Test void staleOrInvulnerableTargetNeverCounts() {
-        doReturn(true).when(map).damageMonster(owner, mob, 100L);
+        doReturn(MonsterHit.BLOCKED).when(map).hitMonster(owner, mob, 100L);
         assertEquals(0, settle(owner, map, mob, 100));
         when(map.getMonsterByOid(9)).thenReturn(mock(Monster.class));
         assertEquals(0, settle(owner, map, mob, 30));

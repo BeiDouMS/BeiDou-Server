@@ -66,6 +66,7 @@ import org.gms.server.events.gm.Snowball;
 import org.gms.server.life.LifeFactory;
 import org.gms.server.life.LifeFactory.selfDestruction;
 import org.gms.server.life.Monster;
+import org.gms.server.life.MonsterHit;
 import org.gms.server.life.MonsterDropEntry;
 import org.gms.server.life.MonsterGlobalDropEntry;
 import org.gms.server.life.MonsterInformationProvider;
@@ -1394,32 +1395,38 @@ public class MapleMap {
     }
 
     public boolean damageMonster(final Character chr, final Monster monster, final long damage) {
+        return resolveHit(chr, monster, damage, false).accepted();
+    }
+
+    public MonsterHit hitMonster(Character chr, Monster monster, long damage) {
+        return hitMonster(chr, monster, damage, false);
+    }
+
+    /** 延迟保命技能由扣血点保证下限，不能用先前读取的血量预留。 */
+    public MonsterHit hitMonster(Character chr, Monster monster, long damage, boolean stayAlive) {
+        if (damage < 0 || getMonsterByOid(monster.getObjectId()) != monster) return MonsterHit.NONE;
+        return resolveHit(chr, monster, damage, stayAlive);
+    }
+
+    private MonsterHit resolveHit(Character chr, Monster monster, long damage, boolean stayAlive) {
         if (monster.getId() == MobId.ZAKUM_1) {
             for (MapObject object : chr.getMap().getMapObjects()) {
                 Monster mons = chr.getMap().getMonsterByOid(object.getObjectId());
                 if (mons != null) {
                     if (mons.getId() >= MobId.ZAKUM_ARM_1 && mons.getId() <= MobId.ZAKUM_ARM_8) {
-                        return true;
+                        return MonsterHit.BLOCKED;
                     }
                 }
             }
         }
-        if (monster.isAlive()) {
-            boolean killed = monster.damage(chr, damage, false);
-
-            selfDestruction selfDestr = monster.getStats().selfDestruction();
-            if (selfDestr != null && selfDestr.getHp() > -1) {// should work ;p
-                if (monster.getHp() <= selfDestr.getHp()) {
-                    killMonster(monster, chr, true, selfDestr.getAction());
-                    return true;
-                }
-            }
-            if (killed) {
-                killMonster(monster, chr, true);
-            }
-            return true;
+        selfDestruction selfDestr = monster.getStats().selfDestruction();
+        int threshold = selfDestr == null ? -1 : selfDestr.getHp();
+        MonsterHit result = monster.hit(chr, damage, stayAlive, threshold);
+        if (result.killed()) {
+            if (threshold >= 0) killMonster(monster, chr, true, selfDestr.getAction());
+            else killMonster(monster, chr, true);
         }
-        return false;
+        return result;
     }
 
     // 巴洛古(Balrog)讨伐胜利广播

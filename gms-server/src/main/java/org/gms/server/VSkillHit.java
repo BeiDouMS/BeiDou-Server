@@ -16,6 +16,7 @@ import org.gms.config.DamageLinesConfig;
 import org.gms.server.life.MobSkillFactory;
 import org.gms.server.life.MobSkillType;
 import org.gms.server.life.Monster;
+import org.gms.server.life.MonsterHit;
 import org.gms.server.maps.MapleMap;
 import org.gms.service.VCoreEvents;
 import org.gms.util.PacketCreator;
@@ -113,9 +114,30 @@ final class VSkillHit {
                         || map.getPointBelow(new Point(m.getPosition().x, m.getPosition().y - 1)) != null)
                 .sorted(targetOrder(pattern, origin))
                 .limit(mobCount).toList();
-        if (targets.isEmpty()) return List.of();
+        return resolve(pattern, effect, phase, big, embers, valid, targets, null);
+    }
 
-        boolean magic = pattern.magic();
+    /** 其余五转按服务器给出的范围过滤，命中、追伤和实际击杀走同一结算路径。 */
+    List<Point> applySpecial(VSkillImpact impact, Point origin, BooleanSupplier valid) {
+        struckBoss = false;
+        killedNormal = 0;
+        if (!valid.getAsBoolean()) return List.of();
+        var targets = map.getMonsters().stream().filter(Monster.class::isInstance).map(Monster.class::cast)
+                .filter(m -> m.isAlive() && !m.isFake() && !m.getStats().isFriendly() && m.getPosition() != null)
+                .filter(impact.allowed())
+                .sorted(targetOrder(null, origin)).limit(impact.targets()).toList();
+        return resolve(null, null, VSkillCast.ATTACK, false, 0, valid, targets, impact);
+    }
+
+    private List<Point> resolve(VSkillPattern pattern, StatEffect effect, int phase, boolean big, int embers,
+                                BooleanSupplier valid, List<Monster> targets, VSkillImpact impact) {
+        if (targets.isEmpty()) return List.of();
+        boolean special = impact != null;
+        boolean end = phase == VSkillCast.FINISH;
+        boolean omen = pattern == VSkillPattern.OMEN;
+        boolean explosion = pattern == VSkillPattern.CHAIN && phase == VSkillCast.STAGE;
+        int mobCount = special ? impact.targets() : effect.getMobCount();
+        boolean magic = special ? impact.magic() : pattern.magic();
         int base = magic ? owner.calculateMaxBaseMagicDamage(owner.getTotalMagic())
                 : owner.calculateMaxBaseDamage(owner.getTotalWatk());
         long cap = owner.computeEffectiveDamageCap();
@@ -126,7 +148,7 @@ final class VSkillHit {
         var config = service == null ? ElementalConfig.defaults() : ElementalConfig.load();
         var snapshot = service == null ? ElementalSnapshot.EMPTY : service.getSnapshot(owner);
         var charge = ElementalEnchantService.wkChargeElement(owner);
-        var attribute = switch (pattern) {
+        var attribute = special ? ElementCode.fromElement(impact.element()) : switch (pattern) {
             case CROSS, DIVINE, ANGEL -> ElementCode.HOLY;
             case RAPID -> ElementCode.DARKNESS;
             case INFERNO, SALAMANDER, ORBITAL -> ElementCode.FIRE;
@@ -139,7 +161,7 @@ final class VSkillHit {
             };
             default -> ElementCode.NEUTRAL;
         };
-        int rate = big ? 470 + 19 * level : omen && end ? 1570 + 62 * level : effect.getDamage();
+        int rate = special ? impact.damage() : big ? 470 + 19 * level : omen && end ? 1570 + 62 * level : effect.getDamage();
         if (explosion) rate += Math.clamp(embers, 0, 5) * (30 + level);
         var landed = new LinkedHashMap<Integer, Integer>();
         var points = new ArrayList<Point>();
@@ -151,28 +173,29 @@ final class VSkillHit {
             if (!mob.isAlive() || map.getMonsterByOid(oid) != mob) continue;
             if (pattern == VSkillPattern.BOLT && !flight.boltTarget(oid, mob.getPosition())) continue;
             if (pattern == VSkillPattern.SPEAR && pierced.size() >= mobCount && !pierced.contains(oid)) continue;
-            boolean canReflect = !pattern.ignoresReflection(end || phase == VSkillCast.STAGE);
-            if (pattern != VSkillPattern.MAHA && !(end && pattern == VSkillPattern.CYCLONE)
+            boolean canReflect = special ? !impact.noReflect() : !pattern.ignoresReflection(end || phase == VSkillCast.STAGE);
+            if ((!special || !impact.ignoresImmunity()) && pattern != VSkillPattern.MAHA && !(end && pattern == VSkillPattern.CYCLONE)
                     && mob.isBuffed(magic ? MonsterStatus.MAGIC_IMMUNITY : MonsterStatus.WEAPON_IMMUNITY)) {
                 // 083 反伤同时赋予相应免疫。免疫阻断主伤，不应让非豁免技能跳过反伤。
                 if (canReflect) reflect(mob, magic);
                 continue;
             }
-            int lines = effect.getAttackCount();
+            int lines = special ? impact.lines() : effect.getAttackCount();
             if (pattern == VSkillPattern.FIXED_SOUL) lines = 6; // summon.attack1.info 覆盖 common
             if (omen) {
                 // 每个目标六枚，另外七枚轮流分配，不随敌人数放大。
                 lines = end ? 12 : 6 + 7 / targets.size() + (i < 7 % targets.size() ? 1 : 0);
             }
-            double amount = damage(pattern, mob, profile, base, rate, omen && !end);
+            double amount = damage(pattern, mob, profile, base, rate, omen && !end, magic, impact);
             if (amount <= 0) continue;
             if (pattern == VSkillPattern.SALAMANDER) amount *= 1 + embers / 100.0;
-            var holy = pattern == VSkillPattern.CROSS || pattern == VSkillPattern.DIVINE;
-            amount *= VSkillAuras.multiplier(owner, mob, holy ? Element.HOLY : Element.NEUTRAL, magic);
+            boolean holy = special ? impact.element() == Element.HOLY : pattern == VSkillPattern.CROSS || pattern == VSkillPattern.DIVINE;
+            amount *= VSkillAuras.multiplier(owner, mob, special ? impact.element()
+                    : holy ? Element.HOLY : attribute.toElement(), magic);
             var main = ElementalDamageResolver.resolve(snapshot, attribute, charge, 0,
                     code -> mob.getElementalEffectiveness(code.toElement()), config);
             amount *= main.getMainMult();
-            int crit = pattern.crit() + (profile == null ? 0 : profile.critRate);
+            int crit = (special ? impact.crit() : pattern.crit()) + (profile == null ? 0 : profile.critRate);
             long damage = 0;
             long[] values = new long[lines];
             for (int line = 0; line < lines; line++) {
@@ -182,37 +205,38 @@ final class VSkillHit {
                 damage = Math.min(Long.MAX_VALUE - damage, values[line]) + damage;
             }
             Point point = new Point(mob.getPosition());
-            long before = mob.getHp();
-            if (!valid.getAsBoolean() || before <= 0) continue;
+            if (!valid.getAsBoolean() || !mob.isAlive()) continue;
             for (long line : values) {
                 map.broadcastMessage(PacketCreator.damageMonster(oid, line, owner.getDamageSkin()));
             }
-            if (!map.damageMonster(owner, mob, damage) || mob.getHp() >= before) continue;
+            MonsterHit mainHit = map.hitMonster(owner, mob, damage);
+            if (mainHit.damage() == 0) continue;
+            boolean killed = mainHit.killed();
+            total += Math.min(mainHit.damage(), Long.MAX_VALUE - total);
             if (!valid.getAsBoolean()) break;
-            long dealt = Math.min(before - mob.getHp(), damage);
-            total += Math.min(dealt, Long.MAX_VALUE - total);
-            if (snapshot.getActiveElem() != 0 && mob.isAlive() && map.getMonsterByOid(oid) == mob) {
-                var extra = ElementalSettledDamage.resolve(snapshot, attribute, charge, dealt,
+            if (!killed && snapshot.getActiveElem() != 0 && mob.isAlive() && map.getMonsterByOid(oid) == mob) {
+                var extra = ElementalSettledDamage.resolve(snapshot, attribute, charge, mainHit,
                         code -> mob.getElementalEffectiveness(code.toElement()), config);
                 long bonus = Math.min(cap, DamageLinesConfig.clampDamage(extra.getBonusDamage()));
-                long remain = mob.getHp();
-                if (bonus > 0 && remain > 0 && valid.getAsBoolean()) {
+                if (bonus > 0 && mob.isAlive() && valid.getAsBoolean()) {
                     map.broadcastMessage(PacketCreator.elementBonusDamage(owner.getId(), oid, extra.getActiveElemCode(),
                             extra.getBonusTag(), bonus, (byte) (extra.isSameOrigin() ? 1 : 0)));
-                    if (map.damageMonster(owner, mob, bonus) && mob.getHp() < remain) {
-                        total += Math.min(Math.min(remain - mob.getHp(), bonus), Long.MAX_VALUE - total);
-                    }
+                    MonsterHit bonusHit = map.hitMonster(owner, mob, bonus);
+                    total += Math.min(bonusHit.damage(), Long.MAX_VALUE - total);
+                    killed = bonusHit.killed();
                 }
             }
+            if (!valid.getAsBoolean()) break;
             points.add(point);
             landed.put(oid, lines);
             if (pattern == VSkillPattern.ANGEL) VSkillAuras.mark(owner, mob);
-            if (pattern.perMobLimit(phase == VSkillCast.STAGE) > 0) hits.merge(oid, 1, Integer::sum);
+            if (!special && pattern.perMobLimit(phase == VSkillCast.STAGE) > 0) hits.merge(oid, 1, Integer::sum);
             if (pattern == VSkillPattern.SPEAR) pierced.add(oid);
             if (pattern == VSkillPattern.BOLT) flight.boltLanded(oid);
             if (pattern == VSkillPattern.CHAIN && !explosion) infected.add(mob);
             if (mob.isBoss()) struckBoss = true;
-            else if (mob.getHp() <= 0) killedNormal++;
+            else if (killed) killedNormal++;
+            if (special) impact.landed().accept(mob);
             if (canReflect) reflect(mob, magic);
         }
         if (pattern == VSkillPattern.POOL_MAKER) lastBombardment = java.util.Set.copyOf(landed.keySet());
@@ -220,8 +244,11 @@ final class VSkillHit {
             if (pattern == VSkillPattern.CYCLONE) {
                 owner.addHP(owner.getCurrentMaxHp() / (end ? 10 : 100));
             }
-            owner.dptOnDamage(effect.getSourceId(), total);
+            owner.dptOnDamage(special ? impact.id() : effect.getSourceId(), total);
             VCoreEvents.attack(owner, landed);
+            if (pattern == VSkillPattern.SONIC || pattern == VSkillPattern.SOUL || pattern == VSkillPattern.FIXED_SOUL) {
+                VSkillExpansion.linked(owner, pattern.id, landed);
+            }
         }
         return points;
     }
@@ -239,18 +266,17 @@ final class VSkillHit {
     }
 
     private double damage(VSkillPattern pattern, Monster mob, CombatStatProfile profile,
-                                 int base, int skillRate, boolean omen) {
-        boolean magic = pattern.magic();
+                                 int base, int skillRate, boolean omen, boolean magic, VSkillImpact impact) {
         var stats = mob.getStats();
         int rate = magic ? stats.getMdr() : stats.getPdr();
-        int ignore = pattern.ignoreDefense() + CannonBurst.ignoreDefense(pattern, level);
+        int ignore = impact != null ? impact.ignore() : pattern.ignoreDefense() + CannonBurst.ignoreDefense(pattern, level);
         double amount = base * (skillRate / 100.0);
         if (profile != null) {
             ignore += magic ? profile.ignoreMDR : profile.ignorePDR;
             amount *= profile.attackPercentMultiplier(magic) * profile.damagePercentMultiplier(stats)
                     * profile.finalDamageMultiplier;
         }
-        if (pattern.cannonBurst() && mob.isBoss()) amount *= 1 + CannonBurst.bossDamage(pattern, level) / 100.0;
+        if (impact == null && pattern.cannonBurst() && mob.isBoss()) amount *= 1 + CannonBurst.bossDamage(pattern, level) / 100.0;
         if (pattern == VSkillPattern.MAHA && mob.isBoss()) amount *= 1.2;
         if (omen && mob.isBoss()) amount *= 1.3; // common.bdR
         if (rate > 0) return amount * DefenseCalculator.defenseMultiplier(rate, ignore);

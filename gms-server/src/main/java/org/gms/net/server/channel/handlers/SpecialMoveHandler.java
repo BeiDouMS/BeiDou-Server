@@ -80,6 +80,10 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         if (org.gms.reincarnation.ReincarnationSupport.tryHandleSkill(c, chr, skillid)) {
             return;
         }
+        if (!VSkillUse.isFifthJob(skillid) && VSkillCast.handles(skillid) && !CannoneerSkillUse.handles(skillid)) {
+            VSkillCast.use(chr, skillid, currentServerTime());
+            return;
+        }
         if (VSkillUse.isFifthJob(skillid) || CannoneerSkillUse.handles(skillid)) {
             // 火炮手各阶段与五转共用预检和成功后记冷却，服务器实际等级优先于客户端显示。
             castFifthMove(p, c, chr, skill, currentServerTime());
@@ -184,8 +188,15 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
     static void castFifthMove(InPacket p, Client c, Character chr, Skill skill, long now) {
         int skillid = skill.getId();
         if (VSkillCast.handles(skillid)) {
+            if (skillid == 400031006 && p.available() == 5) {
+                Point aim = new Point(p.readShort(), p.readShort());
+                if (p.readByte() == 0) VSkillCast.aim(chr, now, aim);
+                else c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
             int vertical = 0;
-            if ((skillid == 400041095 || skillid == 400011004 || skillid == 400021004)
+            if ((skillid == 400041095 || skillid == 400011004 || skillid == 400021004
+                    || skillid == 400031003 || skillid == 400021042)
                     && p.available() == 5 && p.readShort() == 0) {
                 short key = p.readShort();
                 if (p.readByte() == 0 && (key == -1 || key == 1 && skillid != 400041095)) vertical = key;

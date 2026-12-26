@@ -737,6 +737,10 @@ public class ItemInformationProvider {
     }
 
     public WeaponType getWeaponType(int itemId) {
+        // Zero's heavy/long swords use the two-handed damage table. Keep the actual template for stance.
+        if (itemId / 10000 == 156 || itemId / 10000 == 157) {
+            return WeaponType.SWORD2H;
+        }
         if (ItemConstants.isHandCannon(itemId)) {
             return WeaponType.HAND_CANNON;
         }

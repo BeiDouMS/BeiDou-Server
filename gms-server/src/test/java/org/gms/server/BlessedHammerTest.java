@@ -11,6 +11,7 @@ import org.gms.client.inventory.Item;
 import org.gms.client.status.MonsterStatus;
 import org.gms.net.packet.Packet;
 import org.gms.server.life.Monster;
+import org.gms.server.life.MonsterHit;
 import org.gms.server.life.MonsterStats;
 import org.gms.server.maps.MapObject;
 import org.gms.server.maps.MapleMap;
@@ -210,14 +211,17 @@ class BlessedHammerTest {
         when(field.getMonsters()).thenReturn(List.of(monster));
         when(field.getMonsterByOid(456)).thenReturn(monster);
         var next = mock(MapleMap.class);
-        when(field.damageMonster(eq(owner), eq(monster), anyLong()))
-                .thenReturn(true, true, true).thenAnswer(call -> {
+        when(field.hitMonster(eq(owner), eq(monster), anyLong()))
+                .thenAnswer(call -> MonsterHit.applied(call.getArgument(2), false))
+                .thenAnswer(call -> MonsterHit.applied(call.getArgument(2), false))
+                .thenAnswer(call -> MonsterHit.applied(call.getArgument(2), false))
+                .thenAnswer(call -> {
                     when(owner.getMap()).thenReturn(next);
-                    return true;
+                    return MonsterHit.applied(1, true);
                 });
         press();
         ticks.getFirst().run();
-        verify(field, times(4)).damageMonster(eq(owner), eq(monster), anyLong());
+        verify(field, times(4)).hitMonster(eq(owner), eq(monster), anyLong());
         special.verify(() -> VCoreEvents.attack(eq(owner), any()), never());
         verify(task).cancel(false);
     }
@@ -268,19 +272,20 @@ class BlessedHammerTest {
             mobs.add(monster);
         }
         when(field.getMonsters()).thenReturn(mobs);
-        when(field.damageMonster(eq(owner), any(Monster.class), anyLong())).thenReturn(true);
+        when(field.hitMonster(eq(owner), any(Monster.class), anyLong()))
+                .thenAnswer(call -> MonsterHit.applied(call.getArgument(2), false));
         press();
         verify(timer).schedule(any(Runnable.class), eq(1800L));
         time.set(1800);
         ticks.getFirst().run();
-        verify(field, times(32)).damageMonster(eq(owner), any(Monster.class), eq(10450L));
-        verify(field, never()).damageMonster(eq(owner), eq((Monster) mobs.get(8)), anyLong());
-        verify(field, never()).damageMonster(eq(owner), eq((Monster) mobs.get(9)), anyLong());
+        verify(field, times(32)).hitMonster(eq(owner), any(Monster.class), eq(10450L));
+        verify(field, never()).hitMonster(eq(owner), eq((Monster) mobs.get(8)), anyLong());
+        verify(field, never()).hitMonster(eq(owner), eq((Monster) mobs.get(9)), anyLong());
         when(owner.computeEffectiveDamageCap()).thenReturn(600L);
         when(((Monster) mobs.get(0)).isBuffed(MonsterStatus.WEAPON_IMMUNITY)).thenReturn(true);
         time.set(3600);
         ticks.get(1).run();
-        verify(field, times(28)).damageMonster(eq(owner), any(Monster.class), eq(600L));
+        verify(field, times(28)).hitMonster(eq(owner), any(Monster.class), eq(600L));
         verify(cost).applyTo(owner);
     }
 }

@@ -35,6 +35,7 @@ public final class VSkillAuras {
     private static final Map<Character, Aura> HEROS_WILL = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Character, Aura> LEGEND = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Character, Aura> BOMBARDMENT = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Character, Aura> PEACE = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Character, Aura> EMBER = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Monster, Aura> MARKS = Collections.synchronizedMap(new WeakHashMap<>());
 
@@ -46,6 +47,7 @@ public final class VSkillAuras {
         ANGEL.remove(owner);
         EMBER.remove(owner);
         BOMBARDMENT.remove(owner);
+        PEACE.remove(owner);
         BLAST_ARMOR.remove(owner);
         HEROS_WILL.remove(owner);
         LEGEND.remove(owner);
@@ -140,13 +142,19 @@ public final class VSkillAuras {
         BOMBARDMENT.put(owner, new Aura(owner, 15 + level / 2, 60));
     }
 
+    static void peace(Character owner, Character ally, int amount) {
+        PEACE.put(ally, new Aura(owner, amount, 12));
+    }
+
     static void ember(Character owner, int stacks) {
         EMBER.put(owner, new Aura(owner, 15 + 2 * stacks, 20));
     }
 
     /** 同种祝福只取一份。天使标记仅在首次符合条件的圣属性攻击中消费。 */
     public static double multiplier(Character owner, Monster mob, Element element, boolean magic) {
-        double result = 1;
+        double result = VSkillExpansion.multiplier(owner, mob, element);
+        Aura peace = PEACE.get(owner);
+        if (peace != null && peace.valid(owner)) result *= 1 + peace.value / 100.0;
         Aura legend = LEGEND.get(owner);
         if (legend != null && legend.valid(owner)) result *= 1 + legend.value / 100.0;
         Aura bombardment = BOMBARDMENT.get(owner);

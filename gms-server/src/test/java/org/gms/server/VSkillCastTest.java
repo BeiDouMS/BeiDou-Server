@@ -12,6 +12,7 @@ import org.gms.client.status.MonsterStatus;
 import org.gms.net.opcodes.SendOpcode;
 import org.gms.net.packet.Packet;
 import org.gms.server.life.Monster;
+import org.gms.server.life.MonsterHit;
 import org.gms.server.life.MonsterStats;
 import org.gms.server.maps.FieldLimit;
 import org.gms.server.maps.MapleMap;
@@ -93,9 +94,10 @@ class VSkillCastTest {
         when(mob.getHp()).thenAnswer(v -> hp.get());
         when(field.getMonsters()).thenReturn(List.of(mob));
         when(field.getMonsterByOid(789)).thenReturn(mob);
-        when(field.damageMonster(eq(owner),eq(mob),anyLong())).thenAnswer(v -> {
-            hp.addAndGet(-(long) v.getArgument(2));
-            return true;
+        when(field.hitMonster(eq(owner),eq(mob),anyLong())).thenAnswer(v -> {
+            long actual = Math.min(hp.get(), (long) v.getArgument(2));
+            if (actual <= 0) return MonsterHit.NONE;
+            return MonsterHit.applied(actual, hp.addAndGet(-actual) == 0);
         });
         doAnswer(v -> {
             packets.add(v.<Packet>getArgument(1).getBytes());
@@ -605,9 +607,9 @@ class VSkillCastTest {
                     .thenReturn(org.gms.server.life.ElementalEffectiveness.WEAK);
             use(SNOW);
             advance(1170);
-            verify(field).damageMonster(owner,mob,3000);
-            verify(field).damageMonster(owner,mob,300);
-            verify(field,times(2)).damageMonster(eq(owner),eq(mob),anyLong());
+            verify(field).hitMonster(owner,mob,3000);
+            verify(field).hitMonster(owner,mob,300);
+            verify(field,times(2)).hitMonster(eq(owner),eq(mob),anyLong());
         }
     }
 
@@ -1123,5 +1125,592 @@ class VSkillCastTest {
         assertEquals(35, stageImpacts());
         assertEquals(0, transitions());
         assertEquals(0, phases(VSkillCast.ATTACK));
+    }
+
+    private StatEffect equipRule(VSkillRule rule) {
+        when(owner.getJob()).thenReturn(rule.job);
+        int weaponType = switch (rule.job) {
+            case HERO, PALADIN, DAWNWARRIOR4 -> 130;
+            case DARKKNIGHT -> 143;
+            case ARAN4 -> 144;
+            case MARKSMAN -> 146;
+            case BOWMASTER, WINDARCHER4 -> 145;
+            case BLADE_MASTER, SHADOWER -> 133;
+            case NIGHTLORD, NIGHTWALKER4 -> 147;
+            case THUNDERBREAKER4, BUCCANEER -> 148;
+            case CORSAIR -> 149;
+            case ZERO -> 157;
+            default -> 138;
+        };
+        when(weapon.getItemId()).thenReturn(weaponType * 10000);
+        when(owner.getSkillLevel(rule.id)).thenReturn(30);
+        when(owner.getMp()).thenReturn(10000);
+        when(owner.getCurrentMaxHp()).thenReturn(5000);
+        when(owner.getHp()).thenReturn(5000);
+        when(owner.applyHpMpChange(0, 0, -80)).thenReturn(true);
+        when(field.getPointBelow(any(Point.class))).thenAnswer(v -> {
+            Point probe = v.getArgument(0);
+            return new Point(probe.x, probe.y + 35);
+        });
+        // TMS282.5 原表在本服加载后的30级主节点，伤害、段数、目标数、时间、冷却、MP。
+        int[] data = switch (rule) {
+            case DEATH_FAULT -> new int[]{880, 14, 15, -1000, 25, 500};
+            case INSTINCT -> new int[]{400, 6, 6, 20000, 120, 1000};
+            case UNITY -> new int[]{100, 1, 1, 30000, 60, 1000};
+            case HAMMER -> new int[]{100, 1, 1, -1000, 60, 1000};
+            case THOR -> new int[]{535, 6, 4, -1000, 3, 400};
+            case BEHOLDER -> new int[]{260, 6, 10, -1000, 20, 1000};
+            case DARK_AURA -> new int[]{590, 5, 3, 40000, 120, 1000};
+            case PUNISHER -> new int[]{850, 5, 1, 20000, 25, 500};
+            case NOVA -> new int[]{550, 12, 1, -1000, 25, 500};
+            case IFRIT -> new int[]{440, 6, 12, -1000, 60, 1000};
+            case ICE_AGE -> new int[]{385, 5, 15, 20000, 120, 1000};
+            case THUNDER_BREAK -> new int[]{100, 1, 1, -1000, 40, 1000};
+            case JUPITER -> new int[]{871, 8, 1, 40000000, 120, 1000};
+            case PEACEMAKER -> new int[]{770, 4, 6, 12000, 10, 350};
+            case RAIN -> new int[]{100, 1, 1, 70000, 120, 1000};
+            case AFTERIMAGE -> new int[]{880, 3, 1, 30000, 120, 800};
+            case QUIVER -> new int[]{550, 9, 6, 40000, 120, 1000};
+            case SILHOUETTE -> new int[]{1670, 3, 1, -1000, 2, 0};
+            case TRUE_SNIPE -> new int[]{2090, 14, 12, 2000, 60, 1000};
+            case MAGAZINE -> new int[]{100, 1, 1, 60000, 120, 750};
+            case SPREAD -> new int[]{379, 1, 1, 30000, 120, 1000};
+            case THROWING_TALISMAN -> new int[]{100, 1, 1, 60000, 120, 1000};
+            case ASSAULT -> new int[]{1320, 6, 12, -1000, 60, 300};
+            case EVISCERATE -> new int[]{100, 1, 1, 10000, 14, 650};
+            case FORMATION -> new int[]{1545, 11, 6, -1000, 120, 1200};
+            case PHANTOM -> new int[]{100, 1, 1, -1000, 12, 750};
+            case LORD -> new int[]{924, 10, 10, 55000, 120, 1000};
+            case DASH -> new int[]{1320, 10, 8, -1000, 1, 350};
+            case DEAD_EYE -> new int[]{1022, 15, 12, 3480000, 30, 850};
+            case ELYSION -> new int[]{710, 6, 15, 30000, 120, 1000};
+            case FLARE -> new int[]{1320, 7, 10, -1000, 12, 80};
+            case FLAME -> new int[]{1100, 1, 15, 18000, 20, 500};
+            case GALE -> new int[]{640, 3, 10, 10000000, 0, 500};
+            case WIND_SPIRIT -> new int[]{925, 5, 1, 8000, 10, 500};
+            case WIND_WALL -> new int[]{100, 1, 1, 30000, 60, 1000};
+            case SPEAR -> new int[]{792, 2, 1, 30000, 60, 1000};
+            case SERVANT -> new int[]{100, 1, 1, 20000, 120, 1000};
+            case SHADOW_BITE -> new int[]{990, 14, 15, 20000, 15, 1500};
+            case LIGHTNING -> new int[]{650, 6, 5, 52000, 120, 1000};
+            case SHARK -> new int[]{2420, 7, 15, -1000, 8, 500};
+            case LIGHTNING_SPEAR -> new int[]{330, 6, 8, -1000, 7, 500};
+            case BOLT_COMBO -> new int[]{1430, 5, 4, 60000, 120, 1000};
+            case ADRENALINE -> new int[]{100, 1, 1, 5000, 30, 1000};
+            case AWAKENING -> new int[]{1430, 14, 12, 6000, 0, 0};
+            case TIGER -> new int[]{962, 7, 10, -1000, 0, 200};
+            case BLIZZARD -> new int[]{100, 1, 10, -1000, 60, 1200};
+            case BREAK -> new int[]{1909, 8, 12, -1000, 15, 1000};
+            case BREATH -> new int[]{1760, 7, 12, 3000, 0, 0};
+            case RECALL -> new int[]{594, 3, 12, 3000, 2, 0};
+            case LIMIT -> new int[]{450, 5, 15, 25000, 120, 0};
+            case JOIN -> new int[]{100, 1, 12, -1000, 120, 0};
+            case FLASH -> new int[]{1430, 6, 8, -1000, 40, 0};
+            case WEAPON -> new int[]{550, 6, 9, -1000, 15, 0};
+        };
+        StatEffect cost = register(rule.id, data[3], data[4]);
+        when(cost.getMpCon()).thenReturn((short) data[5]);
+        when(cost.getDamage()).thenReturn(data[0]);
+        when(cost.getAttackCount()).thenReturn(data[1]);
+        when(cost.getMobCount()).thenReturn(data[2]);
+        return cost;
+    }
+
+    private void summonFor(int id) {
+        var summon = mock(org.gms.server.maps.Summon.class);
+        when(owner.getSummonByKey(id)).thenReturn(summon);
+        when(owner.getSkillLevel(id)).thenReturn(30);
+        when(summon.getOwner()).thenReturn(owner);
+        when(summon.getSkill()).thenReturn(id);
+        when(summon.getPosition()).thenReturn(new Point(-30, 21));
+        when(summon.getObjectId()).thenReturn(115);
+        when(field.getMapObject(115)).thenReturn(summon);
+    }
+
+    private void castRule(VSkillRule rule) {
+        VSkillCast.use(owner, rule.id, 12345 + time.get(), time::get);
+    }
+
+    @ParameterizedTest
+    @EnumSource(VSkillRule.class)
+    void verifiesEveryRemainingEntryAndDoesNotLetChildrenUseTheGenericRoute(VSkillRule rule) {
+        var cost = equipRule(rule);
+        assertEquals(!rule.existing(), VSkillCast.handles(rule.id));
+        if (rule.existing()) {
+            assertEquals(rule == VSkillRule.HAMMER, BlessedHammer.handles(rule.id));
+            return;
+        }
+        if (rule.child() || rule.triggered() || rule == VSkillRule.ADRENALINE) {
+            castRule(rule);
+            verify(cost, never()).applyTo(owner);
+            assertTrue(packets.isEmpty());
+            return;
+        }
+        switch (rule) {
+            case INSTINCT -> {
+                when(owner.getSkillLevel(1121008)).thenReturn(30);
+                when(owner.getBuffedValue(org.gms.client.BuffStat.COMBO)).thenReturn(5);
+            }
+            case BEHOLDER -> summonFor(1321007);
+            case IFRIT -> summonFor(2121005);
+            case FLAME -> summonFor(12001004);
+            case SHADOW_BITE -> when(owner.getSkillLevel(14120008)).thenReturn(30);
+            case DEAD_EYE, THROWING_TALISMAN -> when(owner.getBuffedValue(org.gms.client.BuffStat.SOULARROW)).thenReturn(1);
+            case SHARK -> {
+                castRule(rule);
+                verify(cost, never()).applyTo(owner);
+                for (int i = 0; i < 2; i++) VSkillCast.ownerAttacked(owner, 15111001, Map.of(789, 1));
+            }
+            default -> { }
+        }
+        try (var force = mockStatic(org.gms.client.ZeroTimeForce.class)) {
+            force.when(() -> org.gms.client.ZeroTimeForce.canPay(owner, rule.id)).thenReturn(true);
+            force.when(() -> org.gms.client.ZeroTimeForce.spend(owner, rule.id)).thenReturn(true);
+            castRule(rule);
+            assertFalse(packets.isEmpty(), rule.name());
+            assertEquals(1, phases(0));
+            assertEquals(rule.id, bytes(packets.getFirst()).getInt(6));
+            if (rule.job == Job.ZERO) force.verify(() -> org.gms.client.ZeroTimeForce.spend(owner, rule.id));
+            else if (rule != VSkillRule.SILHOUETTE) verify(cost).applyTo(owner);
+            if (rule == VSkillRule.TRUE_SNIPE) VSkillCast.aim(owner, 12345, new Point(-90, 21));
+            if (rule == VSkillRule.MAGAZINE || rule == VSkillRule.DEAD_EYE) castRule(rule);
+            if (rule == VSkillRule.ICE_AGE) {
+                register(2221006, 0, 0);
+                var thunder = SkillFactory.getSkill(2221006);
+                when(thunder.getElement()).thenReturn(org.gms.server.life.Element.LIGHTING);
+            }
+            if (rule == VSkillRule.SERVANT) {
+                register(14101004, 0, 0);
+                when(owner.getSkillLevel(14101004)).thenReturn(30);
+            }
+            int source = switch (rule) {
+                case SPREAD, THROWING_TALISMAN -> 4121007;
+                case SERVANT, SPEAR -> 14101004;
+                case ICE_AGE -> 2221006;
+                default -> 1121008;
+            };
+            VSkillCast.ownerAttacked(owner, source, Map.of(789, 2));
+            advance(3600);
+            if (switch (rule) {
+                case THOR, BEHOLDER, DARK_AURA, PUNISHER, NOVA, IFRIT, ICE_AGE, JUPITER, RAIN, QUIVER,
+                        PEACEMAKER, TRUE_SNIPE, SILHOUETTE, SPREAD, THROWING_TALISMAN, ASSAULT,
+                        EVISCERATE, FORMATION, DASH, DEAD_EYE, FLAME, WIND_SPIRIT, SPEAR, SERVANT,
+                        SHADOW_BITE, LIGHTNING, SHARK, LIGHTNING_SPEAR, BREAK, BLIZZARD,
+                        LIMIT, JOIN, FLASH, WEAPON -> true;
+                default -> false;
+            }) assertTrue(hp.get() < 1_000_000_000, rule.name());
+            VSkillCast.leave(owner);
+            long saved = hp.get();
+            int size = packets.size();
+            advance(125_000);
+            assertEquals(saved, hp.get());
+            assertEquals(size, packets.size());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(VSkillRule.class)
+    void anotherClassCannotUseAnyOfTheRemainingEntries(VSkillRule rule) {
+        if (rule.existing()) return;
+        var cost = equipRule(rule);
+        when(owner.getJob()).thenReturn(Job.BEGINNER);
+        castRule(rule);
+        assertTrue(packets.isEmpty());
+        verify(cost, never()).applyTo(owner);
+        verify(owner, never()).addCooldown(anyInt(), anyLong(), anyLong());
+    }
+
+    @Test
+    void ifritRequiresAnOwnedSummonActuallyOnThisMapBeforePaying() {
+        var cost = equipRule(VSkillRule.IFRIT);
+        summonFor(2121005);
+        when(field.getMapObject(115)).thenReturn(null);
+        castRule(VSkillRule.IFRIT);
+        verify(cost, never()).applyTo(owner);
+        assertTrue(packets.isEmpty());
+    }
+
+    @Test
+    void dragonMovesThroughBothHiddenPhasesOnlyByTheOwnerActions() {
+        equipRule(VSkillRule.BREAK);
+        castRule(VSkillRule.BREAK);
+        advance(200);
+        VSkillExpansion.fusion(owner);
+        advance(1100);
+        castRule(VSkillRule.BREAK);
+        advance(1850);
+        assertEquals(List.of(400021046, 400020046, 400020051),
+                packets.stream().filter(packet -> packet.length == 23 && packet[11] == 0)
+                        .map(packet -> bytes(packet).getInt(6)).toList());
+    }
+
+    @Test
+    void sniperRejectsRemoteCrosshairAndExpiresAimBeforeProtection() {
+        equipRule(VSkillRule.TRUE_SNIPE);
+        castRule(VSkillRule.TRUE_SNIPE);
+        VSkillCast.aim(owner,12345,new Point(-700,21));
+        advance(2001);
+        VSkillCast.aim(owner,14346,new Point(-90,21));
+        assertEquals(0, VSkillCast.incoming(owner, 500));
+        advance(3010);
+        assertEquals(500, VSkillCast.incoming(owner, 500));
+        assertEquals(1_000_000_000, hp.get());
+    }
+
+    @Test
+    void actualDualBladeFinishesSelectEachPhantomSequenceAndRequireBothSkills() {
+        var cost = equipRule(VSkillRule.PHANTOM);
+        when(owner.getSkillLevel(4341004)).thenReturn(30);
+        VSkillCast.ownerAttacked(owner, 4341004, Map.of(789, 1));
+        verify(cost, never()).applyTo(owner);
+        when(owner.getSkillLevel(4341009)).thenReturn(30);
+        VSkillCast.ownerAttacked(owner, 4341004, Map.of(789, 1));
+        verify(cost).applyTo(owner);
+        assertTrue(phases(1) > 0);
+        VSkillCast.leave(owner);
+        VSkillCast.ownerAttacked(owner, 4341009, Map.of(789, 1));
+        verify(cost, times(2)).applyTo(owner);
+    }
+
+    @Test
+    void ninthThunderLinkFiresTheLanceButNoClientButtonCanForceIt() {
+        var cost = equipRule(VSkillRule.LIGHTNING_SPEAR);
+        equipRule(VSkillRule.SHARK);
+        castRule(VSkillRule.SHARK);
+        for (int i = 0; i < 8; i++) VSkillCast.ownerAttacked(owner, 15111001, Map.of(789, 6));
+        verify(cost, never()).applyTo(owner);
+        VSkillCast.ownerAttacked(owner, 15111001, Map.of(789, 6));
+        verify(cost).applyTo(owner);
+        advance(2100);
+        assertEquals(1, phases(1));
+        assertEquals(4, phases(6));
+    }
+
+    @Test
+    void trueAwakeningSelectsTheChildWithoutGivingTheChildAClientEntry() {
+        var cost = equipRule(VSkillRule.ADRENALINE);
+        when(owner.getSkillLevel(21110016)).thenReturn(20);
+        when(owner.getSkillLevel(21120003)).thenReturn(30);
+        when(owner.getSkillLevel(21120064)).thenReturn(1);
+        castRule(VSkillRule.ADRENALINE);
+        verify(cost, never()).applyTo(owner);
+        when(owner.hasActiveBuff(21120003)).thenReturn(true);
+        castRule(VSkillRule.ADRENALINE);
+        verify(cost).applyTo(owner);
+        assertEquals(400011146, bytes(packets.getFirst()).getInt(6));
+        advance(5999);
+        assertEquals(12, phases(1));
+        VSkillCast.leave(owner);
+        packets.clear();
+        when(owner.hasActiveBuff(21120003)).thenReturn(false);
+        when(owner.hasActiveBuff(21110016)).thenReturn(true);
+        castRule(VSkillRule.ADRENALINE);
+        assertEquals(400011144, bytes(packets.getFirst()).getInt(6));
+        advance(11999);
+        assertEquals(12, phases(1));
+    }
+
+    @Test
+    void neitherLegacyOverSwingNorDirectCombatPacketsCanSubstituteForBeyondKeys() {
+        var cost = equipRule(VSkillRule.TIGER);
+        when(owner.getSkillLevel(21120002)).thenReturn(30);
+        for (int skill : new int[]{21120002, 21121016, 21121017, 21121022}) {
+            VSkillCast.ownerAttacked(owner, skill, Map.of(789, 1));
+        }
+        verify(cost, never()).applyTo(owner);
+        when(owner.getSkillLevel(21121022)).thenReturn(30);
+        for (int skill : new int[]{21121022, 21121016, 21121017, 21121022}) {
+            VSkillCast.ownerAttacked(owner, skill, Map.of(789, 1));
+        }
+        verify(cost, never()).applyTo(owner);
+        assertTrue(packets.isEmpty());
+    }
+
+    @Test
+    void flareRequiresActualMoonOrSunStateAndAnAttack() {
+        var cost = equipRule(VSkillRule.FLARE);
+        VSkillCast.ownerAttacked(owner, 11001226, Map.of(789, 1));
+        verify(cost, never()).applyTo(owner);
+        when(owner.hasActiveBuff(11001025)).thenReturn(true);
+        VSkillCast.ownerAttacked(owner, 11001226, Map.of(789, 1));
+        verify(cost).applyTo(owner);
+        assertEquals(1, phases(1));
+    }
+
+    @Test
+    void sonicWoundsComeOnlyFromThreeResolvedHits() {
+        equipRule(VSkillRule.EVISCERATE);
+        for (int hit = 0; hit < 3; hit++) VSkillExpansion.linked(owner, 400041039, Map.of(789, 3));
+        castRule(VSkillRule.EVISCERATE);
+        assertEquals(1, phases(4));
+        assertEquals(0, VSkillCast.incoming(owner, 555));
+    }
+
+    @Test
+    void mageOrbBoostsLightningOnTheActualContactOnly() {
+        equipRule(VSkillRule.JUPITER);
+        castRule(VSkillRule.JUPITER);
+        advance(500);
+        assertEquals(1.12, VSkillAuras.multiplier(owner, mob, org.gms.server.life.Element.LIGHTING, true), 1e-6);
+        assertEquals(1, VSkillAuras.multiplier(owner, mob, org.gms.server.life.Element.ICE, true), 1e-6);
+        VSkillCast.leave(owner);
+        assertEquals(1, VSkillAuras.multiplier(owner, mob, org.gms.server.life.Element.LIGHTING, true), 1e-6);
+    }
+
+    @Test
+    void threeLearnedBowmasterChildrenCannotCastDirectly() {
+        for (int id : new int[]{400030002, 400031029, 400031054}) {
+            equipRule(id == 400030002 ? VSkillRule.RAIN : VSkillRule.AFTERIMAGE);
+            StatEffect child = register(id, 5000, 100);
+            when(owner.getSkillLevel(id)).thenReturn(30);
+            assertTrue(VSkillCast.handles(id));
+            press(id);
+            verify(child, never()).applyTo(owner);
+        }
+        assertTrue(packets.isEmpty());
+    }
+
+    private void press(int id) {
+        VSkillCast.use(owner, id, 12345 + time.get(), time::get);
+    }
+
+    private void learn(int id, int rank) {
+        var cost = register(id, 15000, 0);
+        var skill = SkillFactory.getSkill(id);
+        when(skill.getEffect(rank)).thenReturn(cost);
+        when(owner.getSkillLevel(id)).thenReturn(rank);
+    }
+
+    @Test
+    void solarLunarSwitchingCancelsPreviousAndCannotStayOnAfterLeave() {
+        equipRule(VSkillRule.FLARE);
+        learn(VSkillStance.SUN, 10);
+        learn(VSkillStance.MOON, 10);
+        press(VSkillStance.SUN);
+        assertEquals(1.10, VSkillExpansion.multiplier(owner, mob, null), 1e-6);
+        press(VSkillStance.MOON);
+        assertArrayEquals(PacketCreator.skillCancel(owner, VSkillStance.SUN).getBytes(), packets.get(1));
+        assertEquals(1, VSkillExpansion.multiplier(owner, mob, null));
+        VSkillCast.ownerAttacked(owner, 11001226, Map.of(789, 1));
+        assertEquals(1, phases(1));
+        VSkillCast.release(owner, VSkillStance.MOON);
+        assertArrayEquals(PacketCreator.skillCancel(owner, VSkillStance.MOON).getBytes(), packets.getLast());
+        press(VSkillStance.SUN);
+        VSkillCast.leave(owner);
+        assertEquals(1, VSkillExpansion.multiplier(owner, mob, null));
+    }
+
+    @Test
+    void periodicComboReachesOneThousandAndMaximumUsesASeparateCooldown() {
+        var cost = equipRule(VSkillRule.ADRENALINE);
+        learn(21100019, 19);
+        learn(21110016, 20);
+        learn(21120003, 30);
+        learn(21120064, 1);
+        var combo = new AtomicLong(970);
+        when(owner.getCombo()).thenAnswer(call -> (short) combo.get());
+        doAnswer(call -> {
+            combo.set((short) call.getArgument(0));
+            return null;
+        }).when(owner).setCombo(anyShort());
+        press(21120003);
+        press(21110016);
+        assertTrue(packets.isEmpty());
+        VSkillCast.ownerAttacked(owner, 21120005, Map.of(789, 2));
+        advance(4999);
+        assertEquals(970, combo.get());
+        advance(5001);
+        assertEquals(0, combo.get());
+        assertEquals(21110016, bytes(packets.getFirst()).getInt(6));
+        press(21120003);
+        verify(owner).addCooldown(eq(21120003), anyLong(), eq(120000L));
+        assertEquals(21120003, bytes(packets.getLast()).getInt(6));
+        castRule(VSkillRule.ADRENALINE);
+        assertEquals(400011146, bytes(packets.getLast()).getInt(6));
+        advance(12000);
+        castRule(VSkillRule.ADRENALINE);
+        verify(cost).applyTo(owner);
+        advance(15001);
+        assertEquals(500, combo.get());
+    }
+
+    @Test
+    void realBeyondKeyboardChainConsumesEachLegAndTriggersTigerOnFourthPress() {
+        var cost = equipRule(VSkillRule.TIGER);
+        learn(21110031, 20);
+        learn(21121022, 30);
+        learn(21121016, 30);
+        learn(21121017, 30);
+        press(21121016);
+        press(21121017);
+        assertTrue(packets.isEmpty());
+        for (int i = 0; i < 4; i++) {
+            advance(i * 300L);
+            press(21121022);
+        }
+        verify(effects.get(21121022)).applyTo(owner);
+        verify(effects.get(21121016)).applyTo(owner);
+        verify(effects.get(21121017)).applyTo(owner);
+        verify(cost).applyTo(owner);
+        assertEquals(2, phases(0));
+        assertEquals(1, phases(6));
+        assertEquals(1, phases(7));
+        assertTrue(packets.stream().anyMatch(packet -> packet.length >= 23 && bytes(packet).getInt(6) == 400010070));
+    }
+
+    @Test
+    void runeReductionFromCharacterCooldownIsNotOverwrittenByTheTemplate() {
+        equipRule(VSkillRule.PUNISHER);
+        var sent = new ArrayList<byte[]>();
+        doAnswer(call -> {
+            sent.add(call.<Packet>getArgument(0).getBytes());
+            return null;
+        }).when(owner).sendPacket(any(Packet.class));
+        doAnswer(call -> {
+            owner.sendPacket(PacketCreator.skillCooldown(400021001, 2));
+            return null;
+        }).when(owner).addCooldown(eq(400021001), anyLong(), eq(25000L));
+        castRule(VSkillRule.PUNISHER);
+        assertArrayEquals(PacketCreator.skillCooldown(400021001, 25).getBytes(), sent.get(0));
+        assertArrayEquals(PacketCreator.skillCooldown(400021001, 2).getBytes(), sent.get(1));
+    }
+
+    @Test
+    void deadEyeSendsAcquiredTargetBeforeShotAndNeverMarksAgainAfterFiring() {
+        equipRule(VSkillRule.DEAD_EYE);
+        when(owner.getBuffedValue(org.gms.client.BuffStat.SOULARROW)).thenReturn(1);
+        castRule(VSkillRule.DEAD_EYE);
+        advance(550);
+        assertEquals(2, phases(6));
+        assertEquals(1, packets.getLast()[22]);
+        assertEquals(-90, bytes(packets.getLast()).getShort(23));
+        assertEquals(0, phases(1));
+        castRule(VSkillRule.DEAD_EYE);
+        advance(2000);
+        assertEquals(2, phases(6));
+        assertEquals(1, phases(1));
+    }
+
+    @Test
+    void shadowBiteSelectsTheBossHitArtForBossesOnly() {
+        equipRule(VSkillRule.SHADOW_BITE);
+        when(owner.getSkillLevel(14120008)).thenReturn(30);
+        when(mob.isBoss()).thenReturn(true);
+        castRule(VSkillRule.SHADOW_BITE);
+        assertEquals(1, phases(6));
+        assertEquals(0, phases(1));
+        VSkillCast.leave(owner);
+        packets.clear();
+        when(mob.isBoss()).thenReturn(false);
+        castRule(VSkillRule.SHADOW_BITE);
+        assertEquals(0, phases(6));
+        assertEquals(1, phases(1));
+    }
+
+    @Test
+    void windSpiritStopsSearchingAtEightSecondsButCompletesNineTicksFromItsFirstLateHit() {
+        equipRule(VSkillRule.WIND_SPIRIT);
+        when(field.getMonsters()).thenAnswer(call -> time.get() < 7700 ? List.of() : List.of(mob));
+        castRule(VSkillRule.WIND_SPIRIT);
+        advance(8100);
+        assertEquals(3, phases(1));
+        assertArrayEquals(PacketCreator.skillCancel(owner, 400031022).getBytes(), packets.getLast());
+        int visible = packets.size();
+        advance(17500);
+        verify(field, times(12)).hitMonster(eq(owner), eq(mob), anyLong());
+        assertEquals(visible, packets.size());
+    }
+
+    @Test
+    void fireballsCanBeCastAgainDuringPriorBurnAndMapLeaveClearsBoth() {
+        equipRule(VSkillRule.PUNISHER);
+        when(field.getMonsters()).thenAnswer(call -> time.get() < 19700 ? List.of() : List.of(mob));
+        castRule(VSkillRule.PUNISHER);
+        advance(25010);
+        assertEquals(1, phases(0));
+        long previous = hp.get();
+        castRule(VSkillRule.PUNISHER);
+        assertEquals(2, phases(0));
+        advance(26900);
+        assertTrue(hp.get() < previous);
+        VSkillCast.leave(owner);
+        long saved = hp.get();
+        advance(55000);
+        assertEquals(saved, hp.get());
+    }
+
+    @Test
+    void afterimageRequiresTenRealAttacksDuringCooldownAndCannotOverlapTheMainEffect() {
+        var cost = equipRule(VSkillRule.AFTERIMAGE);
+        castRule(VSkillRule.AFTERIMAGE);
+        when(owner.skillIsCooling(400031020)).thenReturn(true);
+        for (int i = 0; i < 10; i++) VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 3));
+        assertEquals(1, phases(0));
+        advance(30100);
+        for (int i = 0; i < 9; i++) VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 3));
+        assertEquals(1, phases(0));
+        VSkillCast.ownerAttacked(owner, 3121004, Map.of(789, 3));
+        advance(31100);
+        assertEquals(2, phases(0));
+        assertEquals(6, phases(6));
+        verify(cost).applyTo(owner);
+    }
+
+    @Test
+    void passiveTalismanUsesOnlyThrowingAttacksAndWaitsTenSecondsBetweenBlasts() {
+        var cost = equipRule(VSkillRule.THROWING_TALISMAN);
+        when(owner.getInventory(InventoryType.USE)).thenReturn(null);
+        when(cost.canPayVSkillCost(owner)).thenReturn(false);
+        castRule(VSkillRule.THROWING_TALISMAN);
+        VSkillCast.ownerAttacked(owner, 4121006, Map.of(789, 3));
+        assertEquals(0, phases(0));
+        VSkillCast.ownerAttacked(owner, 4121007, Map.of(789, 3));
+        assertEquals(1, phases(1));
+        advance(9999);
+        VSkillCast.ownerAttacked(owner, 4121007, Map.of(789, 3));
+        assertEquals(1, phases(1));
+        advance(10000);
+        VSkillCast.ownerAttacked(owner, 4121007, Map.of(789, 3));
+        assertEquals(2, phases(1));
+        verify(cost, never()).applyTo(owner);
+    }
+
+    @Test
+    void windWallPassiveCannotBlockDamageButStillLaunchesThreeWhirlwinds() {
+        var cost = equipRule(VSkillRule.WIND_WALL);
+        when(cost.canPayVSkillCost(owner)).thenReturn(false);
+        castRule(VSkillRule.WIND_WALL);
+        VSkillCast.ownerAttacked(owner, 11111000, Map.of(789, 1));
+        assertEquals(3, phases(1));
+        assertEquals(500, VSkillCast.incoming(owner, 500));
+        when(cost.canPayVSkillCost(owner)).thenReturn(true);
+        castRule(VSkillRule.WIND_WALL);
+        assertEquals(0, VSkillCast.incoming(owner, 500));
+        advance(1999);
+        VSkillCast.ownerAttacked(owner, 11111000, Map.of(789, 1));
+        assertEquals(3, phases(1));
+        advance(2000);
+        VSkillCast.ownerAttacked(owner, 11111000, Map.of(789, 1));
+        assertEquals(6, phases(1));
+        verify(cost).applyTo(owner);
+    }
+
+    @Test
+    void lightningCooldownProcIsLimitedToOneNonBossEverySixSeconds() {
+        var cost = equipRule(VSkillRule.LIGHTNING);
+        when(owner.skillIsCooling(400051007)).thenReturn(true);
+        castRule(VSkillRule.LIGHTNING);
+        when(mob.isBoss()).thenReturn(true);
+        VSkillCast.ownerAttacked(owner, 15111001, Map.of(789, 1));
+        assertEquals(0, phases(0));
+        when(mob.isBoss()).thenReturn(false);
+        VSkillCast.ownerAttacked(owner, 15111001, Map.of(789, 1));
+        advance(5999);
+        VSkillCast.ownerAttacked(owner, 15111001, Map.of(789, 1));
+        assertEquals(1, phases(1));
+        advance(6000);
+        VSkillCast.ownerAttacked(owner, 15111001, Map.of(789, 1));
+        assertEquals(2, phases(1));
+        verify(cost, never()).applyTo(owner);
     }
 }

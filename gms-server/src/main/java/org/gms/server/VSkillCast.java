@@ -119,6 +119,7 @@ public final class VSkillCast {
 
     /** 隐藏攻击由持有者的施放状态调用，不能用普通攻击包或独立技能记录触发。 */
     public static boolean handles(int id) {
+        if (VSkillExpansion.handles(id)) return true;
         return switch (id) {
             case 400011069, 400051071, 400041060, 400040006, 400011089, 400031016,
                     400021033, 400021093, 400051081, 400011125, 400011126,
@@ -126,6 +127,10 @@ public final class VSkillCast {
                     400021102, 400021103, 5341500, 5341501, 5341502, 5341503, 400051039 -> true;
             default -> VSkillUse.isFifthJob(id) && of(id) != null;
         };
+    }
+
+    public static void aim(Character owner, long now, Point aim) {
+        VSkillExpansion.use(owner, 400031006, now, () -> TimeUnit.NANOSECONDS.toMillis(System.nanoTime()), 0, aim);
     }
 
     public static void use(Character owner, int id, long now) {
@@ -149,6 +154,10 @@ public final class VSkillCast {
     }
 
     static void use(Character owner, int id, long now, LongSupplier clock, int vertical) {
+        if (VSkillExpansion.handles(id)) {
+            VSkillExpansion.use(owner, id, now, clock, vertical, null);
+            return;
+        }
         var requested = of(id);
         if (requested == null || vertical < -1 || vertical > 1) {
             reject(owner, id);
@@ -244,6 +253,7 @@ public final class VSkillCast {
             }
             if (pattern.coolOnStart()) cooldown(start);
             if (!live()) return;
+            if (pattern == ELEMENTAL) VSkillExpansion.fusion(owner);
             if (pattern.sword()) fillCombo();
             if (pattern == ECLIPSE || pattern == NAUTILUS) invincibleUntil = start + 3000;
             if (pattern.cannonBurst()) invincibleUntil = start + CannonBurst.protectedMillis(pattern);
@@ -414,6 +424,7 @@ public final class VSkillCast {
 
     /** CANCEL_BUFF 只认本人当前的按住型主技能。隐藏攻击、其他角色实例或旧按键不收尾。 */
     public static void release(Character owner, int id) {
+        VSkillExpansion.release(owner, id);
         var cast = ACTIVE.get(new Slot(owner.getId(), 0));
         if (cast == null || cast.owner != owner) return;
         synchronized (cast) {
@@ -435,7 +446,8 @@ public final class VSkillCast {
     }
 
     public static void ownerAttacked(Character owner, int skill, java.util.Map<Integer, Integer> targets) {
-        if (skill <= 0 || handles(skill) && skill != INFERNO.id) return;
+        if (!handles(skill)) VSkillExpansion.ownerHit(owner, skill, targets);
+        if (skill <= 0 || handles(skill) && skill != INFERNO.id && skill != 400031056) return;
         if (owner.getJob() == Job.MARKSMAN || owner.getJob() == Job.BLAZEWIZARD4
                 || owner.getJob() == Job.EVAN9 || owner.getJob() == Job.EVAN10) {
             var kind = switch (owner.getJob()) {
@@ -518,6 +530,7 @@ public final class VSkillCast {
             var cast = ACTIVE.get(new Slot(owner.getId(), kind));
             if (cast != null && cast.owner == owner) cast.stop();
         }
+        VSkillExpansion.leave(owner);
         VSkillAuras.leave(owner);
     }
 
@@ -538,6 +551,8 @@ public final class VSkillCast {
         var ship = ACTIVE.get(new Slot(owner.getId(), NAUTILUS.id));
         if (ship != null && ship.owner == owner && ship.announced && !ship.stopped.get()
                 && ship.field == owner.getMap() && ship.clock.getAsLong() < ship.invincibleUntil) return 0;
+        damage = VSkillExpansion.incoming(owner, damage);
+        if (damage <= 0) return damage;
         var spear = ACTIVE.get(new Slot(owner.getId(), SPEAR.id));
         if (spear != null && spear.owner == owner && spear.announced && !spear.stopped.get()
                 && spear.field == owner.getMap() && spear.clock.getAsLong() < spear.start + 660) {

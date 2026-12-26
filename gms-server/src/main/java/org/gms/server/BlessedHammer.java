@@ -226,12 +226,12 @@ public final class BlessedHammer {
                 if (!mob.isAlive() || field.getMonsterByOid(mob.getObjectId()) != mob) {
                     break;
                 }
-                long hp = mob.getHp();
-                if (!field.damageMonster(owner, mob, damage) || mob.getHp() >= hp) {
-                    break;
-                }
+                var receipt = field.hitMonster(owner, mob, damage);
+                if (receipt.damage() <= 0) break;
+                owner.dptOnDamage(ACTIVE, receipt.damage());
                 field.broadcastMessage(PacketCreator.damageMonster(mob.getObjectId(), damage, owner.getDamageSkin()));
                 landed.merge(mob.getObjectId(), 1, Integer::sum);
+                if (receipt.killed()) break;
             }
         }
         if (!landed.isEmpty() && valid()) {
