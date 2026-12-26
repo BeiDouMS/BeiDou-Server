@@ -20,6 +20,31 @@ public final class CannoneerTraining {
         };
     }
 
+    static boolean changesStats(int id) {
+        return id == 5010003 || id == 5300008 || id == 5300009 || id == 5310006 || id == 5310007;
+    }
+
+    // 仅计算角色当前阶段开放的基础属性，加成不写回原始 AP 或永久血量。
+    record Passives(int str, int dex, int attack, int hpPercent) {
+        int withHp(int hp) {
+            return (int) (hp * (100L + hpPercent) / 100);
+        }
+    }
+
+    static Passives passives(int job, boolean handCannon, IntUnaryOperator rank) {
+        if (!Job.isCannoneer(job)) return new Passives(0, 0, 0, 0);
+        int attack = 2 * rank.applyAsInt(5010003);
+        int both = job >= 530 ? 6 * rank.applyAsInt(5300008) : 0;
+        int str = job >= 530 && handCannon ? 2 * rank.applyAsInt(5300009) : 0;
+        int hp = 0;
+        if (job >= 531) {
+            attack += 4 * rank.applyAsInt(5310006);
+            int boost = rank.applyAsInt(5310007);
+            if (boost > 0) hp = 2 * boost + 2;
+        }
+        return new Passives(both + str, both, attack, hp);
+    }
+
     static final List<Integer> ACTIVE = List.of(5321054, 5321052, 5321053);
 
     public static int unlockLevel(int skill) {

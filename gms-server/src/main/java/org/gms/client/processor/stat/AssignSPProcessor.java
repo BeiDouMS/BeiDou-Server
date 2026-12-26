@@ -112,6 +112,7 @@ public class AssignSPProcessor {
                 } else {
                     int mastery = skillid / 10000 == 432 ? maxLevel : player.getMasterLevel(skill);
                     player.changeSkillLevel(skill, (byte) (curLevel + 1), mastery, player.getSkillExpiration(skill));
+                    if (cannon) player.refreshCannoneerPassives(0, skillid);
                 }
             }
         } finally {

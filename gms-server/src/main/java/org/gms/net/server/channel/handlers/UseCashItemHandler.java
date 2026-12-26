@@ -755,6 +755,7 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
                 }
                 return resetSkillPoint(c, player, itemId, from, to, skills);
             });
+            if (applied && Job.isCannoneer(from / 10000)) player.refreshCannoneerPassives(from, to);
             return applied ? cost : null;
         } finally {
             c.unlockClient();

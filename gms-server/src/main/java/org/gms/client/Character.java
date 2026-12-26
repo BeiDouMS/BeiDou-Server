@@ -8034,6 +8034,15 @@ public class Character extends AbstractCharacterObject {
             } catch (Exception ignored) {
                 // 套装缓存尚未加载（启动早期）时跳过，不影响正常属性重算
             }
+            if (Job.isCannoneer(job.getId())) {
+                Item main = getInventory(InventoryType.EQUIPPED).getItem((short) -11);
+                var bonus = CannoneerTraining.passives(job.getId(),
+                        main != null && ItemConstants.isHandCannon(main.getItemId()), this::getSkillLevel);
+                localstr += bonus.str();
+                localdex += bonus.dex();
+                localwatk += bonus.attack();
+                localMaxHp = bonus.withHp(localMaxHp);
+            }
             // 2026-11-29 天赋系统：体力强化/体能锻炼(HP)、灵感之力/灵犀意志(MP) 上限加成。
             // 每级 +2%，在套装叠加之后、HB/clamp 之前；只读 talentLevels 不碰 prtLock（避开死锁窗口 7841）。
             // transientHp 比例回血逻辑（recalcLocalStats:7788）会在 localMax 变化时按原比例重算当前 HP，
@@ -8207,6 +8216,14 @@ public class Character extends AbstractCharacterObject {
             statWlock.unlock();
             chrLock.unlock();
             effLock.unlock();
+        }
+    }
+
+    /** 加点或转点完成后统一重算，避免在洗点券的背包锁内更新队伍血条。 */
+    public void refreshCannoneerPassives(int from, int to) {
+        if (Job.isCannoneer(job.getId())
+                && (CannoneerTraining.changesStats(from) || CannoneerTraining.changesStats(to))) {
+            updateLocalStats();
         }
     }
 
