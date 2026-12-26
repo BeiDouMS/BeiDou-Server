@@ -16,7 +16,7 @@ server.maps.AbstractMapObject server.maps.AnimatedMapObject server.maps.MapObjec
 """.split()
 CLIENT = """
 Encrypted083Peer EncryptedLoadClient EncryptedLoadClient$Receiver EncryptedSkillScene
-MapleMapSustainedCombatTest$Metrics ScratchLoginPeer SplitTiming
+MapleMapSustainedCombatTest$Metrics ScratchLoginPeer ScratchLoginPeer$Field SplitTiming
 """.split()
 NETTY = ["netty-buffer", "netty-codec", "netty-common", "netty-transport", "netty-resolver"]
 TEST = ["slf4j-api", "junit-jupiter-api", "junit-platform-commons", "apiguardian-api", "opentest4j"]

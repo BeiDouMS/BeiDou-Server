@@ -17,7 +17,6 @@ import org.gms.net.server.Server;
 import org.gms.net.server.channel.handlers.MagicDamageHandler;
 import org.gms.service.HexaMatrixService;
 import org.gms.net.server.task.CharacterSavePacer;
-import org.gms.support.OfflineGameContext;
 import org.gms.util.DatabaseConnection;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -32,7 +31,6 @@ import java.net.InetSocketAddress;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -54,7 +52,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /** 仅在隔离 JVM 运行。客户端使用单独进程和回环端口，禁止把 JDBC 连接参数交给子进程。 */
-@ExtendWith(OfflineGameContext.class)
+@ExtendWith(ScratchFieldEntry.Init.class)
 @EnabledIfSystemProperty(named = "maple.split", matches = "true")
 @EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_DATADIR", matches = ".+")
 @EnabledIfEnvironmentVariable(named = "BD_SCRATCH_MYSQL_PASSWORD", matches = ".+")
@@ -87,7 +85,7 @@ class SplitCombatScratchTest {
     private final AtomicLong first = new AtomicLong(Long.MAX_VALUE), last = new AtomicLong();
     private final CountDownLatch ready = new CountDownLatch(1), received = new CountDownLatch(1);
     private long start, peakWrites, peakPending;
-    private volatile boolean stopping;
+    private volatile boolean stopping, battling;
 
     @Test @Timeout(value = 60, unit = TimeUnit.MINUTES)
     void sustainedEncryptedCasts() throws Exception {
@@ -107,13 +105,14 @@ class SplitCombatScratchTest {
                 pool.setPoolMaximumIdleConnections(10);
                 pool.setPoolMaximumCheckoutTime(180000);
                 try (var skills = new EncryptedSkillScene(scene, ROUNDS)) {
-                    for (int i = 0; i < PLAYERS; i++) skills.prepare(scene.clients[i].getPlayer());
+                    if (LOGIN) ScratchFieldEntry.bindData(db, pool, PLAYERS);
+                    else for (int i = 0; i < PLAYERS; i++) skills.prepare(scene.clients[i].getPlayer());
                     var extra = EncryptedSaveFixture.populate(db, scene, PLAYERS, pool);
                     System.out.println("SPLIT_SEEDED players=" + PLAYERS);
                     byte[] nonce = new byte[24];
                     new java.security.SecureRandom().nextBytes(nonce);
                     String password = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(nonce);
-                    try (var auth = LOGIN ? ScratchLogin.seed(db, pool, scene, PLAYERS, password) : null) {
+                    try (var auth = LOGIN ? ScratchLogin.seed(db, pool, scene, PLAYERS, password, skills, extra) : null) {
                         run(scene, skills, extra, db, pool, auth, password);
                     }
                 } finally {
@@ -230,7 +229,7 @@ class SplitCombatScratchTest {
                         greeting.hello(channel, client);
                     }
                 }
-                // 所有密码请求同步起跑。客户端按编号消费已完成的登录结果，选角后立即连接频道。
+                // 所有密码请求同步起跑。按编号建立频道连接，客户端按认证完成顺序限并发选角进图。
                 while (peers.size() < PLAYERS + SLOW) {
                     int id = peers.size() + 1;
                     var peer = new Peer(scene.clients[id - 1].getPlayer(), processor, accept(listener, timeout),
@@ -246,6 +245,21 @@ class SplitCombatScratchTest {
                     hello.hello(peer.channel, peer);
                 }
                 await(() -> ready.getCount() == 0, timeout);
+                long fieldFrames = 0, fieldFlushes = 0;
+                int fieldPeak = 0;
+                for (var peer : peers.subList(0, PLAYERS)) {
+                    var fieldStats = peer.outbox.stats();
+                    assertEquals(0, fieldStats.queued());
+                    assertFalse(fieldStats.overloaded());
+                    peer.baseline = fieldStats.written();
+                    peer.priorFlushes = fieldStats.flushes();
+                    fieldPeak = Math.max(fieldPeak, fieldStats.peakPackets());
+                    fieldFlushes += peer.priorFlushes;
+                    fieldFrames += peer.baseline;
+                }
+                if (LOGIN) System.out.printf("FIELD_WIRE frames=%d flushes=%d peakOut=%d%n",
+                        fieldFrames, fieldFlushes, fieldPeak);
+                battling = true;
                 drive(commands, scene, extra, db, pool);
                 skills.verifyServerEnd(PLAYERS, ROUNDS);
                 MapleMapSustainedCombatTest.verifySaved(db, true, PASSES);
@@ -382,7 +396,7 @@ class SplitCombatScratchTest {
                 for (var peer : peers.subList(0, PLAYERS)) {
                     var stats = peer.outbox.stats();
                     pending += stats.queued();
-                    flushed += stats.flushes();
+                    flushed += stats.flushes() - peer.priorFlushes;
                     handled += peer.input.stats().processed() - (LOGIN ? 1 : 0);
                 }
                 peakPending = Math.max(peakPending, pending);
@@ -432,12 +446,12 @@ class SplitCombatScratchTest {
             assertTrue(peer.channel.isActive());
             assertEquals(ROUNDS + (LOGIN ? 1 : 0), in.processed());
             assertEquals(0, in.rejected() + in.queued() + out.queued());
-            assertEquals((long) ROUNDS * (PLAYERS + 3) + (LOGIN ? 1 : 0), out.written());
+            assertEquals((long) ROUNDS * (PLAYERS + 3) + peer.baseline, out.written());
             assertFalse(out.overloaded() || in.overloaded());
             peakIn = Math.max(peakIn, in.peakPackets());
             peakOut = Math.max(peakOut, out.peakPackets());
-            frames += out.written() - (LOGIN ? 1 : 0);
-            flushes += out.flushes();
+            frames += out.written() - peer.baseline;
+            flushes += out.flushes() - peer.priorFlushes;
             var details = peer.getPlayer().detailSaveStats();
             full += details.full();
             delta += details.incremental();
@@ -489,6 +503,7 @@ class SplitCombatScratchTest {
         final SplitTiming.Outbound trace;
         final ScratchLogin auth;
         boolean claimed;
+        long baseline, priorFlushes;
         int requests;
 
         Peer(Character player, PacketProcessor processor, NioSocketChannel channel, ScratchLogin auth) {
@@ -518,7 +533,7 @@ class SplitCombatScratchTest {
             if (!stopping && id <= PLAYERS) failure.compareAndSet(null, problem);
         }
         @Override public void sendPacket(Packet packet) {
-            if (trace != null && requests > 0 && !(packet instanceof ChannelOutbox.Frame)) {
+            if (battling && trace != null && requests > 0 && !(packet instanceof ChannelOutbox.Frame)) {
                 trace.observe(packet, (requests - 1) * PLAYERS + id - 1);
             }
             if (!outbox.offer(packet) && id <= PLAYERS && !stopping) {

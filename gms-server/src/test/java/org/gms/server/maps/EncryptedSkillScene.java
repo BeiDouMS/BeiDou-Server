@@ -98,7 +98,7 @@ final class EncryptedSkillScene implements AutoCloseable {
                 oids[i] = monster.getObjectId();
             }
         }
-        registry.set(null, Map.of(skills[0].getId(), skills[0], skills[1].getId(), skills[1]));
+        registry.set(null, Map.of(skills[0].getId(), skills[0], skills[1].getId(), skills[1], 12, new Skill(12)));
     }
 
     /** 纯收发端只持有协议所需目标号，绝不加载技能资源、地图或数据库。 */
@@ -179,7 +179,18 @@ final class EncryptedSkillScene implements AutoCloseable {
         int id = player.getId();
         assertSame(scene.clients[id - 1].getPlayer(), player);
         assertNull(loaded.putIfAbsent(id, true), "Unexpected VCore state");
-        prepared.add(id);
+        applyScene(player, id);
+    }
+
+    synchronized void prepareEntered(Character player) {
+        int id = player.getId();
+        assertSame(scene.clients[id - 1].getPlayer(), player);
+        loaded.putIfAbsent(id, true);
+        applyScene(player, id);
+    }
+
+    private void applyScene(Character player, int id) {
+        assertTrue(prepared.add(id));
         try {
             field(Character.class, "job").set(player, Job.IL_ARCHMAGE);
             field(Character.class, "level").setInt(player, 150);

@@ -61,6 +61,7 @@ final class ScratchLogin implements AutoCloseable {
     private final CharSelectedHandler selection = new CharSelectedHandler();
     private final Server server;
     private final ScratchLoginQueue passwords;
+    private final ScratchFieldEntry field;
     private final ThreadPoolExecutor workers;
     private final ThreadLocal<OfflineScope> binding = new ThreadLocal<>();
     private final AtomicBoolean failed = new AtomicBoolean();
@@ -68,7 +69,7 @@ final class ScratchLogin implements AutoCloseable {
     private volatile boolean stopping;
 
     static ScratchLogin seed(Connection db, PooledDataSource pool, MapleMapBroadcastFixture scene,
-                             int players, String password) throws Exception {
+                             int players, String password, EncryptedSkillScene skills, EncryptedSaveFixture extra) throws Exception {
         assertNull(ServerManager.getApplicationContext());
         assertTrue(players > 0 && players <= 1000 && players <= scene.clients.length);
         assertTrue(password != null && password.length() >= 16 && password.length() <= 64);
@@ -120,10 +121,10 @@ final class ScratchLogin implements AutoCloseable {
             assertNull(SessionCoordinator.getInstance().onlineClient(n + 1));
             MapleMapSustainedCombatTest.assign(player, "loggedIn", false);
         }
-        return new ScratchLogin(pool, schema, scene, players);
+        return new ScratchLogin(pool, schema, scene, players, skills, extra);
     }
 
-    private ScratchLogin(PooledDataSource pool, String schema, MapleMapBroadcastFixture scene, int players) {
+    private ScratchLogin(PooledDataSource pool, String schema, MapleMapBroadcastFixture scene, int players, EncryptedSkillScene skills, EncryptedSaveFixture extra) throws Exception {
         this.pool = pool;
         this.schema = schema;
         this.scene = scene;
@@ -137,9 +138,10 @@ final class ScratchLogin implements AutoCloseable {
         doAnswer(call -> System.currentTimeMillis()).when(server).getCurrentTime();
         doAnswer(call -> new String[]{"127.0.0.1", Integer.toString(channelPort)})
                 .when(server).getInetSocket(any(Client.class), eq(0), eq(1));
-        // BCrypt(12) 的长队列不能阻塞已获准角色交接。两个池合计最多六个工作线程，复用同一临时库。
+        // BCrypt(12) 的长队列不能阻塞已获准角色交接。认证按处理器预算并行，另有六个交接线程，共用临时库。
+        field = new ScratchFieldEntry(server, world, scene, players, skills, extra);
         passwords = new ScratchLoginQueue(players, LoginVerification.parallelism(), threads("scratch-password-"));
-        workers = new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32),
+        workers = new ThreadPoolExecutor(6, 6, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32),
                 threads("scratch-transition-"));
     }
 
@@ -361,46 +363,25 @@ final class ScratchLogin implements AutoCloseable {
         assertEquals(actorId, request.readInt());
         assertEquals(0, request.available());
         assertTrue(logins.get(actorId).stage == Stage.SELECTED && channels.get(actorId) == null);
+        request.seek(request.getPosition() - Integer.BYTES);
         onWorker(() -> {
-            assertTrue(peer.tryacquireClient());
-            try {
-                assertFalse(peer.isLoggedIn());
-                assertNull(peer.getPlayer());
-                assertTrue(peer.getAccID() <= 0);
-                assertEquals(0, peer.getWorld());
-                assertEquals(1, peer.getChannel());
-                var ticket = server.takeCharacterTransition(peer, actorId, true);
-                assertNotNull(ticket);
-                assertEquals(actorId, ticket.accountId());
-                assertNull(server.takeCharacterTransition(peer, actorId, true), "A ticket can only be consumed once");
-                sessions.clearLoginHost(peer, ticket.hwid());
-                var player = scene.clients[actorId - 1].getPlayer();
-                assertEquals(actorId, player.getId());
-                assertEquals(ticket.accountId(), player.getAccountId());
-                // 角色模板由场景提供，另查当前库中所属账号与世界，不能只信进程内的缓存。
-                try (var con = pool.getConnection()) {
-                    var owned = BorrowedMapper.call(con, GameLoginMapper.class,
-                            m -> m.characters(ticket.accountId(), peer.getWorld()));
-                    assertEquals(1, owned.size());
-                    assertEquals(actorId, owned.getFirst().id());
-                    assertEquals(player.getName(), owned.getFirst().name());
+            assertFalse(peer.isLoggedIn());
+            assertNull(peer.getPlayer());
+            assertTrue(peer.getAccID() <= 0);
+            assertEquals(0, peer.getWorld());
+            assertEquals(1, peer.getChannel());
+            logins.get(actorId).entering = peer;
+            field.enter(peer, actorId, request);
+            assertNull(server.takeCharacterTransition(peer, actorId, true), "A ticket can only be consumed once");
+            assertTrue(sessions.ownsOnlineClient(peer) && peer.isLoggedIn());
+            assertTrue(channels.compareAndSet(actorId, null, peer));
+            confirmState(actorId, Client.LOGIN_LOGGEDIN);
+            peer.updateLastPacket();
+            if (field.last()) {
+                for (int n = 1; n < channels.length(); n++) {
+                    channels.get(n).sendPacket(PacketCreator.getClientConfig());
                 }
-                assertTrue(ticket.expiresAt() >= server.getCurrentTime());
-                peer.setHwid(ticket.hwid());
-                peer.setAccID(ticket.accountId());
-                logins.get(actorId).entering = peer;
-                assertEquals(Client.LOGIN_SERVER_TRANSITION, peer.getLoginState());
-                peer.updateLoginState(Client.LOGIN_LOGGEDIN);
-                assertTrue(sessions.ownsOnlineClient(peer) && peer.isLoggedIn());
-                assertTrue(channels.compareAndSet(actorId, null, peer));
-                confirmState(actorId, Client.LOGIN_LOGGEDIN);
-                peer.setPlayer(player);
-                player.setClient(peer);
-                MapleMapSustainedCombatTest.assign(player, "loggedIn", true);
-                peer.updateLastPacket();
-                peer.sendPacket(PacketCreator.getClientConfig());
-            } finally {
-                peer.releaseClient();
+                System.out.println("FIELD_SERVER loaded=" + (channels.length() - 1) + " map=" + scene.map.getId());
             }
         });
     }

@@ -56,6 +56,7 @@ final class EncryptedSaveFixture {
         }
         var fixture = new EncryptedSaveFixture(name, players);
         fixture.seed(db);
+        if (Boolean.getBoolean("maple.login")) return fixture;
         // 仅本线程构造角色的读路径。每个存档工作线程由驱动单独绑定至相同连接池。
         try (var connections = mockStatic(DatabaseConnection.class)) {
             connections.when(DatabaseConnection::getConnection).thenAnswer(ignored -> pool.getConnection());
@@ -93,7 +94,7 @@ final class EncryptedSaveFixture {
         }
     }
 
-    private void attach(Character player, int id) {
+    void attach(Character player, int id) {
         assertEquals(id, player.getId());
         assertEquals(id, player.getAccountId());
         var storage = Storage.loadOrCreateFromDB(id, 0);

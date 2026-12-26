@@ -20,7 +20,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
@@ -40,6 +42,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
     private final AtomicReference<Throwable> failure = new AtomicReference<>();
     private final ArrayBlockingQueue<String> commands = new ArrayBlockingQueue<>(4);
     private final CountDownLatch received;
+    private final CountDownLatch fieldBarriers;
     private final AtomicLongArray sentAt, replied;
     private final long[] sendLag;
     private final AtomicLongArray writes;
@@ -62,6 +65,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
         skills = new EncryptedSkillScene(new int[]{Integer.parseInt(args[4]), Integer.parseInt(args[5]),
                 Integer.parseInt(args[6])}, Boolean.parseBoolean(args[7]));
         received = new CountDownLatch(players);
+        fieldBarriers = new CountDownLatch(players);
         sentAt = new AtomicLongArray(players * rounds);
         replied = new AtomicLongArray(players * rounds);
         sendLag = new long[players * rounds];
@@ -116,35 +120,90 @@ public final class EncryptedLoadClient implements AutoCloseable {
 
     private void openChannels(ScratchLoginPeer login) throws Exception {
         var endpoint = new InetSocketAddress("127.0.0.1", port);
-        var latencies = new long[players];
         long began = System.nanoTime();
         long[] started = login == null ? null : login.submitTogether(players);
+        // 服务端按 accept 顺序绑定夹具角色。只有建连及握手串行，后续验证响应按各自到达顺序推进。
         for (int id = 1; id <= players + slow; id++) {
             check();
-            if (login != null && id <= players) login.select(id);
             var socket = SocketChannel.open().socket();
             sockets.add(socket);
             if (id > players) socket.setReceiveBufferSize(1024);
             socket.setTcpNoDelay(true);
-            socket.setSoTimeout(15000);
+            socket.setSoTimeout(login == null ? 15000 : ScratchLoginPeer.TIMEOUT_MS);
             socket.connect(endpoint, 5000);
             var wire = new Encrypted083Peer(socket);
             // 观察连接握手后不读游戏包，由服务端验证有界队列将它们关闭。
             if (id > players) continue;
-            if (login != null) {
-                login.enter(wire, id);
-                latencies[id - 1] = System.nanoTime() - started[id - 1];
-                if (id % 100 == 0) System.out.println("LOGIN_PROGRESS completed=" + id);
-            }
-            var peer = new Receiver(id, wire, new NioSocketChannel(socket.getChannel()));
+            var peer = new Receiver(id, wire, new NioSocketChannel(socket.getChannel()),
+                    login == null ? null : new ScratchLoginPeer.Field(id, players));
             peers.add(peer);
             peer.channel.pipeline().addLast(peer);
             group.register(peer.channel).sync();
         }
-        if (login != null) {
-            System.out.printf(Locale.ROOT, "LOGIN_DONE selected=%d entered=%d elapsedMs=%.3f %s%n", players, players,
-                    (System.nanoTime() - began) / 1e6, MapleMapSustainedCombatTest.Metrics.percentiles("login", latencies));
+        if (login != null) enterFields(login, began, started);
+    }
+
+    private void awaitLogin(CountDownLatch latch, long began) throws Exception {
+        while (!latch.await(100, TimeUnit.MILLISECONDS)) {
+            check();
+            if (System.nanoTime() - began >= TimeUnit.MILLISECONDS.toNanos(ScratchLoginPeer.TIMEOUT_MS)) {
+                throw new IOException("Isolated field entry timed out, remaining=" + latch.getCount());
+            }
+            if (!commands.isEmpty()) throw new IOException("Stopped during field entry");
         }
+        check();
+    }
+
+    private void enterFields(ScratchLoginPeer login, long began, long[] started) throws Exception {
+        var requests = new CountDownLatch(players);
+        var entries = new AtomicInteger();
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            try {
+                for (var peer : peers) {
+                    workers.execute(() -> {
+                        try {
+                            login.awaitAuthentication(peer.id);
+                            login.withEntryPermit(() -> {
+                                check();
+                                // 频道握手后已接管至 NIO。保留原会话的出站编码状态，不重建连接或轮询服务器。
+                                byte[] request = login.select(peer.id);
+                                peer.channel.writeAndFlush(peer.wire.encode(request)).sync();
+                                peer.entered.await();
+                                return null;
+                            });
+                            requests.countDown();
+                            int completed = entries.incrementAndGet();
+                            if (completed % 100 == 0) System.out.println("LOGIN_PROGRESS completed=" + completed);
+                        } catch (Throwable problem) {
+                            failure.compareAndSet(null, problem);
+                        }
+                    });
+                }
+                awaitLogin(requests, began);
+                // 所有请求先释放配额，各频道的 NIO 读循环独立接收其他角色和最后一个 CLIENT_CONFIG。
+                awaitLogin(fieldBarriers, began);
+            } catch (Exception | Error problem) {
+                workers.shutdownNow();
+                login.close();
+                throw problem;
+            }
+        }
+        check();
+        var latencies = new long[players];
+        long frames = 0, spawns = 0, unique = 0, elapsed = 0, barrier = 0;
+        for (var peer : peers) {
+            latencies[peer.id - 1] = peer.enteredAt - started[peer.id - 1];
+            elapsed = Math.max(elapsed, peer.enteredAt - began);
+            barrier = Math.max(barrier, peer.barrierAt - began);
+            frames += peer.field.frames();
+            spawns += peer.field.spawns();
+            unique += peer.field.uniqueSpawns();
+        }
+        System.out.printf(Locale.ROOT, "LOGIN_DONE selected=%d entered=%d elapsedMs=%.3f %s%n", players, players,
+                elapsed / 1e6, MapleMapSustainedCombatTest.Metrics.percentiles("login", latencies));
+        System.out.printf(Locale.ROOT, "FIELD_CLIENT players=%d setField=%d uniqueSpawns=%d spawnFrames=%d "
+                        + "frames=%d barriers=%d maxRequests=%d elapsedMs=%.3f%n",
+                players, players, unique, spawns, frames, players, login.peakRequests(), barrier / 1e6);
     }
 
     private void run() throws Exception {
@@ -283,12 +342,16 @@ public final class EncryptedLoadClient implements AutoCloseable {
         private final int id;
         private final Encrypted083Peer wire;
         private final NioSocketChannel channel;
+        private final ScratchLoginPeer.Field field;
+        private final CountDownLatch entered = new CountDownLatch(1);
+        private long enteredAt, barrierAt;
         private final int[] attacks = new int[players + 1];
         private final int expected = rounds * (players + 3);
         private int stats, hp, mask;
         private volatile int frames;
 
-        Receiver(int id, Encrypted083Peer wire, NioSocketChannel channel) {
+        Receiver(int id, Encrypted083Peer wire, NioSocketChannel channel, ScratchLoginPeer.Field field) {
+            this.field = field;
             this.id = id;
             this.wire = wire;
             this.channel = channel;
@@ -298,6 +361,25 @@ public final class EncryptedLoadClient implements AutoCloseable {
                 throws IOException {
             byte[] plain = wire.tryReceive(input);
             if (plain == null) return;
+            if (field != null && !field.complete()) {
+                boolean beforeEntry = !field.entered();
+                try {
+                    field.accept(plain);
+                } catch (IOException invalid) {
+                    // 只有已解码的协议断言，不记录身份验证内容。先输出首个错误，避免被断线异常遮蔽。
+                    if (failure.compareAndSet(null, invalid)) System.out.println("FIELD_INVALID " + invalid.getMessage());
+                    throw invalid;
+                }
+                if (beforeEntry && field.entered()) {
+                    enteredAt = System.nanoTime();
+                    entered.countDown();
+                }
+                if (field.complete()) {
+                    barrierAt = System.nanoTime();
+                    fieldBarriers.countDown();
+                }
+                return;
+            }
             int opcode = plain[0] & 255 | (plain[1] & 255) << 8;
             if (opcode == SendOpcode.MAGIC_ATTACK.getValue()) {
                 int actor = intLE(plain, 2);

@@ -14,12 +14,18 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.MessageSource;
 
+import java.util.function.Consumer;
+
 import static org.mockito.Mockito.*;
 
 /** 仅在初始化旧游戏类的当前线程提供消息源，不启动 Spring、游戏服或业务数据库。 */
 public final class OfflineGameContext implements BeforeAllCallback {
     @Override
     public void beforeAll(ExtensionContext ignored) throws ClassNotFoundException {
+        initialize(context -> {});
+    }
+
+    public static void initialize(Consumer<ApplicationContext> services) throws ClassNotFoundException {
         var context = mock(ApplicationContext.class);
         var settings = new ServiceProperty();
         settings.setLanguage("zh-CN");
@@ -35,6 +41,7 @@ public final class OfflineGameContext implements BeforeAllCallback {
         when(context.getBean("messageSource", MessageSource.class)).thenReturn(messages.messageSource());
         when(context.getBean("logSource", MessageSource.class)).thenReturn(messages.logSource());
         when(context.getBean("exceptionSource", MessageSource.class)).thenReturn(messages.exceptionSource());
+        services.accept(context);
         try (var manager = mockStatic(ServerManager.class)) {
             manager.when(ServerManager::getApplicationContext).thenReturn(context);
             Class.forName(GameConfig.class.getName());
