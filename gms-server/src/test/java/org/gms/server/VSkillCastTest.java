@@ -908,6 +908,9 @@ class VSkillCastTest {
         when(ally.isLoggedInWorld()).thenReturn(true);
         when(ally.getMap()).thenReturn(field);
         when(ally.getPosition()).thenReturn(new Point(20, 15));
+        when(ally.getJob()).thenReturn(Job.HERO);
+        when(ally.getId()).thenReturn(602);
+        when(field.getCharacterById(602)).thenReturn(ally);
         when(owner.getPartyId()).thenReturn(2);
         when(ally.getPartyId()).thenReturn(2);
         when(owner.getPartyMembersOnSameMap()).thenReturn(List.of(owner, ally));
@@ -2425,5 +2428,113 @@ class VSkillCastTest {
         advance(59999);
         verify(owner).applyHpMpChange(0, 0, -150);
         assertEquals(4, events(VSkillRule.MAGAZINE, 1).size());
+    }
+
+    private Character unityMember(int id, Job job, Point point) {
+        var ally = mock(Character.class);
+        when(ally.getId()).thenReturn(id);
+        when(ally.getJob()).thenReturn(job);
+        when(ally.getPartyId()).thenReturn(2);
+        when(ally.isAlive()).thenReturn(true);
+        when(ally.isLoggedInWorld()).thenReturn(true);
+        when(ally.getMap()).thenReturn(field);
+        when(ally.getPosition()).thenReturn(point);
+        when(field.getCharacterById(id)).thenReturn(ally);
+        return ally;
+    }
+
+    @Test
+    void unityRefreshesAtHalfSecondsAndAttacksFromTheCurrentAllyPosition() {
+        equipRule(VSkillRule.UNITY);
+        var ally = unityMember(603, Job.HERO, new Point(2514, 1521));
+        when(owner.getPartyId()).thenReturn(2);
+        when(owner.getPartyMembersOnSameMap()).thenReturn(List.of(owner, ally));
+        learn(1221009, 20);
+        castRule(VSkillRule.UNITY);
+        when(ally.getPosition()).thenReturn(new Point(2513, 1521));
+        advance(499);
+        assertEquals(0, phases(6));
+        advance(500);
+        assertEquals(new Point(2513, 1521), pointAt(events(VSkillRule.UNITY, 6).getFirst(), 23));
+        when(ally.getPosition()).thenReturn(new Point(750, 100));
+        VSkillCast.ownerAttacked(owner, 1221009, Map.of(789, 1));
+        assertEquals(new Point(750, 100), pointAt(events(VSkillRule.UNITY, 1).getFirst(), 14));
+        advance(1500);
+        assertEquals(1, phases(6));
+        when(ally.getPosition()).thenReturn(new Point(750, -1480));
+        VSkillCast.ownerAttacked(owner, 1221009, Map.of(789, 1));
+        assertEquals(1, phases(1));
+        advance(2000);
+        when(ally.getPosition()).thenReturn(new Point(-2487, -1479));
+        advance(2500);
+        assertEquals(2, phases(6));
+    }
+
+    @Test
+    void unityRejectsThePaladinLineAndReleasesDepartingMembers() {
+        equipRule(VSkillRule.UNITY);
+        when(owner.getPartyId()).thenReturn(2);
+        var paladin = unityMember(601, Job.PALADIN, new Point(50, 21));
+        var page = unityMember(602, Job.PAGE, new Point(100, 21));
+        var knight = unityMember(603, Job.WHITEKNIGHT, new Point(150, 21));
+        var hero = unityMember(604, Job.HERO, new Point(200, 21));
+        var archer = unityMember(605, Job.BOWMASTER, new Point(300, 21));
+        when(archer.isChangingMaps()).thenReturn(true);
+        when(owner.getPartyMembersOnSameMap()).thenReturn(List.of(owner, paladin, page, knight, hero, archer));
+        castRule(VSkillRule.UNITY);
+        assertEquals(hero.getPosition(), pointAt(events(VSkillRule.UNITY, 6).getFirst(), 23));
+        when(field.getCharacterById(604)).thenReturn(null);
+        when(archer.isChangingMaps()).thenReturn(false);
+        advance(500);
+        assertEquals(archer.getPosition(), pointAt(events(VSkillRule.UNITY, 6).getLast(), 23));
+        assertEquals(2, phases(6));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void unityClaimsEachAllyOnceAndFreesThemOnLeaveOrExpiry(boolean leave) {
+        equipRule(VSkillRule.UNITY);
+        when(owner.getPartyId()).thenReturn(2);
+        var ally = unityMember(611, Job.HERO, new Point(90, 21));
+        var other = unityMember(612, Job.PALADIN, new Point(-150, 21));
+        when(owner.getPartyMembersOnSameMap()).thenReturn(List.of(owner, ally, other));
+        when(other.getPartyMembersOnSameMap()).thenReturn(List.of(other, ally, owner));
+        var rival = new VSkillUnity(other, field, time::get, 60000);
+        castRule(VSkillRule.UNITY);
+        try {
+            advance(29999);
+            assertEquals(1, phases(6));
+            assertNull(rival.refresh());
+            if (leave) VSkillCast.leave(owner);
+            else advance(30000);
+            assertEquals(ally.getPosition(), rival.refresh());
+            assertNull(rival.refresh());
+            assertEquals(ally.getPosition(), rival.current());
+        } finally {
+            rival.release();
+        }
+    }
+
+    @Test
+    void unityReclaimsAnExpiredPairBeforeTheOldCleanupRuns() {
+        equipRule(VSkillRule.UNITY);
+        when(owner.getPartyId()).thenReturn(2);
+        var ally = unityMember(611, Job.HERO, new Point(90, 21));
+        var other = unityMember(612, Job.PALADIN, new Point(-150, 21));
+        when(owner.getPartyMembersOnSameMap()).thenReturn(List.of(owner, ally));
+        when(other.getPartyMembersOnSameMap()).thenReturn(List.of(other, ally));
+        var rival = new VSkillUnity(other, field, time::get, 60000);
+        castRule(VSkillRule.UNITY);
+        try {
+            time.set(29999);
+            assertNull(rival.refresh());
+            time.set(30000);
+            assertEquals(ally.getPosition(), rival.refresh());
+            VSkillCast.leave(owner);
+            assertEquals(ally.getPosition(), rival.current());
+            assertNull(rival.refresh());
+        } finally {
+            rival.release();
+        }
     }
 }

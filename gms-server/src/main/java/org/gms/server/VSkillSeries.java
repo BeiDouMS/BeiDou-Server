@@ -101,13 +101,9 @@ final class VSkillSeries extends VSkillArea {
             case INSTINCT -> bonus = 3 + level / 3;
             case UNITY -> {
                 bonus = 60 + level / 2;
-                var candidates = allies();
-                for (var ally : candidates) {
-                    if (ally == owner || here().distanceSq(ally.getPosition()) > 500L * 500) continue;
-                    partner = ally;
-                    send(6, here(), List.of(ally.getPosition()));
-                    break;
-                }
+                unity = new VSkillUnity(owner, map, session.clock, end);
+                refreshUnity();
+                series(500, 500, (int) ((end - start) / 500), i -> refreshUnity());
             }
             case THOR -> thor();
             case BEHOLDER -> series(180, 180, 16, i -> {
@@ -484,6 +480,11 @@ final class VSkillSeries extends VSkillArea {
         }
     }
 
+    private void refreshUnity() {
+        Point point = unity.refresh();
+        if (point != null) send(6, here(), List.of(point));
+    }
+
     void direct(int skill, Monster target, Map<Integer, Integer> hits) {
         if (!valid() || now() < fireReady && !(rule == INSTINCT && (skill == 400011001 || skill == 400011002))) return;
         Point point = present(target) ? new Point(target.getPosition()) : here();
@@ -501,16 +502,14 @@ final class VSkillSeries extends VSkillArea {
                 }
             }
             case UNITY -> {
-                if (partner == null || !partner.isAlive() || partner.getMap() != map || owner.getPartyId() <= 0
-                        || partner.getPartyId() != owner.getPartyId() || !partner.isLoggedInWorld()
-                        || Math.abs(partner.getPosition().x - owner.getPosition().x) > 2500
-                        || Math.abs(partner.getPosition().y - owner.getPosition().y) > 1500) return;
+                Point echo = unity.current();
+                if (echo == null) return;
                 var ref = SkillFactory.getSkill(skill);
                 int rank = owner.getSkillLevel(skill);
                 if (ref == null || rank <= 0 || rank > ref.getMaxLevel()) return;
                 var attack = ref.getEffect(rank);
                 if (attack == null || attack.getDamage() <= 0 || attack.getAttackCount() < 1) return;
-                strike(1, new Point(partner.getPosition()), Math.max(1, attack.getDamage() * (25 + level / 2) / 100),
+                strike(1, echo, Math.max(1, attack.getDamage() * (25 + level / 2) / 100),
                         Math.min(15, attack.getAttackCount()), Math.clamp(attack.getMobCount(), 1, 15),
                         m -> hits.containsKey(m.getObjectId()));
             }

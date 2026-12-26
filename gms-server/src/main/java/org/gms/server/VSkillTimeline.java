@@ -58,7 +58,7 @@ abstract class VSkillTimeline {
     Point anchor;
     Point destination;
     Monster focus;
-    Character partner;
+    VSkillUnity unity;
     final Set<Integer> visited = new HashSet<>();
     final Map<Integer, Integer> stacks = new HashMap<>();
     final List<Monster> landed = new ArrayList<>();
@@ -91,6 +91,7 @@ abstract class VSkillTimeline {
     final void stop() {
         if (stopped) return;
         stopped = true;
+        if (unity != null) unity.release();
         reset();
         session.active.remove(source, this);
         session.updateBonus();
