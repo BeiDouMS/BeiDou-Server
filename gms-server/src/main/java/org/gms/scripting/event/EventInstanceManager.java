@@ -663,6 +663,15 @@ public class EventInstanceManager {
 
         if (scriptResult > 0) {
             boolean wasClear = eventCleared;
+            Expedition run = expedition;
+            if (!wasClear && run != null) {
+                try {
+                    run.recordPhase(this, mob, hasKiller);
+                } catch (RuntimeException error) {
+                    // Optional audit enrichment must never interrupt the event script.
+                    log.warn("Unable to record expedition phase for mob {}", mob.getId(), error);
+                }
+            }
             try {
                 invokeScriptFunction("monsterKilled", mob, EventInstanceManager.this, hasKiller);
             } catch (ScriptException | NoSuchMethodException ex) {

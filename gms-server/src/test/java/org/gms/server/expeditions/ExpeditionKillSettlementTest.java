@@ -28,6 +28,23 @@ import static org.mockito.Mockito.*;
 @ExtendWith(OfflineGameContext.class)
 class ExpeditionKillSettlementTest {
     @Test
+    void transformationsUseOneHpPoolWithoutRecountingCallbacksOrRewards() {
+        var phases = new Expedition.PhaseDamage();
+        assertTrue(Expedition.PhaseDamage.accepts(PIERRE,105200211,8900100,false,true));
+        assertTrue(Expedition.PhaseDamage.accepts(CQ,105200311,8920103,true,false));
+        assertFalse(Expedition.PhaseDamage.accepts(PIERRE,105200211,8900100,true,false));
+        assertFalse(Expedition.PhaseDamage.accepts(PIERRE,105200211,8900103,true,false));
+        assertFalse(Expedition.PhaseDamage.accepts(CQ,105200311,8920106,true,false));
+        assertFalse(Expedition.PhaseDamage.accepts(CQ,105200311,8920102,false,false));
+        assertFalse(Expedition.PhaseDamage.accepts(CQ,105200211,8920102,false,true));
+        phases.record(8, Map.of(2, 60L, 3, 30L));
+        phases.record(8, Map.of(2, 60L, 3, 30L));
+        phases.record(9, Map.of(2, 25L));
+        assertEquals(Map.of(2, 85L, 3, 35L), phases.combined(11, Map.of(3, 5L)));
+        assertEquals(Map.of(2, 85L, 3, 30L), phases.combined(9, Map.of(2, 25L)));
+    }
+
+    @Test
     void onlyFinalFormsInTheRightFieldCanBeCandidates() {
         assertTrue(isFinalBoss(BALROG_NORMAL, 105100300, 8830000));
         assertTrue(isFinalBoss(BALROG_EASY, 105100400, 8830007));

@@ -315,6 +315,40 @@ public class Expedition {
         }
     }
 
+    // 只合并沿用同一血条的变身。箱子、小怪、联动部件和不同难度均不进入此表。
+    private final PhaseDamage phases = new PhaseDamage();
+
+    static final class PhaseDamage {
+        private final Map<Integer, Map<Integer, Long>> history = new HashMap<>();
+
+        static boolean accepts(ExpeditionType type, int map, int id, boolean killed, boolean changing) {
+            if (type != ExpeditionType.PIERRE && type != ExpeditionType.CQ) return false;
+            int delta = id - type.getFinalMob();
+            return map == type.getBattleMap() && delta >= 0 && delta <= (type == ExpeditionType.CQ ? 3 : 2)
+                    && (killed ? delta != 0 : changing);
+        }
+
+        synchronized void record(int oid, Map<Integer, Long> damage) {
+            history.putIfAbsent(oid, Map.copyOf(damage));
+        }
+
+        synchronized Map<Integer, Long> combined(int oid, Map<Integer, Long> current) {
+            Map<Integer, Long> result = new HashMap<>(current);
+            history.forEach((old, damage) -> {
+                if (old != oid) damage.forEach((cid, value) -> result.merge(cid, value, Long::sum));
+            });
+            return result;
+        }
+    }
+
+    public void recordPhase(EventInstanceManager event, Monster mob, boolean killed) {
+        if (type != ExpeditionType.PIERRE && type != ExpeditionType.CQ) return;
+        MapleMap room = mob.getMap();
+        if (room == null || room.getEventInstance() != event || event.isEventCleared() || event.isEventDisposed()) return;
+        if (PhaseDamage.accepts(type, room.getId(), mob.getId(), killed, "1".equals(event.getProperty("isTransforming"))))
+            phases.record(mob.getObjectId(), mob.getTakenDamageSnapshot());
+    }
+
     /** 只选通关本体。开场封印、变身、部件、奖励箱和普通副本怪不能产生远征击杀。 */
     static boolean isFinalBoss(ExpeditionType type, int field, int mob) {
         if (type.hasDedicatedBattle()) return field == type.getBattleMap() && mob == type.getFinalMob();
@@ -349,7 +383,18 @@ public class Expedition {
         Map<Integer, Long> damage = mob.getTakenDamageSnapshot();
         if (damage.getOrDefault(chr.getId(), 0L) <= 0
                 && !(mob.getId() == MobId.HORNTAIL && field.isHorntailDefeated())) return;
+        // 终态的击杀资格仍只取本体本次受击，统计和 MVP 才跨形态。
         int mvpCid = mob.getHighestDamagerId();
+        if (type == ExpeditionType.PIERRE || type == ExpeditionType.CQ) {
+            damage = phases.combined(mob.getObjectId(), damage);
+            long best = damage.getOrDefault(mvpCid, 0L);
+            for (Entry<Integer, Long> entry : damage.entrySet()) {
+                if (entry.getValue() > best || (entry.getValue() == best && entry.getKey() < mvpCid)) {
+                    best = entry.getValue();
+                    mvpCid = entry.getKey();
+                }
+            }
+        }
         long totalDamage = 0;
         for (long value : damage.values()) totalDamage += value;
         List<Character> active = getActiveMembers();
