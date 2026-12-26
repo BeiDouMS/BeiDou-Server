@@ -22,6 +22,7 @@
 package org.gms.server;
 
 import org.gms.client.BuffStat;
+import org.gms.client.CannoneerSkillUse;
 import org.gms.client.Character;
 import org.gms.client.Disease;
 import org.gms.client.Job;
@@ -266,24 +267,25 @@ public class StatEffect {
         // 公式字段：x 替换为 level 后交给 CaltechEval 求值；非公式字段走普通读取。
         ret.duration = DataTool.parseEval("time", common, level, -1);
         ret.mpCon = (short) DataTool.parseEval("mpCon", common, level, 0);
-        boolean fifthJob = VSkillUse.isFifthJob(sourceid);
-        ret.hpCon = (short) (fifthJob ? DataTool.parseEval("hpCon", common, level, 0)
+        // 火炮手的一至四转与两个 HEXA 核心也使用 common 公式，按实学等级展开。
+        boolean formulaCombat = VSkillUse.isFifthJob(sourceid) || CannoneerSkillUse.handles(sourceid);
+        ret.hpCon = (short) (formulaCombat ? DataTool.parseEval("hpCon", common, level, 0)
                 : DataTool.getInt("hpCon", common, 0));
-        int iprop = fifthJob ? DataTool.parseEval("prop", common, level, 100)
+        int iprop = formulaCombat ? DataTool.parseEval("prop", common, level, 100)
                 : DataTool.getInt("prop", common, 100);
         ret.prop = iprop / 100.0;
-        ret.mobCount = fifthJob ? DataTool.parseEval("mobCount", common, level, 1)
+        ret.mobCount = formulaCombat ? DataTool.parseEval("mobCount", common, level, 1)
                 : DataTool.getInt("mobCount", common, 1);
-        ret.cooldown = fifthJob ? DataTool.parseEval("cooltime", common, level, 0)
+        ret.cooldown = formulaCombat ? DataTool.parseEval("cooltime", common, level, 0)
                 : DataTool.getInt("cooltime", common, 0);
         ret.x = DataTool.parseEval("x", common, level, 0);
-        ret.y = fifthJob ? DataTool.parseEval("y", common, level, 0)
+        ret.y = formulaCombat ? DataTool.parseEval("y", common, level, 0)
                 : DataTool.getInt("y", common, 0);
         ret.damage = DataTool.parseEval("damage", common, level, 100);
         ret.fixdamage = DataTool.parseEval("fixdamage", common, level, -1);
         ret.attackCount = DataTool.parseEval("attackCount", common, level, 1);
         ret.bulletCount = (short) DataTool.parseEval("bulletCount", common, level, 1);
-        if (fifthJob) {
+        if (formulaCombat) {
             if (common != null && common.getChildByPath("bulletCount") == null) {
                 ret.bulletCount = (short) DataTool.parseEval("BulletCount", common, level, 1);
             }
@@ -323,6 +325,26 @@ public class StatEffect {
         ret.sourceid = sourceid;
         ret.skill = true;
         ret.overTime = false;
+        if (isBuff && ret.duration > 0 && CannoneerSkillUse.isBook(sourceid)) {
+            // 旧版可表示的临时属性仍使用同一组 BuffStat。被动或无持续时间的字段不注册为临时效果。
+            ret.watk = (short) DataTool.parseEval("pad", common, level, 0);
+            ret.wdef = (short) DataTool.parseEval("pdd", common, level, 0);
+            ret.matk = (short) DataTool.parseEval("mad", common, level, 0);
+            ret.mdef = (short) DataTool.parseEval("mdd", common, level, 0);
+            ret.acc = (short) DataTool.parseEval("acc", common, level, 0);
+            ret.avoid = (short) DataTool.parseEval("eva", common, level, 0);
+            ret.speed = (short) DataTool.parseEval("speed", common, level, 0);
+            ret.jump = (short) DataTool.parseEval("jump", common, level, 0);
+            addBuffStatPairToListIfNotZero(ret.statups, BuffStat.WATK, (int) ret.watk);
+            addBuffStatPairToListIfNotZero(ret.statups, BuffStat.WDEF, (int) ret.wdef);
+            addBuffStatPairToListIfNotZero(ret.statups, BuffStat.MATK, (int) ret.matk);
+            addBuffStatPairToListIfNotZero(ret.statups, BuffStat.MDEF, (int) ret.mdef);
+            addBuffStatPairToListIfNotZero(ret.statups, BuffStat.ACC, (int) ret.acc);
+            addBuffStatPairToListIfNotZero(ret.statups, BuffStat.AVOID, (int) ret.avoid);
+            addBuffStatPairToListIfNotZero(ret.statups, BuffStat.SPEED, (int) ret.speed);
+            addBuffStatPairToListIfNotZero(ret.statups, BuffStat.JUMP, (int) ret.jump);
+            ret.overTime = !ret.statups.isEmpty();
+        }
         ret.duration *= 1000; // 技能 time 单位为秒
         // [技改字段真实性] V 技能从 common 节点收集真实字段（公式字段在 common 下）
         collectRawFields(ret, common);

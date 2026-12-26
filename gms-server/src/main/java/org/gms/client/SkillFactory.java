@@ -446,11 +446,14 @@ public class SkillFactory {
         // Modern GMS skill imgs may ship common/maxLevel formulas without an expanded
         // level/ subtree. Null here used to NPE and abort the whole wz load task.
         Data levelRoot = data.getChildByPath("level");
-        if (levelRoot != null) {
+        // 501、530..532 的旧模板照读 level；现代模板可能只有 common 或空的 level 容器。
+        boolean cannonBook = CannoneerSkillUse.isBook(id);
+        boolean formulaBook = cannonBook && DataTool.getInt("common/maxLevel", data, 0) > 0;
+        if (levelRoot != null && !formulaBook) {
             for (Data level : levelRoot) {
                 ret.addLevelEffect(StatEffect.loadSkillEffectFromData(level, id, isBuff));
             }
-        } else if (Skill.isVSkill(id) || id / 10000 == 9100 || id / 10000 == 8000 || id / 10000 == 8001) {
+        } else if (cannonBook || Skill.isVSkill(id) || id / 10000 == 9100 || id / 10000 == 8000 || id / 10000 == 8001) {
             // 2026-12-01：公会技能(9100段)同样无 level/ 子树，按 common/maxLevel 公式逐等级
             // 生成 effects，对齐 197 MapleStatEffectFactory.parseEval + MapleGuild.purchaseSkill
             // (server197 MapleGuild.java:1247)。9100.img.xml 已从 197 导入 wz/Skill.wz。
@@ -509,10 +512,19 @@ public class SkillFactory {
         return name;
     }
 
-    /** 在给定 Skill.img Data 下查 skillId 节点的 name 子节点值；查不到返回 null。 */
-    private static String findSkillName(Data data, String key) {
+    // 迁入的 05011000 等补零编号与服务端 int 技能号表示同一技能，优先保留已有短键。
+    private static Data skillTextNode(Data data, String key) {
         if (data == null) return null;
         Data node = data.getChildByPath(key);
+        if (node == null && key.length() == 7 && CannoneerSkillUse.handles(Integer.parseInt(key))) {
+            node = data.getChildByPath("0" + key);
+        }
+        return node;
+    }
+
+    /** 在给定 Skill.img Data 下查 skillId 节点的 name 子节点值；查不到返回 null。 */
+    private static String findSkillName(Data data, String key) {
+        Data node = skillTextNode(data, key);
         if (node == null) return null;
         for (Data skilldata : node.getChildren()) {
             if ("name".equals(skilldata.getName())) {
@@ -533,10 +545,10 @@ public class SkillFactory {
             if (key.length() < 7) {
                 key = String.format("%07d", skillid);
             }
-            Data node = data.getChildByPath(key);
+            Data node = skillTextNode(data, key);
             if (node == null) {
                 // 中文版裁剪可能缺 V 技能节点 → 回退原版 String.wz
-                node = stringSkillDataBase() == null ? null : stringSkillDataBase().getChildByPath(key);
+                node = skillTextNode(stringSkillDataBase(), key);
             }
             if (node == null) {
                 return "";
