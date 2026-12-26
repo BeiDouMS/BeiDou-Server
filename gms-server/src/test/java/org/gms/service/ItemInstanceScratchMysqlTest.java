@@ -48,10 +48,70 @@ class ItemInstanceScratchMysqlTest {
                 verifyTransfers(con, id);
                 verifyMarkets(con, id);
                 concurrentRegistration(ds, con);
+                concurrentRebind(ds, con);
             } finally {
                 sql.execute("DROP DATABASE " + schema);
             }
         }
+    }
+
+    // 让四个互不共享装备的角色同时停在外键置空后。绑定不能扫描别的事务留下的 NULL。
+    private static void concurrentRebind(UnpooledDataSource ds, Connection check) throws Exception {
+        var barrier = new java.util.concurrent.CyclicBarrier(4);
+        var groups = new java.util.ArrayList<List<ItemStoreRow>>();
+        try (var sql = check.prepareStatement("INSERT INTO inventoryitems "
+                + "(inventoryitemid,type,characterid,itemid,inventorytype,position,quantity,owner,flag,giftFrom) "
+                + "VALUES (?,1,?,1302000,1,?,1,'',0,'')")) {
+            for (int actor = 800; actor < 804; actor++) {
+                var rows = new java.util.ArrayList<ItemStoreRow>();
+                for (int slot = 1; slot <= 5; slot++) {
+                    var row = new ItemStoreRow();
+                    row.setInventoryItemId(920000L + actor * 10L + slot);
+                    row.setInstanceId(8589934592L + row.getInventoryItemId());
+                    row.setStoreOwner(actor);
+                    row.setItemId(1302000);
+                    row.setClaimKey(UUID.randomUUID().toString());
+                    sql.setLong(1, row.getInventoryItemId());
+                    sql.setInt(2, actor);
+                    sql.setInt(3, slot);
+                    sql.executeUpdate();
+                    rows.add(row);
+                }
+                int owner = actor;
+                int added = BorrowedMapper.call(check, ItemStoreMapper.class, m -> m.insertInstances(1, owner, rows));
+                assertEquals(rows.size(), added);
+                groups.add(rows);
+            }
+        }
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            var results = new java.util.ArrayList<java.util.concurrent.Future<Void>>();
+            for (var rows : groups) {
+                results.add(pool.submit(() -> {
+                    int owner = rows.getFirst().getStoreOwner();
+                    try (var con = ds.getConnection();
+                         var clear = con.prepareStatement("UPDATE bd_equipment_instance "
+                                 + "SET inventory_item_id=NULL WHERE instance_id=?")) {
+                        con.setTransactionIsolation(Connection.TRANSACTION_READ_UNCOMMITTED);
+                        con.setAutoCommit(false);
+                        for (int pass = 0; pass < 5; pass++) {
+                            for (var row : rows) {
+                                clear.setLong(1, row.getInstanceId());
+                                assertEquals(1, clear.executeUpdate());
+                            }
+                            barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                            int bound = BorrowedMapper.call(con, ItemStoreMapper.class, m -> m.bindInstances(1, owner, rows));
+                            assertEquals(rows.size(), bound);
+                            con.commit();
+                        }
+                    }
+                    return null;
+                }));
+            }
+            for (var result : results) result.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        assertEquals(20, scalar(check, "SELECT COUNT(*) FROM bd_equipment_instance s JOIN inventoryitems i "
+                + "ON s.inventory_item_id=i.inventoryitemid WHERE s.store_owner BETWEEN 800 AND 803 "
+                + "AND s.store_owner=i.characterid AND s.instance_id=8589934592+i.inventoryitemid"));
     }
 
     private static void concurrentRegistration(UnpooledDataSource ds, Connection check) throws Exception {

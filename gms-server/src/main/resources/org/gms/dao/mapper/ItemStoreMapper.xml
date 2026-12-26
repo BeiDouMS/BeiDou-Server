@@ -246,7 +246,8 @@
     </insert>
 
     <update id="bindInstances">
-        UPDATE bd_equipment_instance
+        <!-- 只锁定已校验的实例主键，避免并发存档在 inventory_item_id IS NULL 索引范围交叉等待。 -->
+        UPDATE bd_equipment_instance FORCE INDEX (PRIMARY)
         SET store_type = #{storeType}, store_owner = #{ownerId}, listing_id = NULL,
             inventory_item_id = CASE instance_id
                 <foreach collection="rows" item="row">WHEN #{row.instanceId} THEN #{row.inventoryItemId}</foreach>
