@@ -6,6 +6,13 @@ var townText = [["The town you are at is Lith Harbor! Alright I'll explain to yo
 var selectedMap = -1;
 var town = false;
 
+var branchOffered = false;
+
+// Recheck on confirmation so a local side trip cannot pull a player out of an event.
+function canVisitBranch() {
+    return cm.getMapId() == 104000000 && cm.getPlayer().isAlive() && cm.getEventInstance() == null;
+}
+
 function start() {
     cm.sendNext("Do you wanna head over to some other town? With a little money involved, I can make it happen. It's a tad expensive, but I run a special 90% discount for beginners.");
 }
@@ -44,10 +51,21 @@ function action(mode, type, selection) {
             for (var i = 0; i < maps.length; i++) {
                 selStr += "\r\n#L" + i + "##m" + maps[i] + "# (" + (cost[i] / (cm.getJobId() == 0 ? 10 : 1)) + " mesos)#l";
             }
+            branchOffered = canVisitBranch();
+            if (branchOffered) {
+                selStr += "\r\n#L" + maps.length + "#Side trip to Forest Trail 1 (free)#l";
+            }
             cm.sendSimple(selStr);
+        } else {
+            cm.dispose();
+            return;
         }
     } else if (town) {
         if (selectedMap == -1) {
+            if (!Number.isInteger(selection) || selection < 0 || selection >= townText.length) {
+                cm.dispose();
+                return;
+            }
             selectedMap = selection;
         }
         if (status == 3) {
@@ -56,9 +74,29 @@ function action(mode, type, selection) {
             townText[selectedMap][status - 3] == undefined ? cm.dispose() : cm.sendNextPrev(townText[selectedMap][status - 3]);
         }
     } else if (status == 3) {
+        if (!Number.isInteger(selection) || selection < 0 || selection > maps.length) {
+            cm.dispose();
+            return;
+        }
+        if (selection == maps.length) {
+            if (!branchOffered || !canVisitBranch()) {
+                cm.dispose();
+                return;
+            }
+            selectedMap = selection;
+            cm.sendYesNo("I can take you to #bForest Trail 1#k for free. Shall we go?");
+            return;
+        }
         selectedMap = selection;
         cm.sendYesNo("I guess you don't need to be here. Do you really want to move to #b#m" + maps[selection] + "##k? Well it'll cost you #b" + (cost[selection] / (cm.getJobId() == 0 ? 10 : 1)) + " mesos#k. What do you think?");
     } else if (status == 4) {
+        if (selectedMap == maps.length) {
+            if (mode == 1 && branchOffered && canVisitBranch()) {
+                cm.warp(104010100, 0);
+            }
+            cm.dispose();
+            return;
+        }
         if (cm.getMeso() < (cost[selectedMap] / (cm.getJobId() == 0 ? 10 : 1))) {
             cm.sendNext("You don't have enough mesos. With your abilities, you should have more than that!");
         } else {

@@ -32,6 +32,13 @@ var townText = [[明珠港_1, 明珠港_2, 明珠港_3], [勇士部落_1, 勇士
 var selectedMap = -1;
 var town = false;
 
+var branchOffered = false;
+
+// 支线仅在本镇开放。确认时重新检查，避免副本中途切换到普通地图。
+function canVisitBranch() {
+    return cm.getMapId() == 104000000 && cm.getPlayer().isAlive() && cm.getEventInstance() == null;
+}
+
 function start() {
     cm.sendNext("你想去其他城镇吗？只要有一点钱，我就可以安排。虽然有点贵，但我给新手提供90%的特别折扣。");
 }
@@ -70,10 +77,21 @@ function action(mode, type, selection) {
             for (var i = 0; i < maps.length; i++) {
                 selStr += "\r\n#L" + i + "##m" + maps[i] + "# (" + (cost[i] / (cm.getJobId() == 0 ? 10 : 1)) + "  金币)#l";
             }
+            branchOffered = canVisitBranch();
+            if (branchOffered) {
+                selStr += "\r\n#L" + maps.length + "#支线　森林小径1（免费）#l";
+            }
             cm.sendSimple(selStr);
+        } else {
+            cm.dispose();
+            return;
         }
     } else if (town) {
         if (selectedMap == -1) {
+            if (!Number.isInteger(selection) || selection < 0 || selection >= townText.length) {
+                cm.dispose();
+                return;
+            }
             selectedMap = selection;
         }
         if (status == 3) {
@@ -82,9 +100,29 @@ function action(mode, type, selection) {
             townText[selectedMap][status - 3] == undefined ? cm.dispose() : cm.sendNextPrev(townText[selectedMap][status - 3]);
         }
     } else if (status == 3) {
+        if (!Number.isInteger(selection) || selection < 0 || selection > maps.length) {
+            cm.dispose();
+            return;
+        }
+        if (selection == maps.length) {
+            if (!branchOffered || !canVisitBranch()) {
+                cm.dispose();
+                return;
+            }
+            selectedMap = selection;
+            cm.sendYesNo("我可以免费送你去#b森林小径1#k。现在出发吗？");
+            return;
+        }
         selectedMap = selection;
         cm.sendYesNo("我猜你不需要在这里。你真的想要移动到 #b#m" + maps[selection] + "##k 吗？好吧，这将花费你 #b" + (cost[selection] / (cm.getJobId() == 0 ? 10 : 1)) + " 金币#k。你觉得怎么样？");
     } else if (status == 4) {
+        if (selectedMap == maps.length) {
+            if (mode == 1 && branchOffered && canVisitBranch()) {
+                cm.warp(104010100, 0);
+            }
+            cm.dispose();
+            return;
+        }
         if (cm.getMeso() < (cost[selectedMap] / (cm.getJobId() == 0 ? 10 : 1))) {
             cm.sendNext("你的金币不够。以你的能力来说，不该只挣这么点！");
         } else {

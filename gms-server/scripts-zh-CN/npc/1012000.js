@@ -4,6 +4,13 @@ var cost = [1000, 1000, 800, 1000, 800];
 var selectedMap = -1;
 var mesos;
 
+var branchOffered = false;
+
+// 支线仅在本镇开放。确认时重新检查，避免副本中途切换到普通地图。
+function canVisitBranch() {
+    return cm.getMapId() == 100000000 && cm.getPlayer().isAlive() && cm.getEventInstance() == null;
+}
+
 function start() {
     cm.sendNext("你好，我开着普通出租车。如果你想安全快速地从一个城镇到另一个城镇，那就乘坐我们的出租车吧。我们很乐意以实惠的价格带你到达目的地。");
 }
@@ -34,11 +41,35 @@ function action(mode, type, selection) {
             for (var i = 0; i < maps.length; i++) {
                 selStr += "\r\n#L" + i + "##m" + maps[i] + "# (" + (cm.getJobId() == 0 ? cost[i] / 10 : cost[i]) + " 金币)#l";
             }
+            branchOffered = canVisitBranch();
+            if (branchOffered) {
+                selStr += "\r\n#L" + maps.length + "#支线　可疑的山丘（免费）#l";
+            }
             cm.sendSimple(selStr);
         } else if (status == 2) {
+            if (!Number.isInteger(selection) || selection < 0 || selection > maps.length) {
+                cm.dispose();
+                return;
+            }
+            if (selection == maps.length) {
+                if (!branchOffered || !canVisitBranch()) {
+                    cm.dispose();
+                    return;
+                }
+                selectedMap = selection;
+                cm.sendYesNo("我可以免费送你去#b可疑的山丘#k。现在出发吗？");
+                return;
+            }
             cm.sendYesNo("你在这里没有其他事情要做了，是吗？你真的想去#b#m" + maps[selection] + "##k吗？这将花费你#b" + (cm.getJobId() == 0 ? cost[selection] / 10 : cost[selection]) + "金币#k。");
             selectedMap = selection;
         } else if (status == 3) {
+            if (selectedMap == maps.length) {
+                if (mode == 1 && branchOffered && canVisitBranch()) {
+                    cm.warp(100010001, 0);
+                }
+                cm.dispose();
+                return;
+            }
             if (cm.getJobId() == 0) {
                 mesos = cost[selectedMap] / 10;
             } else {
