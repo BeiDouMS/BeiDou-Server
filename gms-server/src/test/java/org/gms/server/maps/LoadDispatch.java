@@ -82,6 +82,10 @@ final class LoadDispatch {
         return requested && period == TimeUnit.SECONDS.toNanos(1) && players == 1000;
     }
 
+    int writerPriority() {
+        return precise ? Thread.NORM_PRIORITY + 1 : Thread.NORM_PRIORITY;
+    }
+
     boolean precise() {
         return precise;
     }

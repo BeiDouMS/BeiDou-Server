@@ -38,6 +38,7 @@ class LoadDispatchTest {
         var sent = new AtomicLongArray(count);
         var schedule = new LoadDispatch(1000, START, SECONDS.toNanos(1), lag, sent, null, failure,
                 stopped::get, () -> clock.getAndAdd(10_000), nanos -> fail("Unexpected park: " + nanos), true);
+        assertEquals(Thread.NORM_PRIORITY + 1, schedule.writerPriority());
         var channel = new EmbeddedChannel();
         try {
             for (int i = 0; i < count; i++) {
@@ -127,6 +128,7 @@ class LoadDispatchTest {
         var writes = new AtomicLongArray(n);
         var schedule = new LoadDispatch(1000, START, SECONDS.toNanos(1), lag, sent, writes, failure,
                 stopped::get, clock::get, clock::addAndGet);
+        assertEquals(Thread.NORM_PRIORITY, schedule.writerPriority());
         var channel = new EmbeddedChannel();
         try {
             for (int i = 0; i < n; i++) {

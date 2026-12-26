@@ -49,6 +49,8 @@ public final class EncryptedLoadClient implements AutoCloseable {
     private final AtomicLongArray writes;
     // 每个事件循环独享分段统计。避免为每个玩家再分配全部 30 秒直方图。
     private final IdentityHashMap<EventLoop, BroadcastTiming[]> windows = new IdentityHashMap<>();
+    // 控制线程单写。精确定时等待循环只读标记，避免每次自旋进入控制队列锁。
+    private volatile boolean stopDispatch;
     private long start;
     private int sent;
     private long sentEnd;
@@ -100,7 +102,10 @@ public final class EncryptedLoadClient implements AutoCloseable {
         try (var input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.US_ASCII))) {
             for (String line; (line = input.readLine()) != null;) {
                 if (!commands.offer(line)) throw new IOException("Unexpected control message");
-                if (line.equals("CLOSE")) return;
+                if (line.equals("CLOSE")) {
+                    stopDispatch = true;
+                    return;
+                }
             }
             throw new IOException("Parent input closed");
         } catch (IOException error) {
@@ -291,12 +296,14 @@ public final class EncryptedLoadClient implements AutoCloseable {
     private long runCasts() throws Exception {
         long period = divisor * SECOND;
         var dispatch = new LoadDispatch(players, start, period, sendLag, sentAt, writes,
-                failure, () -> !commands.isEmpty());
+                failure, () -> stopDispatch);
         var cpu = java.lang.management.ManagementFactory.getThreadMXBean();
         var submitted = new CountDownLatch(1);
         var stopReports = new CountDownLatch(1);
         // 一个发送者按序编码，只提前持有下一帧。统计、输出及客户端接收都不在此线程执行。
-        var writer = Thread.ofPlatform().name("load-dispatch").daemon().unstarted(() -> {
+        // 仅显式 1 ms 压测使用高一级的普通线程优先级。调度器不保证优先级或绑核。
+        var writer = Thread.ofPlatform().name("load-dispatch").daemon()
+                .priority(dispatch.writerPriority()).unstarted(() -> {
             try {
                 long before = cpu.isCurrentThreadCpuTimeSupported() ? cpu.getCurrentThreadCpuTime() : -1;
                 for (int index = 0; index < sendLag.length; index++) {
@@ -350,8 +357,9 @@ public final class EncryptedLoadClient implements AutoCloseable {
             }
             dispatch.verifySchedule();
             System.out.printf(Locale.ROOT,
-                    "LOAD_CLOCK precise=%s writerCpuMs=%.3f minGapNs=%d maxGapMs=%.3f gaps10ms=%d %s%n",
-                    dispatch.precise(), writerCpuMs, minGap, maxGap / 1e6, stalls, dispatch.waitMetrics());
+                    "LOAD_CLOCK precise=%s writerPriority=%d writerCpuMs=%.3f minGapNs=%d maxGapMs=%.3f gaps10ms=%d %s%n",
+                    dispatch.precise(), writer.getPriority(), writerCpuMs, minGap, maxGap / 1e6, stalls,
+                    dispatch.waitMetrics());
             return end;
         } finally {
             stopReports.countDown();
