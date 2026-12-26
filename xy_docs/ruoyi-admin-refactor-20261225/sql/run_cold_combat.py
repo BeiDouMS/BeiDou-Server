@@ -83,6 +83,13 @@ def scratch(home, parent):
                     db.wait(20)
 
 
+def server_budget(available, local):
+    # Leave part of the host to the independent load process. This is a JVM sizing hint, not CPU affinity.
+    cpus = max(1, available or 1)
+    reserve = min(6, max(1, cpus // 4)) if local else 0
+    return max(1, min(18, cpus - reserve))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mysql-home", type=Path, required=True)
@@ -93,7 +100,12 @@ def main():
     workload = parser.add_mutually_exclusive_group()
     workload.add_argument("--smoke", action="store_true", help="8 users, 8 rounds, 2 saves before the full run")
     workload.add_argument("--compare", action="store_true", help="local only, 31 rounds, paired startup comparison")
+    parser.add_argument("--server-cpus", type=int, help="server JVM processor budget (use 10 to repeat the previous budget)")
     args = parser.parse_args()
+    available = getattr(os, "process_cpu_count", os.cpu_count)() or 1
+    budget = args.server_cpus if args.server_cpus is not None else server_budget(available, bool(args.bundle))
+    require(1 <= budget <= available, "server-cpus must fit the available logical processors")
+    print(f"CPU_BUDGET available={available} server={budget}", flush=True)
     require(os.name == "nt", "This launcher checks process ownership on Windows")
     mvn = shutil.which("mvn.cmd")
     require(mvn, "Maven is missing")
@@ -115,7 +127,7 @@ def main():
                "-Dmaple.split=true", "-Dmaple.diagnose=true", client,
                "-Dmaple.skipPreparation=" + str(skip).lower(), "-Dmaple.login=" + str(not args.compare).lower(),
                f"-Dmaple.active={active}", f"-Dmaple.rounds={rounds}", f"-Dmaple.passes={passes}",
-               f"-Dmaple.slow={slow}", "-DargLine=-Xms220m -Xmx1500m -XX:ActiveProcessorCount=10", "surefire:test"]
+               f"-Dmaple.slow={slow}", f"-DargLine=-Xms220m -Xmx1500m -XX:ActiveProcessorCount={budget}", "surefire:test"]
         report = module / "target/surefire-reports/TEST-org.gms.server.maps.SplitCombatScratchTest.xml"
         with scratch(args.mysql_home, module.parent / "_xy_test_temp") as env:
             old = report.stat().st_mtime_ns if report.exists() else None
