@@ -10,8 +10,71 @@ import org.junit.jupiter.api.Test;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class ChannelOutboxTest {
+    private static final class BusyWindow {
+        final java.util.ArrayDeque<Runnable> tasks = new java.util.ArrayDeque<>();
+        final io.netty.channel.EventLoop loop = mock(io.netty.channel.EventLoop.class);
+        final ChannelOutbox.Window batch = new ChannelOutbox.Window(loop);
+        final java.util.List<ChannelOutbox> boxes = new java.util.ArrayList<>();
+        final io.netty.channel.Channel transport = mock(io.netty.channel.Channel.class);
+
+        BusyWindow() {
+            doAnswer(call -> { tasks.addLast(call.getArgument(0)); return null; }).when(loop).execute(any(Runnable.class));
+            when(transport.isActive()).thenReturn(true);
+            when(transport.isWritable()).thenReturn(true);
+            when(transport.eventLoop()).thenReturn(loop);
+            when(transport.write(any())).thenReturn(mock(io.netty.channel.ChannelFuture.class));
+            for (int i = 0; i <= ChannelOutbox.Window.MAX_SENDERS * 2; i++) {
+                var box = new ChannelOutbox(transport);
+                boxes.add(box);
+                assertTrue(box.offer(() -> new byte[]{1, 2}));
+                // 用同一个广播窗口接管每条连接首次提交的发送任务。
+                tasks.removeFirst();
+                batch.add(box);
+            }
+        }
+
+        void run() {
+            batch.run();
+            while (!tasks.isEmpty()) tasks.removeFirst().run();
+        }
+    }
+
+    @Test void crowdedWindowYieldsToOtherTasksAndSkipsClosedSenders() {
+        var window = new BusyWindow();
+        var last = window.boxes.getLast();
+        window.tasks.add(() -> {
+            long written = window.boxes.stream().mapToLong(box -> box.stats().written()).sum();
+            assertTrue(written > 0 && written <= ChannelOutbox.Window.MAX_SENDERS);
+            last.channelInactive(mock(ChannelHandlerContext.class));
+        });
+        window.run();
+        for (var box : window.boxes) {
+            assertEquals(box == last ? 0 : 1, box.stats().written());
+            assertEquals(0, box.stats().queued());
+        }
+        verify(window.transport, times(window.boxes.size() - 1)).flush();
+    }
+
+    @Test void rejectingContinuationClosesOnlyTheRemainingSenders() {
+        var window = new BusyWindow();
+        doThrow(new java.util.concurrent.RejectedExecutionException()).when(window.loop).execute(any(Runnable.class));
+        window.run();
+        int closed = 0;
+        for (var box : window.boxes) {
+            assertEquals(0, box.stats().queued());
+            assertEquals(0, box.stats().bytes());
+            if (box.stats().written() == 0) {
+                closed++;
+                assertFalse(box.offer(() -> new byte[2]));
+            }
+        }
+        assertTrue(closed > 0 && closed < window.boxes.size());
+        verify(window.transport, times(closed)).close();
+    }
+
     @Test void senderBatchesAndProtectsBytesUntilNormalClose() {
         var channel = new EmbeddedChannel();
         var box = new ChannelOutbox(channel);

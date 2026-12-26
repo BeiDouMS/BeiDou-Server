@@ -49,7 +49,10 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
     private static final int WINDOW_MS = 6;
     private static final ConcurrentHashMap<EventLoop, Window> WINDOWS = new ConcurrentHashMap<>();
 
-    private static final class Window implements Runnable {
+    static final class Window implements Runnable {
+        // 限制一次唤醒占用的连接数和耗时，避免同循环的读事件、心跳和关闭回调整窗等待。
+        static final int MAX_SENDERS = 32;
+        private static final long BUDGET = TimeUnit.MILLISECONDS.toNanos(1);
         private final EventLoop loop;
         private int connections;
         private ArrayDeque<ChannelOutbox> senders = new ArrayDeque<>();
@@ -69,6 +72,12 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                 batch = senders;
                 senders = new ArrayDeque<>(batch.size());
             }
+            drainWindow(batch);
+        }
+
+        private void drainWindow(ArrayDeque<ChannelOutbox> batch) {
+            long started = System.nanoTime();
+            int count = 0;
             // 发送不持窗口锁。一个连接失败不会中断同循环的其他连接。
             while (!batch.isEmpty()) {
                 var box = batch.removeFirst();
@@ -76,6 +85,17 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                     box.drain();
                 } catch (RuntimeException failure) {
                     box.channel.pipeline().fireExceptionCaught(failure);
+                }
+                if (++count == MAX_SENDERS || System.nanoTime() - started >= BUDGET) break;
+            }
+            if (batch.isEmpty()) return;
+            // 剩余连接保留 scheduled，继续用本次快照，不能重新等待 6 ms 窗口。
+            try {
+                loop.execute(() -> drainWindow(batch));
+            } catch (RejectedExecutionException shutdown) {
+                for (var box : batch) {
+                    box.stop();
+                    box.channel.close();
                 }
             }
         }
