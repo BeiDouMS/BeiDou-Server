@@ -970,8 +970,11 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             return null;
         }
         if (CannoneerSkillUse.handles(ret.skill)) {
-            ret.skilllevel = CannoneerSkillUse.attackLevel(chr, SkillFactory.getSkill(ret.skill), magic);
-            if (ret.skilllevel == 0) {
+            Skill cannonSkill = SkillFactory.getSkill(ret.skill);
+            ret.skilllevel = CannoneerSkillUse.attackLevel(chr, cannonSkill, magic);
+            if (!ranged || ret.skilllevel == 0
+                    || ret.numDamage > cannonSkill.getEffect(ret.skilllevel).getAttackCount(chr)
+                    || ret.numAttacked > cannonSkill.getEffect(ret.skilllevel).getMobCount(chr)) {
                 chr.sendPacket(PacketCreator.enableActions());
                 return null;
             }
@@ -1130,7 +1133,9 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                 calcDmgMax = (int) Math.floor(calcDmgMax * 1.5);
             } else {
                 // Normal damage formula for skills
-                calcDmgMax = calcDmgMax * effect.getDamage() / 100;
+                calcDmgMax = CannoneerSkillUse.ranged(ret.skill)
+                        ? (long) Math.ceil(calcDmgMax * CannoneerSkillUse.damageRate(chr, ret.skill, effect.getDamage()) / 100.0)
+                        : calcDmgMax * effect.getDamage() / 100;
             }
         }
 
@@ -1192,7 +1197,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             calcDmgMax += 80000; // Aran Tutorial.
         }
 
-        boolean canCrit = chr.getJob().isA((Job.BOWMAN)) || chr.getJob().isA(Job.THIEF) || chr.getJob().isA(Job.NIGHTWALKER1) || chr.getJob().isA(Job.WINDARCHER1) || chr.getJob() == Job.ARAN3 || chr.getJob() == Job.ARAN4 || chr.getJob() == Job.MARAUDER || chr.getJob() == Job.BUCCANEER;
+        boolean canCrit = Job.isCannoneer(chr.getJob().getId()) || chr.getJob().isA((Job.BOWMAN)) || chr.getJob().isA(Job.THIEF) || chr.getJob().isA(Job.NIGHTWALKER1) || chr.getJob().isA(Job.WINDARCHER1) || chr.getJob() == Job.ARAN3 || chr.getJob() == Job.ARAN4 || chr.getJob() == Job.MARAUDER || chr.getJob() == Job.BUCCANEER;
 
         StatEffect sharpEyesEffect = chr.getBuffEffect(BuffStat.SHARP_EYES);
         if (sharpEyesEffect != null) {

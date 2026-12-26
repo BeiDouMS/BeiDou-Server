@@ -50,6 +50,29 @@ class CannoneerCommonTest {
     }
 
     @Test
+    void cannonHyperSkillsBoundTargetsLinesAndPerLineDamageWithoutChangingTheSharedEffect() {
+        var player = mock(org.gms.client.Character.class);
+        when(player.getJob()).thenReturn(org.gms.client.Job.CANNONEER4);
+        Data fields = common(Map.of("attackCount", "4", "mobCount", "8"));
+        var cannon = StatEffect.loadVSkillEffectFromCommon(fields, 5321000, 30, false);
+        var monkey = StatEffect.loadVSkillEffectFromCommon(fields, 5321004, 15, false);
+        var barrage = StatEffect.loadVSkillEffectFromCommon(fields, 5321012, 30, false);
+        assertEquals(4, cannon.getAttackCount(player));
+        assertEquals(8, cannon.getMobCount(player));
+        for (int id : new int[]{5320043, 5320045, 5320046, 5320047, 5320048, 5320051, 5321054}) {
+            when(player.getSkillLevel(id)).thenReturn(1);
+        }
+        assertEquals(15, cannon.getAttackCount(player));
+        assertEquals(10, cannon.getMobCount(player));
+        assertEquals(5, monkey.getAttackCount(player));
+        assertEquals(15, barrage.getAttackCount(player));
+        assertEquals(66, org.gms.client.CannoneerSkillUse.damageRate(player, 5321000, 100), 1e-9);
+        assertEquals(120, org.gms.client.CannoneerSkillUse.damageRate(player, 5321004, 100), 1e-9);
+        assertEquals(4, cannon.getAttackCount());
+        assertEquals(8, cannon.getMobCount());
+    }
+
+    @Test
     void monkeyBuffUsesFlatValuesAndRegistersAllFourTimedAttributes() {
         Data fields = common(Map.of("time", "9*x", "indieMhp", "20*x", "indieMmp", "20*x",
                 "indieAllStat", "3*u(x/2)", "indieSpeed", "u(x/2)", "indieJump", "u(x/4)",

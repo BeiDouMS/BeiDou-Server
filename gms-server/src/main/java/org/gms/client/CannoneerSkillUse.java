@@ -45,6 +45,32 @@ public final class CannoneerSkillUse {
         };
     }
 
+    public static int lines(Character player, int id, int base) {
+        if (player == null || !ranged(id) && id != 5321004 || player.getJob() != Job.CANNONEER4) return base;
+        int extra = switch (id) {
+            case 5321004 -> 5320045;
+            case 5321000 -> 5320048;
+            case 5321012 -> 5320051;
+            default -> 0;
+        };
+        int count = base + (extra > 0 && player.getSkillLevel(extra) > 0 ? 1 : 0);
+        if (ranged(id) && player.getSkillLevel(5321054) > 0) count *= 3;
+        return Math.min(count, 15);
+    }
+
+    /** 加强伤害 damR 对应客户端的技能倍率加法。散弹再对单段最终伤害扣减 45%。 */
+    public static double damageRate(Character player, int id, int base) {
+        int extra = switch (id) {
+            case 5321004 -> 5320043;
+            case 5321000 -> 5320046;
+            case 5321012 -> 5320049;
+            default -> 0;
+        };
+        if (player.getJob() != Job.CANNONEER4) return base;
+        double rate = base + (extra > 0 && player.getSkillLevel(extra) > 0 ? 20 : 0);
+        return ranged(id) && player.getSkillLevel(5321054) > 0 ? rate * 0.55 : rate;
+    }
+
     /** 只检查真实主手，外观武器、弹药、背包中的手炮都不代替 -11。 */
     public static boolean equipped(Character player) {
         Item main = player.getInventory(InventoryType.EQUIPPED).getItem((short) -11);

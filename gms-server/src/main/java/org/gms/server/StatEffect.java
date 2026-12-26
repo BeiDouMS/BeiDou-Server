@@ -2152,8 +2152,9 @@ public class StatEffect {
      */
     public int getAttackCount(Character chr) {
         int base = this.attackCount;
+        if (CannoneerSkillUse.isBook(sourceid)) return CannoneerSkillUse.lines(chr, sourceid, base);
         if (chr == null || !Skill.isVSkill(this.sourceid)) {
-            return base; // 非 VSkill 零回归
+            return base; // 其他非 VSkill 保持原值
         }
         int attackCount = base;
         // 职业特例：197 MapleStatEffect.java:1892-1942 switch（承接技能覆盖攻击段数）
@@ -2214,6 +2215,8 @@ public class StatEffect {
      */
     public int getMobCount(Character chr) {
         int base = this.mobCount;
+        if (sourceid == 5321000 && chr != null && chr.getJob() == org.gms.client.Job.CANNONEER4
+                && chr.getSkillLevel(5320047) > 0) return Math.min(base + 2, 15);
         if (chr == null || !Skill.isVSkill(this.sourceid)) {
             return base;
         }
