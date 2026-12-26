@@ -5,9 +5,11 @@ import re
 import secrets
 import shutil
 import socket
+import stat
 import subprocess as sp
-import tempfile
+import sys
 import time
+import uuid
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from pathlib import Path
@@ -18,31 +20,77 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+SCRATCH = Path(r"D:\Maple083\scratch\_xy_test_temp")
+
+
+def check_directory(path):
+    require(path.is_dir() and not path.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            and path.resolve(strict=True) == path, f"Expected a local non-linked test directory: {path}")
+
+
 @contextmanager
-def scratch(home, parent):
+def run_directory():
+    """Own one fresh directory per invocation, never an inherited workspace or a sibling."""
+    require(os.name == "nt", "Windows D: test storage required")
+    for directory in (SCRATCH.parent.parent, SCRATCH.parent, SCRATCH):
+        directory.mkdir(exist_ok=True)
+        check_directory(directory)
+    parent = SCRATCH
+    managed = "MAPLE083_TEST_ROOT" in os.environ
+    if managed:
+        parent = Path(os.environ["MAPLE083_TEST_ROOT"])
+        require(parent.parent == SCRATCH and re.fullmatch("[a-f0-9]{32}", parent.name),
+                "Invalid MAPLE083_TEST_ROOT")
+        check_directory(parent)
+    root = parent / uuid.uuid4().hex
+    root.mkdir()
+    check_directory(root)
+    identity = root.stat()
+    children = []
+    try:
+        yield root, children
+    finally:
+        if any(proc.poll() is None for proc in children):
+            print(f"Active child process, retained {root}", file=sys.stderr)
+            if managed:
+                check_directory(parent)
+                try:
+                    (parent / ".maple083-retain").touch(exist_ok=False)
+                except FileExistsError:
+                    pass  # A concurrent test in the same outer workspace already requested retention.
+        else:
+            check_directory(parent)
+            check_directory(root)
+            require(os.path.samestat(identity, root.stat()), "Test directory was replaced")
+            shutil.rmtree(root)
+
+
+@contextmanager
+def scratch(home):
     """Create a fresh MySQL instance. No caller-supplied DB endpoint or existing data directory."""
     home = home.resolve(strict=True)
     mysql, mysqld = [home / "bin" / f"{command}.exe" for command in ("mysql", "mysqld")]
     require(mysql.is_file() and mysqld.is_file(), "Expected a MySQL 8 installation")
-    parent.mkdir(exist_ok=True, parents=True)
-    with tempfile.TemporaryDirectory(prefix="joint-", dir=parent) as folder:
-        root = Path(folder).resolve()
+    with run_directory() as (root, children):
         data = root / "data"
-        require(root.parent == parent.resolve() and not data.exists(), "Unexpected temporary path")
+        require(not data.exists(), "Unexpected temporary path")
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
         require(port > 1023 and port not in (3306, 33060), "Retry with a fresh ephemeral port")
-        params = [str(mysqld), "--no-defaults", f"--basedir={home}", f"--datadir={data}", "--console",
+        params = [str(mysqld), "--no-defaults", f"--basedir={home}", f"--datadir={data}", f"--tmpdir={root}", "--console",
                   "--secure-file-priv=NULL", "--mysqlx=OFF", "--bind-address=127.0.0.1", f"--port={port}",
                   "--innodb-buffer-pool-size=64M", "--skip-log-bin", "--no-monitor"]
         cli = [str(mysql), "--no-defaults", "--protocol=TCP", "--host=127.0.0.1",
                f"--port={port}", "--user=root", "--connect-timeout=3", "--batch", "--skip-column-names"]
         base = {k: v for k, v in os.environ.items() if "MYSQL" not in k.upper() and not k.upper().startswith("BD_")}
+        base.update(TEMP=str(root), TMP=str(root), TMPDIR=str(root))
+        base.setdefault("MAPLE083_TEST_ROOT", str(root))
         init = sp.run([*params, "--initialize"], capture_output=True, env=base, timeout=150)
         token = re.search(rb"generated for root@localhost: ([^\r\n]+)", init.stdout + init.stderr)
         require(init.returncode == 0 and token, "Isolated MySQL initialization failed")
         db = sp.Popen(params, env=base, stdout=sp.DEVNULL, stderr=sp.DEVNULL, creationflags=sp.CREATE_NO_WINDOW)
+        children.append(db)
         verified = False
         password = secrets.token_hex(28) + "Pc!2"
 
@@ -71,7 +119,8 @@ def scratch(home, parent):
                     "Unexpected database directory")
             verified = True
             yield dict(base, BD_SCRATCH_MYSQL_PORT=str(port), BD_SCRATCH_MYSQL_PASSWORD=password,
-                       BD_SCRATCH_MYSQL_DATADIR=str(data), MAVEN_OPTS="-Xmx480m -XX:ActiveProcessorCount=3")
+                       BD_SCRATCH_MYSQL_DATADIR=str(data),
+                       MAVEN_OPTS=f"-Xmx480m -XX:ActiveProcessorCount=3 -Djava.io.tmpdir={root}"), children
         finally:
             if db.poll() is None:
                 try:
@@ -88,6 +137,35 @@ def server_budget(available, local):
     cpus = max(1, available or 1)
     reserve = min(6, max(1, cpus // 4)) if local else 0
     return max(1, min(18, cpus - reserve))
+
+
+def run_surefire(cmd, module, env, children, budget):
+    # Surefire exposes reportNameSuffix, but reportsDirectory is only configurable in the POM.
+    suffix = Path(env["TEMP"]).name
+    require(re.fullmatch("[a-f0-9]{32}", suffix), "Expected a unique run ID")
+    reports = module / "target/surefire-reports"
+    reports.mkdir(exist_ok=True)
+    check_directory(reports)
+    identity = reports.stat()
+    stem = f"org.gms.server.maps.SplitCombatScratchTest-{suffix}"
+    report = reports / f"TEST-{stem}.xml"
+    owned = (report, reports / f"{stem}.txt", reports / f"{stem}-output.txt")
+    require(not any(os.path.lexists(path) for path in owned), "Surefire report name collision")
+    args = [*cmd, f"-Dsurefire.reportNameSuffix={suffix}",
+            f"-DargLine=-Xms220m -Xmx1500m -XX:ActiveProcessorCount={budget} "
+            f"-Djava.io.tmpdir={env['TEMP']}", "surefire:test"]
+    maven = sp.Popen(args, cwd=module, env=env)
+    children.append(maven)
+    try:
+        require(maven.wait() == 0, "SplitCombatScratchTest failed")
+        require(report.is_file() and report.resolve() == report, "No fresh Surefire result")
+        return ET.parse(report).getroot()
+    finally:
+        if maven.poll() is not None:
+            check_directory(reports)
+            require(os.path.samestat(identity, reports.stat()), "Surefire report directory was replaced")
+            for path in owned:
+                path.unlink(missing_ok=True)
 
 
 def main():
@@ -130,14 +208,9 @@ def main():
                "-Dmaple.preciseDispatch=" + str(args.precise_dispatch).lower(),
                "-Dmaple.skipPreparation=" + str(skip).lower(), "-Dmaple.login=" + str(not args.compare).lower(),
                f"-Dmaple.active={active}", f"-Dmaple.rounds={rounds}", f"-Dmaple.passes={passes}",
-               f"-Dmaple.slow={slow}", f"-DargLine=-Xms220m -Xmx1500m -XX:ActiveProcessorCount={budget}", "surefire:test"]
-        report = module / "target/surefire-reports/TEST-org.gms.server.maps.SplitCombatScratchTest.xml"
-        with scratch(args.mysql_home, module.parent / "_xy_test_temp") as env:
-            old = report.stat().st_mtime_ns if report.exists() else None
-            done = sp.run(cmd, cwd=module, env=env)
-            require(done.returncode == 0, "SplitCombatScratchTest failed")
-            require(report.is_file() and report.stat().st_mtime_ns != old, "No fresh Surefire result")
-            suite = ET.parse(report).getroot()
+               f"-Dmaple.slow={slow}"]
+        with scratch(args.mysql_home) as (env, children):
+            suite = run_surefire(cmd, module, env, children, budget)
             props = {node.get("name"): node.get("value") for node in suite.findall("./properties/property")}
             for option in cmd:
                 if option.startswith(("-Dmaple.active=", "-Dmaple.rounds=", "-Dmaple.passes=", "-Dmaple.login=",

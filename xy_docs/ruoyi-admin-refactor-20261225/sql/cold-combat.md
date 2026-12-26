@@ -95,6 +95,8 @@ MySQL 指标为隔离库 performance_schema.table_io_waits_summary_by_table 的 
 
 ### 同一版本的两个进程
 
+`run_cold_combat.py` 在 `D:\Maple083\scratch\_xy_test_temp` 下为每轮测试创建独立的随机目录。如果上级启动器已经设置 `MAPLE083_TEST_ROOT`，脚本会在该目录内再隔离本轮数据。MySQL 数据与临时文件、Maven 和测试 JVM 临时文件随本轮子进程退出自动清理。仍有子进程运行时脚本会保留目录并输出路径，在上级工作目录写入 `.maple083-retain` 标记。现有预编译工程的 Surefire 报告仍短暂写入模块 `target/surefire-reports`，文件名带本轮独有的随机后缀。脚本读取本轮结果后只清理带该后缀的报告，保留其他测试的报告。
+
 游戏服测试端使用 Windows、JDK 21、Python 3.10 以上版本、Maven 和独立安装的 MySQL 8.0.39。构建和启动均在独立副本内进行。目录应可写，先准备离线 Maven 依赖。脚本自行初始化新数据目录、随机端口及一次性口令，只接受本次启动进程拥有的回环监听，先核对进程和目录，Java 侧再次核对。无需输入已有游戏库连接信息。临时实例关闭 binlog，使用 64 MiB InnoDB 缓冲池，保留默认提交刷盘。若中途强制终止进程，需核对该次生成的临时目录和进程是否残留。
 
 在包含 gms-server 的目录用 PowerShell 执行。测试端要使用和客户端匹配的源码和依赖。以下按本次机器路径示例，其他机器替换 MySQL 安装目录。
@@ -102,7 +104,7 @@ MySQL 指标为隔离库 performance_schema.table_io_waits_summary_by_table 的 
 ```powershell
 $tools = 'xy_docs/ruoyi-admin-refactor-20261225/sql'
 $mysql = 'D:/software/mysql-8.0.39-winx64'
-$output = '_xy_test_temp/cold-package'
+$output = if ($env:MAPLE083_TEST_ROOT) { Join-Path $env:MAPLE083_TEST_ROOT 'cold-package' } else { 'D:\Maple083\artifacts\cold-package' }
 mvn.cmd -B -ntp -o -f gms-server/pom.xml '-Dtest=SplitLoadProcessTest' package
 if ($LASTEXITCODE -ne 0) { throw 'build failed' }
 python "$tools/build_cold_client.py" gms-server/target $output
