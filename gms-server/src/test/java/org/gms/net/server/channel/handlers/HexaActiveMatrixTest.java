@@ -4,6 +4,7 @@ import io.netty.buffer.Unpooled;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.HexaSkillUse;
+import org.gms.client.inventory.HexaSkill;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
 import org.gms.dao.model.StoreRow;
@@ -189,6 +190,8 @@ class HexaActiveMatrixTest {
             dispatch(client, 1, SKILL);
             service.verifyNoInteractions();
             when(hero.getSkillLevel(SKILL)).thenReturn(1);
+            service.when(() -> HexaMatrixService.getSkills(CID))
+                    .thenReturn(List.of(new HexaSkill(SKILL, 1)));
             dispatch(client, 1, SKILL);
             dispatch(client, 1, CORE);
             service.verify(() -> HexaMatrixService.enforce(CID, CORE, 1, 0), times(2));

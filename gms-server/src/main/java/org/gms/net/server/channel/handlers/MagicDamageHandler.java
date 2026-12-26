@@ -73,7 +73,7 @@ public final class MagicDamageHandler extends AbstractDealDamageHandler {
             c.sendPacket(PacketCreator.enableActions());
             return;
         }
-        if (effect.getCooldown() > 0) {
+        if (!attack.isHexaAttack() && effect.getCooldown() > 0) {
             if (chr.skillIsCooling(attack.skill)) {
                 return;
             }
@@ -84,9 +84,10 @@ public final class MagicDamageHandler extends AbstractDealDamageHandler {
         int charge = (attack.skill == Evan.FIRE_BREATH || attack.skill == Evan.ICE_BREATH || attack.skill == FPArchMage.BIG_BANG || attack.skill == ILArchMage.BIG_BANG || attack.skill == Bishop.BIG_BANG) ? attack.charge : -1;
         Packet packet = PacketCreator.magicAttack(chr, attack.skill, attack.skilllevel, attack.stance, attack.numAttackedAndDamage, attack.allDamage, charge, attack.speed, attack.direction, attack.display);
 
-        chr.getMap().broadcastMessage(chr, packet, false, true);
+        attack.broadcastAttack(chr, packet);
         // [VSkill-6th] 段数走 chr 重载（非VSkill零回归）。
         applyAttack(attack, chr, effect.getAttackCount(chr));
+        if (attack.awaitingHexaPayment()) return;
         Skill eaterSkill = SkillFactory.getSkill((chr.getJob().getId() - (chr.getJob().getId() % 10)) * 10000);// MP Eater, works with right job
         int eaterLevel = chr.getSkillLevel(eaterSkill);
         if (eaterLevel > 0) {

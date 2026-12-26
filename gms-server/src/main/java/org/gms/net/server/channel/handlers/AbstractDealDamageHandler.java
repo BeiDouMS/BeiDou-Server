@@ -55,6 +55,7 @@ import org.gms.constants.id.MobId;
 import org.gms.constants.skills.*;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
+import org.gms.net.packet.Packet;
 import org.gms.net.server.PlayerBuffValueHolder;
 import org.gms.scripting.AbstractPlayerInteraction;
 import org.gms.server.BlessedHammer;
@@ -105,6 +106,32 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         public int speed = 4;
         public Point position = new Point();
 
+        // 六转攻击的旁观包必须等到实际支付成功。碰撞伤害没有此包，不能充当主动施放。
+        private Packet pendingHexaAttack;
+        ProjectileCost hexaAmmo;
+
+        boolean awaitingHexaPayment() {
+            return pendingHexaAttack != null;
+        }
+
+        boolean validHexaCounts(Character chr, StatEffect effect) {
+            int lines = Math.max(effect.getBulletCount(), effect.getAttackCount(chr));
+            if (chr.getBuffEffect(BuffStat.SHADOWPARTNER) != null) lines *= 2;
+            return numAttacked <= effect.getMobCount(chr) && numDamage <= lines;
+        }
+
+        boolean isHexaAttack() {
+            return HexaSkillUse.isActive(skill) && !CannoneerSkillUse.handles(skill);
+        }
+
+        void broadcastAttack(Character chr, Packet packet) {
+            if (isHexaAttack()) {
+                pendingHexaAttack = packet;
+            } else {
+                chr.getMap().broadcastMessage(chr, packet, false, true);
+            }
+        }
+
         public StatEffect getAttackEffect(Character chr, Skill theSkill) {
             Skill mySkill = theSkill;
             if (mySkill == null) {
@@ -121,6 +148,8 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     : cannon ? CannoneerSkillUse.level(chr, mySkill, true)
                     : activeHexa ? HexaSkillUse.level(chr, mySkill) : VSkillUse.level(chr, mySkill);
             if (cannon && skillLevel <= 0) return null;
+            // 已按解析时的等级编码攻击。授权发生变化时等待下一次施放，避免显示和扣费等级不符。
+            if (activeHexa && !cannon && skilllevel > 0 && skillLevel != skilllevel) return null;
             if (skillLevel == 0 && !activeHexa && !VSkillUse.isFifthJob(mySkill.getId())
                     && (Skill.isVSkill(mySkill.getId())
                     || GameConstants.isPqSkillMap(chr.getMapId()) && GameConstants.isPqSkill(mySkill.getId()))) {
@@ -182,7 +211,14 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     return;
                 }
 
-                boolean enforceCost = attack.skill == PathfinderTraining.CARDINAL_DELUGE
+                boolean hexa = attack.isHexaAttack();
+                if (hexa && (!attack.awaitingHexaPayment() || player.skillIsCooling(attack.skill)
+                        || !attack.validHexaCounts(player, attackEffect) || !attackEffect.canPayVSkillCost(player)
+                        || attack.hexaAmmo != null && !attack.hexaAmmo.available(player))) {
+                    player.sendPacket(PacketCreator.enableActions());
+                    return;
+                }
+                boolean enforceCost = hexa || attack.skill == PathfinderTraining.CARDINAL_DELUGE
                         || VSkillUse.isFifthJob(attack.skill) || CannoneerSkillUse.handles(attack.skill);
                 if (!enforceCost && player.getMp() < attackEffect.getMpCon()) {
                     AutobanFactory.MPCON.addPoint(player.getAutoBanManager(), "技能: " + attack.skill + "; 玩家 MP: " + player.getMp() + "; MP 需要: " + attackEffect.getMpCon());
@@ -203,6 +239,20 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                             if (!attackEffect.applyTo(player) && enforceCost) {
                                 // 与预检之间还有其他耗蓝时，实际扣费失败也不能继续结算伤害。
                                 return;
+                            }
+
+                            if (hexa) {
+                                if (attack.hexaAmmo != null && !attack.hexaAmmo.consume(player)) {
+                                    player.sendPacket(PacketCreator.enableActions());
+                                    return;
+                                }
+                                int cooldown = attackEffect.getCooldown();
+                                if (cooldown > 0) {
+                                    player.sendPacket(PacketCreator.skillCooldown(attack.skill, cooldown));
+                                    player.addCooldown(attack.skill, currentServerTime(), SECONDS.toMillis(cooldown));
+                                }
+                                map.broadcastMessage(player, attack.pendingHexaAttack, false, true);
+                                attack.pendingHexaAttack = null;
                             }
 
                             if (attack.skill == Page.FINAL_ATTACK_BW || attack.skill == Page.FINAL_ATTACK_SWORD || attack.skill == Fighter.FINAL_ATTACK_SWORD
@@ -998,8 +1048,11 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                 return null;
             }
         } else if (HexaSkillUse.isActive(ret.skill)) {
-            ret.skilllevel = HexaSkillUse.level(chr, SkillFactory.getSkill(ret.skill));
-            if (ret.skilllevel == 0) {
+            Skill hexaSkill = SkillFactory.getSkill(ret.skill);
+            ret.skilllevel = HexaSkillUse.level(chr, hexaSkill);
+            StatEffect effect = ret.skilllevel == 0 ? null : hexaSkill.getEffect(ret.skilllevel);
+            if (effect == null || chr.skillIsCooling(ret.skill) || !ret.validHexaCounts(chr, effect)
+                    || !effect.canPayVSkillCost(chr)) {
                 chr.sendPacket(PacketCreator.enableActions());
                 return null;
             }
@@ -1126,7 +1179,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                 }
 
                 // 282 五转魔法以 common.damage 的百分比计，套用 083 的 mad 会把上限乘为 0。
-                if (VSkillUse.isFifthJob(ret.skill)) {
+                if (VSkillUse.isFifthJob(ret.skill) || ret.isHexaAttack()) {
                     calcDmgMax = calcDmgMax * effect.getDamage() / 100;
                 } else {
                     calcDmgMax *= effect.getMatk();

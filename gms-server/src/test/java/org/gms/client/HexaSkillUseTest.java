@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -68,6 +69,7 @@ class HexaSkillUseTest {
     void shortTemplatesAndTemporaryLevelsAreRecheckedAtApplication() {
         Character hero = mock(Character.class);
         Skill skill = new Skill(ACTIVE);
+        when(hero.getEditableSkills()).thenReturn(Map.of(skill, new SkillEntry((byte) 30, 30, -1)));
         when(hero.getSkillLevel(ACTIVE)).thenReturn(30);
         assertEquals(0, HexaSkillUse.level(hero, skill));
         assertEquals(0, HexaSkillUse.level(hero, null));
@@ -87,7 +89,7 @@ class HexaSkillUseTest {
     }
 
     @Test
-    void preparationUsesRealLevelBeforeBroadcastOrEffect() {
+    void preparationUsesRealLevelAndNeverPaysForTheAttack() {
         Character hero = mock(Character.class);
         Client client = mock(Client.class);
         MapleMap map = mock(MapleMap.class);
@@ -108,9 +110,10 @@ class HexaSkillUseTest {
             verifyNoInteractions(map, first, second);
             verify(client).sendPacket(any());
             when(hero.getSkillLevel(ACTIVE)).thenReturn(1);
+            when(hero.getEditableSkills()).thenReturn(Map.of(skill, new SkillEntry((byte) 1, 30, -1)));
             handler.handlePacket(packet, client);
-            verify(first).applyTo(hero);
-            verifyNoInteractions(second);
+            verify(map, times(2)).broadcastMessage(eq(hero), any(), eq(false));
+            verifyNoInteractions(first, second);
         }
     }
 

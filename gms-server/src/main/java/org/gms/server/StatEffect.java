@@ -29,6 +29,7 @@ import org.gms.client.Job;
 import org.gms.client.Mount;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
+import org.gms.client.HexaSkillUse;
 import org.gms.client.VSkillUse;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
@@ -269,7 +270,8 @@ public class StatEffect {
         ret.duration = DataTool.parseEval("time", common, level, -1);
         ret.mpCon = (short) DataTool.parseEval("mpCon", common, level, 0);
         // 现代职业的基础技能同样由 common 按实学等级展开。
-        boolean formulaCombat = VSkillUse.isFifthJob(sourceid) || CannoneerSkillUse.handles(sourceid)
+        boolean formulaCombat = VSkillUse.isFifthJob(sourceid) || HexaSkillUse.isActive(sourceid)
+                || CannoneerSkillUse.handles(sourceid)
                 || Job.isPathfinder(sourceid / 10000);
         ret.hpCon = (short) (formulaCombat ? DataTool.parseEval("hpCon", common, level, 0)
                 : DataTool.getInt("hpCon", common, 0));

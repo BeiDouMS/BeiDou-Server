@@ -3,12 +3,15 @@ package org.gms.client;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
+import org.gms.model.pojo.SkillEntry;
 import org.gms.net.server.channel.handlers.AbstractDealDamageHandler;
 import org.gms.server.StatEffect;
 import org.gms.service.VCoreCatalog;
 import org.gms.support.OfflineGameContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -108,6 +111,7 @@ class CannoneerSkillUseTest {
             for (int id : skills) {
                 var player = player(532, 1532000);
                 Skill skill = learned(player, id);
+                when(player.getEditableSkills()).thenReturn(Map.of(skill, new SkillEntry((byte) 30, 30, -1)));
                 when(player.getSkillLevel(id)).thenReturn(30, 0);
                 assertEquals(0, CannoneerSkillUse.attackLevel(player, skill, false));
                 assertEquals(1, CannoneerSkillUse.level(player, skill, false));

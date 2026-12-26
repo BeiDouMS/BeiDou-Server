@@ -32,7 +32,6 @@ import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.WeaponType;
-import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.config.GameConfig;
 import org.gms.constants.id.ItemId;
 import org.gms.constants.id.MapId;
@@ -46,8 +45,6 @@ import org.gms.constants.skills.ThunderBreaker;
 import org.gms.constants.skills.WindArcher;
 import org.gms.net.packet.InPacket;
 import org.gms.net.packet.Packet;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.gms.server.CannonAmmunition;
 import org.gms.server.ItemInformationProvider;
 import org.gms.server.StatEffect;
@@ -63,7 +60,6 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                 && ItemConstants.isPathfinderRelic(secondary);
     }
 
-    private static final Logger log = LoggerFactory.getLogger(RangedAttackHandler.class);
     private static final CannonAmmunition MINI_CANNON = new CannonAmmunition(5, 4_000);
 
     @Override
@@ -140,11 +136,10 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                 c.sendPacket(PacketCreator.enableActions());
                 return;
             }
-            short slot = -1;
+            Item selected = null;
             int projectile = 0;
-            boolean fifthJob = VSkillUse.isFifthJob(attack.skill);
+            boolean usesBulletConsume = VSkillUse.isFifthJob(attack.skill) || attack.isHexaAttack();
             short bulletCount = 1;
-            short supplement = 0;   //用于补充平衡之怒的变量
             StatEffect effect = null;
             if (attack.skill != 0) {
                 effect = attack.getAttackEffect(chr, null);
@@ -152,7 +147,7 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                     c.sendPacket(PacketCreator.enableActions());
                     return;
                 }
-                bulletCount = fifthJob ? effect.getBulletConsume() : effect.getBulletCount();
+                bulletCount = usesBulletConsume ? effect.getBulletConsume() : effect.getBulletCount();
 
                 if (attack.skill == 4111004) {   // shadow meso
                     bulletCount = 0;
@@ -179,20 +174,16 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
             boolean deluge = ancientBow && attack.skill == PathfinderTraining.CARDINAL_DELUGE;
             boolean noAmmoNeeded = cannon || ancientBow && attack.skill == 0
                     || deluge && effect.getBulletConsume() == 0
-                    || fifthJob && effect.getBulletConsume() == 0;
+                    || usesBulletConsume && effect.getBulletConsume() == 0;
             Inventory inv = noAmmoNeeded ? null : chr.getInventory(InventoryType.USE);
             for (short i = 1; inv != null && i <= inv.getSlotLimit(); i++) {
                 Item item = inv.getItem(i);
                 if (item != null) {
                     int id = item.getItemId();
-                    slot = item.getPosition();
+                    selected = item;
 
                     boolean bow = ItemConstants.isArrowForBow(id);
                     boolean cbow = ItemConstants.isArrowForCrossBow(id);
-
-                    if (id == ItemId.BALANCED_FURY && (item.getQuantity() - bulletCount) <= 10) {   //平衡之怒低于10，则自动补充，如果设置数值过低时，会造成出拳平A
-                        supplement = (short) -ItemInformationProvider.getInstance().getSlotMax(c,id);  //设定补充到限制的最高数值
-                    }
 
                     if (item.getQuantity() >= bulletCount) { //Fixes the bug where you can't use your last arrow.
                         if (type == WeaponType.CLAW && ItemConstants.isThrowingStar(id) && weapon.getItemId() != ItemId.MAGICAL_MITTEN) {
@@ -226,15 +217,14 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                     short bulletConsume = bulletCount;
 
                     if (effect != null && effect.getBulletConsume() != 0) {
-                        bulletConsume = (byte) (effect.getBulletConsume() * (hasShadowPartner ? 2 : 1));
+                        bulletConsume = (short) (effect.getBulletConsume() * (hasShadowPartner ? 2 : 1));
                     }
-                    if (supplement < 0 ) {
-                        bulletConsume = supplement;     //将消耗飞镖设为补充飞镖
-                    }
-                    if (slot < 0) {
-                        log.warn("<ERROR> Projectile to use was unable to be found.");
-                    } else {
-                        InventoryManipulator.removeFromSlot(c, InventoryType.USE, slot, bulletConsume, false, true);    //减去消耗品指定栏位物品数量
+                    var cost = new ProjectileCost(selected, selected.getPosition(), bulletConsume);
+                    if (attack.isHexaAttack()) {
+                        attack.hexaAmmo = cost;
+                    } else if (!cost.consume(chr)) {
+                        c.sendPacket(PacketCreator.enableActions());
+                        return;
                     }
                 }
             }
@@ -278,9 +268,9 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                         packet = PacketCreator.rangedAttack(chr, attack.skill, attack.skilllevel, attack.stance, attack.numAttackedAndDamage, visProjectile, attack.allDamage, attack.speed, attack.direction, attack.display);
                         break;
                 }
-                chr.getMap().broadcastMessage(chr, packet, false, true);
+                attack.broadcastAttack(chr, packet);
 
-                if (effect != null && effect.getCooldown() > 0) {
+                if (!attack.isHexaAttack() && effect != null && effect.getCooldown() > 0) {
                     long delay = miniCooldown > 0 ? miniCooldown : SECONDS.toMillis(effect.getCooldown());
                     c.sendPacket(PacketCreator.skillCooldown(attack.skill, (int) Math.ceilDiv(delay, 1000L)));
                     chr.addCooldown(attack.skill, currentServerTime(), delay);
@@ -295,7 +285,7 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                 }
 
                 // 五转技能的发射物数量与每个目标的打击段数是不同字段。
-                int lines = (fifthJob || cannon || deluge) && effect != null ? effect.getAttackCount(chr) : bulletCount;
+                int lines = (usesBulletConsume || cannon || deluge) && effect != null ? effect.getAttackCount(chr) : bulletCount;
                 applyAttack(attack, chr, lines);
             }
         }

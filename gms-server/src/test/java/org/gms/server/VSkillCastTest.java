@@ -12,6 +12,7 @@ import org.gms.client.inventory.Item;
 import org.gms.client.status.MonsterStatus;
 import org.gms.combat.stat.CombatStatProfile;
 import org.gms.constants.skills.NightWalker;
+import org.gms.model.pojo.SkillEntry;
 import org.gms.net.opcodes.SendOpcode;
 import org.gms.net.packet.Packet;
 import org.gms.server.life.Element;
@@ -188,6 +189,10 @@ class VSkillCastTest {
         }
         var main = register(pattern.source(), duration,
                 pattern == VORTEX || pattern.sword() ? 0 : pattern == DIVINE ? 2 : 60);
+        if (pattern == SUPER_CANNON || pattern == BARREL_MONKEYS) {
+            var granted = SkillFactory.getSkill(pattern.source());
+            when(owner.getEditableSkills()).thenReturn(Map.of(granted, new SkillEntry((byte) 30, 30, -1)));
+        }
         if (pattern == TRIGGER) when(main.getBulletConsume()).thenReturn((short) 1);
         if (pattern == ANGEL) when(main.getAttackCount()).thenReturn(1250);
         return main;

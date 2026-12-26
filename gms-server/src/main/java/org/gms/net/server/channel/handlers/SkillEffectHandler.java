@@ -117,8 +117,8 @@ public final class SkillEffectHandler extends AbstractPacketHandler {
         player.getMap().broadcastMessage(player,
                 PacketCreator.showEffect_SkillUse(player.getId(), skillId, player.getLevel(), level, aids), false);
 
-        // 火炮手的起手仅供显示，实际消耗与命中由攻击/技能请求统一结算。
-        if (CannoneerSkillUse.handles(skillId)) return;
+        // 起手只负责表现。主动六转和火炮手的费用与效果由攻击或特殊技能请求结算。
+        if (HexaSkillUse.isActive(skillId) || CannoneerSkillUse.handles(skillId)) return;
         // 保留现有 HEXA 释放逻辑。
         if (skill == null) {
             log.warn("[VSkill] skillId={} 无 Skill 对象（WZ 未加载/空壳），跳过效果应用", skillId);

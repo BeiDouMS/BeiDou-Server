@@ -28,6 +28,7 @@ import org.gms.client.Client;
 import org.gms.client.PathfinderTraining;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
+import org.gms.client.HexaSkillUse;
 import org.gms.client.VSkillUse;
 import org.gms.config.GameConfig;
 import org.gms.constants.skills.Brawler;
@@ -91,8 +92,8 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
             VSkillCast.use(chr, skillid, currentServerTime());
             return;
         }
-        if (VSkillUse.isFifthJob(skillid) || CannoneerSkillUse.handles(skillid)) {
-            // 火炮手各阶段与五转共用预检和成功后记冷却，服务器实际等级优先于客户端显示。
+        if (VSkillUse.isFifthJob(skillid) || HexaSkillUse.isActive(skillid) || CannoneerSkillUse.handles(skillid)) {
+            // 非攻击施放共用预检和成功后记冷却，服务器实际等级优先于客户端显示。
             castFifthMove(p, c, chr, skill, currentServerTime());
             return;
         }
@@ -216,7 +217,7 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
             return;
         }
         int skillLevel = CannoneerSkillUse.handles(skillid) ? CannoneerSkillUse.level(chr, skill, false)
-                : VSkillUse.level(chr, skill);
+                : HexaSkillUse.isActive(skillid) ? HexaSkillUse.level(chr, skill) : VSkillUse.level(chr, skill);
         // 恶魔爆炸和空间斩的消耗与攻击绑定，不能通过非攻击施放包触发。
         if (skillid == 400011038 || skillid == 400011027 || CannoneerSkillUse.ranged(skillid)
                 || skillLevel <= 0 || chr.skillIsCooling(skillid)) {

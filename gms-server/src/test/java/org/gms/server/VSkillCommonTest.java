@@ -27,6 +27,28 @@ class VSkillCommonTest {
     }
 
     @Test
+    void activeHexaEvaluatesCostCooldownAndTargetsFromCommon() {
+        var fields = common(Map.of("cooltimeMS", "360001-x", "mpCon", "25+x", "hpCon", "2*x",
+                "mobCount", "3+d(x/10)", "bulletConsume", "2", "attackCount", "8"));
+        var effect = StatEffect.loadVSkillEffectFromCommon(fields, 1141500, 30, false);
+        assertEquals(360, effect.getCooldown());
+        assertEquals(55, effect.getMpCon());
+        assertEquals(6, effect.getMobCount());
+        assertEquals(2, effect.getBulletConsume());
+        assertEquals(8, effect.getAttackCount());
+        var hero = mock(Character.class);
+        when(hero.getJob()).thenReturn(Job.HERO);
+        when(hero.isAlive()).thenReturn(true);
+        when(hero.getBuffedValue(any(BuffStat.class))).thenReturn(null);
+        when(hero.getHp()).thenReturn(61);
+        when(hero.getMp()).thenReturn(54, 55, 55);
+        assertFalse(effect.canPayVSkillCost(hero));
+        assertTrue(effect.canPayVSkillCost(hero));
+        when(hero.getHp()).thenReturn(60);
+        assertFalse(effect.canPayVSkillCost(hero));
+    }
+
+    @Test
     void commonFieldsUseTheEffectiveFifthJobLevel() {
         var formula = common(Map.of("cooltime", "7-d(x/15)", "y", "50+d(x/2)", "damage", "580+23*x",
                 "attackCount", "7", "mobCount", "10", "BulletCount", "2"));
