@@ -146,7 +146,7 @@ class SplitCombatScratchTest {
                         if (line.startsWith("LOAD_READY ")) {
                             if (LoadDispatch.usePreciseClock(Boolean.getBoolean("maple.preciseDispatch"),
                                     PLAYERS, TimeUnit.SECONDS.toNanos(DIVISOR))
-                                    && !line.endsWith(" precise=true spacing=" + LoadDispatch.PRECISE_GAP)) {
+                                    && !line.endsWith(" precise=true " + LoadDispatch.PROFILE)) {
                                 throw new IOException("Load client does not support requested precise dispatch");
                             }
                             ready.countDown();

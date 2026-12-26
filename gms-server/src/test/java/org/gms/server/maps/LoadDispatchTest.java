@@ -32,7 +32,7 @@ class LoadDispatchTest {
         assertFalse(LoadDispatch.usePreciseClock(true, 1000, SECONDS.toNanos(2)));
     }
 
-    @Test void preciseRecoverySpacesWritesWithoutReenteringCoarseTimerOrShiftingDeadlines() throws Exception {
+    @Test void preciseRecoveryUsesBoundedCreditWithoutCoarseTimerOrShiftingDeadlines() throws Exception {
         int count = 1400;
         var lag = new long[count];
         var sent = new AtomicLongArray(count);
@@ -45,15 +45,76 @@ class LoadDispatchTest {
                 schedule.submit(i, channel, Unpooled.buffer(4).writeInt(i));
                 assertEquals(START + MILLISECONDS.toNanos(i), schedule.due(i));
                 assertEquals(sent.get(i) - schedule.due(i), lag[i]);
-                if (i > 0) assertTrue(sent.get(i) - sent.get(i - 1) >= LoadDispatch.PRECISE_GAP);
+                if (i >= 64 + LoadDispatch.CAPACITY) {
+                    assertTrue(sent.get(i) - sent.get(64) >= (i - 64 - LoadDispatch.CAPACITY + 1) * LoadDispatch.REFILL);
+                }
                 if (i >= LoadDispatch.BURST) {
                     assertTrue(sent.get(i) - sent.get(i - LoadDispatch.BURST) >= LoadDispatch.WINDOW);
                 }
             }
             assertTrue(lag[64] >= MILLISECONDS.toNanos(349));
-            assertTrue(lag[620] >= MILLISECONDS.toNanos(70));
+            assertTrue(sent.get(79) - sent.get(64) < LoadDispatch.REFILL);
+            assertTrue(sent.get(80) - sent.get(64) >= LoadDispatch.REFILL);
+            assertTrue(lag[620] >= MILLISECONDS.toNanos(60));
+            schedule.verifySchedule();
+            long original = sent.get(80);
+            sent.set(80, sent.get(79)); // 第 17 帧被提前，尚未补足额度。
+            assertThrows(AssertionError.class, schedule::verifySchedule);
+            sent.set(80, original);
+            original = sent.get(96);
+            long premature = sent.get(95) + LoadDispatch.REFILL;
+            assertTrue(premature - sent.get(64) < LoadDispatch.WINDOW);
+            sent.set(96, premature); // 第 33 帧有补发额度，仍受滑动窗口限制。
+            assertThrows(AssertionError.class, schedule::verifySchedule);
+            sent.set(96, original);
+            schedule.verifySchedule();
             assertTrue(lag[1000] < MILLISECONDS.toNanos(1));
             assertEquals(count, schedule.submitted());
+        } finally {
+            channel.finishAndReleaseAll();
+        }
+    }
+
+    @Test void originalClockSurvivesRepeatedFourMillisecondSchedulingGaps() throws Exception {
+        int count = 3000;
+        var lag = new long[count];
+        var sent = new AtomicLongArray(count);
+        // 每 6ms 只有 2ms 可以运行。若强制相邻帧间隔 0.5ms，一轮只能补发 4 帧。
+        var schedule = new LoadDispatch(1000, START, SECONDS.toNanos(1), lag, sent, null, failure,
+                stopped::get, () -> {
+                    if ((clock.get() - START) % MILLISECONDS.toNanos(6) == MILLISECONDS.toNanos(2)) {
+                        clock.addAndGet(MILLISECONDS.toNanos(4));
+                    }
+                    return clock.getAndAdd(10_000);
+                }, nanos -> fail("Unexpected park: " + nanos), true);
+        var channel = new EmbeddedChannel();
+        try {
+            for (int i = 0; i < count; i++) {
+                schedule.submit(i, channel, Unpooled.buffer(4).writeInt(i));
+                assertTrue(lag[i] >= 0 && lag[i] < MILLISECONDS.toNanos(5));
+            }
+            assertTrue(lag[2] >= MILLISECONDS.toNanos(4));
+            assertEquals(count, schedule.submitted());
+            schedule.verifySchedule();
+        } finally {
+            channel.finishAndReleaseAll();
+        }
+    }
+
+    @Test void preciseTimelineCanCrossTheNanoTimeSignBoundary() throws Exception {
+        long origin = Long.MAX_VALUE - MILLISECONDS.toNanos(19);
+        clock.set(origin);
+        var sent = new AtomicLongArray(100);
+        var schedule = new LoadDispatch(1000, origin, SECONDS.toNanos(1), new long[100], sent, null,
+                failure, stopped::get, () -> clock.getAndAdd(10_000), nanos -> fail("Unexpected park"), true);
+        var channel = new EmbeddedChannel();
+        try {
+            for (int i = 0; i < 100; i++) {
+                if (i == 10) clock.addAndGet(MILLISECONDS.toNanos(30));
+                schedule.submit(i, channel, Unpooled.buffer(4).writeInt(i));
+            }
+            assertTrue(sent.get(0) > 0 && sent.get(99) < 0);
+            schedule.verifySchedule();
         } finally {
             channel.finishAndReleaseAll();
         }

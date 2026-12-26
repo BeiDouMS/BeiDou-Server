@@ -210,10 +210,10 @@ public final class EncryptedLoadClient implements AutoCloseable {
     private void run() throws Exception {
         Thread.ofPlatform().daemon().name("load-control").start(this::readControl);
         open();
-        System.out.printf(Locale.ROOT, "LOAD_READY players=%d slow=%d rounds=%d rateDivisor=%d warmup=%d readerThreads=%d precise=%s spacing=%d%n",
+        System.out.printf(Locale.ROOT, "LOAD_READY players=%d slow=%d rounds=%d rateDivisor=%d warmup=%d readerThreads=%d precise=%s %s%n",
                 players, slow, rounds, divisor, warmup, threads,
                 LoadDispatch.usePreciseClock(Boolean.getBoolean("maple.preciseDispatch"), players, divisor * SECOND),
-                LoadDispatch.PRECISE_GAP);
+                LoadDispatch.PROFILE);
         System.out.flush();
         String go = control();
         if (!go.startsWith("GO_AFTER ")) throw new IOException("Missing start time");
@@ -319,9 +319,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
                 maxGap = Math.max(maxGap, gap);
                 if (gap >= TimeUnit.MILLISECONDS.toNanos(10)) stalls++;
             }
-            if (dispatch.precise() && minGap < LoadDispatch.PRECISE_GAP) {
-                throw new AssertionError("Dispatch recovery interval violated");
-            }
+            dispatch.verifySchedule();
             System.out.printf(Locale.ROOT,
                     "LOAD_CLOCK precise=%s writerCpuMs=%.3f minGapNs=%d maxGapMs=%.3f gaps10ms=%d %s%n",
                     dispatch.precise(), writerCpuMs, minGap, maxGap / 1e6, stalls, dispatch.waitMetrics());

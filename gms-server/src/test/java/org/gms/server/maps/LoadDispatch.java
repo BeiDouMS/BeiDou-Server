@@ -23,7 +23,9 @@ final class LoadDispatch {
     static final int MAX_WRITES = 512;
     private static final long WRITE_TIMEOUT = TimeUnit.SECONDS.toNanos(10);
     private static final long POLL = TimeUnit.MILLISECONDS.toNanos(25);
-    static final long PRECISE_GAP = TimeUnit.MICROSECONDS.toNanos(500);
+    static final long REFILL = TimeUnit.MICROSECONDS.toNanos(500);
+    static final int CAPACITY = 16;
+    static final String PROFILE = "quota=" + CAPACITY + " refillNs=" + REFILL;
     private static final long SPIN = TimeUnit.MICROSECONDS.toNanos(20);
 
     private final int players;
@@ -37,6 +39,7 @@ final class LoadDispatch {
     private final LongConsumer wait;
     private final Semaphore writable = new Semaphore(MAX_WRITES);
     private volatile int submitted;
+    private long nextSlot;
     private long recoveryWaits, recoveryNanos, creditWaits, creditNanos;
 
     String waitMetrics() {
@@ -64,6 +67,7 @@ final class LoadDispatch {
         this.players = players;
         this.precise = usePreciseClock(requested, players, period);
         this.start = start;
+        this.nextSlot = start;
         this.period = period;
         this.lag = lag;
         this.sentAt = sentAt;
@@ -114,6 +118,21 @@ final class LoadDispatch {
         creditNanos += clock.getAsLong() - began;
     }
 
+    /** 按提交时间回放完整轨迹。用余额法复核，不复用调度使用的时间戳递推。 */
+    void verifySchedule() {
+        if (!precise) return;
+        long balance = CAPACITY * REFILL;
+        for (int i = 0; i < submitted; i++) {
+            long time = sentAt.get(i);
+            long gap = i == 0 ? 0 : time - sentAt.get(i - 1);
+            balance = Math.min(CAPACITY * REFILL, balance + gap) - REFILL;
+            if (balance < 0 || gap < 0 || time - due(i) < 0
+                    || i >= BURST && time - sentAt.get(i - BURST) < WINDOW) {
+                throw new AssertionError("Dispatch schedule violated at " + i);
+            }
+        }
+    }
+
     /** 接管 frame 所有权。取消、编号错误和提交前失败时由本线程释放。 */
     void submit(int index, Channel channel, ByteBuf frame) throws IOException, InterruptedException {
         boolean reserved = false;
@@ -127,19 +146,20 @@ final class LoadDispatch {
                 long recovery = sentAt.get(index - BURST) + WINDOW;
                 if (recovery - due > 0) earliest = recovery;
             }
-            if (precise && index > 0) {
-                // 每次最多追赶 0.5ms。连续 32 个间隔至少 16ms，避免一口气补 32 帧后
-                // 为等待窗口恢复而长睡，反复支付粗粒度定时器的唤醒代价。
-                long spaced = sentAt.get(index - 1) + PRECISE_GAP;
-                if (spaced - earliest > 0) earliest = spaced;
+            if (precise) {
+                // 单写者的令牌桶：按实际提交时钟每 0.5ms 补 1 个，最多结余 16 个。
+                // 短时间失去 CPU 后允许一次补发，仍受上面的 32 帧滑窗和原计划约束。
+                long eligible = nextSlot - (CAPACITY - 1) * REFILL;
+                if (eligible - earliest > 0) earliest = eligible;
             }
             for (;;) {
                 check();
                 long remaining = earliest - clock.getAsLong();
                 if (remaining <= 0) break;
                 // 某些 Windows 主机暂停不足 1ms 却要等一个系统时钟周期才能唤醒。
-                // 仅对明确申请独占发包线程的 1ms 时隙忙等，长等待、流控与写额度仍让出 CPU。
-                if (precise && remaining <= TimeUnit.MILLISECONDS.toNanos(1)) Thread.onSpinWait();
+                // 第 1 帧的远期等待和写额度耗尽仍会让出 CPU。恢复滑窗时
+                // 等待上限为 WINDOW，避免补发后再次长睡。每次循环都检查取消。
+                if (precise && (index > 0 || remaining <= TimeUnit.MILLISECONDS.toNanos(1))) Thread.onSpinWait();
                 else if (index > 0 && earliest - due > 0 && remaining > TimeUnit.MILLISECONDS.toNanos(1)) {
                     long before = clock.getAsLong();
                     wait.accept(Math.min(POLL, remaining));
@@ -151,6 +171,7 @@ final class LoadDispatch {
             reserved = true;
             check();
             long time = clock.getAsLong();
+            if (precise) nextSlot = (time - nextSlot > 0 ? time : nextSlot) + REFILL;
             sentAt.set(index, time);
             lag[index] = time - due;
             var future = channel.writeAndFlush(frame);
