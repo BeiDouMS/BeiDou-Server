@@ -216,22 +216,25 @@ public class PartySearchCoordinator {
     }
 
     private static Job getPartySearchJob(Job job) {
-        if (job.getJobNiche() == 0) {
+        if (job == null || job.getJobNiche() == 0) {
             return Job.BEGINNER;
         } else if (job.getId() >= Job.BLADE_RECRUIT.getId() && job.getId() <= Job.BLADE_MASTER.getId()) {
             // 083 组队检索只有飞侠、刺客、侠客三个选项。双刀归入飞侠，保留其余职业位序。
             return Job.THIEF;
-        } else if (job.getId() < 600) { // explorers
-            return Job.getById((job.getId() / 10) * 10);
-        } else if (job.getId() >= 1000) {
-            Job group = Job.getById((job.getId() / 100) * 100);
-            if (jobTable.containsValue(group)) return group;
-            // 皮卡啾、雪人等活动职业没有独立位。按原职业大类归组，未知大类与创角新手一致。
-            Job family = Job.getById(job.getJobNiche() * 100);
-            return jobTable.containsValue(family) ? family : Job.BEGINNER;
-        } else {
+        } else if (Job.isCannoneer(job.getId())) {
+            // 原版 26 位检索中，火炮手共用海盗 bit 13，不能把 530 当作独立的检索分组。
+            return Job.PIRATE;
+        } else if (job.getId() >= 600 && job.getId() < 1000) {
             return Job.MAPLELEAF_BRIGADIER;
         }
+
+        // 转职、上下线和检索共用此映射，只返回实际建有候选队列的职业。
+        int step = job.getId() < 600 ? 10 : 100;
+        int groupId = job.getId() / step * step;
+        Job group = Job.getById(groupId);
+        if (group.getId() == groupId && jobTable.containsValue(group)) return group;
+        Job family = Job.getById(job.getJobNiche() * 100);
+        return jobTable.containsValue(family) ? family : Job.BEGINNER;
     }
 
     private Character fetchPlayer(int callerCid, int callerMapid, Job job, int minLevel, int maxLevel) {
