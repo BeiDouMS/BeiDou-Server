@@ -13,7 +13,8 @@ public class CaltechEval
     
     public CaltechEval(final String s) {
         this.init();
-        this.expression = s.replace(" ", "");
+        // 部分技能 common 字段中保留了源数据行尾，如 5321003 的 damage 和 prop。
+        this.expression = s.replace(" ", "").replace("\t", "").replace("\r", "").replace("\n", "");
     }
     
     public static void main(final String[] args) {
@@ -281,8 +282,9 @@ public class CaltechEval
     }
     
     private double eval(final String s) {
-        Vector<String> tokens;
-        for (tokens = this.toTokens(s); tokens.size() > 1; tokens = this.reduceTokens(tokens)) {}
+        // reduceTokens 已经反复处理全部有效算符。剩余未知 token 时再调用不会有任何进展。
+        Vector<String> tokens = reduceTokens(toTokens(s));
+        if (tokens.size() != 1) throw new NumberFormatException();
         return Double.parseDouble(tokens.elementAt(0));
     }
     
@@ -317,6 +319,7 @@ public class CaltechEval
                     break;
                 }
             }
+            if (brackets != 0) throw new NumberFormatException();
         }
         while (tokens.size() > 1) {
             int maxprec = 0;
