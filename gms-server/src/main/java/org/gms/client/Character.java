@@ -1189,6 +1189,29 @@ public class Character extends AbstractCharacterObject {
             if (getMasterLevel(template) >= template.getMaxLevel()) continue;
             putCannoneerSkill(template, (byte) rank, getSkillExpiration(template), announce);
         }
+        for (int id : CannoneerTraining.ACTIVE) {
+            if (level < CannoneerTraining.unlockLevel(id) || learnedSkillRank(id) > 0) continue;
+            Skill template = SkillFactory.getSkill(id);
+            if (template != null && template.getMaxLevel() == 1) {
+                putCannoneerSkill(template, (byte) 1, -1, announce);
+            }
+        }
+    }
+
+    public synchronized int cannoneerHyperPoints() {
+        return job == Job.CANNONEER4 ? CannoneerTraining.remaining(level, this::learnedSkillRank) : 0;
+    }
+
+    public synchronized boolean canLearnCannoneerHyper(int id) {
+        if (job != Job.CANNONEER4 || !CannoneerTraining.canChoose(id, level, this::learnedSkillRank)) return false;
+        Skill template = SkillFactory.getSkill(id);
+        return template != null && template.getMaxLevel() == 1;
+    }
+
+    public synchronized boolean learnCannoneerHyper(int id) {
+        if (!canLearnCannoneerHyper(id)) return false;
+        changeSkillLevel(SkillFactory.getSkill(id), (byte) 1, 1, -1);
+        return true;
     }
 
     private void putCannoneerSkill(Skill template, byte rank, long expires, boolean announce) {
@@ -6702,6 +6725,7 @@ public class Character extends AbstractCharacterObject {
 
         for (Entry<Skill, SkillEntry> s : this.getSkills().entrySet()) {
             Skill skill = s.getKey();
+            if (CannoneerTraining.unlockLevel(skill.getId()) != 0) continue;
             if (GameConstants.isInJobTree(skill.getId(), jobId) && !skill.isBeginnerSkill()) {
                 spUsed += s.getValue().skillLevel;
             }
@@ -6862,6 +6886,9 @@ public class Character extends AbstractCharacterObject {
         }
 
         level++;
+        if (job == Job.CANNONEER4 && (level == 140 || level == 160 || level == 190)) {
+            refreshCannoneerSkills(true);
+        }
         if (level >= getMaxClassLevel()) {
             exp.set(0);
 

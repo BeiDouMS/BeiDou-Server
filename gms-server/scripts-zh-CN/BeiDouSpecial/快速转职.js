@@ -92,6 +92,7 @@ function action(mode, type, selection) {
                         break;
                 }
             } else if (jobid % 100 != 0) {
+                if (jobid == 532) where += "#L1090000#凯琳：超级技能（140 级起）#l\r\n";
                 var stage = jobid == 434 ? 5 : jobid % 10 + 3;
                 where += "#L" + (jobid + 1) + "#我要进行#r" + stage + "#k转#l \r\n";
                 // 2026-11-30：已学5转V技能则显示6转(HEXA)选项（job不变，用jobid+2做标记）
@@ -106,6 +107,7 @@ function action(mode, type, selection) {
             });
             cm.sendSimple(where);
         } else if (status == 2) {
+            if (offeredJob == 532 && selection == 1090000) return openGuide(1090000);
             if (offeredJob == 0 && selection == 430) return openGuide(1056000);
             var changeto = selection;
             var jobid = cm.getJobId();

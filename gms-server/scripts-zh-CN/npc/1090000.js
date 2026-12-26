@@ -36,9 +36,37 @@ jobType = 5;
 var advQuest = 0;
 
 var cannonOffer = 0;
+var hyperOptions = null;
+var hyperChoice = 0;
 
 function start() {
     var player = cm.getPlayer();
+    if (cm.getJobId() == 532) {
+        var training = Java.type("org.gms.client.CannoneerTraining");
+        var points = player.cannoneerHyperPoints();
+        var text = "超级主动技能在 #b140、160、190#k 级自动习得。\r\n"
+                + "被动技能在 #b140、150、165、180、190#k 级各可选择一项。\r\n"
+                + "剩余选择次数：#b" + points + "#k\r\n";
+        hyperOptions = [];
+        for (var id = 5320043; id <= 5320051; id++) {
+            var label = "#s" + id + "# #q" + id + "#";
+            var level = training.unlockLevel(id);
+            if (player.canLearnCannoneerHyper(id)) {
+                hyperOptions.push(id);
+                text += "#L" + id + "##b" + label + "#k#l\r\n";
+            } else {
+                var state = player.learnedSkillRank(id) > 0 ? "已学习"
+                        : level > player.getLevel() ? "Lv." + level : points > 0 ? "暂不可用" : "次数不足";
+                text += label + "  #d[" + state + "]#k\r\n";
+            }
+        }
+        if (hyperOptions.length > 0) cm.sendSimple(text);
+        else {
+            cm.sendOk(text);
+            cm.dispose();
+        }
+        return;
+    }
     cannonOffer = player.nextCannoneerJob();
     if (cannonOffer > 0) {
         var needLevel = player.nextCannoneerLevel();
@@ -119,6 +147,21 @@ function start() {
 }
 
 function action(mode, type, selection) {
+    if (hyperOptions != null) {
+        if (mode == 1 && type == 4 && hyperChoice == 0 && hyperOptions.indexOf(Number(selection)) >= 0) {
+            hyperChoice = Number(selection);
+            cm.sendYesNo("确定学习 #s" + hyperChoice + "# #q" + hyperChoice + "# 吗？\r\n本次会消耗一次选择机会，学习后无法改选。");
+            return;
+        }
+        if (mode == 1 && type == 1 && hyperChoice > 0) {
+            var id = hyperChoice;
+            hyperChoice = -1;
+            cm.sendOk(cm.getPlayer().learnCannoneerHyper(id)
+                    ? "已学习 #s" + id + "# #q" + id + "#。" : "条件有变化，请重新查看超级技能。");
+        }
+        cm.dispose();
+        return;
+    }
     if (cannonOffer != 0) {
         var target = cannonOffer;
         cannonOffer = -1;

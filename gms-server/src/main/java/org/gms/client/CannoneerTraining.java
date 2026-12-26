@@ -19,6 +19,33 @@ public final class CannoneerTraining {
         };
     }
 
+    static final List<Integer> ACTIVE = List.of(5321054, 5321052, 5321053);
+
+    public static int unlockLevel(int skill) {
+        return switch (skill) {
+            case 5320043, 5320046, 5321054 -> 140;
+            case 5320044, 5320049 -> 150;
+            case 5321052 -> 160;
+            case 5320047, 5320050 -> 165;
+            case 5320045, 5320048 -> 180;
+            case 5320051, 5321053 -> 190;
+            default -> 0;
+        };
+    }
+
+    // 083 没有独立的超级技能点字段。每档被动解锁一级给一次选择，已学习项从存档反推。
+    static int remaining(int level, IntUnaryOperator learned) {
+        int points = 0;
+        for (int threshold : new int[]{140, 150, 165, 180, 190}) if (level >= threshold) ++points;
+        for (int id = 5320043; id <= 5320051; ++id) if (learned.applyAsInt(id) > 0) --points;
+        return Math.max(0, points);
+    }
+
+    static boolean canChoose(int id, int level, IntUnaryOperator learned) {
+        return id >= 5320043 && id <= 5320051 && level >= unlockLevel(id)
+                && learned.applyAsInt(id) == 0 && remaining(level, learned) > 0;
+    }
+
     private record Requirement(int skill, int source, int rank) {}
 
     private static final List<Requirement> REQUIREMENTS = List.of(
