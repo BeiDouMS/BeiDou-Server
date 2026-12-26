@@ -79,6 +79,7 @@ class SplitCombatScratchTest {
     private final List<Peer> peers = new ArrayList<>();
     private final long[] wait = new long[PLAYERS * ROUNDS], game = new long[PLAYERS * ROUNDS];
     private final SplitTiming timing = Boolean.getBoolean("maple.diagnose") ? new SplitTiming(game.length) : null;
+    private final long[] began = new long[PLAYERS * PASSES];
     private final long[] saves = new long[PLAYERS * PASSES], completed = new long[saves.length];
     private final AtomicLong first = new AtomicLong(Long.MAX_VALUE), last = new AtomicLong();
     private final CountDownLatch ready = new CountDownLatch(1), received = new CountDownLatch(1);
@@ -308,10 +309,13 @@ class SplitCombatScratchTest {
                             int pass = n / PLAYERS;
                             // 让长测的每轮覆盖目标时间段，慢库恢复时仍由生产节流器限制实际放行间隔。
                             if (standard && n % PLAYERS < LANES) {
-                                int complete = CharacterSavePacer.fullCount(1, pass + 1, false) - 1;
-                                long unit = WINDOW / (3L * PASSES + 2L * (fullCount / PLAYERS));
-                                long deadline = start + unit * (3L * pass + 2L * complete);
-                                if (cancel.await(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) return;
+                                long offset = pacer.passOffsetNanos(WINDOW, PLAYERS, PASSES, pass, fullOnly);
+                                if (cancel.await(start + offset - System.nanoTime(), TimeUnit.NANOSECONDS)) return;
+                                if (pass == 0) {
+                                    await(() -> first.get() != Long.MAX_VALUE || cancel.getCount() == 0,
+                                            start + TimeUnit.SECONDS.toNanos(30));
+                                    if (cancel.getCount() == 0) return;
+                                }
                             }
                             if (pass == 0 || pass == PASSES - 1) {
                                 int cycle = pass == 0 ? 1 : 2;
@@ -323,7 +327,7 @@ class SplitCombatScratchTest {
                             try (var slot = pacer.acquire(force || player.nextAutosaveIsFull(),
                                     () -> cancel.getCount() == 0 || failure.get() != null)) {
                                 if (slot == null) return;
-                                long at = System.nanoTime();
+                                long at = began[n] = System.nanoTime();
                                 boolean saved = force ? player.saveCharToDB(true, null) : player.saveIncremental();
                                 assertTrue(saved, "Save failed " + n);
                                 completed[n] = System.nanoTime();
@@ -432,6 +436,18 @@ class SplitCombatScratchTest {
         }
         long overlap = Arrays.stream(completed).filter(t -> t >= first.get() && t <= last.get()).count();
         assertTrue(overlap > 0);
+        for (int pass = 0; pass < PASSES; pass++) {
+            int from = pass * PLAYERS, end = from + PLAYERS;
+            long opened = Arrays.stream(began, from, end).min().orElseThrow();
+            long finished = Arrays.stream(completed, from, end).max().orElseThrow();
+            System.out.printf(Locale.ROOT, "SAVE_ROUND round=%d firstStartMs=%.3f lastEndMs=%.3f durationMs=%.3f%n",
+                    pass + 1, (opened - start) / 1e6, (finished - start) / 1e6, (finished - opened) / 1e6);
+        }
+        System.out.printf(Locale.ROOT, "SAVE_DEADLINE total=%d overlap=%d remainingMs=%.3f%n", saves.length, overlap,
+                (last.get() - Arrays.stream(completed).max().orElseThrow()) / 1e6);
+        if (ROUNDS >= 1800 && PASSES == 31 && !Boolean.getBoolean("maple.fullOnly")) {
+            assertEquals(saves.length, overlap, "Save deadline missed");
+        }
         long duration = last.get() - first.get();
         if (ROUNDS > 1800) assertTrue(duration > TimeUnit.MINUTES.toNanos(30));
         System.out.printf(Locale.ROOT, "SPLIT_DONE players=%d slowClosed=%d casts=%d frames=%d flushes=%d "

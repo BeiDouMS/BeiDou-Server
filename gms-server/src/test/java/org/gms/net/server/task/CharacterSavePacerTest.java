@@ -51,9 +51,57 @@ class CharacterSavePacerTest {
         assertThrows(IllegalArgumentException.class, () -> CharacterSavePacer.forWindow(0, 1, 1));
     }
 
+    @Test void passStartsRespectPeriodicFullSavesAndDoNotRaiseTheAdmissionRate() {
+        var pacer = CharacterSavePacer.perSecond(10, 20);
+        long window = SECONDS.toNanos(100);
+        assertEquals(0, pacer.passOffsetNanos(window, 10, 12, 0, false));
+        // 12 轮的第 0、10、11 轮均为完整存档，其他轮的预算是它们的一半。
+        long half = MILLISECONDS.toNanos(6200);
+        assertEquals(2 * half, pacer.passOffsetNanos(window, 10, 12, 1, false));
+        assertEquals(11 * half, pacer.passOffsetNanos(window, 10, 12, 10, false));
+        assertEquals(13 * half, pacer.passOffsetNanos(window, 10, 12, 11, false));
+        assertEquals(SECONDS.toNanos(31), pacer.passOffsetNanos(window, 10, 3, 1, true));
+        assertEquals(0, pacer.passOffsetNanos(window, 1, 1, 0, true));
+        // 太短的窗口不插入额外等待，也不能压缩实际放行成本。
+        assertEquals(MILLISECONDS.toNanos(6500), pacer.passOffsetNanos(1, 10, 12, 11, false));
+        assertThrows(IllegalArgumentException.class, () -> pacer.passOffsetNanos(0, 10, 12, 0, false));
+        assertThrows(IllegalArgumentException.class, () -> pacer.passOffsetNanos(window, 0, 12, 0, false));
+        assertThrows(IllegalArgumentException.class, () -> pacer.passOffsetNanos(window, 10, 12, 12, false));
+        assertThrows(IllegalArgumentException.class, () -> pacer.passOffsetNanos(window, 10, 12, -1, false));
+        assertThrows(ArithmeticException.class, () -> pacer.passOffsetNanos(window, Integer.MAX_VALUE, 2, 1, false));
+    }
+
+    @Test void thousandPlayersHaveRoomForTimerRoundingAndDelayedCompletion() {
+        // 确定性调度模型，不在单测中真实等待半小时。实际 JDBC 及调度延迟仍以联测为准。
+        var pacer = new CharacterSavePacer();
+        int players = 1000;
+        int passes = 31;
+        long window = SECONDS.toNanos(1861);
+        long tick = 15_625_000L;
+        long next = 0;
+        long previous = -1;
+        int completed = 0;
+        for (int pass = 0; pass < passes; pass++) {
+            long offset = pacer.passOffsetNanos(window, players, passes, pass, false);
+            assertTrue(offset > previous);
+            previous = offset;
+            if (pass == passes - 1) {
+                // 旧排法最后一整轮仅剩约 92 秒，必须多留出可吸收累积延迟的余量。
+                assertTrue(window - offset >= SECONDS.toNanos(200));
+            }
+            next = Math.max(next, offset);
+            long gap = pacer.gapNanos(pass % 10 == 0);
+            // 每次都按 Windows 粗时钟向上取整，再模拟额外 8ms 调度开销，绝不追赶。
+            next += players * (Math.ceilDiv(gap, tick) * tick + MILLISECONDS.toNanos(8));
+            completed += players;
+        }
+        assertEquals(31_000, completed);
+        assertTrue(window - next >= SECONDS.toNanos(30));
+    }
+
     @Test void fourWorkersShareOneClockAndAStallCannotBankCatchUpSlots() throws Exception {
         record Admission(long start, boolean full) {}
-        // 前一任务 close 会 signalAll 唤醒所有等待者，提前唤醒也不能缩短放行间隔。
+        // 交接、提前唤醒或暂停后恢复都不能缩短放行间隔。
         var pacer = CharacterSavePacer.perSecond(75, 125);
         try (var first = pacer.acquire(true, () -> false)) {
             assertNotNull(first);
@@ -86,6 +134,45 @@ class CharacterSavePacerTest {
         for (int i = 1; i < starts.size(); i++) {
             var previous = starts.get(i - 1);
             assertTrue(starts.get(i).start() - previous.start() >= pacer.gapNanos(previous.full()));
+        }
+    }
+
+    @Test void interruptedHeadHandsItsTurnToTheNextWaiter() throws Exception {
+        var pacer = CharacterSavePacer.perSecond(1000, 1500);
+        var headWaiting = new CountDownLatch(1);
+        var nextWaiting = new CountDownLatch(1);
+        var interrupted = new CountDownLatch(1);
+        try (var workers = Executors.newFixedThreadPool(2);
+             var one = pacer.acquire(true, () -> false);
+             var two = pacer.acquire(true, () -> false)) {
+            var head = workers.submit(() -> {
+                try (var unused = pacer.acquire(true, () -> {
+                    headWaiting.countDown();
+                    return false;
+                })) {
+                    fail();
+                } catch (InterruptedException expected) {
+                    interrupted.countDown();
+                }
+            });
+            assertTrue(headWaiting.await(5, SECONDS));
+            var follower = workers.submit(() -> {
+                try (var slot = pacer.acquire(true, () -> {
+                    nextWaiting.countDown();
+                    return false;
+                })) {
+                    return slot != null;
+                }
+            });
+            assertTrue(nextWaiting.await(5, SECONDS));
+            assertTrue(head.cancel(true));
+            assertTrue(interrupted.await(5, SECONDS));
+            assertFalse(follower.isDone());
+            one.close();
+            assertTrue(follower.get(5, SECONDS));
+        }
+        try (var again = pacer.acquire(true, () -> false)) {
+            assertNotNull(again);
         }
     }
 

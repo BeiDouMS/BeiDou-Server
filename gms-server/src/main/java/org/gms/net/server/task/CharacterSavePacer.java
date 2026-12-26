@@ -15,11 +15,11 @@ import java.util.function.BooleanSupplier;
 public final class CharacterSavePacer {
     public static final int MAX_IN_FLIGHT = 4;
     public static final int MAX_FULL = 2;
+    private static final double WINDOW_SHARE = 0.93;
     private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
     private static final long POLL = TimeUnit.MILLISECONDS.toNanos(100);
 
     private final ReentrantLock lock = new ReentrantLock(true);
-    private final Condition changed = lock.newCondition();
     private final ArrayDeque<Slot> waiting = new ArrayDeque<>();
     private final long fullGap;
     private final long deltaGap;
@@ -49,7 +49,7 @@ public final class CharacterSavePacer {
      */
     public static CharacterSavePacer forWindow(long windowNanos, int count, int full) {
         if (windowNanos <= 0 || count <= 0 || full < 0 || full > count) throw new IllegalArgumentException();
-        double unit = windowNanos * 0.93 / (5L * full + 3L * (count - full));
+        double unit = windowNanos * WINDOW_SHARE / (5L * full + 3L * (count - full));
         return new CharacterSavePacer((long) Math.ceil(5 * unit), (long) Math.ceil(3 * unit));
     }
 
@@ -60,6 +60,26 @@ public final class CharacterSavePacer {
         return Math.multiplyExact(players, full);
     }
 
+    /**
+     * 多轮存档的第 pass 轮（从 0 开始）最早启动偏移。仅在每轮开头等待，不额外投递定时任务。
+     * 依照本实例两类间隔的实际成本分配空闲时间，在窗口末端预留 7% 给调度延迟和慢提交。
+     * 窗口本来就不够时不追加等待，不会提速补发。每次实际保存仍必须调用 acquire。
+     */
+    public long passOffsetNanos(long windowNanos, int players, int passes, int pass, boolean fullOnly) {
+        if (windowNanos <= 0 || players <= 0 || pass < 0 || pass >= passes) throw new IllegalArgumentException();
+        int count = Math.multiplyExact(players, passes);
+        long total = cost(count, fullCount(players, passes, fullOnly));
+        // 把当前轮当作显式末轮，然后扣掉这一整轮，得到之前已安排的完整保存数。
+        int earlierFull = fullCount(players, pass + 1, fullOnly) - players;
+        long prefix = cost(players * pass, earlierFull);
+        long slack = Math.max(0L, (long) (windowNanos * WINDOW_SHARE) - total);
+        return prefix + Math.round(slack * ((double) prefix / total));
+    }
+
+    private long cost(int count, int full) {
+        return Math.addExact(Math.multiplyExact(fullGap, full), Math.multiplyExact(deltaGap, count - full));
+    }
+
     /** 取消信号须为无阻塞查询。返回 null 表示放行之前已取消，不占用名额。 */
     public Slot acquire(boolean full, BooleanSupplier cancelled) throws InterruptedException {
         var slot = new Slot(full);
@@ -67,9 +87,14 @@ public final class CharacterSavePacer {
         try {
             waiting.addLast(slot);
             while (!cancelled.getAsBoolean()) {
+                // 仅下一位能执行的任务等待精确截止时间。其他等待者只需定期检查取消。
+                if (eligible() != slot) {
+                    slot.turn.awaitNanos(POLL);
+                    continue;
+                }
                 long now = System.nanoTime();
                 long remaining = started ? next - now : 0;
-                if (remaining <= 0 && eligible(slot)) {
+                if (remaining <= 0) {
                     active++;
                     if (full) activeFull++;
                     slot.admitted = now;
@@ -77,23 +102,34 @@ public final class CharacterSavePacer {
                     started = true;
                     return slot;
                 }
-                changed.awaitNanos(remaining > 0 ? Math.min(remaining, POLL) : POLL);
+                slot.timing = true;
+                try {
+                    slot.turn.awaitNanos(Math.min(remaining, POLL));
+                } finally {
+                    slot.timing = false;
+                }
             }
             return null;
         } finally {
             waiting.remove(slot);
-            changed.signalAll();
+            handoff();
             lock.unlock();
         }
     }
 
     // 按等待次序放行；完整保存已满时，增量不必排在等待完整额度的任务之后。
-    private boolean eligible(Slot slot) {
-        if (active >= MAX_IN_FLIGHT) return false;
+    private Slot eligible() {
+        if (active >= MAX_IN_FLIGHT) return null;
         for (var candidate : waiting) {
-            if (!candidate.full || activeFull < MAX_FULL) return candidate == slot;
+            if (!candidate.full || activeFull < MAX_FULL) return candidate;
         }
-        return false;
+        return null;
+    }
+
+    // 在入场、取消、被中断或释放后重新选择。若同一等待者已在计时，提前唤醒只会重复挂起。
+    private void handoff() {
+        Slot candidate = eligible();
+        if (candidate != null && !candidate.timing) candidate.turn.signal();
     }
 
     long gapNanos(boolean full) {
@@ -102,6 +138,8 @@ public final class CharacterSavePacer {
 
     public final class Slot implements AutoCloseable {
         private final boolean full;
+        private final Condition turn = lock.newCondition();
+        private boolean timing;
         private long admitted;
         private boolean released;
 
@@ -120,7 +158,7 @@ public final class CharacterSavePacer {
                 released = true;
                 active--;
                 if (full) activeFull--;
-                changed.signalAll();
+                handoff();
             } finally {
                 lock.unlock();
             }
