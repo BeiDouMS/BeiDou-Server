@@ -285,6 +285,13 @@ public class StatEffect {
         ret.damage = DataTool.parseEval("damage", common, level, 100);
         ret.fixdamage = DataTool.parseEval("fixdamage", common, level, -1);
         ret.attackCount = DataTool.parseEval("attackCount", common, level, 1);
+        // 282 String 逐项映射。两招的 common 没有 damage，不能套用 100% 单段默认值。
+        if (sourceid == 400051024 || sourceid == 400051074) {
+            boolean missile = sourceid == 400051024;
+            ret.damage = DataTool.parseEval(missile ? "q" : "u", common, level, 0);
+            ret.attackCount = DataTool.parseEval(missile ? "q2" : "v", common, level, 0);
+            ret.mobCount = DataTool.parseEval(missile ? "u" : "z", common, level, 0);
+        }
         ret.bulletCount = (short) DataTool.parseEval("bulletCount", common, level, 1);
         if (formulaCombat) {
             if (common != null && common.getChildByPath("bulletCount") == null) {

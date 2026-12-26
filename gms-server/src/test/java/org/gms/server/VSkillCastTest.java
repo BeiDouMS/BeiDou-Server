@@ -150,7 +150,7 @@ class VSkillCastTest {
             case DIVINE, INFERNO, SNOW, VORTEX, SALAMANDER, ANGEL, PRAYER, ZODIAC, ORBITAL, ELEMENTAL, CHAIN -> 138;
             case OMEN, RAPID, SHADOW, SHURIKEN -> 147;
             case BARRAGE, TRIGGER, NAUTILUS -> 149;
-            case SUPER_CANNON, BARREL_MONKEYS, CANNON_BALL -> 153;
+            case SUPER_CANNON, BARREL_MONKEYS, CANNON_BALL, ICBM, POOL_MAKER -> 153;
         };
         when(weapon.getItemId()).thenReturn(type * 10000);
         if (pattern == ELEMENTAL) for (int child = 400021013; child <= 400021015; child++) register(child, 0, 0);
@@ -1032,6 +1032,38 @@ class VSkillCastTest {
         assertTrue(queue.isEmpty());
         assertTrue(VSkillCast.handles(pattern.child()));
         assertNull(VSkillPattern.of(pattern.child()));
+    }
+
+    @Test
+    void cannonMissileUsesForwardRectangleWithOnePrimaryExplosion() {
+        equip(ICBM);
+        when(mob.getPosition()).thenReturn(new Point(-300, 21));
+        use(ICBM);
+        advance(999);
+        assertEquals(0, phases(VSkillCast.ATTACK));
+        advance(1001);
+        assertEquals(1, phases(VSkillCast.ATTACK));
+        assertEquals(1, phases(VSkillCast.FINISH));
+        assertTrue(queue.isEmpty());
+    }
+
+    @Test
+    void bombardmentFollowsOwnerAndSkipsHangingOrMissingGroundWithoutReplaying() {
+        equip(POOL_MAKER);
+        use(POOL_MAKER);
+        assertEquals(1.30, VSkillAuras.multiplier(owner, mob, org.gms.server.life.Element.NEUTRAL, false), 1e-6);
+        advance(1320);
+        assertEquals(0, phases(VSkillCast.ATTACK));
+        when(field.getPointBelow(any(Point.class))).thenReturn(new Point(-90, 21));
+        when(owner.getStance()).thenReturn(15);
+        advance(1680);
+        assertEquals(0, phases(VSkillCast.ATTACK));
+        when(owner.getStance()).thenReturn(0);
+        advance(8161);
+        assertEquals(18, phases(VSkillCast.ATTACK));
+        assertEquals(1, phases(VSkillCast.FINISH));
+        VSkillCast.leave(owner);
+        assertEquals(1.0, VSkillAuras.multiplier(owner, mob, org.gms.server.life.Element.NEUTRAL, false), 1e-6);
     }
 
     @Test

@@ -38,6 +38,7 @@ final class VSkillHit {
     private final Map<Integer, Integer> hits = new HashMap<>();
     private final java.util.Set<Integer> pierced = new java.util.HashSet<>();
     private VSkillFlight flight;
+    private java.util.Set<Integer> lastBombardment = java.util.Set.of();
     private boolean struckBoss;
     private int killedNormal;
     private final List<Monster> infected = new ArrayList<>();
@@ -108,6 +109,8 @@ final class VSkillHit {
                 : map.getMonsters().stream().filter(Monster.class::isInstance).map(Monster.class::cast);
         var targets = stream
                 .filter(m -> targetable(m, pattern, origin, left, bounds, big))
+                .filter(m -> pattern != VSkillPattern.POOL_MAKER
+                        || map.getPointBelow(new Point(m.getPosition().x, m.getPosition().y - 1)) != null)
                 .sorted(targetOrder(pattern, origin))
                 .limit(mobCount).toList();
         if (targets.isEmpty()) return List.of();
@@ -212,6 +215,7 @@ final class VSkillHit {
             else if (mob.getHp() <= 0) killedNormal++;
             if (canReflect) reflect(mob, magic);
         }
+        if (pattern == VSkillPattern.POOL_MAKER) lastBombardment = java.util.Set.copyOf(landed.keySet());
         if (!landed.isEmpty() && valid.getAsBoolean()) {
             if (pattern == VSkillPattern.CYCLONE) {
                 owner.addHP(owner.getCurrentMaxHp() / (end ? 10 : 100));
@@ -222,9 +226,14 @@ final class VSkillHit {
         return points;
     }
 
-    private static Comparator<Monster> targetOrder(VSkillPattern pattern, Point origin) {
+    private Comparator<Monster> targetOrder(VSkillPattern pattern, Point origin) {
         var nearest = Comparator.comparingDouble((Monster m) -> origin.distanceSq(m.getPosition()))
                 .thenComparingInt(Monster::getObjectId);
+        if (pattern == VSkillPattern.ICBM || pattern == VSkillPattern.POOL_MAKER) {
+            return Comparator.comparingLong((Monster m) -> m.isBoss() ? -(long) m.getMaxHp() : 0L)
+                    .thenComparingInt(m -> lastBombardment.contains(m.getObjectId()) ? 0 : 1)
+                    .thenComparing(nearest);
+        }
         if (pattern != VSkillPattern.SALAMANDER && pattern != VSkillPattern.ANGEL) return nearest;
         return Comparator.comparingInt((Monster m) -> m.isBoss() ? -m.getMaxHp() : 0).thenComparing(nearest);
     }

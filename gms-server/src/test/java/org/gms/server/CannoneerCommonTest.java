@@ -73,6 +73,21 @@ class CannoneerCommonTest {
     }
 
     @Test
+    void explosiveDamageUsesTheFieldsNamedByTheSkillDescriptions() {
+        var fields = common(Map.of("q", "800+32*x", "q2", "5", "u", "15"));
+        var missile = StatEffect.loadVSkillEffectFromCommon(fields, 400051024, 30, false);
+        assertEquals(1760, missile.getDamage());
+        assertEquals(5, missile.getAttackCount());
+        assertEquals(15, missile.getMobCount());
+        fields = common(Map.of("u", "700+28*x", "v", "3", "z", "8"));
+        var shells = StatEffect.loadVSkillEffectFromCommon(fields, 400051074, 30, true);
+        assertEquals(1540, shells.getDamage());
+        assertEquals(3, shells.getAttackCount());
+        assertEquals(8, shells.getMobCount());
+        assertEquals(0, StatEffect.loadVSkillEffectFromCommon(fields, 400051024, 30, false).getDamage());
+    }
+
+    @Test
     void summonSlotsDistinguishStationaryAndFollowingAttackers() {
         var fields = common(Map.of("time", "12", "damage", "800", "attackCount", "3"));
         for (int id : new int[]{5321003, 5321004, 5321052, 400051038}) {

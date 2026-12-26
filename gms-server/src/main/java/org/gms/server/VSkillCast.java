@@ -250,6 +250,7 @@ public final class VSkillCast {
             if (pattern == SHADOW) moveReady = start + 1500;
             if (pattern == ANGEL) nextHealing = start + 5000;
             if (pattern == ZODIAC || pattern == SALAMANDER || pattern == SHADOW || pattern == SPLIT) next = deadline;
+            if (pattern == POOL_MAKER) VSkillAuras.bombardment(owner, level);
             if (pattern == PRAYER) {
                 owner.dispelDebuffs();
                 VSkillAuras.pray(owner, level, false);
@@ -683,6 +684,7 @@ public final class VSkillCast {
                     case MAHA -> start + 120 + (pulseCount - 1) * 150L;
                     case ILLUSION -> start + ILLUSION_AT[pulseCount];
                     case SUPER_CANNON, BARREL_MONKEYS -> start + CannonBurst.at(pattern, pulseCount);
+                    case POOL_MAKER -> first + pulseCount * (long) pattern.interval;
                     case NAUTILUS -> pulseCount < 7 ? first + pulseCount * 120L : start + 3420 + (pulseCount - 7) * 100L;
                     default -> now + pattern.interval;
                 };
@@ -805,7 +807,7 @@ public final class VSkillCast {
             return;
         }
         if (serpent != null) serpent.update(now);
-        boolean follows = pattern == COSMOS || pattern == SERPENT;
+        boolean follows = pattern == COSMOS || pattern == SERPENT || pattern == POOL_MAKER;
         boolean direction = follows ? owner.isFacingLeft() : left;
         Point center = follows ? new Point(owner.getPosition()) : anchor;
         boolean change = false;
@@ -828,7 +830,10 @@ public final class VSkillCast {
             secondStage = change = true;
         }
         if (change) send(STAGE, center, direction, List.of());
-        boolean landed = sequenceHit(secondStage ? STAGE : bounds, center, direction,
+        // 083 Char::LADDER/ROPE，低位是朝向。悬挂时跳过本轮，不能在落地后补发。
+        int stance = owner.getStance() & ~1;
+        boolean hanging = pattern == POOL_MAKER && (stance == 14 || stance == 16);
+        boolean landed = !hanging && sequenceHit(secondStage ? STAGE : bounds, center, direction,
                 secondStage && child != null ? child : attack, change);
         pulseCount++;
         if (pattern == BOLT) {
@@ -844,6 +849,8 @@ public final class VSkillCast {
             next = deadline;
         } else if (pattern == MAHA) {
             next = start + 120 + (pulseCount - 1) * 150L;
+        } else if (pattern == POOL_MAKER) {
+            next = first + pulseCount * (long) pattern.interval;
         } else if (pattern.cannonBurst()) {
             next = start + CannonBurst.at(pattern, pulseCount);
         } else if (pattern == ILLUSION) {
@@ -891,7 +898,9 @@ public final class VSkillCast {
         if (finishing || stopped.get()) return;
         awardElements();
         if (pattern.finishingDelay(0) == 0) {
-            if (pattern.cannonBurst()) send(FINISH, anchor, left, List.of());
+            if (pattern.cannonBurst() || pattern == ICBM || pattern == POOL_MAKER) {
+                send(FINISH, anchor, left, List.of());
+            }
             stop();
             return;
         }

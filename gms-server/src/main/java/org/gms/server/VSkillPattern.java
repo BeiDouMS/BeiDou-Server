@@ -49,6 +49,8 @@ enum VSkillPattern {
     ELEMENTAL(400021012, Job.EVAN10, 0, 0, 4),
     CHAIN(400021101, Job.FP_ARCHMAGE, 540, 90, 0),
     CANNON_BALL(400051008, Job.CANNONEER4, 720, 120, 0),
+    ICBM(400051024, Job.CANNONEER4, 1000, 0, 1),
+    POOL_MAKER(400051074, Job.CANNONEER4, 1320, 360, 20),
     SUPER_CANNON(5341500, Job.CANNONEER4, 120, 0, 120),
     BARREL_MONKEYS(5341502, Job.CANNONEER4, 1500, 0, 28);
 
@@ -98,7 +100,7 @@ enum VSkillPattern {
             case SONIC -> type == 133;
             case PUNCH, SERPENT -> type == 148 || type == 139;
             case BARRAGE, TRIGGER, NAUTILUS -> type == 149;
-            case SUPER_CANNON, BARREL_MONKEYS, CANNON_BALL -> type == 153;
+            case SUPER_CANNON, BARREL_MONKEYS, CANNON_BALL, ICBM, POOL_MAKER -> type == 153;
             case SNOW, VORTEX, DIVINE, INFERNO, PRAYER, ANGEL, ZODIAC, SALAMANDER, ORBITAL, ELEMENTAL, CHAIN -> type == 137 || type == 138;
         };
     }
@@ -125,7 +127,7 @@ enum VSkillPattern {
     }
 
     boolean sequence() {
-        return cannonBurst() || flight() || this == CHAIN || this == MAHA || this == ELEMENTAL || this == BLADES || this == COSMOS || this == ILLUSION || this == NAUTILUS || this == SERPENT;
+        return this == ICBM || this == POOL_MAKER || cannonBurst() || flight() || this == CHAIN || this == MAHA || this == ELEMENTAL || this == BLADES || this == COSMOS || this == ILLUSION || this == NAUTILUS || this == SERPENT;
     }
 
     int primary() {
@@ -208,6 +210,7 @@ enum VSkillPattern {
             case SHURIKEN -> 3201;
             case SPHERE -> 23_041;
             case CANNON_BALL -> prepare + VSkillFlight.CANNON_TRAVEL + 1;
+            case ICBM, POOL_MAKER -> prepare + (pulseLimit - 1) * interval + 1;
             case ORBITAL -> 2851;
             case BLADES -> 1800;
             case COSMOS -> 15_000;
@@ -295,6 +298,8 @@ enum VSkillPattern {
             case COSMOS -> inside(x, y, -380, -340, 380, 80);
             case ILLUSION -> inside(x, y, -600, -300, 5, 50);
             case SUPER_CANNON, BARREL_MONKEYS -> inside(x, y, -1200, -800, 1200, 800);
+            case ICBM -> inside(x, y, -800, -400, -250, 80);
+            case POOL_MAKER -> inside(x, y, -800, -450, 450, 300);
             case NAUTILUS -> phase == VSkillCast.STAGE
                     ? inside(x, y, -1100, -350, 50, 150) : inside(x, y, -580, -380, 200, 50);
             case TORNADO -> inside(x, y, -270, -450, 270, 5);

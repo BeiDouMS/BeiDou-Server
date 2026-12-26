@@ -31,6 +31,7 @@ public final class VSkillAuras {
     private static final Map<Character, Aura> PRAYER = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Character, Aura> ANGEL = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Character, Aura> ELEMENTAL = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Character, Aura> BOMBARDMENT = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Character, Aura> EMBER = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Monster, Aura> MARKS = Collections.synchronizedMap(new WeakHashMap<>());
 
@@ -41,6 +42,7 @@ public final class VSkillAuras {
         PRAYER.remove(owner);
         ANGEL.remove(owner);
         EMBER.remove(owner);
+        BOMBARDMENT.remove(owner);
         ELEMENTAL.remove(owner);
     }
 
@@ -95,6 +97,11 @@ public final class VSkillAuras {
         ELEMENTAL.put(owner, new Aura(owner, 5 * Math.clamp(impacts, 1, 4), 10));
     }
 
+    static void bombardment(Character owner, int level) {
+        // common.s2 / s3。仅施放时的本人增益，第一次投放的队伍补给为独立效果。
+        BOMBARDMENT.put(owner, new Aura(owner, 15 + level / 2, 60));
+    }
+
     static void ember(Character owner, int stacks) {
         EMBER.put(owner, new Aura(owner, 15 + 2 * stacks, 20));
     }
@@ -102,6 +109,8 @@ public final class VSkillAuras {
     /** 同种祝福只取一份。天使标记仅在首次符合条件的圣属性攻击中消费。 */
     public static double multiplier(Character owner, Monster mob, Element element, boolean magic) {
         double result = 1;
+        Aura bombardment = BOMBARDMENT.get(owner);
+        if (bombardment != null && bombardment.valid(owner)) result *= 1 + bombardment.value / 100.0;
         Aura elements = ELEMENTAL.get(owner);
         if (elements != null && elements.valid(owner)) result *= 1 + elements.value / 100.0;
         Aura pray = PRAYER.get(owner);
