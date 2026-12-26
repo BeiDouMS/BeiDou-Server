@@ -125,6 +125,8 @@ public class MapleMap {
     private final NocturnalMobService nocturnal = new NocturnalMobService();
     private final AtomicInteger droppedItemCount = new AtomicInteger(0);
     private final Collection<Character> characters = new LinkedHashSet<>();
+    // Guarded by chrWLock. Each visit has a distinct identity, even on a return to this map.
+    private final Map<Character, FieldVisit> visits = new LinkedHashMap<>();
     private volatile Character[] recipients;
     private volatile boolean disconnectedSeen;
     private final Map<Integer, Set<Integer>> mapParty = new LinkedHashMap<>();
@@ -2466,14 +2468,119 @@ public class MapleMap {
         }
     }
 
+    private final class FieldVisit {
+        final Character player;
+        final Client client;
+        volatile boolean visible;
+
+        FieldVisit(Character player) {
+            this.player = player;
+            this.client = player.getClient();
+        }
+
+        boolean current() {
+            return client != null && player.getMap() == MapleMap.this && player.getClient() == client
+                    && client.getPlayer() == player && !player.isAwayFromWorld();
+        }
+    }
+
+    // Only the later publication owns both spawn packets for a pair.
+    // Entry scripts may already have warped the visitor.
+    private boolean publishVisit(FieldVisit visit) {
+        Character player = visit.player;
+        List<FieldVisit> before;
+        chrWLock.lock();
+        try {
+            if (visits.get(player) != visit || !visit.current()) return false;
+            before = new ArrayList<>(visits.size());
+            for (FieldVisit other : visits.values()) {
+                if (other.visible && other.player.getId() != player.getId()) before.add(other);
+            }
+            objectWLock.lock();
+            try {
+                putObjectLocked(player.getObjectId(), player);
+                visit.visible = true;
+            } finally {
+                objectWLock.unlock();
+            }
+        } finally {
+            chrWLock.unlock();
+        }
+
+        if (player.isHidden()) {
+            Packet effect = PacketCreator.getGMEffect(0x10, (byte) 1);
+            chrRLock.lock();
+            try {
+                if (!presentLocked(visit)) return false;
+                visit.client.sendPacket(effect);
+            } finally {
+                chrRLock.unlock();
+            }
+        }
+        for (FieldVisit other : before) {
+            if (!visit.visible || !visit.current()) return false;
+            if (!other.visible || !other.current()) continue;
+            List<Packet> entering;
+            List<Packet> present;
+            try {
+                entering = player.spawnPackets(other.client, true);
+                present = other.player.spawnPackets(visit.client, false);
+            } catch (RuntimeException ex) {
+                // A concurrent logout may have cleared fields read by the packet builder.
+                if (!visit.visible || !visit.current()) return false;
+                if (!other.visible || !other.current()) continue;
+                throw ex;
+            }
+
+            // Only the queue offers and identity checks share the leave barrier.
+            // No character serialization or object lock while holding this read lock.
+            chrRLock.lock();
+            try {
+                if (!presentLocked(visit)) return false;
+                if (!presentLocked(other)) continue;
+                if (!player.isHidden() || other.player.isGM()) {
+                    for (Packet packet : entering) other.client.sendPacket(packet);
+                }
+                if (!other.player.isHidden() || player.isGM()) {
+                    for (Packet packet : present) visit.client.sendPacket(packet);
+                }
+            } finally {
+                chrRLock.unlock();
+            }
+        }
+        return visit.visible && visit.current();
+    }
+
+    private boolean presentLocked(FieldVisit visit) {
+        return visit.visible && visits.get(visit.player) == visit && visit.current();
+    }
+
+    // Close the old visit before SET_FIELD is queued, even on a warp to the same map.
+    public void beginFieldTransfer(Character player) {
+        chrWLock.lock();
+        try {
+            retireVisitLocked(player);
+        } finally {
+            chrWLock.unlock();
+        }
+    }
+
+    private void retireVisitLocked(Character player) {
+        FieldVisit visit = visits.remove(player);
+        if (visit != null) visit.visible = false;
+    }
+
     public void addPlayer(final Character chr) {
         cleanupGhostPlayers();   // 被动清理：进图前先清掉图上"已断线未正常移除"的幽灵玩家，避免其他人仍看到他
 
+        FieldVisit visit = new FieldVisit(chr);
         int chrSize;
         Party party = chr.getParty();
         chrWLock.lock();
         try {
-            if (characters.add(chr)) recipients = null;
+            if (!characters.add(chr)) return;
+            visits.put(chr, visit);
+            recipients = null;
             chrSize = characters.size();
 
             if (party != null && party.getMemberById(chr.getId()) != null) {
@@ -2612,17 +2719,8 @@ public class MapleMap {
             }
         }
 
-        if (chr.isHidden()) {
-            broadcastGMSpawnPlayerMapObjectMessage(chr, chr, true);
-            chr.sendPacket(PacketCreator.getGMEffect(0x10, (byte) 1));
-
-            List<Pair<BuffStat, Integer>> dsstat = Collections.singletonList(new Pair<>(BuffStat.DARKSIGHT, 0));
-            broadcastGMMessage(chr, PacketCreator.giveForeignBuff(chr.getId(), dsstat), false);
-        } else {
-            broadcastSpawnPlayerMapObjectMessage(chr, chr, true);
-        }
-
-        sendObjectPlacement(chr.getClient());
+        if (!publishVisit(visit)) return;
+        sendObjectPlacement(visit.client);
 
         if (isStartingEventMap() && !eventStarted()) {
             chr.getMap().getPortal("join00").setPortalStatus(false);
@@ -2633,12 +2731,6 @@ public class MapleMap {
         if (specialEquip()) {
             chr.sendPacket(PacketCreator.coconutScore(0, 0));
             chr.sendPacket(PacketCreator.showForcedEquip(chr.getTeam()));
-        }
-        objectWLock.lock();
-        try {
-            putObjectLocked(chr.getObjectId(), chr);
-        } finally {
-            objectWLock.unlock();
         }
 
         if (chr.getPlayerShop() != null) {
@@ -2808,6 +2900,7 @@ public class MapleMap {
         chr.unregisterChairBuff();
 
         Party party = chr.getParty();
+        Packet remove = PacketCreator.removePlayerFromMap(chr.getId());
         chrWLock.lock();
         try {
             if (party != null && party.getMemberById(chr.getId()) != null) {
@@ -2815,6 +2908,25 @@ public class MapleMap {
             }
 
             if (characters.remove(chr)) recipients = null;
+            retireVisitLocked(chr);
+            boolean published;
+            objectWLock.lock();
+            try {
+                published = mapobjects.get(chr.getObjectId()) == chr;
+                if (published) removeObjectLocked(chr.getObjectId());
+            } finally {
+                objectWLock.unlock();
+            }
+            // Queue REMOVE before a new visit can publish the same character id.
+            // A late logout from a replaced session cannot remove its successor.
+            if (published) {
+                boolean hidden = chr.isHidden();
+                for (FieldVisit other : visits.values()) {
+                    if (other.visible && other.current() && (!hidden || other.player.isGM())) {
+                        other.client.sendPacket(remove);
+                    }
+                }
+            }
         } finally {
             chrWLock.unlock();
         }
@@ -2827,13 +2939,6 @@ public class MapleMap {
                     cserv.removeMiniDungeon(mapid);
                 }
             }
-        }
-
-        removeMapObject(chr.getObjectId());
-        if (!chr.isHidden()) {
-            broadcastMessage(PacketCreator.removePlayerFromMap(chr.getId()));
-        } else {
-            broadcastGMMessage(PacketCreator.removePlayerFromMap(chr.getId()));
         }
 
         // 轮回施放者离开地图时自动结束加成
@@ -3027,7 +3132,11 @@ public class MapleMap {
         // 有并行读者时交给最后一个广播或下一次广播，拿到写锁后再检查断线状态。
         if (disconnectedSeen && chrWLock.tryLock()) {
             try {
-                if (characters.removeIf(chr -> chr == null || chr.getClient() == null)) recipients = null;
+                if (characters.removeIf(chr -> {
+                    if (chr != null && chr.getClient() != null) return false;
+                    retireVisitLocked(chr);
+                    return true;
+                })) recipients = null;
                 disconnectedSeen = false;
             } finally {
                 chrWLock.unlock();
@@ -3142,7 +3251,7 @@ public class MapleMap {
     private static boolean isNonRangedType(MapObjectType type) {
         switch (type) {
             case NPC:
-            case PLAYER:
+            // PLAYER is sent only by publishVisit, never by a second object snapshot.
             case HIRED_MERCHANT:
             case PLAYER_NPC:
             case DRAGON:

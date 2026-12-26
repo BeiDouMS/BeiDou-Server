@@ -2048,6 +2048,7 @@ public class Character extends AbstractCharacterObject {
         }
         final Party k = e;
 
+        map.beginFieldTransfer(this);
         sendPacket(warpPacket);
         map.removePlayer(this);
         if (client.getChannelServer().getPlayerStorage().getCharacterById(getId()) != null) {
@@ -10189,18 +10190,25 @@ public class Character extends AbstractCharacterObject {
 
     @Override
     public void sendSpawnData(Client client) {
-        if (!this.isHidden() || client.getPlayer().gmLevel() > 1) {
-            client.sendPacket(PacketCreator.spawnPlayerMapObject(client, this, false));
+        for (Packet packet : spawnPackets(client, false)) client.sendPacket(packet);
+    }
 
-            if (buffEffects.containsKey(getJobMapChair(job))) { // mustn't effLock, chrLock sendSpawnData
-                client.sendPacket(PacketCreator.giveForeignChairSkillEffect(id));
-            }
-        }
-
-        if (this.isHidden()) {
+    // Build for one observer only. The map validates both visits again before queueing.
+    public List<Packet> spawnPackets(Client client, boolean enteringField) {
+        Character observer = client.getPlayer();
+        boolean hidden = isHidden();
+        if (observer == null || (hidden && !observer.isGM())) return List.of();
+        Packet spawn = PacketCreator.spawnPlayerMapObject(client, this, enteringField);
+        boolean chair = !enteringField && buffEffects.containsKey(getJobMapChair(job));
+        if (!chair && !hidden) return List.of(spawn);
+        List<Packet> packets = new ArrayList<>(3);
+        packets.add(spawn);
+        if (chair) packets.add(PacketCreator.giveForeignChairSkillEffect(id));
+        if (hidden) {
             List<Pair<BuffStat, Integer>> dsstat = Collections.singletonList(new Pair<>(BuffStat.DARKSIGHT, 0));
-            getMap().broadcastGMMessage(this, PacketCreator.giveForeignBuff(getId(), dsstat), false);
+            packets.add(PacketCreator.giveForeignBuff(getId(), dsstat));
         }
+        return packets;
     }
 
     @Override
