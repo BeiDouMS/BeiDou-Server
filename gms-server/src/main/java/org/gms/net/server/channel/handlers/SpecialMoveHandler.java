@@ -25,6 +25,7 @@ import org.gms.client.CannoneerSkillUse;
 import org.gms.client.CannoneerSlumber;
 import org.gms.client.Character;
 import org.gms.client.Client;
+import org.gms.client.PathfinderTraining;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
 import org.gms.client.VSkillUse;
@@ -59,6 +60,11 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         p.readInt();
         chr.getAutoBanManager().setTimestamp(4, Server.getInstance().getCurrentTimestamp(), 28);
         int skillid = p.readInt();
+        // 3011004 的耗蓝和命中只由远程攻击结算，不能再按非攻击技能触发。
+        if (skillid == PathfinderTraining.CARDINAL_DELUGE) {
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
         
         /*
         if ((!GameConstants.isPqSkillMap(chr.getMapId()) && GameConstants.isPqSkill(skillid)) || (!chr.isGM() && GameConstants.isGMSkills(skillid)) || (!GameConstants.isInJobTree(skillid, chr.getJob().getId()) && !chr.isGM())) {
