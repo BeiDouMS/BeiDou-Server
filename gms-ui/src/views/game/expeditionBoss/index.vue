@@ -69,7 +69,7 @@
         <a-tab-pane key="kill" :title="$t('exp.tab.kill')">
           <a-form :model="killFilter" layout="inline" style="margin-bottom: 12px">
             <a-form-item :label="$t('exp.filter.type')">
-              <a-select v-model="killFilter.expeditionType" allow-clear style="width: 150px">
+              <a-select v-model="killFilter.expeditionType" allow-clear style="width: 250px">
                 <a-option v-for="t in types" :key="t.type" :value="t.type">{{ typeLabel(t.type) }}</a-option>
               </a-select>
             </a-form-item>
@@ -87,6 +87,7 @@
             </a-form-item>
           </a-form>
           <a-table :columns="killColumns" :data="kills" :loading="killLoading" row-key="id" size="small" :scroll="{ x: 1500 }">
+            <template #killType="{ record }">{{ typeLabel(record.expeditionType) }}</template>
             <template #duration="{ record }">{{ formatDurationMs(record.durationMs) }}</template>
             <template #endAt="{ record }">{{ formatTime(record.killAt) }}</template>
             <template #startAt="{ record }">{{ formatTime(record.startAt) }}</template>
@@ -217,7 +218,7 @@ const usageColumns: TableColumnData[] = [
 ];
 
 const killColumns: TableColumnData[] = [
-  { title: $t('exp.col.type'), dataIndex: 'expeditionType', width: 130 },
+  { title: $t('exp.col.type'), slotName: 'killType', width: 240 },
   { title: $t('exp.col.boss'), dataIndex: 'bossName', width: 130 },
   { title: $t('exp.col.duration'), slotName: 'duration', width: 100 },
   { title: $t('exp.col.startAt'), slotName: 'startAt', width: 210 },
@@ -276,13 +277,11 @@ function formatTime(v: string) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
 }
 
-/** 远征类型中文（后端 getTypes 的 nameZh 优先，兜底本地映射）。 */
-const TYPE_ZH: Record<string, string> = {
-  BALROG_EASY: '炎魔(简单)', BALROG_NORMAL: '炎魔(普通)', SCARGA: '巨大蝙蝠怪', SHOWA: '昭和村',
-  ZAKUM: '扎昆', HORNTAIL: '暗黑龙王', CHAOS_ZAKUM: '混沌扎昆', CHAOS_HORNTAIL: '混沌暗黑龙王',
-  ARIANT: '阿里安特', ARIANT1: '阿里安特1', ARIANT2: '阿里安特2', PINKBEAN: '品克缤', CWKPQ: '女神塔', PAPULATUS: '帕普拉图斯',
-};
-function typeLabel(t: string) { return TYPE_ZH[t] ? `${t}（${TYPE_ZH[t]}）` : t; }
+/** 下拉选项与击杀记录统一使用 getTypes 的名称，历史类型保留枚举值。 */
+function typeLabel(t: string) {
+  const label = types.value.find((row) => row.type === t)?.nameZh;
+  return label && label !== t ? `${label} · ${t}` : t;
+}
 const EVENT_ZH: Record<string, string> = { JOIN: '加入', ENTER: '进入', EXIT: '退出', KILL: '击杀', TIMEOUT: '超时', FAIL: '失败' };
 function eventLabel(e: string) { return EVENT_ZH[e] ? `${e}（${EVENT_ZH[e]}）` : e; }
 const OP_ZH: Record<string, string> = { SET_LIMIT: '改次数', RESET_USAGE: '重置次数', ADD_USAGE: '增加次数' };

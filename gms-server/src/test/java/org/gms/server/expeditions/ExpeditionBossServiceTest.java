@@ -3,12 +3,15 @@ package org.gms.server.expeditions;
 import com.alibaba.fastjson2.JSONObject;
 import org.gms.config.GameConfig;
 import org.gms.dao.entity.GameConfigDO;
+import org.gms.exception.BizException;
 import org.gms.service.ConfigService;
 import org.gms.service.ExpeditionBossService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.sql.Timestamp;
 import java.util.List;
 import java.util.Locale;
 
@@ -16,6 +19,53 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ExpeditionBossServiceTest {
+    @Test
+    void announcementNameAndJointBattleHaveDistinctLabels() {
+        assertEquals("蝙蝠怪(普通)", ExpeditionBossService.typeName("BALROG_NORMAL"));
+        assertEquals("巨魔蝙蝠怪(简单)", ExpeditionBossService.typeName("BALROG_EASY"));
+        assertEquals("斯卡利昂与塔加(联合战)", ExpeditionBossService.typeName("SCARGA"));
+    }
+
+    @Test
+    void bothWebClientsPreserveKillFilterPrecisionAndOptionalBounds() {
+        var service = new ExpeditionBossService(mock(ConfigService.class));
+        String second = "2024-02-29 09:08:07";
+        try (var query = mockStatic(ExpeditionBossQueryStore.class)) {
+            service.queryKills(0, 1, "BALROG_NORMAL", "蝙蝠怪", null, null, null, "test", null,
+                    second, second, 0, 30);
+            query.verify(() -> ExpeditionBossQueryStore.queryKills(0, 1, "BALROG_NORMAL", "蝙蝠怪",
+                    null, null, null, "test", null, Timestamp.valueOf(second), Timestamp.valueOf(second + ".999"), 0, 30));
+
+            service.queryKills(null, null, "SCARGA", null, null, null, null, null, null,
+                    " " + second + ".001 ", second + ".123", 0, 100);
+            query.verify(() -> ExpeditionBossQueryStore.queryKills(null, null, "SCARGA", null, null,
+                    null, null, null, null, Timestamp.valueOf(second + ".001"), Timestamp.valueOf(second + ".123"), 0, 100));
+
+            service.queryKills(null, null, null, null, null, null, null, null, null,
+                    " ", second + ".000", 0, 30);
+            query.verify(() -> ExpeditionBossQueryStore.queryKills(null, null, null, null, null,
+                    null, null, null, null, null, Timestamp.valueOf(second), 0, 30));
+
+            service.queryKills(null, null, null, null, null, null, null, null, null,
+                    null, null, 0, 30);
+            query.verify(() -> ExpeditionBossQueryStore.queryKills(null, null, null, null, null,
+                    null, null, null, null, null, null, 0, 30));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2025-02-29 00:00:00", "2024-02-29 24:00:00", "2024-02-29 00:00:00.1234",
+            "not-a-date", "2024-02-29 00:00:00.002"})
+    void malformedOrReversedTimeRangeNeverFallsBackToAnUnfilteredQuery(String from) {
+        var service = new ExpeditionBossService(mock(ConfigService.class));
+        try (var query = mockStatic(ExpeditionBossQueryStore.class)) {
+            BizException error = assertThrows(BizException.class, () -> service.queryKills(null, null,
+                    null, null, null, null, null, null, null, from, "2024-02-29 00:00:00.001", 0, 30));
+            assertEquals(40002, error.getErrorCode());
+            query.verifyNoInteractions();
+        }
+    }
+
     @ParameterizedTest
     @CsvSource({
             "AKAYRUM, 阿卡伊勒, 140, 272030300, 272030400, 8860000",

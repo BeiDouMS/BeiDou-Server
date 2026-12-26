@@ -5,6 +5,7 @@ import org.gms.service.persistence.ExpeditionBossDataService;
 import lombok.AllArgsConstructor;
 import org.gms.config.GameConfig;
 import org.gms.dao.entity.GameConfigDO;
+import org.gms.exception.BizException;
 import org.gms.server.expeditions.ExpeditionBossLog;
 import org.gms.server.expeditions.ExpeditionBossQueryStore;
 import org.gms.server.expeditions.ExpeditionEventStore;
@@ -16,6 +17,8 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,14 +29,14 @@ import java.util.Map;
 @Service
 @AllArgsConstructor
 public class ExpeditionBossService {
-    private static final DateTimeFormatter DTF = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter DTF = DateTimeFormatter
+            .ofPattern("uuuu-MM-dd HH:mm:ss[.SSS]", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT);
     private final ConfigService configService;
 
     /** 远征类型中文名（2026-12-08：枚举名→中文，供管理端中英对照显示）。 */
     private static final Map<String, String> TYPE_NAMES = Map.ofEntries(
-            // 2026-12-08 正名：8830000系列按 WZ 名叫"蝙蝠怪/巨魔蝙蝠怪"，保持不改成闹钟
-            Map.entry("BALROG_EASY", "巨魔蝙蝠怪(简单)"), Map.entry("BALROG_NORMAL", "巨魔蝙蝠怪(普通)"),
-            Map.entry("SCARGA", "蝙蝠怪(梦幻主题公园)"),
+            Map.entry("BALROG_EASY", "巨魔蝙蝠怪(简单)"), Map.entry("BALROG_NORMAL", "蝙蝠怪(普通)"),
+            Map.entry("SCARGA", "斯卡利昂与塔加(联合战)"),
             Map.entry("ZAKUM", "扎昆"), Map.entry("HORNTAIL", "暗黑龙王"),
             Map.entry("CHAOS_ZAKUM", "混沌扎昆"), Map.entry("CHAOS_HORNTAIL", "混沌暗黑龙王"),
             Map.entry("PINKBEAN", "品克缤"),
@@ -178,28 +181,50 @@ public class ExpeditionBossService {
                                                              String bossName, Integer leaderCid, String leaderName,
                                                              Integer killerCid, String killerName, Integer mvpCid,
                                                              String from, String to, int offset, int limit) {
+        TimeRange range = timeRange(from, to);
         return ExpeditionBossQueryStore.queryKills(worldId, channelId, expeditionType, bossName, leaderCid, leaderName,
-                killerCid, killerName, mvpCid, parse(from), parse(to), offset, limit);
+                killerCid, killerName, mvpCid, range.from(), range.to(), offset, limit);
     }
 
     public List<ExpeditionBossQueryStore.EventRow> queryEvents(String expeditionType, Integer characterId,
                                                                String characterName, String eventType,
                                                                String from, String to, int offset, int limit) {
+        TimeRange range = timeRange(from, to);
         return ExpeditionBossQueryStore.queryEvents(expeditionType, characterId, characterName, eventType,
-                parse(from), parse(to), offset, limit);
+                range.from(), range.to(), offset, limit);
     }
 
     public List<ExpeditionBossQueryStore.OpRow> queryOps(String operator, String expeditionType,
                                                          String from, String to, int offset, int limit) {
-        return ExpeditionBossQueryStore.queryOps(operator, expeditionType, parse(from), parse(to), offset, limit);
+        TimeRange range = timeRange(from, to);
+        return ExpeditionBossQueryStore.queryOps(operator, expeditionType, range.from(), range.to(), offset, limit);
     }
 
     public List<ExpeditionBossQueryStore.StatRow> queryStats(String groupBy, String from, String to) {
-        return ExpeditionBossQueryStore.queryStats(groupBy, parse(from), parse(to));
+        TimeRange range = timeRange(from, to);
+        return ExpeditionBossQueryStore.queryStats(groupBy, range.from(), range.to());
     }
 
-    private static Timestamp parse(String s) {
-        if (s == null || s.isEmpty()) return null;
-        try { return Timestamp.valueOf(LocalDateTime.parse(s, DTF)); } catch (Exception e) { return null; }
+    private record TimeRange(Timestamp from, Timestamp to) {}
+
+    private static TimeRange timeRange(String from, String to) {
+        Timestamp start = parse(from, false);
+        Timestamp end = parse(to, true);
+        if (start != null && end != null && start.after(end)) throw BizException.illegalArgument();
+        return new TimeRange(start, end);
+    }
+
+    private static Timestamp parse(String value, boolean end) {
+        if (value == null || value.isBlank()) return null;
+        String text = value.strip();
+        try {
+            LocalDateTime time = LocalDateTime.parse(text, DTF);
+            if (time.getYear() < 1000 || time.getYear() > 9999) throw BizException.illegalArgument();
+            // 查询上界含端点。秒级控件须覆盖该秒的最后一毫秒，显式 .000 则保留原精度。
+            if (end && text.indexOf('.') < 0) time = time.withNano(999_000_000);
+            return Timestamp.valueOf(time);
+        } catch (DateTimeParseException e) {
+            throw BizException.illegalArgument();
+        }
     }
 }
