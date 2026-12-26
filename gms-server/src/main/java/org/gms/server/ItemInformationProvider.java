@@ -737,6 +737,9 @@ public class ItemInformationProvider {
     }
 
     public WeaponType getWeaponType(int itemId) {
+        if (ItemConstants.isHandCannon(itemId)) {
+            return WeaponType.HAND_CANNON;
+        }
         int cat = (itemId / 10000) % 100;
         WeaponType[] type = {WeaponType.SWORD1H, WeaponType.GENERAL1H_SWING, WeaponType.GENERAL1H_SWING, WeaponType.DAGGER_OTHER, WeaponType.NOT_A_WEAPON, WeaponType.NOT_A_WEAPON, WeaponType.NOT_A_WEAPON, WeaponType.WAND, WeaponType.STAFF, WeaponType.NOT_A_WEAPON, WeaponType.SWORD2H, WeaponType.GENERAL2H_SWING, WeaponType.GENERAL2H_SWING, WeaponType.SPEAR_STAB, WeaponType.POLE_ARM_SWING, WeaponType.BOW, WeaponType.CROSSBOW, WeaponType.CLAW, WeaponType.KNUCKLE, WeaponType.GUN};
         if (cat < 30 || cat > 49) {
@@ -1865,6 +1868,7 @@ public class ItemInformationProvider {
             case SPEAR_STAB:
             case SWORD2H:
             case GUN:
+            case HAND_CANNON:
             case KNUCKLE:
                 return true;
             default:

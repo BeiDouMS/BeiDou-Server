@@ -1181,8 +1181,8 @@ public class Equip extends Item {
             case 4 -> this.luk = (short) (baseArg + perArg * n);
             case 5 -> {
                 // 197 case5：奇袭者/冲锋队长/火炮手/隐月/影魂异人 → str，其余 pirate → dex。
-                // s9 仅登记 THUNDERBREAKER(1500)/ZERO(10112)/SHADE(2005) 属该特例，其余保守走 dex。
-                if (job == Job.THUNDERBREAKER1.getId() || job == Job.ZERO.getId() || job == Job.SHADE.getId()) {
+                if (Job.isCannoneer(job) || job == Job.THUNDERBREAKER1.getId()
+                        || job == Job.ZERO.getId() || job == Job.SHADE.getId()) {
                     this.str = (short) (baseArg + perArg * n);
                 } else {
                     this.dex = (short) (baseArg + perArg * n);

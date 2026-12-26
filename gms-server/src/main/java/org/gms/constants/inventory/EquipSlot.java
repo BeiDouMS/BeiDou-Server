@@ -1,5 +1,7 @@
 package org.gms.constants.inventory;
 
+import org.gms.client.Job;
+
 /**
  * 装备槽位编号表（2026-11-12 装备槽位扩展）。
  * <p>
@@ -164,6 +166,11 @@ public enum EquipSlot {
     public boolean acceptsLoadout(int itemId, int jobId, int dst, int otherHandId) {
         if (this == DRAGON_MASK || this == DRAGON_PENDANT || this == DRAGON_WINGS || this == DRAGON_TAIL) {
             return (jobId == 2200 || jobId >= 2210 && jobId <= 2218) && isAllowed(dst, false);
+        }
+        // 手炮限本职真实主手位。继续检查当前副手，不能绕过副刀的反向约束。
+        if (ItemConstants.isHandCannon(itemId) && (dst != -11 || !Job.isCannoneer(jobId)
+                || this != WEAPON && this != WEAPON_2 && this != LOW_WEAPON)) {
+            return false;
         }
         // 只认 Si 副刀，不能把所有 134 或普通盾牌都重定向。副刀不开放 -110 镜像。
         if (this == SHIELD && itemId / 10000 == 134) {

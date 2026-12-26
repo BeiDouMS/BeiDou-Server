@@ -228,10 +228,15 @@ public final class ItemConstants {
         return itemType == 543 && itemId != 5430000;
     }
 
+    public static boolean isHandCannon(int itemId) {
+        return itemId / 10000 == 153;
+    }
+
     public static boolean isWeapon(int itemId) {
         // 2026-11-20 全量同步：客户端 Weapon/ 含 121xxxx~129xxxx，原仅 1302000~1493000
         return (itemId >= 1210000 && itemId < 1300000)
-                || (itemId >= 1302000 && itemId < 1493000);
+                || (itemId >= 1302000 && itemId < 1493000)
+                || isHandCannon(itemId);
     }
 
     public static boolean isEquipment(int itemId) {
