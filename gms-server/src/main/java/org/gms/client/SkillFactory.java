@@ -446,14 +446,14 @@ public class SkillFactory {
         // Modern GMS skill imgs may ship common/maxLevel formulas without an expanded
         // level/ subtree. Null here used to NPE and abort the whole wz load task.
         Data levelRoot = data.getChildByPath("level");
-        // 501、530..532 的旧模板照读 level；现代模板可能只有 common 或空的 level 容器。
-        boolean cannonBook = CannoneerSkillUse.handles(id);
-        boolean formulaBook = cannonBook && DataTool.getInt("common/maxLevel", data, 0) > 0;
+        // 282 火炮手及古迹猎人以 common 为准；无有效 common 时仍兼容旧版的逐级模板。
+        boolean modernBook = CannoneerSkillUse.handles(id) || Job.isPathfinder(id / 10000);
+        boolean formulaBook = modernBook && DataTool.getInt("common/maxLevel", data, 0) > 0;
         if (levelRoot != null && !formulaBook) {
             for (Data level : levelRoot) {
                 ret.addLevelEffect(StatEffect.loadSkillEffectFromData(level, id, isBuff));
             }
-        } else if (cannonBook || Skill.isVSkill(id) || id / 10000 == 9100 || id / 10000 == 8000 || id / 10000 == 8001) {
+        } else if (modernBook || Skill.isVSkill(id) || id / 10000 == 9100 || id / 10000 == 8000 || id / 10000 == 8001) {
             // 2026-12-01：公会技能(9100段)同样无 level/ 子树，按 common/maxLevel 公式逐等级
             // 生成 effects，对齐 197 MapleStatEffectFactory.parseEval + MapleGuild.purchaseSkill
             // (server197 MapleGuild.java:1247)。9100.img.xml 已从 197 导入 wz/Skill.wz。
@@ -516,8 +516,11 @@ public class SkillFactory {
     private static Data skillTextNode(Data data, String key) {
         if (data == null) return null;
         Data node = data.getChildByPath(key);
-        if (node == null && key.length() == 7 && CannoneerSkillUse.handles(Integer.parseInt(key))) {
-            node = data.getChildByPath("0" + key);
+        if (node == null && key.length() == 7) {
+            int id = Integer.parseInt(key);
+            if (CannoneerSkillUse.handles(id) || Job.isPathfinder(id / 10000)) {
+                node = data.getChildByPath("0" + key);
+            }
         }
         return node;
     }

@@ -268,8 +268,9 @@ public class StatEffect {
         // 公式字段：x 替换为 level 后交给 CaltechEval 求值；非公式字段走普通读取。
         ret.duration = DataTool.parseEval("time", common, level, -1);
         ret.mpCon = (short) DataTool.parseEval("mpCon", common, level, 0);
-        // 火炮手的一至四转与两个 HEXA 核心也使用 common 公式，按实学等级展开。
-        boolean formulaCombat = VSkillUse.isFifthJob(sourceid) || CannoneerSkillUse.handles(sourceid);
+        // 现代职业的基础技能同样由 common 按实学等级展开。
+        boolean formulaCombat = VSkillUse.isFifthJob(sourceid) || CannoneerSkillUse.handles(sourceid)
+                || Job.isPathfinder(sourceid / 10000);
         ret.hpCon = (short) (formulaCombat ? DataTool.parseEval("hpCon", common, level, 0)
                 : DataTool.getInt("hpCon", common, 0));
         int iprop = formulaCombat ? DataTool.parseEval("prop", common, level, 100)
