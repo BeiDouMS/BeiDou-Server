@@ -76,6 +76,7 @@ class SplitCombatScratchTest {
     private final AtomicReference<Throwable> failure = new AtomicReference<>();
     private final List<Peer> peers = new ArrayList<>();
     private final long[] wait = new long[PLAYERS * ROUNDS], game = new long[PLAYERS * ROUNDS];
+    private final SplitTiming timing = Boolean.getBoolean("maple.diagnose") ? new SplitTiming(game.length) : null;
     private final long[] saves = new long[PLAYERS * PASSES], completed = new long[saves.length];
     private final AtomicLong first = new AtomicLong(Long.MAX_VALUE), last = new AtomicLong();
     private final CountDownLatch ready = new CountDownLatch(1), received = new CountDownLatch(1);
@@ -118,7 +119,7 @@ class SplitCombatScratchTest {
         try {
             Files.writeString(file, "-cp \"" + cp.replace('\\', '/') + "\"\n", StandardCharsets.UTF_8);
             var builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                    "-Xms256m", "-Xmx960m", "-XX:ActiveProcessorCount=10", "@" + file,
+                    "-Xms256m", "-Xmx960m", "-Dmaple.diagnose=" + (timing != null), "-XX:ActiveProcessorCount=10", "@" + file,
                     EncryptedLoadClient.class.getName(), Integer.toString(port), Integer.toString(PLAYERS),
                     Integer.toString(ROUNDS), Integer.toString(SLOW), Integer.toString(ids[0]), Integer.toString(ids[1]),
                     Integer.toString(ids[2]), Boolean.toString(skills.longLines()),
@@ -128,6 +129,10 @@ class SplitCombatScratchTest {
             Thread.ofPlatform().daemon().start(() -> {
                 try (BufferedReader output = child.inputReader()) {
                     for (String line; (line = output.readLine()) != null;) {
+                        if (timing != null && line.startsWith("SAMPLE ")) {
+                            timing.accept(line);
+                            continue;
+                        }
                         System.out.println(line);
                         if (line.startsWith("LOAD_READY ")) ready.countDown();
                         if (line.startsWith("LOAD_DONE ")) received.countDown();
@@ -185,7 +190,9 @@ class SplitCombatScratchTest {
                     var hello = new Encrypted083Peer.Handshake();
                     peer.channel.config().setTcpNoDelay(true);
                     if (peers.size() > PLAYERS) peer.channel.config().setSendBufferSize(1024);
-                    peer.channel.pipeline().addLast(hello.codec(), peer.outbox, peer.input);
+                    peer.channel.pipeline().addLast(hello.codec());
+                    if (peer.trace != null) peer.channel.pipeline().addLast(peer.trace);
+                    peer.channel.pipeline().addLast(peer.outbox, peer.input);
                     loops.register(peer.channel).sync();
                     hello.hello(peer.channel, peer);
                 }
@@ -320,8 +327,9 @@ class SplitCombatScratchTest {
         }
     }
 
-    private void report() {
+    private void report() throws InterruptedException {
         check();
+        if (timing != null) timing.reportServer(wait, game);
         long frames = 0, flushes = 0, full = 0, delta = 0, written = 0, skipped = 0;
         int peakIn = 0, peakOut = 0;
         for (var peer : peers.subList(0, PLAYERS)) {
@@ -364,6 +372,7 @@ class SplitCombatScratchTest {
         final NioSocketChannel channel;
         final ChannelOutbox outbox;
         final ChannelIngress input;
+        final SplitTiming.Outbound trace;
         int requests;
 
         Peer(Character player, PacketProcessor processor, NioSocketChannel channel) {
@@ -373,6 +382,7 @@ class SplitCombatScratchTest {
             setPlayer(player);
             setAccID(player.getAccountId());
             player.setClient(this);
+            trace = timing == null || id > PLAYERS ? null : timing.new Outbound();
             outbox = new ChannelOutbox(channel);
             input = new ChannelIngress(this, waitTime -> wait[requests * PLAYERS + id - 1] = waitTime);
         }
@@ -386,6 +396,9 @@ class SplitCombatScratchTest {
             if (!stopping && id <= PLAYERS) failure.compareAndSet(null, problem);
         }
         @Override public void sendPacket(Packet packet) {
+            if (trace != null && !(packet instanceof ChannelOutbox.Frame)) {
+                trace.observe(packet, (requests - 1) * PLAYERS + id - 1);
+            }
             if (!outbox.offer(packet) && id <= PLAYERS && !stopping) {
                 failure.compareAndSet(null, new AssertionError("Overloaded " + id + " " + outbox.stats()));
             }

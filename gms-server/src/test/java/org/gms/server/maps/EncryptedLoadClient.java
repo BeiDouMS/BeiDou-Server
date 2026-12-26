@@ -42,6 +42,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
     private final CountDownLatch received;
     private final AtomicLongArray sentAt, replied;
     private final long[] sendLag;
+    private final AtomicLongArray writes;
     private long start;
     private int sent, previous;
 
@@ -64,6 +65,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
         sentAt = new AtomicLongArray(players * rounds);
         replied = new AtomicLongArray(players * rounds);
         sendLag = new long[players * rounds];
+        writes = Boolean.getBoolean("maple.diagnose") ? new AtomicLongArray(sendLag.length) : null;
         group = new NioEventLoopGroup(threads);
     }
 
@@ -161,7 +163,9 @@ public final class EncryptedLoadClient implements AutoCloseable {
             long time = System.nanoTime();
             sentAt.set(index, time);
             sendLag[index] = time - due;
+            int sequence = index;
             peer.channel.writeAndFlush(frame).addListener(write -> {
+                if (writes != null) writes.set(sequence, Math.max(1L, System.nanoTime() - time));
                 if (!write.isSuccess()) failure.compareAndSet(null, write.cause());
             });
             sent++;
@@ -187,6 +191,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
         long frameCount = frames();
         if (frameCount != (long) sent * (players + 3)) throw new AssertionError("Frame count mismatch");
         int skip = warmup * players;
+        if (writes != null) SplitTiming.reportClient(sendLag, replied, writes);
         System.out.printf(Locale.ROOT, "LOAD_DONE sent=%d frames=%d broadcasts=%d steadyCasts=%d "
                         + "sendEndMs=%.3f receiptEndMs=%.3f %s %s %s %s%n",
                 sent, frameCount, (long) sent * (players - 1), sent - skip,
