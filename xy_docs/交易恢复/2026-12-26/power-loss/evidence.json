@@ -1,0 +1,270 @@
+[
+  {
+    "room": "ordinary",
+    "stage": "before",
+    "base": {
+      "current": 24666149,
+      "written": 24666149,
+      "flushed": 24666149,
+      "checkpoint": 24617530,
+      "dirty": 153
+    },
+    "armed": {
+      "current": 24666149,
+      "written": 24666149,
+      "flushed": 24666149,
+      "checkpoint": 24617530,
+      "dirty": 153
+    },
+    "before": {
+      "current": 24679613,
+      "written": 24676954,
+      "flushed": 24676954,
+      "checkpoint": 24617530,
+      "dirty": 174
+    },
+    "cut": {
+      "current": 24679613,
+      "written": 24679613,
+      "flushed": 24676954,
+      "checkpoint": 24617530,
+      "dirty": 174
+    },
+    "observed": {
+      "current": 24682472,
+      "written": 24682472,
+      "flushed": 24682472,
+      "checkpoint": 24617530,
+      "dirty": 177
+    },
+    "verify": {
+      "current": 24682472,
+      "written": 24682472,
+      "flushed": 24682472,
+      "checkpoint": 24617530,
+      "dirty": 177
+    },
+    "capture_ms": 568,
+    "attempts": 3,
+    "filesStable": 140,
+    "filesRedo": 32,
+    "results": [
+      "OBSERVE ordinary cid=1001 balance=9876543210123 rev=1 equipOwner=1001 uid=8512772105011757308 bound=false stackQuantity=7",
+      "OBSERVE ordinary cid=1002 balance=4567891234567 rev=1 equipOwner=1002 uid=5008387959753463084 bound=false stackQuantity=8",
+      "PASS ordinary committed=false logs=0 conservation=true",
+      "OBSERVE cash cid=1101 balance=9876543210123 rev=1 equipOwner=1101 uid=6313097962930331287 bound=false stackQuantity=7",
+      "OBSERVE cash cid=1102 balance=4567891234567 rev=1 equipOwner=1102 uid=5363703238803394392 bound=false stackQuantity=8",
+      "PASS cash committed=false logs=0 conservation=true"
+    ],
+    "replayed": 24682472,
+    "rows_to_undo": 26,
+    "extra_lsn": 5518,
+    "recovery": [
+      "The latest found checkpoint is at lsn = 24617530 in redo log file .\\#innodb_redo\\#ib_redo11.",
+      "Starting crash recovery.",
+      "Doing recovery: scanned up to log sequence number 24682472",
+      "Rolling back trx with id 2323, 26 rows to undo",
+      "Rollback of trx with id 2323 completed"
+    ]
+  },
+  {
+    "room": "ordinary",
+    "stage": "after",
+    "base": {
+      "current": 24666149,
+      "written": 24666149,
+      "flushed": 24666149,
+      "checkpoint": 24617530,
+      "dirty": 153
+    },
+    "armed": {
+      "current": 24666149,
+      "written": 24666149,
+      "flushed": 24666149,
+      "checkpoint": 24617530,
+      "dirty": 153
+    },
+    "before": {
+      "current": 24682472,
+      "written": 24682046,
+      "flushed": 24682046,
+      "checkpoint": 24617530,
+      "dirty": 177
+    },
+    "cut": {
+      "current": 24686897,
+      "written": 24686897,
+      "flushed": 24686897,
+      "checkpoint": 24617530,
+      "dirty": 182
+    },
+    "observed": {
+      "current": 24688141,
+      "written": 24688141,
+      "flushed": 24688141,
+      "checkpoint": 24617530,
+      "dirty": 170
+    },
+    "verify": {
+      "current": 24688141,
+      "written": 24688141,
+      "flushed": 24688141,
+      "checkpoint": 24617530,
+      "dirty": 170
+    },
+    "capture_ms": 3300,
+    "attempts": 2,
+    "filesStable": 140,
+    "filesRedo": 32,
+    "results": [
+      "OBSERVE ordinary cid=1001 balance=9873544192005 rev=2 equipOwner=1002 uid=5008387959753463084 bound=false stackQuantity=8",
+      "OBSERVE ordinary cid=1002 balance=4570710234678 rev=2 equipOwner=1001 uid=8512772105011757308 bound=false stackQuantity=7",
+      "PASS ordinary committed=true logs=2 conservation=true",
+      "OBSERVE cash cid=1101 balance=9876543210123 rev=1 equipOwner=1101 uid=6313097962930331287 bound=false stackQuantity=7",
+      "OBSERVE cash cid=1102 balance=4567891234567 rev=1 equipOwner=1102 uid=5363703238803394392 bound=false stackQuantity=8",
+      "PASS cash committed=false logs=0 conservation=true"
+    ],
+    "replayed": 24688141,
+    "rows_to_undo": 0,
+    "extra_lsn": 1244,
+    "recovery": [
+      "The latest found checkpoint is at lsn = 24617530 in redo log file .\\#innodb_redo\\#ib_redo11.",
+      "Starting crash recovery.",
+      "Doing recovery: scanned up to log sequence number 24688141"
+    ]
+  },
+  {
+    "room": "cash",
+    "stage": "before",
+    "base": {
+      "current": 24666149,
+      "written": 24666149,
+      "flushed": 24666149,
+      "checkpoint": 24617530,
+      "dirty": 166
+    },
+    "armed": {
+      "current": 24666149,
+      "written": 24666149,
+      "flushed": 24666149,
+      "checkpoint": 24617530,
+      "dirty": 166
+    },
+    "before": {
+      "current": 24682467,
+      "written": 24682049,
+      "flushed": 24682049,
+      "checkpoint": 24617530,
+      "dirty": 190
+    },
+    "cut": {
+      "current": 24684605,
+      "written": 24683641,
+      "flushed": 24683641,
+      "checkpoint": 24617530,
+      "dirty": 193
+    },
+    "observed": {
+      "current": 24686779,
+      "written": 24686779,
+      "flushed": 24686779,
+      "checkpoint": 24617530,
+      "dirty": 194
+    },
+    "verify": {
+      "current": 24686779,
+      "written": 24686779,
+      "flushed": 24686779,
+      "checkpoint": 24617530,
+      "dirty": 194
+    },
+    "capture_ms": 421,
+    "attempts": 2,
+    "filesStable": 140,
+    "filesRedo": 32,
+    "results": [
+      "OBSERVE cash cid=1101 balance=9876543210123 rev=1 equipOwner=1101 uid=6313097962930331287 bound=false stackQuantity=7",
+      "OBSERVE cash cid=1102 balance=4567891234567 rev=1 equipOwner=1102 uid=5363703238803394392 bound=false stackQuantity=8",
+      "PASS cash committed=false logs=0 conservation=true",
+      "OBSERVE ordinary cid=1001 balance=9876543210123 rev=1 equipOwner=1001 uid=8512772105011757308 bound=false stackQuantity=7",
+      "OBSERVE ordinary cid=1002 balance=4567891234567 rev=1 equipOwner=1002 uid=5008387959753463084 bound=false stackQuantity=8",
+      "PASS ordinary committed=false logs=0 conservation=true"
+    ],
+    "replayed": 24686779,
+    "rows_to_undo": 26,
+    "extra_lsn": 3138,
+    "recovery": [
+      "The latest found checkpoint is at lsn = 24617530 in redo log file .\\#innodb_redo\\#ib_redo11.",
+      "Starting crash recovery.",
+      "Doing recovery: scanned up to log sequence number 24686779",
+      "Rolling back trx with id 2323, 26 rows to undo",
+      "Rollback of trx with id 2323 completed"
+    ]
+  },
+  {
+    "room": "cash",
+    "stage": "after",
+    "base": {
+      "current": 24666149,
+      "written": 24666149,
+      "flushed": 24666149,
+      "checkpoint": 24617530,
+      "dirty": 153
+    },
+    "armed": {
+      "current": 24666149,
+      "written": 24666149,
+      "flushed": 24666149,
+      "checkpoint": 24617530,
+      "dirty": 153
+    },
+    "before": {
+      "current": 24682467,
+      "written": 24682049,
+      "flushed": 24682049,
+      "checkpoint": 24617530,
+      "dirty": 177
+    },
+    "cut": {
+      "current": 24688110,
+      "written": 24688110,
+      "flushed": 24687616,
+      "checkpoint": 24617530,
+      "dirty": 182
+    },
+    "observed": {
+      "current": 24688110,
+      "written": 24688110,
+      "flushed": 24688110,
+      "checkpoint": 24617530,
+      "dirty": 182
+    },
+    "verify": {
+      "current": 24688110,
+      "written": 24688110,
+      "flushed": 24688110,
+      "checkpoint": 24617530,
+      "dirty": 182
+    },
+    "capture_ms": 416,
+    "attempts": 1,
+    "filesStable": 140,
+    "filesRedo": 32,
+    "results": [
+      "OBSERVE cash cid=1101 balance=9873544192005 rev=2 equipOwner=1102 uid=5363703238803394392 bound=true stackQuantity=8",
+      "OBSERVE cash cid=1102 balance=4570710234678 rev=2 equipOwner=1101 uid=6313097962930331287 bound=true stackQuantity=7",
+      "PASS cash committed=true logs=2 conservation=true",
+      "OBSERVE ordinary cid=1001 balance=9876543210123 rev=1 equipOwner=1001 uid=8512772105011757308 bound=false stackQuantity=7",
+      "OBSERVE ordinary cid=1002 balance=4567891234567 rev=1 equipOwner=1002 uid=5008387959753463084 bound=false stackQuantity=8",
+      "PASS ordinary committed=false logs=0 conservation=true"
+    ],
+    "replayed": 24688110,
+    "rows_to_undo": 0,
+    "extra_lsn": 494,
+    "recovery": [
+      "The latest found checkpoint is at lsn = 24617530 in redo log file .\\#innodb_redo\\#ib_redo11.",
+      "Starting crash recovery.",
+      "Doing recovery: scanned up to log sequence number 24688110"
+    ]
+  }
+]
