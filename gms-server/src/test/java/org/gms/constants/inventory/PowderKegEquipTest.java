@@ -24,6 +24,7 @@ class PowderKegEquipTest {
         }
         for (int other : new int[]{0, 1092000, 1342000, 1352600, 1352919, 1352930}) {
             assertFalse(EquipSlot.isCannonPair(main, other));
+            if (other != 0) assertFalse(EquipSlot.SHIELD.acceptsLoadout(other, 532, -10, main));
         }
         assertFalse(EquipSlot.isCannonPair(1492000, 1352920));
         assertTrue(EquipSlot.SHIELD.acceptsLoadout(1352600, 522, -10, 1492000));

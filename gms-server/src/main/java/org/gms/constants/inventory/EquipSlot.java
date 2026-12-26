@@ -176,6 +176,10 @@ public enum EquipSlot {
             return this == SHIELD && dst == -10 && Job.isCannoneer(jobId)
                     && ItemConstants.isHandCannon(otherHandId);
         }
+        // 与客户端一致。手炮已在主手时，只能换火药桶，不为普通盾自动卸掉手炮。
+        if (dst == -10 && ItemConstants.isHandCannon(otherHandId)) {
+            return false;
+        }
         if (dst == -11 && ItemConstants.isPowderKeg(otherHandId)) {
             return Job.isCannoneer(jobId) && ItemConstants.isHandCannon(itemId);
         }
