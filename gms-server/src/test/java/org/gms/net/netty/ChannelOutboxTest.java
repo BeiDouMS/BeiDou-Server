@@ -46,6 +46,168 @@ class ChannelOutboxTest {
         }
     }
 
+    /** 分开记录立即唤醒、零延时续写和合并定时器，不依赖线程调度和墙钟。 */
+    private static final class WindowProbe implements AutoCloseable {
+        final io.netty.channel.EventLoop loop = mock(io.netty.channel.EventLoop.class);
+        final io.netty.channel.Channel channel = mock(io.netty.channel.Channel.class);
+        final ChannelHandlerContext context = mock(ChannelHandlerContext.class);
+        final java.util.ArrayDeque<Runnable> tasks = new java.util.ArrayDeque<>();
+        final java.util.ArrayDeque<Runnable> timers = new java.util.ArrayDeque<>();
+        final java.util.List<Integer> writes = new java.util.ArrayList<>();
+        final java.util.List<ChannelOutbox> boxes = new java.util.ArrayList<>();
+        java.util.function.IntConsumer onWrite = ignored -> {};
+        int wakes;
+        boolean rejectContinuation;
+
+        WindowProbe() {
+            doAnswer(call -> {
+                wakes++;
+                tasks.addLast(call.getArgument(0));
+                return null;
+            }).when(loop).execute(any(Runnable.class));
+            doAnswer(call -> {
+                if (rejectContinuation) throw new RejectedExecutionException();
+                tasks.addLast(call.getArgument(0));
+                return null;
+            }).when(loop).schedule(any(Runnable.class), eq(0L), eq(TimeUnit.NANOSECONDS));
+            doAnswer(call -> {
+                timers.addLast(call.getArgument(0));
+                return null;
+            }).when(loop).schedule(any(Runnable.class), anyLong(), eq(TimeUnit.MILLISECONDS));
+            when(channel.isActive()).thenReturn(true);
+            when(channel.isWritable()).thenReturn(true);
+            when(channel.eventLoop()).thenReturn(loop);
+            when(context.channel()).thenReturn(channel);
+            when(context.pipeline()).thenReturn(mock(ChannelPipeline.class));
+            var future = mock(io.netty.channel.ChannelFuture.class);
+            doAnswer(call -> {
+                int value = call.<Packet>getArgument(0).getBytes()[0] & 255;
+                writes.add(value);
+                onWrite.accept(value);
+                return future;
+            }).when(channel).write(any());
+        }
+
+        ChannelOutbox connect() {
+            var box = new ChannelOutbox(channel, () -> 1L);
+            box.handlerAdded(context);
+            boxes.add(box);
+            return box;
+        }
+
+        void pump() {
+            int remaining = 256;
+            while (!tasks.isEmpty()) {
+                assertTrue(--remaining >= 0, "Window did not reach idle");
+                tasks.removeFirst().run();
+            }
+        }
+
+        @Override public void close() {
+            for (var box : boxes) box.handlerRemoved(context);
+        }
+    }
+
+    private static ChannelOutbox.Frame frame(int value) {
+        return ChannelOutbox.Frame.of(() -> new byte[]{(byte) value});
+    }
+
+    @Test void arrivingBroadcastsShareThePendingContinuationThenWakeAgainAfterIdle() {
+        try (var probe = new WindowProbe()) {
+            int quota = ChannelOutbox.Window.MAX_SENDERS;
+            for (int i = 0; i <= quota; i++) assertTrue(probe.connect().offer(frame(i)));
+            assertEquals(1, probe.wakes);
+            probe.tasks.removeFirst().run();
+            assertTrue(!probe.writes.isEmpty() && probe.writes.size() <= quota);
+            for (int i = quota + 1; i <= 2 * quota; i++) assertTrue(probe.connect().offer(frame(i)));
+            assertEquals(1, probe.tasks.size());
+            assertEquals(1, probe.wakes, "No extra wake task while a continuation owns the queue");
+            probe.pump();
+            assertEquals(java.util.stream.IntStream.rangeClosed(0, 2 * quota).boxed().toList(), probe.writes);
+            assertTrue(probe.connect().offer(frame(77)));
+            assertEquals(2, probe.wakes);
+            probe.pump();
+            assertEquals(77, probe.writes.getLast());
+            assertTrue(probe.boxes.stream().allMatch(box -> box.stats().written() == 1 && box.stats().queued() == 0));
+        }
+    }
+
+    @Test void pendingFirstBroadcastCannotSkipTheNetworkTurnForAnExhaustedPrivateSender() {
+        try (var probe = new WindowProbe()) {
+            var privateSender = probe.connect();
+            for (int i = 0; i <= ChannelOutbox.SLICE; i++) assertTrue(privateSender.offer(() -> new byte[]{1}));
+            var broadcast = probe.connect();
+            assertTrue(broadcast.offer(frame(2)));
+            assertEquals(2, probe.tasks.size());
+            probe.tasks.removeFirst().run();
+            assertEquals(ChannelOutbox.SLICE, privateSender.stats().written());
+            assertEquals(2, probe.tasks.size());
+            probe.tasks.removeFirst().run();
+            assertEquals(ChannelOutbox.SLICE, privateSender.stats().written());
+            assertEquals(1, probe.tasks.size());
+            probe.pump();
+            assertEquals(ChannelOutbox.SLICE + 1, privateSender.stats().written());
+            assertEquals(1, broadcast.stats().written());
+        }
+    }
+
+    @Test void lastWriteHandsOffConcurrentArrivalsEvenWhenReschedulingIsRejected() {
+        for (boolean reject : new boolean[]{false, true}) {
+            try (var probe = new WindowProbe()) {
+                var first = probe.connect();
+                var next = probe.connect();
+                probe.rejectContinuation = reject;
+                probe.onWrite = value -> {
+                    if (value != 1) return;
+                    assertTrue(next.offer(frame(2)));
+                    assertTrue(next.offer(() -> new byte[]{3}));
+                    assertTrue(probe.tasks.isEmpty());
+                };
+                assertTrue(first.offer(frame(1)));
+                probe.pump();
+                assertEquals(1, probe.wakes);
+                assertEquals(1, first.stats().written());
+                assertEquals(0, next.stats().queued());
+                assertEquals(0, next.stats().bytes());
+                if (reject) {
+                    assertEquals(java.util.List.of(1), probe.writes);
+                    assertFalse(next.offer(frame(4)));
+                    verify(probe.channel).close();
+                } else {
+                    assertEquals(java.util.List.of(1, 2, 3), probe.writes);
+                    verify(probe.channel, never()).close();
+                }
+            }
+        }
+    }
+
+    @Test void delayedHeadMiddleTailCanBePromotedRemovedAndRequeuedWithoutReordering() {
+        try (var probe = new WindowProbe()) {
+            for (int i = 0; i < 6; i++) assertTrue(probe.connect().offer(frame(0)));
+            probe.pump();
+            probe.writes.clear();
+            var boxes = probe.boxes;
+            for (int i = 0; i < 6; i++) assertTrue(boxes.get(i).offer(frame(i)));
+            assertEquals(1, probe.timers.size());
+            assertTrue(probe.tasks.isEmpty());
+            var timer = assertInstanceOf(ChannelOutbox.Window.class, probe.timers.getFirst());
+            probe.onWrite = value -> assertFalse(Thread.holdsLock(timer));
+            for (int n : new int[]{0, 3, 5}) assertTrue(boxes.get(n).offer(() -> new byte[]{(byte) (n + 10)}));
+            var detached = boxes.get(2);
+            detached.handlerRemoved(probe.context);
+            assertEquals(0, detached.stats().queued());
+            probe.pump();
+            assertEquals(java.util.List.of(0, 10, 3, 13, 5, 15), probe.writes);
+            assertTrue(boxes.get(5).offer(frame(25)));
+            assertTrue(boxes.get(0).offer(frame(20)));
+            assertEquals(1, probe.timers.size());
+            probe.timers.removeFirst().run();
+            probe.pump();
+            assertEquals(java.util.List.of(0, 10, 3, 13, 5, 15, 1, 4, 25, 20), probe.writes);
+            assertTrue(boxes.stream().allMatch(box -> box.stats().queued() == 0));
+        }
+    }
+
     @Test void crowdedWindowYieldsToOtherTasksAndSkipsClosedSenders() {
         var window = new BusyWindow();
         var last = window.boxes.getLast();

@@ -12,8 +12,6 @@ import org.gms.net.packet.ByteBufOutPacket;
 import org.gms.net.packet.Packet;
 
 import java.util.ArrayDeque;
-import java.util.LinkedHashSet;
-import java.util.SequencedCollection;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -60,79 +58,111 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         private static final long BUDGET = TimeUnit.MICROSECONDS.toNanos(500);
         private final EventLoop loop;
         private int connections;
-        // 同一连接最多等待一次。保留原先顺序，提前唤醒不再扫描并搬移同一循环的其他连接。
-        private final LinkedHashSet<ChannelOutbox> senders = new LinkedHashSet<>();
-        private final ArrayDeque<ChannelOutbox> immediate = new ArrayDeque<>();
-        private final Runnable wake = () -> dispatch(immediate);
+        // 延后集合与连接一一对应。复用连接上的链接，提前唤醒和到期均按原顺序 O(1) 摘链。
+        private ChannelOutbox first, last;
         private boolean timerArmed;
+        private final ArrayDeque<ChannelOutbox> immediate = new ArrayDeque<>();
+        private final Runnable wake = () -> dispatch(false);
+        private final Runnable continuation = this::continueWindow;
+        // draining 只由事件循环在窗口锁内修改。发布线程在同一把锁下判定是否需要唤醒。
+        private boolean draining;
+        // 只在本 EventLoop 使用。所有到期窗口和超出单连接额度的续写共用一条轮转队列。
+        private final ArrayDeque<ChannelOutbox> ready = new ArrayDeque<>();
 
         Window(EventLoop loop) {
             this.loop = loop;
         }
 
-        // 发布和提早唤醒都在同一把窗口锁下判定。若私人回包先于广播线程到达，
-        // 它已撤销 deferred 标记，迟到的广播线程直接走即时队列，不会错过唤醒。
+        // 个人回包若先于广播线程到达，已撤销 deferred，迟到的广播直接走即时队列。
         synchronized void enqueue(ChannelOutbox sender) {
+            if (sender.window != this) return;
             if (sender.deferred) add(sender);
             else enqueueNow(sender);
         }
 
         synchronized void add(ChannelOutbox sender) {
+            if (sender == first || sender.waitingPrev != null) return;
             if (!timerArmed) {
                 loop.schedule(this, WINDOW_MS, TimeUnit.MILLISECONDS);
                 timerArmed = true;
             }
-            senders.add(sender);
+            sender.waitingPrev = last;
+            if (last == null) first = sender;
+            else last.waitingNext = sender;
+            last = sender;
+        }
+
+        private boolean unlink(ChannelOutbox sender) {
+            ChannelOutbox prev = sender.waitingPrev;
+            if (prev == null && first != sender) return false;
+            ChannelOutbox next = sender.waitingNext;
+            if (prev == null) first = next;
+            else prev.waitingNext = next;
+            if (next == null) last = prev;
+            else next.waitingPrev = prev;
+            sender.waitingPrev = sender.waitingNext = null;
+            return true;
         }
 
         private void enqueueNow(ChannelOutbox sender) {
-            if (immediate.isEmpty()) loop.execute(wake);
+            if (!draining && immediate.isEmpty()) loop.execute(wake);
             immediate.addLast(sender);
         }
 
-        // 仅提升本连接在等待合并的发送机会。已移入就绪队列或正在发送时，不能再排第二次。
         synchronized void promote(ChannelOutbox sender) {
-            // 上一个窗口的唤醒可能晚于下一轮入队；此时不能抢走新窗口的发送机会。
-            if (!sender.deferred && senders.remove(sender)) enqueueNow(sender);
+            // 上一个窗口的唤醒可能晚于下一轮入队，不能抢走新窗口的发送机会。
+            if (!sender.deferred && unlink(sender)) enqueueNow(sender);
         }
 
-        // 只在本 EventLoop 访问。所有到期窗口和超出单连接额度的续写共用一条轮转队列。
-        private final ArrayDeque<ChannelOutbox> ready = new ArrayDeque<>();
-        private final Runnable continuation = this::drainWindow;
-        private boolean draining;
+        synchronized void detach(ChannelOutbox sender) {
+            unlink(sender);
+        }
+
+        // 调用者持有窗口锁且处于事件循环。锁内绝不进入单连接 drain/stop。
+        private void takeImmediate() {
+            ChannelOutbox sender;
+            while ((sender = immediate.pollFirst()) != null) ready.addLast(sender);
+        }
 
         @Override public void run() {
-            dispatch(senders);
+            dispatch(true);
         }
 
-        // 只在事件循环内把两个入口合流。释放窗口锁后才能进入各连接的 drain。
-        private void dispatch(SequencedCollection<ChannelOutbox> queue) {
+        private void dispatch(boolean expired) {
             synchronized (this) {
-                if (queue == senders) {
+                if (expired) {
                     timerArmed = false;
-                    // 到期后即由本循环负责。尚未轮到 drain 的连接也无须再申请提前调度。
-                    for (var sender : senders) {
+                    if (draining) takeImmediate();
+                    while (first != null) {
+                        ChannelOutbox sender = first;
+                        unlink(sender);
                         sender.deferred = false;
                         ready.addLast(sender);
                     }
                 } else {
-                    ready.addAll(immediate);
+                    takeImmediate();
                 }
-                queue.clear();
-            }
-            if (!draining && !ready.isEmpty()) {
+                if (draining || ready.isEmpty()) return;
                 draining = true;
-                drainWindow();
             }
+            drainWindow();
         }
 
-        // 调用点在 drain 内，始终持有连接所属事件循环。新消息仍由各自 FIFO 保证顺序。
+        // 只在本事件循环内调用。已排队但尚未执行的首次唤醒不能代替续写的网络轮询。
         void resumeLater(ChannelOutbox sender) {
             ready.addLast(sender);
-            if (!draining) {
+            if (draining) return;
+            synchronized (this) {
                 draining = true;
-                yieldToNetwork();
             }
+            yieldToNetwork();
+        }
+
+        private void continueWindow() {
+            synchronized (this) {
+                takeImmediate();
+            }
+            drainWindow();
         }
 
         private void drainWindow() {
@@ -148,8 +178,16 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                 }
                 if (System.nanoTime() - started >= BUDGET) break;
             }
-            if (ready.isEmpty()) draining = false;
-            else yieldToNetwork();
+            if (ready.isEmpty()) {
+                // 与发布线程互斥：本轮最后一次写入期间新增的请求也必须有后继任务。
+                synchronized (this) {
+                    if (immediate.isEmpty()) {
+                        draining = false;
+                        return;
+                    }
+                }
+            }
+            yieldToNetwork();
         }
 
         private void yieldToNetwork() {
@@ -157,7 +195,10 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                 // 同一循环只挂一次续写。零延时定时任务在下一次轮询取出，给读事件和写就绪机会。
                 loop.schedule(continuation, 0, TimeUnit.NANOSECONDS);
             } catch (RejectedExecutionException shutdown) {
-                draining = false;
+                synchronized (this) {
+                    takeImmediate();
+                    draining = false;
+                }
                 while (!ready.isEmpty()) {
                     var box = ready.removeFirst();
                     box.stop();
@@ -167,6 +208,8 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         }
     }
 
+    // 仅由所属 Window 在窗口锁内读写，与连接自身的 FIFO 锁无关。
+    private ChannelOutbox waitingPrev, waitingNext;
     private volatile Window window;
     private final LongSupplier clock;
     private volatile boolean deferred;
@@ -425,6 +468,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         Window selected = window;
         window = null;
         if (selected != null) {
+            selected.detach(this);
             WINDOWS.computeIfPresent(selected.loop, (loop, current) ->
                     current == selected && --current.connections == 0 ? null : current);
         }
