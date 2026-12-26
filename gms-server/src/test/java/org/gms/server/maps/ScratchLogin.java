@@ -48,8 +48,8 @@ import static org.mockito.Mockito.*;
 
 /**
  * 单独 JVM、一次性回环库的双连接登录。登录、选角、角色目录、票据、账号状态和在线所有权均用生产实现。
- * 世界与频道目录只提供本场景的一个入口。频道通过真实票据和数据库归属校验后使用预建战斗角色，
- * 不执行完整 PlayerLoggedinHandler 的资源载入、脚本和进图广播。
+ * ScratchFieldEntry 提供隔离的世界、地图和资源服务。频道通过 PlayerLoggedinHandler 读库进图，
+ * 验证世界、频道及地图登记后，给同一个角色装配本场战斗与存档样本。
  */
 final class ScratchLogin implements AutoCloseable {
     private final MapleMapBroadcastFixture scene;
