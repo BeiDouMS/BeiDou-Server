@@ -234,30 +234,151 @@ test('asset hub submits once and polls the returned task ID', async ({page}) => 
   await expect(page.getByText(/sample-task · SUCCEEDED/)).toBeVisible({timeout:10000})
   expect(calls(key)).toEqual([{category:'item',force:false,fromCatalog:true,limit:5000}])
 })
-test('skill scheme editor preserves untouched fields in the saved level',async ({page}) => {
-  const key = 'POST /skillScheme/v1/updateEntry'
+test('skill scheme editor copies live into a draft and previews a single changed field before saving',async ({page}) => {
+  const key = 'POST /skillScheme/v1/batchUpdate'
+  let active = 2, copied = false, damage = 8
   const calls = await open(page,'/client/skillScheme',{
-    'GET /skillScheme/v1/list': () => [{id:2,baselineId:1,name:'Copy',kind:'EDITABLE',active:1},{id:1,name:'Base',kind:'CLIENT_BASELINE',active:0}],
-    'POST /skillScheme/v1/activate': () => ({diffSkills:1}),
+    'GET /skillScheme/v1/list': () => [
+      {id:1,name:'Base',kind:'CLIENT_BASELINE',locked:1,active:0},
+      {id:2,name:'Live',kind:'EDITABLE',locked:1,baselineId:1,active:Number(active===2)},
+      ...(copied ? [{id:3,name:'Draft',kind:'EDITABLE',locked:Number(active===3),baselineId:1,active:Number(active===3)}] : [])
+    ],
+    'POST /skillScheme/v1/copy': () => { copied=true; return {id:3} },
+    'POST /skillScheme/v1/activate': data => { active=(data as {schemeId:number}).schemeId; return {diffSkills:1} },
     'GET /skillScheme/v1/fieldMeta': () => [{key:'damage',label:'伤害'}],
     'GET /skillScheme/v1/skillTree': () => [{id:100,name:'Sample',jobGroup:'a',tier:1,jobLabel:'A'}],
-    'GET /skillScheme/v1/diff/2': () => ({}),
-    'GET /skillScheme/v1/entries/1': () => ({100:{1:{damage:8,x:1}}}),
+    'GET /skillScheme/v1/diff/2': () => ({100:{1:{damage:[6,8]}}}),
+    'GET /skillScheme/v1/diff/3': () => ({100:{1:{damage:[6,damage]}}}),
     'GET /skillScheme/v1/entries/2': () => ({100:{1:{damage:8,x:1}}}),
-    [key]: () => null })
+    'GET /skillScheme/v1/entries/3': () => ({100:{1:{damage,x:1}}}),
+    [key]: () => { damage=18; return {updated:1} }
+  })
+  await expect(page.getByText('只读',{exact:true})).toBeVisible()
+  await expect(button(page,'编辑')).toHaveCount(0)
+  await button(page,'复制为草稿').click()
+  await page.getByPlaceholder('草稿名称').fill('Draft')
+  await button(page,'创建草稿').click()
+  await accept(page)
   await button(page,'编辑').click()
-  const value = page.getByRole('dialog').getByRole('spinbutton')
+  const value = page.locator('.inputs input').last()
   await value.fill('18')
-  await value.press('Tab')
-  await button(page,'保存等级').click()
+  await expect(button(page,'保存草稿')).toBeDisabled()
+  await button(page,'预览变更').click()
+  await expect(button(page,'保存草稿')).toBeEnabled()
+  await value.fill('18.1')
+  await expect(button(page,'保存草稿')).toBeDisabled()
+  await button(page,'预览变更').click()
+  await expect(page.getByText(/填写整数/)).toBeVisible()
+  await value.fill('18')
+  await button(page,'预览变更').click()
+  await button(page,'保存草稿').click()
   await accept(page)
-  await expect.poll(() => calls(key)).toEqual([{schemeId:2,skillId:100,level:1,fields:{damage:18,x:1}}])
-  await expect(page.getByText(/数值已保存，尚未应用/)).toBeVisible()
+  await expect.poll(() => calls(key)).toEqual([{schemeId:3,changes:[{skillId:100,level:1,field:'damage',before:8,after:18}]}])
+  await expect(page.getByText(/已保存到草稿/)).toBeVisible()
   expect(calls('POST /skillScheme/v1/activate')).toHaveLength(0)
-  await button(page,'重新下发').click()
+  await button(page,'预览发布差异').click()
+  await expect(page.locator('.review .el-table')).toContainText('18')
+  await button(page,'发布到全服').click()
   await accept(page)
-  await expect.poll(() => calls('POST /skillScheme/v1/activate')).toEqual([{schemeId:2}])
+  const publish = {schemeId:3,expectedActiveId:2,expectedDiff:{100:{1:{damage:[6,18]}}}}
+  await expect.poll(() => calls('POST /skillScheme/v1/activate')).toEqual([publish])
+  await expect(page.getByText('只读',{exact:true})).toBeVisible()
+  await expect(button(page,'编辑')).toHaveCount(0)
+  await page.locator('.op-tools .el-select').first().click()
+  await page.getByRole('option',{name:/Live.*历史版本/}).click()
+  await button(page,'预览回滚差异').click()
+  await expect(page.locator('.review .delta')).toHaveText('8')
+  await button(page,'全服回滚至此版本').click()
+  await accept(page)
+  const rollback = {schemeId:2,expectedActiveId:3,expectedDiff:{100:{1:{damage:[6,8]}}}}
+  await expect.poll(() => calls('POST /skillScheme/v1/activate')).toEqual([publish,rollback])
+  await expect(page.getByText(/Live\s+#2 已在全服生效/)).toBeVisible()
 })
+
+test('skill scheme editor keeps cross-filter selections and blocks stale publication',async ({page}) => {
+  const key = 'POST /skillScheme/v1/batchUpdate'
+  let saved = false, first = 88
+  const calls = await open(page,'/client/skillScheme',{
+    'GET /skillScheme/v1/list': () => [{id:1,name:'Base',kind:'CLIENT_BASELINE',active:1},{id:3,name:'Draft',kind:'EDITABLE',baselineId:1,active:0}],
+    'GET /skillScheme/v1/fieldMeta': () => [{key:'damage',label:'伤害'},{key:'x',label:'X'}],
+    'GET /skillScheme/v1/skillTree': () => [100,200].map(id => ({id,name:'Skill'+id,jobGroup:'a',tier:1,jobLabel:'A'})),
+    'GET /skillScheme/v1/diff/3': () => saved ? {100:{1:{damage:[80,first]}},200:{2:{damage:[60,66]}}} : {},
+    'GET /skillScheme/v1/entries/1': () => ({100:{1:{damage:80,x:1}},200:{2:{damage:60}}}),
+    'GET /skillScheme/v1/entries/3': () => ({100:{1:{damage:saved?first:80,x:1}},200:{2:{damage:saved?66:60}}}),
+    [key]: () => { saved=true; return {updated:2} }
+  })
+  await page.locator('.op-tools .el-select').first().click()
+  await page.getByRole('option',{name:/Draft/}).click()
+  await page.locator('.index-row').first().locator('.el-checkbox').click()
+  await page.getByPlaceholder('编号、名称或描述').fill('Skill200')
+  await page.locator('.index-row').last().locator('.el-checkbox').click()
+  await page.setViewportSize({width:390,height:844})
+  await button(page,'批量调整 (2)').click()
+  await page.locator('.inputs input').last().fill('10')
+  await button(page,'预览变更').click()
+  await expect(page.locator('.review .summary')).toContainText('涉及技能 2')
+  expect(await page.locator('.review').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await button(page,'保存草稿').click()
+  await accept(page)
+  await expect.poll(() => calls(key)).toEqual([{schemeId:3,changes:[
+    {skillId:100,level:1,field:'damage',before:80,after:88},
+    {skillId:200,level:2,field:'damage',before:60,after:66}
+  ]}])
+  await button(page,'预览发布差异').click()
+  await button(page,'发布到全服').click()
+  first=89
+  await accept(page)
+  await expect(page.getByText(/已变化，请重新预览/)).toBeVisible()
+  expect(calls('POST /skillScheme/v1/activate')).toEqual([])
+})
+test('skill scheme editor sends the reviewed target diff and restores an out-of-range baseline', async ({page}) => {
+  let active = 0
+  const key = 'POST /skillScheme/v1/activate'
+  const target = {100:{1:{cooltime:[86400,120],x:[1,2]}}}
+  const calls = await open(page,'/client/skillScheme',{
+    'GET /skillScheme/v1/list': () => [
+      {id:3,name:'Draft',kind:'EDITABLE',baselineId:1,locked:Number(active!==0),active:Number(active===3)},
+      {id:1,name:'Base',kind:'CLIENT_BASELINE',active:Number(active===1),locked:1}
+    ],
+    'GET /skillScheme/v1/fieldMeta': () => [{key:'cooltime',label:'冷却'},{key:'x',label:'X'}],
+    'GET /skillScheme/v1/skillTree': () => [{id:100,name:'Sample',jobGroup:'a',tier:1,jobLabel:'A'}],
+    'GET /skillScheme/v1/diff/3': () => target,
+    'GET /skillScheme/v1/entries/3': () => ({100:{1:{cooltime:120,x:2}}}),
+    'GET /skillScheme/v1/entries/1': () => ({100:{1:{cooltime:86400,x:1}}}),
+    [key]: data => { active=(data as {schemeId:number}).schemeId; return {diffSkills:active===3?1:0} }
+  })
+  await button(page,'预览发布差异').click()
+  await expect(page.getByText(/衍生效果和已生效的增益/)).toBeVisible()
+  await button(page,'发布到全服').click()
+  await accept(page)
+  const publish = {schemeId:3,expectedActiveId:0,expectedDiff:target}
+  await expect.poll(() => calls(key)).toEqual([publish])
+  await expect(page.getByText(/Draft\s+#3 已在全服生效/)).toBeVisible()
+  await page.locator('.op-tools .el-select').first().click()
+  await page.getByRole('option',{name:/Base.*客户端基线/}).click()
+  await button(page,'预览回滚差异').click()
+  await expect(page.locator('.review .delta').filter({hasText:'86400'})).toBeVisible()
+  await button(page,'恢复全服基线').click()
+  await accept(page)
+  await expect.poll(() => calls(key)).toEqual([publish,{schemeId:1,expectedActiveId:3,expectedDiff:{}}])
+  await expect(page.getByText(/Base\s+#1 已在全服生效/)).toBeVisible()
+})
+
+test('skill scheme editor keeps list-only users out of draft and release actions',async ({page}) => {
+  const calls = await open(page,'/client/skillScheme',{
+    'GET /skillScheme/v1/list': () => [{id:3,name:'Draft',kind:'EDITABLE',baselineId:1,active:0},{id:1,name:'Base',kind:'CLIENT_BASELINE',active:0}],
+    'GET /skillScheme/v1/fieldMeta': () => [{key:'damage',label:'伤害'}],
+    'GET /skillScheme/v1/skillTree': () => [{id:100,name:'Sample',jobGroup:'a',tier:1,jobLabel:'A'}],
+    'GET /skillScheme/v1/diff/3': () => ({100:{1:{damage:[60,80]}}}),
+    'GET /skillScheme/v1/entries/3': () => ({100:{1:{damage:80}}})
+  },['game:skillscheme:list'])
+  await expect(page.getByText('只读',{exact:true})).toBeVisible()
+  await expect(page.locator('.delta')).toHaveText('60 → 80')
+  for (const name of ['编辑','复制为草稿','预览发布差异']) await expect(button(page,name)).toHaveCount(0)
+  expect(calls('POST /skillScheme/v1/batchUpdate')).toEqual([])
+  expect(calls('POST /skillScheme/v1/activate')).toEqual([])
+})
+
 test('sidebar stale revision refuses to publish and keeps the local draft',async ({page}) => {
   const item = {id:'test',kind:'leaf',parentId:null,title:'Example',enabled:true,action:'Builtin',arg:'test',order:1}
   const calls = await open(page,'/game/sideMenu',{
