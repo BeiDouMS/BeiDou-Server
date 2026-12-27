@@ -41,6 +41,22 @@ import java.util.List;
  */
 public class PetAutopotProcessor {
 
+    // 装备窗口通过 mode 1/2 写 type 7；键盘设定通过 mode 0 写普通道具 type 2。
+    private static boolean bound(Character chr, int itemId, boolean hp) {
+        var binding = chr.getKeymap().get(hp ? 91 : 92);
+        if (binding == null || binding.getAction() != itemId
+                || binding.getType() != 7 && binding.getType() != 2) return false;
+        Item gear = chr.getInventory(InventoryType.EQUIPPED).getItem((short) (hp ? -124 : -125));
+        return gear != null && gear.getItemId() == (hp ? 1812002 : 1812003);
+    }
+
+    private static boolean hasActivePet(Character chr) {
+        for (var pet : chr.getPets()) {
+            if (pet != null && pet.isSummoned()) return true;
+        }
+        return false;
+    }
+
     private static class AutopotAction {
 
         private final Client c;
@@ -82,9 +98,15 @@ public class PetAutopotProcessor {
 
         public void run() {
             Client c = this.c;
-            HpMpAlertService hpMpAlertService = ServerManager.getApplicationContext().getBean(HpMpAlertService.class);
             Character chr = c.getPlayer();
-            if (!chr.isAlive()) {
+            if (slot <= 0 || itemId <= 0 || !chr.isAlive() || chr.isChangingMaps() || !hasActivePet(chr)) {
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
+
+            boolean hpBound = bound(chr, itemId, true);
+            boolean mpBound = bound(chr, itemId, false);
+            if (!hpBound && !mpBound) {
                 c.sendPacket(PacketCreator.enableActions());
                 return;
             }
@@ -124,8 +146,13 @@ public class PetAutopotProcessor {
                     }
 
                     stat = ItemInformationProvider.getInstance().getItemEffect(toUse.getItemId());
-                    hasHpGain = stat.getHp() > 0 || stat.getHpRate() > 0.0;
-                    hasMpGain = stat.getMp() > 0 || stat.getMpRate() > 0.0;
+                    // 双恢复药只按实际绑定且装备了药包的一侧触发和计数，药效仍完整结算。
+                    hasHpGain = hpBound && curHp < maxHp && stat != null && (stat.getHp() > 0 || stat.getHpRate() > 0);
+                    hasMpGain = mpBound && curMp < maxMp && stat != null && (stat.getMp() > 0 || stat.getMpRate() > 0);
+                    if (!hasHpGain && !hasMpGain) {
+                        c.sendPacket(PacketCreator.enableActions());
+                        return;
+                    }
 
                     incHp = stat.getHp();
                     if (incHp <= 0 && hasHpGain) {
@@ -138,6 +165,7 @@ public class PetAutopotProcessor {
                     }
 
                     if (GameConfig.getServerBoolean("use_server_auto_pot")) { // 服务端同步警戒线
+                        var hpMpAlertService = ServerManager.getApplicationContext().getBean(HpMpAlertService.class);
                         if (hasHpGain) {
                             double hpRatio = (hpMpAlertService.getHpAlertPer(chr.getId()) * maxHp) - curHp;
                             if (hpRatio > 0.0) {
@@ -169,11 +197,7 @@ public class PetAutopotProcessor {
                         qtyCount = 1;
                     }
 
-                    if (qtyCount < 0) {
-                        qtyCount = 0;
-                    }
-
-                    while (true) {
+                    while (qtyCount > 0) {
                         short qtyToUse = (short) Math.min(qtyCount, toUse.getQuantity());
                         InventoryManipulator.removeFromSlot(c, InventoryType.USE, slot, qtyToUse, false);
 
