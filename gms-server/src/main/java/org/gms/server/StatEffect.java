@@ -272,7 +272,7 @@ public class StatEffect {
         // 现代职业的基础技能同样由 common 按实学等级展开。
         boolean formulaCombat = VSkillUse.isFifthJob(sourceid) || HexaSkillUse.isActive(sourceid)
                 || CannoneerSkillUse.handles(sourceid)
-                || Job.isPathfinder(sourceid / 10000);
+                || Job.isPathfinder(sourceid / 10000) || Job.isMercedes(sourceid / 10000);
         ret.hpCon = (short) (formulaCombat ? DataTool.parseEval("hpCon", common, level, 0)
                 : DataTool.getInt("hpCon", common, 0));
         int iprop = formulaCombat ? DataTool.parseEval("prop", common, level, 100)
@@ -300,8 +300,8 @@ public class StatEffect {
             if (common != null && common.getChildByPath("bulletCount") == null) {
                 ret.bulletCount = (short) DataTool.parseEval("BulletCount", common, level, 1);
             }
-            if (sourceid == 5321012 && common != null && common.getChildByPath("attackCount") == null) {
-                // 加农炮连击按炮弹计段，手炮不消耗背包弹药。
+            if ((sourceid == 5321012 || sourceid == 23001000) && common != null && common.getChildByPath("attackCount") == null) {
+                // 加农炮连击和双弩首技按发射数计段，两者均不消耗背包弹药。
                 ret.attackCount = ret.bulletCount;
             }
             ret.bulletConsume = (short) Math.clamp(DataTool.parseEval("bulletConsume", common, level, 0), 0, 255);

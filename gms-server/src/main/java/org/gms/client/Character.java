@@ -1230,10 +1230,23 @@ public class Character extends AbstractCharacterObject {
         return true;
     }
 
+    public synchronized void refreshMercedesSkills(boolean announce) {
+        if (job != Job.MERCEDES4) return;
+        for (int id : MercedesTraining.FOURTH) {
+            Skill template = SkillFactory.getSkill(id);
+            if (template == null || template.getMaxLevel() <= getMasterLevel(template)) continue;
+            putAdvancementSkill(template, (byte) learnedSkillRank(id), getSkillExpiration(template), announce);
+        }
+        grantFixedArcherSkill(MercedesTraining.FIXED, announce);
+        for (int id : MercedesTraining.ACTIVE) {
+            if (level >= MercedesTraining.unlockLevel(id)) grantFixedArcherSkill(id, announce);
+        }
+    }
+
     public synchronized void refreshPathfinderSkills(boolean announce) {
         if (!Job.isPathfinder(job.getId())) return;
         for (int id : PathfinderTraining.FIXED) {
-            if (id / 10000 <= job.getId()) grantPathfinderSkill(id, announce);
+            if (id / 10000 <= job.getId()) grantFixedArcherSkill(id, announce);
         }
         if (job != Job.PATHFINDER4) return;
         for (int id : PathfinderTraining.FOURTH) {
@@ -1242,11 +1255,11 @@ public class Character extends AbstractCharacterObject {
             putAdvancementSkill(template, (byte) learnedSkillRank(id), getSkillExpiration(template), announce);
         }
         for (int id : PathfinderTraining.ACTIVE) {
-            if (level >= PathfinderTraining.unlockLevel(id)) grantPathfinderSkill(id, announce);
+            if (level >= PathfinderTraining.unlockLevel(id)) grantFixedArcherSkill(id, announce);
         }
     }
 
-    private void grantPathfinderSkill(int id, boolean announce) {
+    private void grantFixedArcherSkill(int id, boolean announce) {
         if (learnedSkillRank(id) > 0) return;
         Skill template = SkillFactory.getSkill(id);
         if (template != null && template.getMaxLevel() == 1) {
@@ -1267,6 +1280,10 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void setMasteries(int jobId) {
+        if (Job.isMercedes(jobId)) {
+            refreshMercedesSkills(true);
+            return;
+        }
         if (Job.isPathfinder(jobId)) {
             refreshPathfinderSkills(true);
             return;
@@ -6819,6 +6836,7 @@ public class Character extends AbstractCharacterObject {
 
         for (Entry<Skill, SkillEntry> s : this.getSkills().entrySet()) {
             Skill skill = s.getKey();
+            if (Job.isMercedes(jobId) && !MercedesTraining.ordinary(skill.getId())) continue;
             if (Job.isPathfinder(jobId) && !PathfinderTraining.ordinary(skill.getId())) continue;
             if (skill.getId() == CannoneerTraining.COMPANION
                     || CannoneerTraining.unlockLevel(skill.getId()) != 0) continue;
@@ -6982,6 +7000,9 @@ public class Character extends AbstractCharacterObject {
         }
 
         level++;
+        if (job == Job.MERCEDES4 && (level == 140 || level == 160 || level == 190)) {
+            refreshMercedesSkills(true);
+        }
         if (job == Job.PATHFINDER4 && (level == 140 || level == 160 || level == 190)) {
             refreshPathfinderSkills(true);
         }

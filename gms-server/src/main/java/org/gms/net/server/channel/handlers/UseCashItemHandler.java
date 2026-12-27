@@ -22,6 +22,7 @@
 package org.gms.net.server.channel.handlers;
 
 import org.gms.client.CannoneerTraining;
+import org.gms.client.MercedesTraining;
 import org.gms.client.PathfinderTraining;
 import org.gms.client.Character;
 import org.gms.client.Client;
@@ -774,6 +775,8 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
         }
         int source = from / 10000;
         int target = to / 10000;
+        if (Job.isMercedes(job.getId())
+                && (!MercedesTraining.ordinary(from) || !MercedesTraining.ordinary(to))) return false;
         if (Job.isPathfinder(job.getId())
                 && (!PathfinderTraining.ordinary(from) || !PathfinderTraining.ordinary(to))) return false;
         if (Job.isCannoneer(job.getId())
@@ -801,6 +804,8 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
                 || !AssignSPProcessor.canSPAssign(c, to)) {
             return false;
         }
+        if (Job.isMercedes(player.getJob().getId())
+                && !MercedesTraining.canSpend(from, to, player::learnedSkillRank)) return false;
         if (Job.isPathfinder(player.getJob().getId())
                 && !PathfinderTraining.canSpend(from, to, player::learnedSkillRank)) return false;
         if (Job.isCannoneer(player.getJob().getId())

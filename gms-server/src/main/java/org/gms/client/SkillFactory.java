@@ -446,8 +446,9 @@ public class SkillFactory {
         // Modern GMS skill imgs may ship common/maxLevel formulas without an expanded
         // level/ subtree. Null here used to NPE and abort the whole wz load task.
         Data levelRoot = data.getChildByPath("level");
-        // 282 火炮手及古迹猎人以 common 为准；无有效 common 时仍兼容旧版的逐级模板。
-        boolean modernBook = CannoneerSkillUse.handles(id) || Job.isPathfinder(id / 10000);
+        // 282 火炮手、古迹猎人和双弩精灵以 common 为准；无有效 common 时仍兼容旧版的逐级模板。
+        boolean modernBook = CannoneerSkillUse.handles(id) || Job.isPathfinder(id / 10000)
+                || Job.isMercedes(id / 10000);
         boolean formulaBook = modernBook && DataTool.getInt("common/maxLevel", data, 0) > 0;
         if (levelRoot != null && !formulaBook) {
             for (Data level : levelRoot) {

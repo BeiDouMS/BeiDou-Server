@@ -382,6 +382,7 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
             org.gms.reincarnation.ReincarnationSupport.onLogin(player);
             player.refreshCannoneerSkills(false);
             player.refreshPathfinderSkills(false);
+        player.refreshMercedesSkills(false);
             c.sendPacket(PacketCreator.getCharInfo(player));    //这里发送登录成功封包
             // 当前角色必须先创建，旧顺序会让登录快照写到切角前的 Player。
             player.sendCombatPanelStats();
