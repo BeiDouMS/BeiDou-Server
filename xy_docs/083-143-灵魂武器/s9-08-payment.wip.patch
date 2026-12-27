@@ -1,0 +1,199 @@
+diff --git a/gms-server/src/main/java/org/gms/client/Character.java b/gms-server/src/main/java/org/gms/client/Character.java
+--- a/gms-server/src/main/java/org/gms/client/Character.java
++++ b/gms-server/src/main/java/org/gms/client/Character.java
+@@ -6659,7 +6659,7 @@
+ 
+     private final Object soulLock = new Object();
+     /** Same lock order as local-stat recalculation. No map or network operations under the locks. */
+-    public SoulActive.Payment payForSoul(MapleMap field, Equip expected, SoulActive.Rule rule) {
++    public SoulActive.Payment payForSoul(MapleMap field, Equip expected, SoulActive.Rule rule, long epoch) {
+         var inventory = getInventory(InventoryType.EQUIPPED);
+         effLock.lock();
+         chrLock.lock();
+@@ -6670,11 +6670,15 @@
+                     || SoulActive.equipped(expected, System.currentTimeMillis()) != rule) {
+                 return SoulActive.Payment.INVALID;
+             }
+-            if (coolDowns.containsKey(rule.id())) return SoulActive.Payment.COOLING;
+-            if (!tryConsumeSoul(rule.cost())) return SoulActive.Payment.INSUFFICIENT;
+-            coolDowns.put(rule.id(), new CooldownValueHolder(rule.id(),
+-                    Server.getInstance().getCurrentTime(), rule.cooldown() * 1000L));
+-            return SoulActive.Payment.OK;
++            // Serialize the charge + cooldown commit with field exit and weapon invalidation.
++            synchronized (soulActive) {
++                if (isChangingMaps() || !soulActive.current(epoch)) return SoulActive.Payment.INVALID;
++                if (coolDowns.containsKey(rule.id())) return SoulActive.Payment.COOLING;
++                if (!tryConsumeSoul(rule.cost())) return SoulActive.Payment.INSUFFICIENT;
++                coolDowns.put(rule.id(), new CooldownValueHolder(rule.id(),
++                        Server.getInstance().getCurrentTime(), rule.cooldown() * 1000L));
++                return SoulActive.Payment.OK;
++            }
+         } finally {
+             inventory.unlockInventory();
+             chrLock.unlock();
+diff --git a/gms-server/src/main/java/org/gms/server/SoulActive.java b/gms-server/src/main/java/org/gms/server/SoulActive.java
+--- a/gms-server/src/main/java/org/gms/server/SoulActive.java
++++ b/gms-server/src/main/java/org/gms/server/SoulActive.java
+@@ -70,11 +70,17 @@
+ 
+     public int attackPercent() { return System.currentTimeMillis() < mugongUntil ? 25 : 0; }
+ 
++    public boolean current(long token) { return epoch.get() == token; }
++
+     public void clear(Character chr) {
+-        epoch.incrementAndGet();
+-        var prior = companion.getAndSet(null);
+-        boolean buff = mugongUntil != 0;
+-        mugongUntil = 0;
++        Cast prior;
++        boolean buff;
++        synchronized (this) {
++            epoch.incrementAndGet();
++            prior = companion.getAndSet(null);
++            buff = mugongUntil != 0;
++            mugongUntil = 0;
++        }
+         if (prior != null && chr.getMap() == prior.field)
+             visual(chr, prior.field, prior.rule, 3, List.of());
+         if (buff) {
+@@ -84,9 +90,13 @@
+     }
+ 
+     public void unequipped(Character chr) {
+-        epoch.incrementAndGet();
+-        if (mugongUntil != 0) {
++        boolean buff;
++        synchronized (this) {
++            epoch.incrementAndGet();
++            buff = mugongUntil != 0;
+             mugongUntil = 0;
++        }
++        if (buff) {
+             TimerManager.getInstance().schedule(() -> {
+                 if (chr.getMap() != null && mugongUntil == 0)
+                     visual(chr,chr.getMap(),RULES.get(80001805),3,List.of());
+@@ -102,9 +112,19 @@
+     }
+ 
+     private boolean valid(Cast cast) {
++        return (!cast.rule.summon() || companion.get() == cast) && validOwner(cast);
++    }
++
++    private synchronized boolean install(Cast cast) {
++        if (!current(cast.epoch)) return false;
++        if (cast.rule.summon()) companion.set(cast);
++        if (cast.rule.id == 80001805) mugongUntil = cast.end;
++        return true;
++    }
++
++    private boolean validOwner(Cast cast) {
+         Character c = cast.owner;
+-        return epoch.get() == cast.epoch && (!cast.rule.summon() || companion.get() == cast)
+-                && c.isAlive() && !c.isChangingMaps()
++        return current(cast.epoch) && c.isAlive() && !c.isChangingMaps()
+                 && c.getMap() == cast.field && c.getClient() != null
+                 && cast.field.getCharacterById(c.getId()) == c
+                 && c.getInventory(InventoryType.EQUIPPED).getItem((short)-11) == cast.weapon
+@@ -113,13 +133,13 @@
+ 
+     /** Called under the existing per-client operation lock. The packet supplies no skill, cost or damage. */
+     public void use(Character c) {
++        long token = epoch.get();
+         var field = c.getMap();
+         if (field == null || !c.isAlive() || c.isChangingMaps() || field.getCharacterById(c.getId()) != c) return;
+         if (!(c.getInventory(InventoryType.EQUIPPED).getItem((short)-11) instanceof Equip e)) return;
+         long now = System.currentTimeMillis();
+         Rule r = SoulRules.usable(e, now) ? equipped(e, now) : null;
+-        long token = epoch.get();
+-        Payment paid = r == null ? Payment.INVALID : c.payForSoul(field,e,r);
++        Payment paid = r == null ? Payment.INVALID : c.payForSoul(field,e,r,token);
+         if (paid != Payment.OK) {
+             switch (paid) {
+                 case COOLING -> c.dropMessage(5,I18nUtil.getMessage("soul.active.cooling"));
+@@ -129,14 +149,11 @@
+             return;
+         }
+         Cast cast = new Cast(c,field,e,r,token,System.currentTimeMillis()+r.seconds*1000L);
+-        if (r.summon()) companion.set(cast);
+-        if (!valid(cast)) {
+-            if (r.summon()) companion.compareAndSet(cast, null);
+-            return;
+-        }
++        // A committed cooldown and charge belong to the character, even if a
++        // concurrent warp invalidates the field effects immediately afterwards.
+         c.sendPacket(PacketCreator.skillCooldown(r.id,r.cooldown));
+-        if (r.id == 80001805) {
+-            mugongUntil = cast.end;
++        boolean installed = validOwner(cast) && install(cast);
++        if (installed && r.id == 80001805) {
+             TimerManager.getInstance().schedule(() -> {
+                 if (mugongUntil == cast.end) {
+                     mugongUntil = 0;
+@@ -145,6 +162,10 @@
+             },r.seconds*1000L);
+         }
+         c.reapplyLocalStats();
++        if (!installed || !valid(cast)) {
++            if (r.summon()) companion.compareAndSet(cast, null);
++            return;
++        }
+         VCoreSpecial.skill(c);
+         if (r.summon()) {
+             visual(c,cast.field,r,1,List.of());
+diff --git a/gms-server/src/test/java/org/gms/server/SoulVisualFlowTest.java b/gms-server/src/test/java/org/gms/server/SoulVisualFlowTest.java
+--- a/gms-server/src/test/java/org/gms/server/SoulVisualFlowTest.java
++++ b/gms-server/src/test/java/org/gms/server/SoulVisualFlowTest.java
+@@ -37,7 +37,15 @@
+ 
+     private void replay(int id) { replay(id, false); }
+ 
+-    private void replay(int id, boolean replace) {
++    @Test void departureAfterPaymentKeepsTheCooldownAndRecalculatesWithoutFieldEffects() {
++        replay(2591000, false, true);
++        replay(2591007, false, true);
++        replay(2591008, false, true);
++    }
++
++    private void replay(int id, boolean replace) { replay(id, replace, false); }
++
++    private void replay(int id, boolean replace, boolean depart) {
+         var chr = mock(Character.class);
+         var map = mock(MapleMap.class);
+         var inv = mock(Inventory.class);
+@@ -53,7 +61,7 @@
+         when(inv.getItem((short)-11)).thenReturn(equip);
+         when(chr.getMap()).thenReturn(map);
+         when(map.getCharacterById(77)).thenReturn(chr);
+-        when(chr.payForSoul(map,equip,rule)).thenReturn(SoulActive.Payment.OK,SoulActive.Payment.COOLING);
++        when(chr.payForSoul(map,equip,rule,0L)).thenReturn(SoulActive.Payment.OK,SoulActive.Payment.COOLING);
+         when(chr.getPosition()).thenReturn(new Point(1,1));
+         when(chr.isFacingLeft()).thenReturn(true);
+         when(chr.getJobStyle()).thenReturn(Job.WARRIOR);
+@@ -103,10 +111,26 @@
+             items.when(ItemInformationProvider::getInstance).thenReturn(templates);
+             when(templates.getEquipStats(equip.getItemId())).thenReturn(Map.of("reqLevel", 100));
+             var service=new SoulActive();
++            if (depart) {
++                doAnswer(call -> {
++                    service.clear(chr);
++                    return SoulActive.Payment.OK;
++                }).when(chr).payForSoul(map,equip,rule,0L);
++                service.use(chr);
++                assertFalse(service.current(0L));
++                verify(chr).sendPacket(argThat(packet -> java.util.Arrays.equals(packet.getBytes(),
++                        org.gms.util.PacketCreator.skillCooldown(rule.id(),rule.cooldown()).getBytes())));
++                verify(chr).reapplyLocalStats();
++                verify(map, never()).damageMonster(eq(chr), any(), anyLong());
++                assertTrue(phases.isEmpty());
++                assertTrue(tasks.isEmpty());
++                assertEquals(0, service.attackPercent());
++                return;
++            }
+             service.use(chr);
+             if (replace) {
+                 service.unequipped(chr);
+-                when(chr.payForSoul(map,equip,rule)).thenReturn(SoulActive.Payment.OK);
++                when(chr.payForSoul(map,equip,rule,1L)).thenReturn(SoulActive.Payment.OK);
+                 service.use(chr);
+                 tasks.remove().run();
+                 assertEquals(List.of(1,1), phases);
