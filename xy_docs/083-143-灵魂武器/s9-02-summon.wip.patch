@@ -1,0 +1,139 @@
+diff --git a/gms-server/src/main/java/org/gms/server/SoulActive.java b/gms-server/src/main/java/org/gms/server/SoulActive.java
+--- a/gms-server/src/main/java/org/gms/server/SoulActive.java
++++ b/gms-server/src/main/java/org/gms/server/SoulActive.java
+@@ -26,6 +26,8 @@
+ import java.util.List;
+ import java.util.Map;
+ import java.util.concurrent.ThreadLocalRandom;
++import java.util.concurrent.atomic.AtomicLong;
++import java.util.concurrent.atomic.AtomicReference;
+ 
+ /** One runtime per character. Only the equipped marble grants a level-one skill.
+  * A delayed hit is bound to a specific field visit, weapon instance and living owner. */
+@@ -62,20 +64,19 @@
+     public enum Payment { OK, INVALID, COOLING, INSUFFICIENT }
+ 
+     private record Cast(Character owner, MapleMap field, Equip weapon, Rule rule, long epoch, long end) {}
+-    private volatile long epoch;
++    private final AtomicLong epoch = new AtomicLong();
+     private volatile long mugongUntil;
+-    private volatile int companion;
++    private final AtomicReference<Cast> companion = new AtomicReference<>();
+ 
+     public int attackPercent() { return System.currentTimeMillis() < mugongUntil ? 25 : 0; }
+ 
+     public void clear(Character chr) {
+-        epoch++;
+-        int prior = companion;
+-        companion = 0;
++        epoch.incrementAndGet();
++        var prior = companion.getAndSet(null);
+         boolean buff = mugongUntil != 0;
+         mugongUntil = 0;
+-        if (prior != 0 && chr.getMap() != null)
+-            visual(chr, chr.getMap(), RULES.get(prior), 3, List.of());
++        if (prior != null && chr.getMap() == prior.field)
++            visual(chr, prior.field, prior.rule, 3, List.of());
+         if (buff) {
+             if (chr.getMap() != null) visual(chr,chr.getMap(),RULES.get(80001805),3,List.of());
+             chr.reapplyLocalStats();
+@@ -83,7 +84,7 @@
+     }
+ 
+     public void unequipped(Character chr) {
+-        epoch++;
++        epoch.incrementAndGet();
+         if (mugongUntil != 0) {
+             mugongUntil = 0;
+             TimerManager.getInstance().schedule(() -> {
+@@ -102,7 +103,8 @@
+ 
+     private boolean valid(Cast cast) {
+         Character c = cast.owner;
+-        return epoch == cast.epoch && c.isAlive() && !c.isChangingMaps()
++        return epoch.get() == cast.epoch && (!cast.rule.summon() || companion.get() == cast)
++                && c.isAlive() && !c.isChangingMaps()
+                 && c.getMap() == cast.field && c.getClient() != null
+                 && cast.field.getCharacterById(c.getId()) == c
+                 && c.getInventory(InventoryType.EQUIPPED).getItem((short)-11) == cast.weapon
+@@ -116,7 +118,7 @@
+         if (!(c.getInventory(InventoryType.EQUIPPED).getItem((short)-11) instanceof Equip e)) return;
+         long now = System.currentTimeMillis();
+         Rule r = SoulRules.usable(e, now) ? equipped(e, now) : null;
+-        long token = epoch;
++        long token = epoch.get();
+         Payment paid = r == null ? Payment.INVALID : c.payForSoul(field,e,r);
+         if (paid != Payment.OK) {
+             switch (paid) {
+@@ -127,7 +129,11 @@
+             return;
+         }
+         Cast cast = new Cast(c,field,e,r,token,System.currentTimeMillis()+r.seconds*1000L);
+-        if (!valid(cast)) return;
++        if (r.summon()) companion.set(cast);
++        if (!valid(cast)) {
++            if (r.summon()) companion.compareAndSet(cast, null);
++            return;
++        }
+         c.sendPacket(PacketCreator.skillCooldown(r.id,r.cooldown));
+         if (r.id == 80001805) {
+             mugongUntil = cast.end;
+@@ -141,7 +147,6 @@
+         c.reapplyLocalStats();
+         VCoreSpecial.skill(c);
+         if (r.summon()) {
+-            companion = r.id;
+             visual(c,cast.field,r,1,List.of());
+             later(cast);
+         } else if (r.targets > 0) strike(cast);
+@@ -150,9 +155,9 @@
+ 
+     private void later(Cast cast) {
+         TimerManager.getInstance().schedule(() -> {
+-            if (!valid(cast) || System.currentTimeMillis() >= cast.end || companion != cast.rule.id) {
+-                if (companion == cast.rule.id) {
+-                    companion = 0;
++            if (!valid(cast) || System.currentTimeMillis() >= cast.end) {
++                // A delayed pulse must not cancel a newer cast of the same skill.
++                if (companion.compareAndSet(cast, null)) {
+                     if (cast.owner.getMap() == cast.field) visual(cast.owner,cast.field,cast.rule,3,List.of());
+                 }
+                 return;
+diff --git a/gms-server/src/test/java/org/gms/server/SoulVisualFlowTest.java b/gms-server/src/test/java/org/gms/server/SoulVisualFlowTest.java
+--- a/gms-server/src/test/java/org/gms/server/SoulVisualFlowTest.java
++++ b/gms-server/src/test/java/org/gms/server/SoulVisualFlowTest.java
+@@ -33,7 +33,11 @@
+ 
+     @Test void lotusAndEnragedLotusSummonAndDismiss() { replay(2591419); replay(2591427); replay(2591460); }
+ 
+-    private void replay(int id) {
++    @Test void delayedPulseCannotDismissANewSummonOfTheSameSkill() { replay(2591007, true); }
++
++    private void replay(int id) { replay(id, false); }
++
++    private void replay(int id, boolean replace) {
+         var chr = mock(Character.class);
+         var map = mock(MapleMap.class);
+         var inv = mock(Inventory.class);
+@@ -100,6 +104,21 @@
+             when(templates.getEquipStats(equip.getItemId())).thenReturn(Map.of("reqLevel", 100));
+             var service=new SoulActive();
+             service.use(chr);
++            if (replace) {
++                service.unequipped(chr);
++                when(chr.payForSoul(map,equip,rule)).thenReturn(SoulActive.Payment.OK);
++                service.use(chr);
++                tasks.remove().run();
++                assertEquals(List.of(1,1), phases);
++                verify(map, never()).damageMonster(eq(chr), any(), anyLong());
++                tasks.remove().run();
++                assertEquals(List.of(1,1,2), phases);
++                service.clear(chr);
++                tasks.remove().run();
++                assertEquals(List.of(1,1,2,3), phases);
++                assertTrue(tasks.isEmpty());
++                return;
++            }
+             service.use(chr);
+             if (rule.summon()) {
+                 assertEquals(List.of(1),phases);
