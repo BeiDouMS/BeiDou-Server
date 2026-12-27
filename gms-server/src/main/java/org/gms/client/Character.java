@@ -9932,10 +9932,12 @@ public class Character extends AbstractCharacterObject {
         } else {
             pet.setFullness(newFullness);
             pet.saveToDb();
-            Item petz = getInventory(InventoryType.CASH).getItem(pet.getPosition());
-            if (petz != null) {
-                forceUpdateItem(petz);
-            }
+        }
+
+        // 收宠包不含饱食度。两条路径都按唯一编号刷新现金栏，不能沿用宠物原来的背包位置。
+        Item cashPet = getInventory(InventoryType.CASH).findByCashId(petId);
+        if (cashPet != null && cashPet.getPetId() == petId && cashPet.getPet() != null) {
+            forceUpdateItem(cashPet);
         }
     }
 

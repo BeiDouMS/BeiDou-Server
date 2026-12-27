@@ -8,6 +8,7 @@ import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.Pet;
+import org.gms.client.inventory.PetDataFactory;
 import org.gms.client.processor.action.SpawnPetProcessor;
 import org.gms.config.GameConfig;
 import org.gms.manager.ServerManager;
@@ -19,6 +20,7 @@ import org.gms.server.maps.MapItem;
 import org.gms.server.maps.MapleMap;
 import org.gms.server.movement.AbsoluteLifeMovement;
 import org.gms.support.OfflineSkillContext;
+import org.gms.util.I18nUtil;
 import org.gms.util.PacketCreator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -164,6 +166,48 @@ class PetLifeCycleTest {
         assertTrue(MovePetHandler.canFollow(owner, old, next));
         assertFalse(MovePetHandler.canFollow(owner, old, new Point(1450, -200)));
         assertFalse(MovePetHandler.canFollow(owner, new Point(-560, 200), next));
+    }
+
+    @Test
+    void hungerDismissalAndOrdinaryTickBothRefreshTheCurrentCashItem() {
+        try (var data = mockStatic(DataProviderFactory.class); var hunger = mockStatic(PetDataFactory.class);
+             var messages = mockStatic(I18nUtil.class)) {
+            hunger.when(() -> PetDataFactory.getHunger(5000000)).thenReturn(2);
+            for (int before : new int[]{7, 8}) {
+                var owner = mock(Character.class);
+                var cash = mock(Inventory.class);
+                var pet = active(71);
+                var item = mock(Item.class);
+                when(pet.getItemId()).thenReturn(5000000);
+                when(pet.getFullness()).thenReturn(before);
+                when(pet.getPosition()).thenReturn((short) 1);
+                when(owner.getPetIndex(71)).thenReturn((byte) 0);
+                when(owner.getPet(0)).thenReturn(pet);
+                when(owner.getInventory(InventoryType.CASH)).thenReturn(cash);
+                when(cash.findByCashId(71)).thenReturn(item);
+                when(item.getPosition()).thenReturn((short) 6);
+                when(item.getPetId()).thenReturn(71);
+                when(item.getPet()).thenReturn(pet);
+                doCallRealMethod().when(owner).runPetFullnessSchedule(71);
+                owner.runPetFullnessSchedule(71);
+                var order = inOrder(owner, pet);
+                if (before == 7) {
+                    order.verify(pet).setFullness(15);
+                    order.verify(owner).unEquipPet(pet, true, true);
+                } else {
+                    order.verify(pet).setFullness(6);
+                    order.verify(pet).saveToDb();
+                    verify(owner, never()).unEquipPet(any(), anyBoolean(), anyBoolean());
+                }
+                order.verify(owner).forceUpdateItem(item);
+                verify(cash, never()).getItem(anyShort());
+
+                // 现金栏已换成另一只宠物时，不能把替换物误当成刚刚扣饥饿的宠物。
+                when(item.getPetId()).thenReturn(82);
+                owner.runPetFullnessSchedule(71);
+                verify(owner, times(1)).forceUpdateItem(item);
+            }
+        }
     }
 
     @Test
