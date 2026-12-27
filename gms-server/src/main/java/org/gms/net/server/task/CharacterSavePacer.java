@@ -38,11 +38,13 @@ public final class CharacterSavePacer {
 
     /**
      * 千人联测中，完整保存和强制存档后首次增量的每秒表写入均远高于普通增量。
-     * 前两类分别最多 10 / 16 次每秒。普通增量交替使用 2、3 个 15.625ms 时钟刻度，
+     * 完整存档在最后一轮形成写峰，限制为任意连续一秒最多放行 9 个。按实际放行时刻
+     * 向上取整间隔，不在秒边界重置。此处限制的是工作开始，数据库仍可能集中完成。
+     * 首次重建仍为 16 次每秒。普通增量交替使用 2、3 个 15.625ms 时钟刻度，
      * 平均每次 39.0625ms，避免粗时钟将每一次等待都向上取整为 3 个刻度。
      */
     public CharacterSavePacer() {
-        this(SECOND / 10, SECOND / 16, SECOND / 32, 3 * SECOND / 64);
+        this(Math.ceilDiv(SECOND, 9), SECOND / 16, SECOND / 32, 3 * SECOND / 64);
     }
 
     private CharacterSavePacer(long fullGap, long deltaGap) {

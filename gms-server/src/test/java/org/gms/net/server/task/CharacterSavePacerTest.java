@@ -31,20 +31,21 @@ class CharacterSavePacerTest {
 
     @Test void defaultAndWindowBudgetsReserveTimeForSchedulerAndCompletion() {
         var normal = new CharacterSavePacer();
-        assertEquals(100_000_000L, normal.gapNanos(true));
+        assertEquals(111_111_112L, normal.gapNanos(true));
         assertEquals(62_500_000L, normal.gapNanos(false, true, false));
         assertEquals(31_250_000L, normal.gapNanos(false, false, false));
         assertEquals(46_875_000L, normal.gapNanos(false, false, true));
         // 4 轮完整、1 轮重建容器基线、26 轮普通增量。极短窗口没有额外轮间等待。
         long planned = normal.passOffsetNanos(1, 1000, 31, 30, false) + 1000 * normal.gapNanos(true);
-        assertEquals(MILLISECONDS.toNanos(1_478_125L), planned);
-        assertEquals(SECONDS.toNanos(100), normal.passOffsetNanos(1, 1000, 31, 1, false));
-        assertEquals(MILLISECONDS.toNanos(162_500), normal.passOffsetNanos(1, 1000, 31, 2, false));
-        assertEquals(SECONDS.toNanos(100), normal.passOffsetNanos(1, 1000, 2, 1, false));
-        assertEquals(SECONDS.toNanos(200), normal.passOffsetNanos(1, 1000, 3, 2, true));
+        long fullPass = 111_111_112_000L;
+        assertEquals(4 * fullPass + MILLISECONDS.toNanos(1_078_125), planned);
+        assertEquals(fullPass, normal.passOffsetNanos(1, 1000, 31, 1, false));
+        assertEquals(fullPass + MILLISECONDS.toNanos(62_500), normal.passOffsetNanos(1, 1000, 31, 2, false));
+        assertEquals(fullPass, normal.passOffsetNanos(1, 1000, 2, 1, false));
+        assertEquals(2 * fullPass, normal.passOffsetNanos(1, 1000, 3, 2, true));
         // 人数为奇数，普通增量的长短间隔跨轮交替，不因周期校正而重置。
-        assertEquals(193_750_000L, normal.passOffsetNanos(1, 1, 5, 3, false));
-        assertEquals(240_625_000L, normal.passOffsetNanos(1, 1, 5, 4, false));
+        assertEquals(204_861_112L, normal.passOffsetNanos(1, 1, 5, 3, false));
+        assertEquals(251_736_112L, normal.passOffsetNanos(1, 1, 5, 4, false));
         long window = SECONDS.toNanos(61);
         var burst = CharacterSavePacer.forWindow(window, 5000, 2000);
         long cost = 2000 * burst.gapNanos(true) + 3000 * burst.gapNanos(false);
@@ -98,11 +99,26 @@ class CharacterSavePacerTest {
         long second;
         try (var slot = pacer.acquire(false, false, () -> false)) {
             second = slot.admittedNanos();
-            assertTrue(second - full >= 100_000_000L);
+            assertTrue(second - full >= 111_111_112L);
         }
         try (var slot = pacer.acquire(false, false, () -> false)) {
             assertTrue(slot.admittedNanos() - second >= 46_875_000L);
         }
+    }
+
+    @Test void fullSaveAdmissionsStayWithinNineAcrossSecondBoundaries() throws Exception {
+        var pacer = new CharacterSavePacer();
+        // 即使定时器恰好准点，第十次也不能因纳秒除法截断而挤入同一个滑动秒。
+        assertTrue(9 * pacer.gapNanos(true) >= SECONDS.toNanos(1));
+        long[] times = new long[12];
+        for (int i = 0; i < times.length; i++) {
+            try (var slot = pacer.acquire(true, () -> false)) {
+                times[i] = slot.admittedNanos();
+            }
+            if (i >= 9) assertTrue(times[i] - times[i - 9] >= SECONDS.toNanos(1));
+        }
+        // 显式设置的独立节奏不跟随默认值迁移。
+        assertEquals(100_000_000L, CharacterSavePacer.perSecond(10, 20).gapNanos(true));
     }
 
     @Test void denseWindowKeepsEnoughTimeForLateDatabaseContention() {
@@ -118,8 +134,8 @@ class CharacterSavePacerTest {
                 next += pacer.gapNanos(pass % 10 == 0, pass == 1, i % 2 == 1) + MILLISECONDS.toNanos(delay);
             }
         }
-        assertEquals(MILLISECONDS.toNanos(1_808_125L), next);
-        assertTrue(next < window);
+        assertEquals(1_852_569_448_000L, next);
+        assertTrue(window - next >= SECONDS.toNanos(8));
     }
 
     @Test void thousandPlayersHaveRoomForTimerRoundingAndDelayedCompletion() {
@@ -149,7 +165,7 @@ class CharacterSavePacerTest {
             }
         }
         assertEquals(31_000, completed);
-        assertEquals(MILLISECONDS.toNanos(1_763_625L), next);
+        assertEquals(MILLISECONDS.toNanos(1_826_125L), next);
         assertTrue(window - next >= SECONDS.toNanos(30));
     }
 
