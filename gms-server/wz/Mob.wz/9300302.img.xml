@@ -1,94 +1,702 @@
-<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<?xml version='1.0' encoding='utf-8'?>
 <imgdir name="9300302.img">
   <imgdir name="info">
-    <int name="level" value="10"/>
-    <int name="maxHP" value="10"/>
-    <int name="maxMP" value="10"/>
-    <int name="speed" value="-50"/>
-    <int name="PADamage" value="20"/>
-    <int name="PDDamage" value="10"/>
-    <int name="MADamage" value="0"/>
-    <int name="MDDamage" value="10"/>
-    <int name="acc" value="10"/>
-    <int name="eva" value="0"/>
-    <int name="exp" value="1"/>
-    <int name="undead" value="0"/>
-    <int name="pushed" value="1"/>
-    <float name="fs" value="10.0"/>
-    <int name="summonType" value="1"/>
+    <int name="level" value="10" />
+    <int name="maxHP" value="10" />
+    <int name="maxMP" value="10" />
+    <int name="speed" value="-50" />
+    <int name="PADamage" value="20" />
+    <int name="PDDamage" value="10" />
+    <int name="MADamage" value="0" />
+    <int name="MDDamage" value="10" />
+    <int name="acc" value="10" />
+    <int name="eva" value="0" />
+    <int name="exp" value="1" />
+    <int name="undead" value="0" />
+    <int name="pushed" value="1" />
+    <float name="fs" value="10.0" />
+    <int name="summonType" value="1" />
+    <imgdir name="attack">
+      <imgdir name="0">
+        <int name="action" value="1" />
+        <int name="attackRatio" value="100" />
+        <int name="type" value="0" />
+        <int name="conMP" value="1" />
+        <int name="magic" value="1" />
+      </imgdir>
+      <imgdir name="1">
+        <int name="action" value="2" />
+        <int name="attackRatio" value="100" />
+        <int name="type" value="1" />
+        <int name="conMP" value="1" />
+        <string name="elemAttr" value="F" />
+      </imgdir>
+      <imgdir name="2">
+        <int name="action" value="3" />
+        <int name="attackRatio" value="100" />
+        <int name="type" value="0" />
+        <int name="conMP" value="1" />
+      </imgdir>
+    </imgdir>
+    <int name="bodyAttack" value="1" />
+    <int name="PDRate" value="5" />
+    <int name="MDRate" value="5" />
+    <int name="category" value="6" />
+    <string name="elemAttr" value="S3I3L3" />
+    <string name="mobType" value="4N" />
   </imgdir>
   <imgdir name="move">
     <canvas name="0" width="67" height="46">
-      <vector name="origin" x="33" y="46"/>
-      <vector name="lt" x="-33" y="-46"/>
-      <vector name="rb" x="34" y="0"/>
-      <int name="delay" value="100"/>
-      <vector name="head" x="-6" y="-46"/>
+      <vector name="origin" x="33" y="46" />
+      <vector name="lt" x="-33" y="-46" />
+      <vector name="rb" x="34" y="0" />
+      <int name="delay" value="100" />
+      <vector name="head" x="-6" y="-46" />
     </canvas>
     <canvas name="1" width="67" height="45">
-      <vector name="origin" x="33" y="45"/>
-      <vector name="lt" x="-33" y="-45"/>
-      <vector name="rb" x="34" y="0"/>
-      <int name="delay" value="100"/>
-      <vector name="head" x="-7" y="-45"/>
+      <vector name="origin" x="33" y="45" />
+      <vector name="lt" x="-33" y="-45" />
+      <vector name="rb" x="34" y="0" />
+      <int name="delay" value="100" />
+      <vector name="head" x="-7" y="-45" />
     </canvas>
     <canvas name="2" width="66" height="43">
-      <vector name="origin" x="33" y="50"/>
-      <vector name="lt" x="-33" y="-47"/>
-      <vector name="rb" x="33" y="-4"/>
-      <int name="delay" value="300"/>
-      <vector name="head" x="-9" y="-50"/>
+      <vector name="origin" x="33" y="50" />
+      <vector name="lt" x="-33" y="-47" />
+      <vector name="rb" x="33" y="-4" />
+      <int name="delay" value="300" />
+      <vector name="head" x="-9" y="-50" />
+    </canvas>
+    <canvas format="1" height="183" name="3" scale="0" width="110">
+      <vector name="origin" x="42" y="183" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_hash" value="140d60734bbb084b02bfec60481dcbeb796c9f51cd802357d3184d2d36196297" />
+    </canvas>
+    <canvas format="1" height="184" name="4" scale="0" width="112">
+      <vector name="origin" x="42" y="184" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_hash" value="e4f30513672cf06b088de73495126f2301398a292deca21d7f7bb205e3d6a7ea" />
+    </canvas>
+    <canvas format="1" height="185" name="5" scale="0" width="111">
+      <vector name="origin" x="42" y="185" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_hash" value="10bb6d2c0c40d77d57c7ef37244486f1604be66fceeb4326a10294d7cfc94db7" />
     </canvas>
   </imgdir>
   <imgdir name="stand">
     <canvas name="0" width="68" height="40">
-      <vector name="origin" x="34" y="40"/>
-      <vector name="lt" x="-34" y="-40"/>
-      <vector name="rb" x="34" y="0"/>
-      <vector name="head" x="-20" y="-40"/>
-      <int name="delay" value="180"/>
+      <vector name="origin" x="34" y="40" />
+      <vector name="lt" x="-34" y="-40" />
+      <vector name="rb" x="34" y="0" />
+      <vector name="head" x="-20" y="-40" />
+      <int name="delay" value="180" />
     </canvas>
     <canvas name="1" width="68" height="40">
-      <vector name="origin" x="34" y="40"/>
-      <vector name="lt" x="-34" y="-40"/>
-      <vector name="rb" x="34" y="0"/>
-      <vector name="head" x="-20" y="-40"/>
-      <int name="delay" value="150"/>
+      <vector name="origin" x="34" y="40" />
+      <vector name="lt" x="-34" y="-40" />
+      <vector name="rb" x="34" y="0" />
+      <vector name="head" x="-20" y="-40" />
+      <int name="delay" value="150" />
     </canvas>
     <canvas name="2" width="69" height="38">
-      <vector name="origin" x="34" y="38"/>
-      <vector name="lt" x="-34" y="-38"/>
-      <vector name="rb" x="35" y="0"/>
-      <vector name="head" x="-20" y="-40"/>
-      <int name="delay" value="180"/>
+      <vector name="origin" x="34" y="38" />
+      <vector name="lt" x="-34" y="-38" />
+      <vector name="rb" x="35" y="0" />
+      <vector name="head" x="-20" y="-40" />
+      <int name="delay" value="180" />
+    </canvas>
+    <canvas format="1" height="183" name="3" scale="0" width="110">
+      <vector name="origin" x="47" y="183" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_hash" value="c47bd13f0e39ea503665302d3bc5741b1dc9c50718d33f0dda8b4eb557028b31" />
+    </canvas>
+    <canvas format="1" height="184" name="4" scale="0" width="112">
+      <vector name="origin" x="47" y="184" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_hash" value="df9c3390427eeb71a2f634c6a8b5125cb141e0fc03fc40599c43cfcc5221c688" />
+    </canvas>
+    <canvas format="1" height="185" name="5" scale="0" width="111">
+      <vector name="origin" x="47" y="185" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_hash" value="86b8388eb7edcc5961df2d3794dded6786cf97b7d4b1c80cd3a5db92cef82b42" />
+    </canvas>
+    <canvas format="1" height="186" name="6" scale="0" width="112">
+      <vector name="origin" x="47" y="186" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_inlink" value="stand/0" />
+    </canvas>
+    <canvas format="1" height="185" name="7" scale="0" width="108">
+      <vector name="origin" x="47" y="185" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_inlink" value="stand/1" />
+    </canvas>
+    <canvas format="1" height="184" name="8" scale="0" width="109">
+      <vector name="origin" x="47" y="184" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_inlink" value="stand/2" />
+    </canvas>
+    <canvas format="1" height="183" name="9" scale="0" width="110">
+      <vector name="origin" x="47" y="183" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_hash" value="89db292574c30892f86771c9bb4f3924b9fe640da34d7dde58267a045bcdee65" />
+    </canvas>
+    <canvas format="1" height="184" name="10" scale="0" width="112">
+      <vector name="origin" x="47" y="184" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_hash" value="0ddf5d2da344747968ef386af62848e7cacd01783dd466b1485e4a7c43aabb5a" />
+    </canvas>
+    <canvas format="1" height="185" name="11" scale="0" width="111">
+      <vector name="origin" x="47" y="185" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_inlink" value="stand/5" />
     </canvas>
   </imgdir>
   <imgdir name="hit1">
     <canvas name="0" width="60" height="54">
-      <vector name="origin" x="30" y="54"/>
-      <vector name="lt" x="-30" y="-54"/>
-      <vector name="rb" x="30" y="0"/>
-      <int name="delay" value="600"/>
-      <vector name="head" x="-3" y="-51"/>
+      <vector name="origin" x="30" y="54" />
+      <vector name="lt" x="-30" y="-54" />
+      <vector name="rb" x="30" y="0" />
+      <int name="delay" value="600" />
+      <vector name="head" x="-3" y="-51" />
     </canvas>
   </imgdir>
   <imgdir name="die1">
     <canvas name="0" width="69" height="56">
-      <vector name="origin" x="34" y="56"/>
-      <vector name="head" x="-18" y="-48"/>
-      <int name="delay" value="180"/>
+      <vector name="origin" x="34" y="56" />
+      <vector name="head" x="-18" y="-48" />
+      <int name="delay" value="180" />
     </canvas>
     <canvas name="1" width="68" height="51">
-      <vector name="origin" x="42" y="53"/>
-      <vector name="head" x="-35" y="-37"/>
-      <int name="delay" value="180"/>
+      <vector name="origin" x="42" y="53" />
+      <vector name="head" x="-35" y="-37" />
+      <int name="delay" value="180" />
     </canvas>
     <canvas name="2" width="66" height="49">
-      <vector name="origin" x="43" y="49"/>
-      <vector name="head" x="-35" y="-30"/>
-      <int name="delay" value="300"/>
-      <int name="a0" value="255"/>
-      <int name="a1" value="0"/>
+      <vector name="origin" x="43" y="49" />
+      <vector name="head" x="-35" y="-30" />
+      <int name="delay" value="300" />
+      <int name="a0" value="255" />
+      <int name="a1" value="0" />
+    </canvas>
+    <canvas format="1" height="183" name="3" scale="0" width="124">
+      <vector name="origin" x="29" y="187" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_hash" value="136997700fb553e1949a549e7e7947ce441b282ed24c747c9a4849b3fe1d0c8e" />
+    </canvas>
+    <canvas format="1" height="182" name="4" scale="0" width="132">
+      <vector name="origin" x="33" y="188" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_hash" value="c4aa6f80ae4cf5697e889f5a4253ede4ce15de0d4f7fe430c00be9802c3bce65" />
+    </canvas>
+    <canvas format="1" height="183" name="5" scale="0" width="112">
+      <vector name="origin" x="8" y="186" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_hash" value="44f5bb2bf2b3770f0dbe19d3c4a8b9925b82278303e3037249ae612a7715d230" />
+    </canvas>
+    <canvas format="1" height="182" name="6" scale="0" width="113">
+      <vector name="origin" x="6" y="184" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_hash" value="1fd7add6bf3f9ed4ba8a74b07284587bdfeff3efda51afb7fbd43bbdefd59977" />
+    </canvas>
+    <canvas format="1" height="183" name="7" scale="0" width="63">
+      <vector name="origin" x="4" y="182" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <string name="_hash" value="b5b1e5130b7327c5ef2bfed5599eb6f74638bd9f8a0873fd37b68b699d16aaa7" />
+    </canvas>
+    <canvas format="1" height="182" name="8" scale="0" width="63">
+      <vector name="origin" x="3" y="180" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+      <int name="a0" value="255" />
+      <int name="a1" value="0" />
+      <string name="_hash" value="62921c8d19a1aebf37c11ed02588bd7f7c3ab661380aaffe9099a4c4bde4e683" />
+    </canvas>
+  </imgdir>
+  <imgdir name="attack1">
+    <imgdir name="info">
+      <imgdir name="range">
+        <vector name="lt" x="-350" y="-200" />
+        <vector name="rb" x="-50" y="0" />
+      </imgdir>
+      <imgdir name="hit">
+        <canvas format="2" height="98" name="0" scale="0" width="104">
+          <vector name="origin" x="59" y="88" />
+          <int name="delay" value="90" />
+          <string name="source" value="Mob/8200009.img/attack1/info/hit/0" />
+        </canvas>
+        <canvas format="2" height="96" name="1" scale="0" width="102">
+          <vector name="origin" x="58" y="86" />
+          <int name="delay" value="90" />
+          <string name="source" value="Mob/8200009.img/attack1/info/hit/1" />
+        </canvas>
+        <canvas format="2" height="100" name="2" scale="0" width="98">
+          <vector name="origin" x="54" y="85" />
+          <int name="delay" value="90" />
+          <string name="source" value="Mob/8200009.img/attack1/info/hit/2" />
+        </canvas>
+        <canvas format="2" height="94" name="3" scale="0" width="92">
+          <vector name="origin" x="51" y="82" />
+          <int name="delay" value="90" />
+          <string name="source" value="Mob/8200009.img/attack1/info/hit/3" />
+        </canvas>
+        <int name="attach" value="1" />
+      </imgdir>
+      <int name="attackAfter" value="1200" />
+    </imgdir>
+    <canvas format="2" height="186" name="0" scale="0" width="111">
+      <vector name="origin" x="46" y="186" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="183" name="1" scale="0" width="113">
+      <vector name="origin" x="49" y="183" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="181" name="2" scale="0" width="133">
+      <vector name="origin" x="70" y="181" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="183" name="3" scale="0" width="131">
+      <vector name="origin" x="69" y="178" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="192" name="4" scale="0" width="125">
+      <vector name="origin" x="64" y="181" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="199" name="5" scale="0" width="116">
+      <vector name="origin" x="56" y="185" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="203" name="6" scale="0" width="107">
+      <vector name="origin" x="48" y="187" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="205" name="7" scale="0" width="103">
+      <vector name="origin" x="45" y="188" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="207" name="8" scale="0" width="102">
+      <vector name="origin" x="45" y="189" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="207" name="9" scale="0" width="108">
+      <vector name="origin" x="51" y="189" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="229" name="10" scale="0" width="169">
+      <vector name="origin" x="89" y="202" />
+      <vector name="lt" x="-60" y="-133" />
+      <vector name="rb" x="68" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="227" name="11" scale="0" width="171">
+      <vector name="origin" x="89" y="200" />
+      <vector name="lt" x="-60" y="-133" />
+      <vector name="rb" x="68" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="223" name="12" scale="0" width="171">
+      <vector name="origin" x="89" y="196" />
+      <vector name="lt" x="-60" y="-133" />
+      <vector name="rb" x="68" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="215" name="13" scale="0" width="170">
+      <vector name="origin" x="89" y="189" />
+      <vector name="lt" x="-60" y="-133" />
+      <vector name="rb" x="68" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="188" name="14" scale="0" width="135">
+      <vector name="origin" x="57" y="188" />
+      <vector name="lt" x="-60" y="-133" />
+      <vector name="rb" x="68" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="187" name="15" scale="0" width="119">
+      <vector name="origin" x="50" y="187" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="186" name="16" scale="0" width="115">
+      <vector name="origin" x="48" y="186" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+  </imgdir>
+  <imgdir name="attack2">
+    <imgdir name="info">
+      <imgdir name="hit">
+        <canvas format="2" height="78" name="0" scale="0" width="93">
+          <vector name="origin" x="41" y="75" />
+          <int name="delay" value="90" />
+          <string name="source" value="Mob/8200010.img/attack2/info/hit/0" />
+        </canvas>
+        <canvas format="2" height="104" name="1" scale="0" width="119">
+          <vector name="origin" x="52" y="101" />
+          <int name="delay" value="90" />
+          <string name="source" value="Mob/8200010.img/attack2/info/hit/1" />
+        </canvas>
+        <canvas format="2" height="113" name="2" scale="0" width="133">
+          <vector name="origin" x="60" y="110" />
+          <int name="delay" value="90" />
+          <string name="source" value="Mob/8200010.img/attack2/info/hit/2" />
+        </canvas>
+        <canvas format="2" height="120" name="3" scale="0" width="140">
+          <vector name="origin" x="64" y="117" />
+          <int name="delay" value="90" />
+          <string name="source" value="Mob/8200010.img/attack2/info/hit/3" />
+        </canvas>
+        <canvas format="2" height="114" name="4" scale="0" width="136">
+          <vector name="origin" x="61" y="111" />
+          <int name="delay" value="90" />
+          <string name="source" value="Mob/8200010.img/attack2/info/hit/4" />
+        </canvas>
+        <canvas format="2" height="100" name="5" scale="0" width="99">
+          <vector name="origin" x="46" y="97" />
+          <int name="delay" value="90" />
+          <string name="source" value="Mob/8200010.img/attack2/info/hit/5" />
+        </canvas>
+        <canvas format="2" height="22" name="6" scale="0" width="49">
+          <vector name="origin" x="25" y="20" />
+          <int name="delay" value="90" />
+          <string name="source" value="Mob/8200010.img/attack2/info/hit/6" />
+        </canvas>
+        <int name="attach" value="1" />
+      </imgdir>
+      <int name="attackAfter" value="1680" />
+      <imgdir name="range">
+        <vector name="lt" x="-350" y="-200" />
+        <vector name="rb" x="-50" y="0" />
+      </imgdir>
+    </imgdir>
+    <canvas format="2" height="186" name="0" scale="0" width="112">
+      <vector name="origin" x="46" y="186" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="183" name="1" scale="0" width="109">
+      <vector name="origin" x="47" y="183" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="185" name="2" scale="0" width="112">
+      <vector name="origin" x="48" y="181" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="204" name="3" scale="0" width="115">
+      <vector name="origin" x="49" y="185" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="217" name="4" scale="0" width="215">
+      <vector name="origin" x="146" y="192" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="223" name="5" scale="0" width="212">
+      <vector name="origin" x="143" y="196" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="227" name="6" scale="0" width="200">
+      <vector name="origin" x="133" y="200" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="227" name="7" scale="0" width="197">
+      <vector name="origin" x="128" y="201" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="224" name="8" scale="0" width="199">
+      <vector name="origin" x="128" y="202" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="224" name="9" scale="0" width="197">
+      <vector name="origin" x="125" y="202" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="222" name="10" scale="0" width="187">
+      <vector name="origin" x="117" y="203" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="222" name="11" scale="0" width="174">
+      <vector name="origin" x="108" y="203" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="222" name="12" scale="0" width="173">
+      <vector name="origin" x="108" y="203" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="222" name="13" scale="0" width="172">
+      <vector name="origin" x="109" y="203" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="225" name="14" scale="0" width="254">
+      <vector name="origin" x="137" y="206" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="220" name="15" scale="0" width="271">
+      <vector name="origin" x="150" y="203" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="222" name="16" scale="0" width="278">
+      <vector name="origin" x="157" y="198" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+  </imgdir>
+  <imgdir name="attack3">
+    <imgdir name="info">
+      <imgdir name="range">
+        <vector name="lt" x="-350" y="-150" />
+        <vector name="rb" x="50" y="0" />
+      </imgdir>
+      <imgdir name="hit">
+        <canvas format="2" height="118" name="0" scale="0" width="78">
+          <vector name="origin" x="24" y="130" />
+          <int name="delay" value="90" />
+        </canvas>
+        <canvas format="2" height="140" name="1" scale="0" width="97">
+          <vector name="origin" x="50" y="121" />
+          <int name="delay" value="90" />
+        </canvas>
+        <canvas format="2" height="105" name="2" scale="0" width="85">
+          <vector name="origin" x="41" y="74" />
+          <int name="delay" value="90" />
+        </canvas>
+        <canvas format="2" height="110" name="3" scale="0" width="83">
+          <vector name="origin" x="41" y="70" />
+          <int name="delay" value="90" />
+        </canvas>
+        <canvas format="2" height="68" name="4" scale="0" width="90">
+          <vector name="origin" x="48" y="71" />
+          <int name="delay" value="90" />
+        </canvas>
+        <canvas format="2" height="52" name="5" scale="0" width="65">
+          <vector name="origin" x="49" y="56" />
+          <int name="delay" value="90" />
+          <string name="source" value="Mob/8200006.img/attack3/info/hit/5" />
+        </canvas>
+        <int name="attach" value="1" />
+      </imgdir>
+      <int name="attackAfter" value="840" />
+    </imgdir>
+    <canvas format="2" height="194" name="1" scale="0" width="187">
+      <vector name="origin" x="60" y="189" />
+      <vector name="lt" x="-42" y="-133" />
+      <vector name="rb" x="64" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="206" name="2" scale="0" width="170">
+      <vector name="origin" x="53" y="194" />
+      <vector name="lt" x="-39" y="-133" />
+      <vector name="rb" x="78" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="208" name="3" scale="0" width="151">
+      <vector name="origin" x="44" y="194" />
+      <vector name="lt" x="-35" y="-133" />
+      <vector name="rb" x="85" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="206" name="4" scale="0" width="138">
+      <vector name="origin" x="42" y="191" />
+      <vector name="lt" x="-31" y="-133" />
+      <vector name="rb" x="86" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="204" name="5" scale="0" width="139">
+      <vector name="origin" x="43" y="188" />
+      <vector name="lt" x="-32" y="-130" />
+      <vector name="rb" x="91" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="204" name="6" scale="0" width="139">
+      <vector name="origin" x="43" y="188" />
+      <vector name="lt" x="-32" y="-130" />
+      <vector name="rb" x="91" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="226" name="7" scale="0" width="227">
+      <vector name="origin" x="105" y="204" />
+      <vector name="lt" x="-66" y="-133" />
+      <vector name="rb" x="48" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="224" name="8" scale="0" width="233">
+      <vector name="origin" x="107" y="201" />
+      <vector name="lt" x="-66" y="-133" />
+      <vector name="rb" x="48" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="218" name="9" scale="0" width="217">
+      <vector name="origin" x="91" y="195" />
+      <vector name="lt" x="-66" y="-133" />
+      <vector name="rb" x="48" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="212" name="10" scale="0" width="117">
+      <vector name="origin" x="67" y="190" />
+      <vector name="lt" x="-66" y="-133" />
+      <vector name="rb" x="48" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <canvas format="2" height="204" name="11" scale="0" width="117">
+      <vector name="origin" x="62" y="187" />
+      <vector name="lt" x="-66" y="-133" />
+      <vector name="rb" x="48" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
+    </canvas>
+    <uol name="12" value="../stand/0" />
+    <uol name="13" value="../stand/1" />
+    <uol name="14" value="../stand/2" />
+    <uol name="15" value="../stand/3" />
+    <uol name="16" value="../stand/4" />
+    <uol name="17" value="../stand/5" />
+    <uol name="18" value="../stand/6" />
+    <uol name="19" value="../stand/7" />
+    <canvas format="2" height="186" name="0" scale="0" width="112">
+      <vector name="origin" x="46" y="186" />
+      <vector name="lt" x="-49" y="-133" />
+      <vector name="rb" x="55" y="-3" />
+      <vector name="head" x="-3" y="-187" />
+      <int name="delay" value="120" />
     </canvas>
   </imgdir>
 </imgdir>
