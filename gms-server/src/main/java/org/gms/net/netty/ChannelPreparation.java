@@ -31,8 +31,9 @@ public final class ChannelPreparation {
     public static int prepare() {
         return STARTUP.prepare(() -> exercise(512), () -> {
             int frames = exercise(256);
-            // 把后半段的工作交给真实入站消费者，不增加原有 512 批的编码量。
-            for (int i = 0; i < 4; i++) frames += handoff().frames();
+            // 多次走连接创建、虚拟线程唤醒和队列交接。每个消费者仍低于实际突发配额，
+            // 不投递游戏指令，不改变 512 批的总编码量，也不并发占用线上连接名额。
+            for (int i = 0; i < 32; i++) frames += handoff().frames();
             return frames;
         });
     }
@@ -91,7 +92,7 @@ public final class ChannelPreparation {
         @Override public boolean release(int decrement) { return data.release(decrement); }
     }
 
-    // 每 16 次有序投递触发 8 批独立出站，写端的 EmbeddedChannel 仅由消费者创建、使用和关闭。
+    // 每 16 次有序投递确认一次，累计 96 次后写出两批。内存写通道只由当前消费者操作。
     // 入站只有本地序号，没有玩家、技能或可分派的游戏处理器。
     static Handoff handoff() {
         try {
@@ -103,7 +104,7 @@ public final class ChannelPreparation {
     }
 
     private static Handoff runHandoff() throws InterruptedException {
-        final int requests = 128;
+        final int requests = 384;
         final int wave = 16;
         var done = new Semaphore(0);
         var receiver = new ChannelInboundHandlerAdapter() {
@@ -115,7 +116,7 @@ public final class ChannelPreparation {
                     throw new IllegalStateException();
                 }
                 if (sequence % wave == 0) {
-                    frames += exercise(8);
+                    if (sequence % 96 == 0) frames += exercise(2);
                     done.release();
                 }
             }

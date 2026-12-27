@@ -115,9 +115,10 @@ class ChannelPreparationTest {
     void eachHandoffOwnsItsTransportAndFullyStopsAfterTheLastSequence() {
         for (int attempt = 0; attempt < 2; attempt++) {
             var result = ChannelPreparation.handoff();
-            assertEquals(64 * ChannelOutbox.SLICE, result.frames());
+            assertEquals(8 * ChannelOutbox.SLICE, result.frames());
             var input = result.ingress();
-            assertEquals(128, input.accepted());
+            assertEquals(384, input.accepted());
+            assertTrue(input.accepted() <= ChannelIngress.PacketRate.BURST);
             assertEquals(input.accepted(), input.processed());
             assertEquals(0, input.queued());
             assertEquals(0, input.bytes());
