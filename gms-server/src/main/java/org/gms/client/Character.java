@@ -6071,12 +6071,19 @@ public class Character extends AbstractCharacterObject {
         // 换宠或收回后槽内旧装仍保留，个人情报只展示当前宠物可穿的外观。
         if (petEqp == null) return 0;
         Pet pet = getPet(petIndex);
-        return pet != null && pet.isSummoned() && EquipCompatibility.isPetEquipCompatible(petEqp.getItemId(), pet.getItemId())
+        return pet != null && pet.isSummoned() && !PetTemplateRules.forItem(pet.getItemId()).noPetEquip()
+                && EquipCompatibility.isPetEquipCompatible(petEqp.getItemId(), pet.getItemId())
                 ? petEqp.getItemId() : 0;
     }
 
+    private boolean acceptsPetGear(byte petIndex) {
+        if (!ItemConstants.isValidPetIndex(petIndex)) return false;
+        Pet pet = getPet(petIndex);
+        return pet == null || !PetTemplateRules.forItem(pet.getItemId()).noPetEquip();
+    }
+
     public boolean hasPetNameTag(byte petIndex) {
-        if (!ItemConstants.isValidPetIndex(petIndex)) {
+        if (!acceptsPetGear(petIndex)) {
             return false;
         }
 
@@ -6084,7 +6091,7 @@ public class Character extends AbstractCharacterObject {
     }
 
     public boolean hasPetChatballoon(byte petIndex) {
-        if (!ItemConstants.isValidPetIndex(petIndex)) {
+        if (!acceptsPetGear(petIndex)) {
             return false;
         }
 
@@ -6092,7 +6099,7 @@ public class Character extends AbstractCharacterObject {
     }
 
     public boolean isEquippedMesoMagnet(byte petIndex) {
-        if (!ItemConstants.isValidPetIndex(petIndex)) {
+        if (!acceptsPetGear(petIndex)) {
             return false;
         }
 
@@ -6100,7 +6107,7 @@ public class Character extends AbstractCharacterObject {
     }
 
     public boolean isEquippedItemPouch(byte petIndex) {
-        if (!ItemConstants.isValidPetIndex(petIndex)) {
+        if (!acceptsPetGear(petIndex)) {
             return false;
         }
 
@@ -6108,7 +6115,7 @@ public class Character extends AbstractCharacterObject {
     }
 
     public boolean isEquippedPetItemIgnore(byte petIndex) {
-        if (!ItemConstants.isValidPetIndex(petIndex)) {
+        if (!acceptsPetGear(petIndex)) {
             return false;
         }
 

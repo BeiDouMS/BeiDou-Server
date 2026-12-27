@@ -34,6 +34,7 @@ import org.gms.client.inventory.Equip;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
+import org.gms.client.inventory.PetTemplateRules;
 import org.gms.client.inventory.WeaponType;
 import org.gms.config.GameConfig;
 import org.gms.constants.id.ItemId;
@@ -2133,7 +2134,8 @@ public class ItemInformationProvider {
                 equip.wear(false);
                 return false;
             }
-            if (id / 10000 == 180 && id != 1802100 && !EquipCompatibility.isPetEquipCompatible(id, pet.getItemId())) {
+            if (PetTemplateRules.forItem(pet.getItemId()).noPetEquip()
+                    || id / 10000 == 180 && id != 1802100 && !EquipCompatibility.isPetEquipCompatible(id, pet.getItemId())) {
                 chr.dropMessage(1, "此宠物装备与当前宠物不匹配。"); // SP_880/877
                 equip.wear(false);
                 return false;

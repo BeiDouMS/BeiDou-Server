@@ -5,6 +5,7 @@ import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.Pet;
+import org.gms.client.inventory.PetTemplateRules;
 import org.gms.server.EquipCompatibility;
 
 import java.util.HashMap;
@@ -62,6 +63,7 @@ record SetWearing(SetCatalog catalog, Map<Integer, Map<Integer, Integer>> active
         if (!valid(item, now)) return false;
         int index = EquipCompatibility.petWearIndex(id, item.getPosition());
         if (index < 0 || index >= pets.length || pets[index] == null) return false;
+        if (PetTemplateRules.forItem(pets[index].getItemId()).noPetEquip()) return false;
         return id / 10000 != 180 || id == 1802100
                 || EquipCompatibility.isPetEquipCompatible(id, pets[index].getItemId());
     }
