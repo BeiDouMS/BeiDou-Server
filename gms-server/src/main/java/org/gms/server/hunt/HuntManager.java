@@ -158,7 +158,8 @@ public final class HuntManager {
         Lease lease = new Lease(now, tick(), request.minutes());
         MobVacSession manual = MobVacManager.getSession(map);
         int result = ids.checkResume(request, player, map, manual, lease, now);
-        if (result == OK) result = inspect(client, player, map, request.mode(), lease, manual, now);
+        // 必须在激活磁珠前锁定角色原站位。激活后的复核不能把击退位当作新起点。
+        if (result == OK) result = inspect(client, player, map, request.mode(), lease, manual, now, false);
         if (result != OK) {
             reject(client, player, request, result);
             return;
@@ -189,7 +190,7 @@ public final class HuntManager {
                     return;
                 }
             }
-            // 复核并发进图、策略切换、角色离开和实际取得的磁珠期限。
+            // 聚拢后可能立刻被击飞，按已锁定的起点和锚点复核，不能重新取点。
             result = validate(active);
             if (result != OK) {
                 reject(client, player, request, result);
@@ -207,11 +208,11 @@ public final class HuntManager {
         if (BY_MAP.get(active.map) != active) return INVALID;
         if (MobVacManager.getSession(active.map) != active.orb) return ORB_ENDED;
         return inspect(active.client, active.player, active.map, active.request.mode(), active.lease,
-                active.orb, System.currentTimeMillis());
+                active.orb, System.currentTimeMillis(), true);
     }
 
     private static int inspect(Client client, Character player, MapleMap map, int mode, Lease lease,
-                               MobVacSession orb, long now) {
+                               MobVacSession orb, long now, boolean running) {
         HuntPolicy current = policy;
         if (current == null) return DISABLED;
         int result = current.authorize(mode, player.getId(), map.getChannel(), map.getId());
@@ -228,6 +229,7 @@ public final class HuntManager {
         if (map.getCharacters().size() != 1) return OCCUPIED;
 
         MobVacGlobalConfig cfg = mode == GATHER ? MobVacManager.getGlobalConfig() : null;
+        if (mode == GATHER && cfg == null) return ORB_OFF;
         long orbEnd = 0;
         if (cfg != null) {
             if (!cfg.isGlobalEnabled()) return ORB_OFF;
@@ -242,15 +244,20 @@ public final class HuntManager {
         if (result != OK) return result;
         if (!MobVacMapValidator.validateMap(map, cfg).allowed()) return MAP;
         if (cfg == null) return OK;
-        MobVacMapValidator.SafeAnchor anchor = MobVacMapValidator.computeSafeAnchor(map, player, cfg);
-        if (anchor == null) return POSITION;
         Point pos = player.getPosition();
-        Point destination = orb == null ? new Point(anchor.x(), anchor.y()) : new Point(orb.getAnchorX(), orb.getAnchorY());
-        if (orb != null && (orb.getAnchorFh() != anchor.fhId()
-                || Math.abs(pos.x - destination.x) > cfg.getAnchorOffsetX() + orb.getGatherRadius())) return POSITION;
+        Ground destination;
+        if (orb == null) {
+            if (running) return ORB_ENDED;
+            MobVacMapValidator.SafeAnchor anchor = MobVacMapValidator.computeSafeAnchor(map, player, cfg);
+            if (anchor == null) return POSITION;
+            destination = new Ground(anchor.x(), anchor.y(), anchor.fhId());
+        } else {
+            destination = new Ground(orb.getAnchorX(), orb.getAnchorY(), orb.getAnchorFh());
+        }
         int safe = cfg.getPortalSafeRadius();
-        return MobVacMapValidator.isTooCloseToPortal(map, pos, safe)
-                || MobVacMapValidator.isTooCloseToPortal(map, destination, safe) ? POSITION : OK;
+        return HuntFooting.allows(lease, map.getFootholds(), pos, destination, cfg.getAnchorOffsetX(),
+                orb == null ? cfg.getGatherRadius() : orb.getGatherRadius(),
+                point -> MobVacMapValidator.isTooCloseToPortal(map, point, safe), running, tick()) ? OK : POSITION;
     }
 
     /** 调用点均持有地图锁。先解绑，再释放本轮新建的磁珠，关闭回调不会二次撤销。 */

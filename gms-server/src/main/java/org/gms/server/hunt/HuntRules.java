@@ -18,6 +18,9 @@ public final class HuntRules {
 
     private HuntRules() {}
 
+    // 只保存地面坐标和平台编号，暂停不能把被击退后的位置变成本轮新起点。
+    record Ground(int x, int y, int foothold) {}
+
     public record Request(int version, int op, int mode, int flags, int requestId, int sessionId,
                           int mapId, int minutes) {
         public boolean valid() {
@@ -74,11 +77,11 @@ public final class HuntRules {
 
         // 不持有角色、地图、磁珠或定时任务的强引用。每条连接只记最近一次有效释放。
         private record Paused(WeakReference<Object> player, WeakReference<Object> map, WeakReference<Object> orb,
-                              Request prior, long started, long end) {}
+                              Request prior, long started, long end, Ground home) {}
 
         synchronized void rememberReleased(Object player, Object map, Object manual, Request prior, Lease lease) {
             paused = new Paused(new WeakReference<>(player), new WeakReference<>(map), new WeakReference<>(manual),
-                    prior, lease.started, lease.end);
+                    prior, lease.started, lease.end, lease.home);
             offered.clear();
         }
 
@@ -101,6 +104,7 @@ public final class HuntRules {
             if (request.mode == GATHER && !request.manual() && current != null) return CLOSE_MANUAL;
             next.started = paused.started;
             next.end = earlier(paused.end, deadline(paused.started, request.minutes));
+            next.home = paused.home;
             return next.end != 0 && now >= next.end ? EXPIRED : OK;
         }
     }
@@ -139,6 +143,9 @@ public final class HuntRules {
         private long started;
         private long end;
         private long lastPulse;
+        Ground home;
+        Ground anchor;
+        long airborneSince = Long.MIN_VALUE;
 
         Lease(long now, long tick, int minutes) {
             started = now;
