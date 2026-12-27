@@ -44,6 +44,11 @@ public class PortalPlayerInteraction extends AbstractPlayerInteraction {
         return portal;
     }
 
+    /** 2026-12-24: CongMS 传送点音效，对齐 079MAX4 传送脚本入口。 */
+    public void playPortalSE() {
+        c.sendPacket(PacketCreator.playPortalSound());
+    }
+
     public void runMapScript() {
         MapScriptManager msm = MapScriptManager.getInstance();
         msm.runMapScript(c, "onUserEnter/" + portal.getScriptName(), false);

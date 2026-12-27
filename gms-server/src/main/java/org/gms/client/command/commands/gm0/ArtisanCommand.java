@@ -1,6 +1,7 @@
 package org.gms.client.command.commands.gm0;
 
 import org.gms.client.Client;
+import org.gms.service.VCoreRune;
 import org.gms.net.server.channel.handlers.SoulRequest;
 import org.gms.client.command.Command;
 import org.gms.scripting.npc.NPCScriptManager;
@@ -17,6 +18,10 @@ public final class ArtisanCommand extends Command {
         var chr=c.getPlayer();
         if (chr==null) return;
         if (params != null && params.length > 0) {
+            if ("rune".equalsIgnoreCase(params[0])) {
+                VCoreRune.command(chr, params);
+                return;
+            }
             if ("soul".equalsIgnoreCase(params[0])) {
                 // CommandsExecutor already owns the client's operation lock.
                 if (!chr.isAlive() || c.getCM() != null) return;

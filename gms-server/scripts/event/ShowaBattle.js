@@ -143,6 +143,7 @@ function playerDead(eim, player) {
 }
 
 function playerRevive(eim, player) {
+    if (player.getEventInstance() != eim) return false;
     if (eim.isExpeditionTeamLackingNow(true, minPlayers, player)) {
         eim.unregisterPlayer(player);
         eim.dropMessage(5, "[Expedition] Either the leader has quit the expedition or there is no longer the minimum number of members required to continue it.");
@@ -151,6 +152,12 @@ function playerRevive(eim, player) {
         eim.dropMessage(5, "[Expedition] " + player.getName() + " has left the instance.");
         eim.unregisterPlayer(player);
     }
+    // The event has already unregistered this player. Skip the generic field return.
+    if (player.getEventInstance() == null) {
+        player.sendPacket(Java.type("org.gms.util.PacketCreator").removeClock());
+        player.respawn(exitMap);
+    }
+    return false;
 }
 
 function playerDisconnected(eim, player) {

@@ -660,7 +660,7 @@ public class AbstractPlayerInteraction {
                 } else {
                     InventoryManipulator.addFromDrop(c, item, false, petId);
                 }
-            } else {
+            } else if (expires >= 0 || !c.getPlayer().getPotionJar().autoFillItem(c.getPlayer(), item, false)) {
                 InventoryManipulator.addFromDrop(c, item, false, petId);
             }
         } else {
@@ -1434,6 +1434,115 @@ public class AbstractPlayerInteraction {
     public int getOnlineTime()
     {
         return getPlayer().getCurrentOnlineTime();
+    }
+
+    // -------------------------------------------------------------------------
+    // 2026-12-24: 079MAX4 全量脚本闭环适配层（优先复用现有能力，不新增 CongMS DB 表）。
+    // -------------------------------------------------------------------------
+
+    /** CongMS cm.spawnMobOnMap：复用 spawnMonster(id,x,y)，按 mapid 定位频道地图。 */
+    public void spawnMobOnMap(int mapid, int mobid, int x, int y) {
+        MapleMap m = c.getChannelServer().getMapFactory().getMap(mapid);
+        if (m != null) {
+            m.spawnMonsterOnGroundBelow(org.gms.server.life.LifeFactory.getMonster(mobid), new java.awt.Point(x, y));
+        }
+    }
+
+    /** CongMS cm.canHoldByType：按库存类型判定容量。 */
+    public boolean canHoldByType(int invType, int itemid, int quantity) {
+        Inventory inv = getInventory(invType);
+        return inv != null && canHold(itemid, quantity);
+    }
+
+    /** CongMS cm.checkNumSpace：检查指定栏位剩余格数。 */
+    public boolean checkNumSpace(int invType, int slots) {
+        Inventory inv = getInventory(invType);
+        return inv != null && inv.getSlotLimit() - inv.list().size() >= slots;
+    }
+
+    /** CongMS cm.gainItemPeriod(id, qty, days)：复用 gainItem(... expires)。 */
+    public void gainItemPeriod(int id, short quantity, int days) {
+        long expires = System.currentTimeMillis() + (long) days * 24L * 60L * 60L * 1000L;
+        gainItem(id, quantity, false, true, expires);
+    }
+
+    /** CongMS cm.getPlayerCount(mapid)：已有 getPlayerCount，补别名。 */
+    public int getPlayerCountByMap(int mapid) {
+        return getPlayerCount(mapid);
+    }
+
+    /** CongMS 团队类：复用 Party / warpParty / getPlayerCount。 */
+    public boolean 是否队长() {
+        return isLeader();
+    }
+
+    public void 团队传送地图(int mapid) {
+        warpParty(mapid);
+    }
+
+    public int 判断指定地图玩家数量(int mapid) {
+        return getPlayerCount(mapid);
+    }
+
+    /** CongMS 广播类：复用 world/channel/map 广播。 */
+    public void broadcastServerMsg(int type, String msg) {
+        c.getWorldServer().broadcastPacket(PacketCreator.serverNotice(type, msg));
+    }
+
+    public void broadcastPlayerMsg(int type, String msg) {
+        mapMessage(type, msg);
+    }
+
+    public void worldSpouseMessage(int type, String msg) {
+        broadcastServerMsg(type, msg);
+    }
+
+    /** CongMS cm.sendPlayerToNpc / showItem / 对话结束：复用现有封装。 */
+    public void sendPlayerToNpc(int npcid) {
+        openNpc(npcid);
+    }
+
+    public void 显示物品(int itemid) {
+        playerMessage(5, "#v" + itemid + "##z" + itemid + "#");
+    }
+
+    public void 对话结束() {
+        NPCScriptManager.getInstance().dispose(c, true);
+    }
+
+    /** CongMS 地图清理类：复用 MapleMap 清理接口。 */
+    public void 清除地图物品(int mapid) {
+        MapleMap m = c.getChannelServer().getMapFactory().getMap(mapid);
+        if (m != null) {
+            m.clearDrops();
+        }
+    }
+
+    public void 清怪(int mapid) {
+        MapleMap m = c.getChannelServer().getMapFactory().getMap(mapid);
+        if (m != null) {
+            m.killAllMonsters();
+        }
+    }
+
+    /** CongMS 扩展表积分：gainDY 映射至角色扩展表 DY 字段。 */
+    public void gainDY(int amount) {
+        int cur = 0;
+        String v = getCharacterExtendValue("DY");
+        if (v != null && !v.isEmpty()) {
+            try { cur = Integer.parseInt(v); } catch (NumberFormatException ignored) { }
+        }
+        saveOrUpdateCharacterExtendValue("DY", String.valueOf(cur + amount));
+    }
+
+    /** CongMS 每日团队记录：复用角色每日扩展表。 */
+    public void 给团队每日(String key) {
+        saveOrUpdateCharacterExtendValue(key, "1", true);
+    }
+
+    public int 判断团队每日(String key) {
+        String v = getCharacterExtendValue(key, true);
+        return v == null || v.isEmpty() ? 0 : Integer.parseInt(v);
     }
 
 

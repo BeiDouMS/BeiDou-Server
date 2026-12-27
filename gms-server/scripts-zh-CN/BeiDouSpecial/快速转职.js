@@ -78,7 +78,8 @@ function start() {
     offeredJob = cm.getJobId();
     if (cm.getPlayer().nextCannoneerJob() > 0) return openGuide(1090000);
     // 与地图 NPC 共用同一组逐段等级、确认及发装检查，切勿按尾数跳职业。
-    if (offeredJob == 2001 || offeredJob == 2200 || (offeredJob >= 2210 && offeredJob <= 2218)) {
+    if (offeredJob == 2001 || offeredJob == 2200 || (offeredJob >= 2210 && offeredJob <= 2217)
+            || (offeredJob == 2218 && cm.getPlayer().getLevel() < 200)) {
         return openGuide(1013000);
     }
     if (offeredJob == 430 || offeredJob == 431) return openGuide(1056000);
@@ -179,10 +180,11 @@ function action(mode, type, selection) {
                 }
             } else if (jobid % 100 != 0) {
                 if (jobid == 532) where += "#L1090000#凯琳：超级技能（140 级起）#l\r\n";
-                var stage = jobid == 434 ? 5 : jobid % 10 + 3;
+                if (jobid == 2218) where += "#L1013000#查看龙神转职进度#l\r\n";
+                var stage = jobid == 434 || jobid == 2218 ? 5 : jobid % 10 + 3;
                 where += "#L" + (jobid + 1) + "#我要进行#r" + stage + "#k转#l \r\n";
                 // 2026-11-30：已学5转V技能则显示6转(HEXA)选项（job不变，用jobid+2做标记）
-                if ((jobid % 10 == 2 || jobid == 434) && hasFifthSkills(jobid)) {
+                if ((jobid % 10 == 2 || jobid == 434) && SIXTH_JOB_SKILLS[jobid] && hasFifthSkills(jobid)) {
                     where += "#L" + (jobid + 2) + "#我要进行#r6#k转(HEXA)#l \r\n";
                 }
             }
@@ -193,6 +195,7 @@ function action(mode, type, selection) {
             });
             cm.sendSimple(where);
         } else if (status == 2) {
+            if (offeredJob == 2218 && selection == 1013000) return openGuide(1013000);
             if (offeredJob == 532 && selection == 1090000) return openGuide(1090000);
             if (offeredJob == 0 && selection == 430) return openGuide(1056000);
             var changeto = selection;
@@ -221,9 +224,7 @@ function action(mode, type, selection) {
                     cm.sendOk("你还没有满足转职条件！");
                 }
             } else if (jobid % 10 == 1) {
-                if (jobid / 1000 >= 1 && jobid / 1000 < 2) {
-                    cm.sendOk("骑士团共3转 已完成！");
-                } else if (cm.getChar().getLevel() >= 120) {
+                if (cm.getChar().getLevel() >= 120) {
                     cm.changeJobById(changeto);
                     cm.dropMessage(5,"【转职系统】玩家 [" + cm.getPlayer() + "] 快速四转");
 
@@ -233,10 +234,9 @@ function action(mode, type, selection) {
                 } else {
                     cm.sendOk("你还没有满足转职条件！");
                 }
-            } else if ((jobid % 10 == 2 || jobid == 434) && selection == jobid + 1) {
+            } else if ((jobid % 10 == 2 || jobid == 434 || jobid == 2218) && selection == jobid + 1) {
                 // 2026-11-30 五转：不改 job，按职业派发 V技能(4xxxxxxx)初始 1 级。
-                // 权威来源：197 Etc.wz/VCore.img.xml CoreData(type=0,job."0"精确匹配)；
-                // maxLevel=25(Skill.wz common/maxLevel)。每职业4个专属主动技能。
+                // 已学技能保留，实际发放由服务端按 282 职业目录和本地效果等级校验。
                 if (cm.getChar().getLevel() < 200) {
                     cm.sendOk("五转需要达到 200 级！");
                 } else {
@@ -428,58 +428,12 @@ function getAllJobSkills(jobId) {
 }
 
 
-// ===== 2026-11-30 五转 V 技能派发表 =====
-// 数据源：197 Etc.wz/VCore.img.xml CoreData(type=0, job."0") + Skill.wz common/maxLevel=25
-// 每职业 4 个专属主动技能；不改 job id（192 真实机制：5转只送V核心，不动职业）。
-var FIFTH_JOB_SKILLS = {
-    112: [400011001, 400011027, 400011073, 400011124], // 英雄
-    122: [400011003, 400011052, 400011072, 400011131], // 圣骑士
-    132: [400011004, 400011054, 400011068, 400011047], // 黑骑士
-    212: [400021001, 400021028, 400021066, 400021101], // 火毒魔导师
-    222: [400021002, 400021030, 400021067, 400021094], // 冰雷魔导师
-    232: [400021003, 400021032, 400021070, 400021086], // 主教
-    312: [400031002, 400031020, 400031028, 400031053], // 神射手
-    322: [400031006, 400031015, 400031025, 400031055], // 箭神
-    412: [400041001, 400041020, 400041038, 400041061], // 隐士
-    422: [400041002, 400041025, 400041039, 400041069], // 侠盗
-    512: [400051002, 400051015, 400051042, 400051070], // 冲锋队长
-    522: [400051006, 400051021, 400051040, 400051073], // 船长
-    434: [400041006, 400041021, 400041042, 400041075], // 暗影双刀
-    // 2026-12-15 第一批补全：骑士团5职业 + 战神（197 VCore type0 权威，服务端XML REAL + 282资源已验证）
-    1112: [400011105, 400011108, 400011109, 400011136], // XY 现有魂骑士资源。VCoreCatalog 同时兼容 282 原映射。
-    1212: [400021004, 400021072, 400021092],            // 炎术士（400021042为buff壳无damage，跳过）
-    1312: [400031003, 400031022, 400031058],            // 风灵使者（400031030为buff壳，跳过）
-    1412: [400041008, 400041037, 400041059],            // 夜行者（400041028为buff壳，跳过）
-    1512: [400051007, 400051016, 400051044, 400051058], // 奇袭者
-    2112: [400011031, 400011121]                        // 战神（400001024/400010070/400011016服务端无数值/无资源，跳过）
-};
-
+// 282 职业表由 VCoreCatalog 唯一维护，避免脚本常量漏职或旧技能号串职。
 function grantFifthJobSkills(jobid) {
     if (archerAtLimit(jobid)) return 0;
-    var list = FIFTH_JOB_SKILLS[jobid];
-    if (!list) {
-        return 0;
-    }
-    var SkillFactory = Java.type('org.gms.client.SkillFactory');
-    var player = cm.getPlayer();
-    var count = 0;
-    for (var i = 0; i < list.length; i++) {
-        try {
-            var skill = SkillFactory.getSkill(list[i]);
-            if (skill == null) {
-                continue;
-            }
-            // 保留已学技能和模板上限，未学技能从 1 级开始。
-            if (player.getSkillLevel(skill) > 0 || skill.getMaxLevel() <= 0) continue;
-            player.changeSkillLevel(skill, 1, Math.min(30, skill.getMaxLevel()), -1);
-            count++;
-        } catch (e) {
-            cm.dropMessage(5, "【五转系统】技能 " + list[i] + " 赋予失败: " + e);
-        }
-    }
-    return count;
+    var service = Java.type('org.gms.service.VCoreService');
+    return service.grantFifth(cm.getPlayer(), Number(jobid));
 }
-
 
 // ===== 2026-11-30 六转 HEXA 技能派发表 =====
 // 数据源：TMS282.5 Etc/HexaCore.img + hexa-connect-skills.tsv（core_id 100000xx → connectSkill）
@@ -501,24 +455,12 @@ var SIXTH_JOB_SKILLS = {
 };
 
 function hasFifthSkills(jobid) {
-    // 2026-12-04 火炮532：本端197无V技能权威表(FIFTH_JOB_SKILLS无532键)，
-    // 改以已学六转H1=5341500(hexa-connect-skills.tsv:18 core10000014 + 534.img.xml:44真节点)
-    // 视为五转完成，使六转入口(:79)可显示；其它职业判定原样不动，零臆造零回归。
-    if (jobid == 532) {
-        var CannonSkillFactory = Java.type('org.gms.client.SkillFactory');
-        var cannonH1 = CannonSkillFactory.getSkill(5341500);
-        return cannonH1 != null && cm.getPlayer().getSkillLevel(cannonH1) > 0;
-    }
-    var list = FIFTH_JOB_SKILLS[jobid];
-    if (!list) return false;
-    var SkillFactory = Java.type('org.gms.client.SkillFactory');
-    var player = cm.getPlayer();
-    if (Number(jobid) === 1112) list = list.concat([400011142, 400011055, 400011088, 400011048]);
-    for (var i = 0; i < list.length; i++) {
-        var sk = SkillFactory.getSkill(list[i]);
-        if (sk != null && player.getSkillLevel(sk) > 0) return true;
-    }
-    return false;
+    var catalog = Java.type('org.gms.service.VCoreCatalog');
+    if (!catalog.learned(cm.getPlayer()).isEmpty()) return true;
+    // 旧版火炮角色可能只持有 HEXA 主技能，保留原入口。
+    if (Number(jobid) !== 532) return false;
+    var skill = Java.type('org.gms.client.SkillFactory').getSkill(5341500);
+    return skill != null && cm.getPlayer().getSkillLevel(skill) > 0;
 }
 
 function grantSixthJobSkills(jobid) {

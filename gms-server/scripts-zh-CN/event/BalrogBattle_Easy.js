@@ -211,12 +211,19 @@ function changedLeader(eim, leader) {}
 function playerDead(eim, player) {}
 
 function playerRevive(eim, player) { // player presses ok on the death pop up.
+    if (player.getEventInstance() != eim) return false;
     if (eim.isExpeditionTeamLackingNow(true, minPlayers, player)) {
         eim.unregisterPlayer(player);
         end(eim);
     } else {
         eim.unregisterPlayer(player);
     }
+    // The event has already unregistered this player. Skip the generic field return.
+    if (player.getEventInstance() == null) {
+        player.sendPacket(Java.type("org.gms.util.PacketCreator").removeClock());
+        player.respawn(exitMap);
+    }
+    return false;
 }
 
 function playerDisconnected(eim, player) {

@@ -136,6 +136,15 @@ public class NPCScriptManager extends AbstractScriptManager {
                         if (engine == null) {
                             engine = getInvocableScriptEngine("BeiDouSpecial/" + fileName + ".js", c);
                         }
+                        // 2026-12-24: 079MAX4 脚本中心移植隔离命名空间，优先级低于 npc/ 与 BeiDouSpecial/。
+                        if (engine == null) {
+                            engine = getInvocableScriptEngine("special/" + fileName + ".js", c);
+                        }
+                    }
+                    // 2026-12-24: CongMS 数字二级分发器（如 openNpc(3003332,74)、openNpc(9330079,100)），
+                    // 文件名形如 <npcid>_<script>.js，落在 ref079/npc/ 中。
+                    if (engine == null && fileName != null) {
+                        engine = getInvocableScriptEngine("npc/" + npc + "_" + fileName + ".js", c);
                     }
                 } else {
                     if (fileName != null) {     // thanks MiLin for drafting NPC-based item scripts
@@ -153,7 +162,11 @@ public class NPCScriptManager extends AbstractScriptManager {
                 }
 
                 if (engine == null) {
-                    dispose(c);
+                    // 2026-12-24: 移植菜单含大量二级分发目标；目标脚本未迁入时给出明确提示，
+                    // 避免点击后无提示直接 dispose 表现为「点了没后续」。
+                    cm.sendOk("该子功能尚未移植到当前服务端（NPC " + npc
+                            + (fileName != null ? " / " + fileName : "") + "）。");
+                    dispose(c, true);
                     return false;
                 }
                 engine.put(engineName, cm);
@@ -287,11 +300,21 @@ public class NPCScriptManager extends AbstractScriptManager {
         cms.remove(c);
         scripts.remove(c);
 
-        String scriptFolder = (cm.isItemScript() ? "item" : "npc");
-        if (cm.getScriptName() != null) {
-            resetContext(scriptFolder + "/" + cm.getScriptName() + ".js", c);
-        } else {
-            resetContext(scriptFolder + "/" + cm.getNpc() + ".js", c);
+        // 2026-12-24: dispose 必须按实际加载的脚本名清引擎缓存，否则二次点击
+        // 同一菜单会命中残留 status/context。优先清 fileName，再清 npc 默认。
+        String scriptName = cm.getScriptName();
+        if (scriptName != null) {
+            for (String folder : new String[]{"npc", "BeiDouSpecial", "special", "item"}) {
+                resetContext(folder + "/" + scriptName + ".js", c);
+            }
+        }
+        resetContext("npc/" + cm.getNpc() + ".js", c);
+        if (cm.isItemScript()) {
+            resetContext("item/" + cm.getNpc() + ".js", c);
+        }
+        // 2026-12-24: ref079 回退与数字二级分发器也需清缓存
+        if (scriptName != null) {
+            resetContext("npc/" + cm.getNpc() + "_" + scriptName + ".js", c);
         }
 
         c.getPlayer().flushDelayedUpdateQuests();
@@ -343,6 +366,7 @@ public class NPCScriptManager extends AbstractScriptManager {
                     c.removeScriptEnginesByPrefix("scripts/npc/");
                     c.removeScriptEnginesByPrefix("scripts/item/");
                     c.removeScriptEnginesByPrefix("scripts/BeiDouSpecial/");
+                    c.removeScriptEnginesByPrefix("scripts/special/");
                 }
             }
         }

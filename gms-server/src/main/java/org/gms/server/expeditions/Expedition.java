@@ -23,6 +23,7 @@
 package org.gms.server.expeditions;
 
 import org.gms.client.Character;
+import org.gms.config.GameConfig;
 import org.gms.constants.id.MapId;
 import org.gms.constants.id.MobId;
 import org.gms.net.packet.Packet;
@@ -54,6 +55,7 @@ import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
@@ -69,6 +71,7 @@ public class Expedition {
 
     private final Character leader;
     private final ExpeditionType type;
+    private final AtomicInteger deathCount = new AtomicInteger(-1);
     private volatile boolean registering;
     private final MapleMap startMap;
     private final List<String> bossLogs;
@@ -92,6 +95,37 @@ public class Expedition {
         minSize = (minPlayers != 0) ? minPlayers : type.getMinSize();
         maxSize = (maxPlayers != 0) ? maxPlayers : type.getMaxSize();
         bossLogs = new CopyOnWriteArrayList<>();
+    }
+
+    // 每场远征在注册队伍之前读取一次 game_config(server)，例如 zakum_expedition_death_count。
+    // 未配置、非正数、非法值均关闭。品克缤由原有脚本 fallenPlayers 独立计数。
+    public void armDeathCount() {
+        if (type == ExpeditionType.PINKBEAN) {
+            return;
+        }
+        String value = GameConfig.getServerString(type.name().toLowerCase(Locale.ROOT) + "_expedition_death_count");
+        if (value == null || value.isBlank()) {
+            return;
+        }
+        try {
+            int count = Integer.parseInt(value.trim());
+            deathCount.set(count > 0 ? count : -1);
+        } catch (NumberFormatException ex) {
+            log.warn(I18nUtil.getLogMessage("Expedition.deathCount.error", type, leader.getId()), ex);
+        }
+    }
+
+    public int getDeathCount() {
+        return deathCount.get();
+    }
+
+    // 返回扣减前的值。1 → 0 仍可继续，只有下一次在 0 上死亡才结束本场。
+    public int consumeDeath() {
+        return deathCount.getAndUpdate(value -> value > 0 ? value - 1 : value);
+    }
+
+    public void disableDeathCount() {
+        deathCount.set(-1);
     }
 
     public int getMinSize() {
@@ -130,6 +164,7 @@ public class Expedition {
     }
 
     public void dispose(boolean log) {
+        disableDeathCount();
         settleKill(log && !registering);
         broadcastExped(PacketCreator.removeClock());
 

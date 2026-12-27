@@ -21,7 +21,6 @@
  */
 package org.gms.scripting.event;
 
-import org.gms.server.artisan.ArtisanRun;
 import org.gms.client.Character;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
@@ -29,6 +28,8 @@ import org.gms.config.GameConfig;
 import org.gms.dao.mapper.PartyQuestMapper.Member;
 import org.gms.service.PartyQuestRun;
 import org.gms.constants.inventory.ItemConstants;
+import org.gms.net.opcodes.SendOpcode;
+import org.gms.net.packet.OutPacket;
 import org.gms.net.server.coordinator.world.EventRecallCoordinator;
 import org.gms.net.server.world.Party;
 import org.gms.net.server.world.PartyCharacter;
@@ -45,6 +46,7 @@ import org.gms.server.TimerManager;
 import org.gms.server.expeditions.Expedition;
 import org.gms.server.life.LifeFactory;
 import org.gms.server.life.Monster;
+import org.gms.server.artisan.ArtisanRun;
 import org.gms.server.life.NPC;
 import org.gms.server.maps.MapManager;
 import org.gms.server.maps.MapleMap;
@@ -104,7 +106,10 @@ public class EventInstanceManager {
     private long eventTime = 0; // 事件总时长
 
     // 远征队相关
-    private Expedition expedition = null;
+    private volatile Expedition expedition = null;
+    // 串行化扣次、全员快照及重发，避免两张地图并发死亡时倒序显示旧次数。
+    private final Object deathCountLock = new Object();
+    private ScheduledFuture<?> deathCountWipe;
 
     // 事件使用的地图ID列表
     private final List<Integer> mapIds = new LinkedList<>();
@@ -119,8 +124,8 @@ public class EventInstanceManager {
     private ScheduledFuture<?> event_schedule = null;// 事件调度任务
 
     // 状态标志
-    private boolean disposed = false; // 是否已销毁
-    private boolean eventCleared = false; // 事件是否完成
+    private volatile boolean disposed = false; // 是否已销毁
+    private volatile boolean eventCleared = false; // 事件是否完成
     private volatile boolean eventStarted = false; // 事件是否开始
 
     // 奖励相关配置
@@ -533,10 +538,14 @@ public class EventInstanceManager {
     }
 
     private void attachExpedition(Expedition exped) {
+        exped.armDeathCount();
         expedition = exped;
     }
 
     public void registerExpedition(Expedition exped) {
+        if (disposed || eventCleared || expedition != null) {
+            return;
+        }
         attachExpedition(exped);
         registerExpeditionTeam(exped, exped.getRecruitingMap().getId());
     }
@@ -558,13 +567,24 @@ public class EventInstanceManager {
 
         writeLock.lock();
         try {
+            if (chars.get(chr.getId()) != chr) {
+                return; // 旧脚本的退出回调不能移除同 ID 的重连角色
+            }
             chars.remove(chr.getId());
             artisanRun.exit(chr.getId());
-            chr.setEventInstance(null);
+            if (chr.getEventInstance() == this) {
+                chr.setEventInstance(null);
+            }
         } finally {
             writeLock.unlock();
         }
 
+        synchronized (deathCountLock) {
+            Expedition run = expedition;
+            if (run != null && run.getDeathCount() >= 0 && chr.getEventInstance() == null) {
+                sendDeathCount(run, chr, -1);
+            }
+        }
         gridRemove(chr);
         dropExclusiveItems(chr);
     }
@@ -637,6 +657,14 @@ public class EventInstanceManager {
             invokeScriptFunction("afterChangedMap", EventInstanceManager.this, chr, mapId);
         } catch (ScriptException | NoSuchMethodException ex) {
         } // optional
+
+        // SET_FIELD 清除旧面板，须在实际进图之后重发，包括多阶段地图与同图复活。
+        synchronized (deathCountLock) {
+            Expedition run = expedition;
+            if (isCounting(run) && isPlayerInInstance(chr) && chr.getMapId() == mapId) {
+                sendDeathCount(run, chr, run.getDeathCount());
+            }
+        }
     }
 
     public synchronized void changedLeader(final PartyCharacter ldr) {
@@ -720,7 +748,105 @@ public class EventInstanceManager {
         } // optional
     }
 
+    private boolean isCounting(Expedition run) {
+        return run != null && expedition == run && !disposed && !eventCleared && run.getDeathCount() >= 0;
+    }
+
+    private boolean isPlayerInInstance(Character chr) {
+        if (chr == null || chr.getEventInstance() != this || getPlayerById(chr.getId()) != chr) {
+            return false;
+        }
+        MapleMap map = chr.getMap();
+        return map != null && map.getEventInstance() == this;
+    }
+
+    private void sendDeathCount(Expedition run, Character chr, int remaining) {
+        try {
+            OutPacket packet = OutPacket.create(SendOpcode.EXPED_DEATH_COUNT);
+            packet.writeInt(remaining);
+            chr.sendPacket(packet);
+        } catch (RuntimeException ex) {
+            log.warn(I18nUtil.getLogMessage("Expedition.deathCount.error", run.getType(), chr.getId()), ex);
+        }
+    }
+
+    private void chargeDeathCount(Character chr) {
+        synchronized (deathCountLock) {
+            Expedition run = expedition;
+            if (!isCounting(run) || deathCountWipe != null || !isPlayerInInstance(chr)) {
+                return;
+            }
+            int previous = run.consumeDeath();
+            if (previous > 0) {
+                for (Character member : getPlayers()) {
+                    if (isPlayerInInstance(member)) {
+                        sendDeathCount(run, member, previous - 1);
+                    }
+                }
+            } else if (previous == 0) {
+                // 仅登记一次。离开地图属性更新线程后再传送，避免持锁跨图。
+                deathCountWipe = TimerManager.getInstance().schedule(() -> wipeExpedition(run), 1500);
+            }
+        }
+    }
+
+    private void wipeExpedition(Expedition run) {
+        if (!isCounting(run)) {
+            return;
+        }
+        for (Character member : getPlayers()) {
+            if (!isCounting(run)) {
+                return;
+            }
+            if (!isPlayerInInstance(member)) {
+                continue;
+            }
+            try {
+                MapleMap previous = member.getMap();
+                MapleMap target = previous.getReturnMap();
+                if (target == null || target.getEventInstance() != null || target.getPortal(0) == null) {
+                    target = run.getRecruitingMap();
+                }
+                // 地图加载与异步脚本期间角色可能已离场或加入新副本。
+                if (!isCounting(run) || !isPlayerInInstance(member) || member.getMap() != previous) {
+                    continue;
+                }
+                member.dropMessage(1, I18nUtil.getMessage("Expedition.deathCount.exhausted"));
+                unregisterPlayer(member);
+                if (isCounting(run) && member.isLoggedInWorld() && member.getEventInstance() == null
+                        && member.getMap() == previous && target != null && target.getEventInstance() == null) {
+                    member.changeMap(target, 0); // 保留死亡状态，沿用正常复活流程
+                }
+            } catch (RuntimeException ex) {
+                log.error(I18nUtil.getLogMessage("Expedition.deathCount.error", run.getType(), member.getId()), ex);
+            }
+        }
+        if (isCounting(run)) {
+            dispose();
+        }
+    }
+
+    private void stopDeathCount() {
+        synchronized (deathCountLock) {
+            if (deathCountWipe != null) {
+                deathCountWipe.cancel(false);
+                deathCountWipe = null;
+            }
+            Expedition run = expedition;
+            if (run != null && run.getDeathCount() >= 0) {
+                run.disableDeathCount();
+                for (Character member : getPlayers()) {
+                    if (member.getEventInstance() == this) {
+                        sendDeathCount(run, member, -1);
+                    }
+                }
+            }
+        }
+    }
+
     public void playerKilled(final Character chr) {
+        // 死亡时扣次，复活道具和 playerRevive 不重复扣次。保留脚本自己的死亡逻辑。
+        chargeDeathCount(chr);
         ThreadManager.getInstance().newTask(() -> {
             try {
                 invokeScriptFunction("playerDead", EventInstanceManager.this, chr);
@@ -785,10 +911,13 @@ public class EventInstanceManager {
     }
 
     public void dispose() {
+        stopDeathCount();
         readLock.lock();
         try {
             for (Character chr : chars.values()) {
-                chr.setEventInstance(null);
+                if (chr.getEventInstance() == this) {
+                    chr.setEventInstance(null);
+                }
             }
         } finally {
             readLock.unlock();
@@ -802,6 +931,7 @@ public class EventInstanceManager {
             return;
         }
 
+        stopDeathCount();
         try {
             if (!rejectedStart) invokeScriptFunction("dispose", EventInstanceManager.this);
         } catch (ScriptException | NoSuchMethodException ex) {
@@ -814,7 +944,9 @@ public class EventInstanceManager {
         writeLock.lock();
         try {
             for (Character chr : chars.values()) {
-                chr.setEventInstance(null);
+                if (chr.getEventInstance() == this) {
+                    chr.setEventInstance(null);
+                }
             }
             chars.clear();
             mobs.clear();
@@ -1013,6 +1145,11 @@ public class EventInstanceManager {
         }
         mapIds.add(mapid);
         return getMapFactory().getMap(mapid);
+    }
+
+    /** 2026-12-24: CongMS eim.setInstanceMap 别名，复用 getInstanceMap 的实例地图登记语义。 */
+    public final MapleMap setInstanceMap(final int mapid) {
+        return getInstanceMap(mapid);
     }
 
     public final boolean disposeIfPlayerBelow(final byte size, final int towarp) {
@@ -1299,6 +1436,7 @@ public class EventInstanceManager {
     public final void setEventCleared() {
         if (!recordPartyQuestCompletion()) return;
         eventCleared = true;
+        stopDeathCount();
 
         for (Character chr : getPlayers()) {
             chr.awardQuestPoint(GameConfig.getServerInt("quest_point_per_event_clear"));

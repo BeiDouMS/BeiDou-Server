@@ -51,6 +51,27 @@ function session(id, job, level) {
     };
     const ctx = vm.createContext(id ? { qm: api } : {
         cm: api, Java: { type: name => {
+            // 只模拟脚本到 Java 的调用。授予、已学和缺模板校验另由 VCoreSpecialTest 覆盖。
+            const grants = {
+                434: [400041006, 400041021, 400041042, 400041075],
+                2218: [400021012, 400021046, 400021073, 400021095]
+            };
+            if (name === 'org.gms.service.VCoreCatalog') return {
+                learned(actor) {
+                    assert.equal(actor, api);
+                    return {isEmpty: () => !(grants[s.job] || []).some(key => api.getSkillLevel(key) > 0)};
+                }
+            };
+            if (name === 'org.gms.service.VCoreService') return {
+                grantFifth(actor, expectedJob) {
+                    assert.equal(actor, api);
+                    assert.equal(expectedJob, s.job);
+                    assert.ok(s.level >= 200);
+                    const missing = grants[s.job].filter(key => api.getSkillLevel(key) === 0);
+                    for (const key of missing) api.changeSkillLevel(key, 1);
+                    return missing.length;
+                }
+            };
             assert.equal(name, 'org.gms.client.SkillFactory');
             return { getSkill: key => ({id:key, getMaxLevel: () => 25}) };
         } }
@@ -71,6 +92,11 @@ test('快速转职各段只调用主线 NPC，禁用职业尾号推导', () => {
         for (const level of [1, 200]) {
             const s = session(0, job, level);
             s.start();
+            if (job === 2218 && level >= 200) {
+                s.reply();
+                assert.match(s.menu, /#L1013000#查看龙神转职进度/);
+                s.reply(1, 4, npc);
+            }
             s.reply(1, 4, job + 1);
             assert.deepEqual(s.opened, [npc]);
             assert.deepEqual(s.jobs, []);
@@ -109,6 +135,22 @@ test('快速菜单不接受取消、伪造、过期职业或重放，保留普�
             assert.deepEqual(s.jobs, level === lv ? [next] : []);
         }
     }
+});
+
+test('龙神终转 2218 在 200 级才增加五转入口，禁止按尾号变为其他职业', () => {
+    const earlier = session(0, 2218, 199);
+    earlier.start();
+    earlier.reply(1, 4, 2219);
+    assert.deepEqual(earlier.opened, [1013000]);
+    assert.equal(earlier.skills.size, 0);
+    const ready = session(0, 2218, 200);
+    ready.showMenu();
+    assert.match(ready.menu, /#L2219#.*5#k转/);
+    assert.doesNotMatch(ready.menu, /#L2220#/);
+    ready.reply(1, 4, 2219);
+    ready.reply(1, 4, 2219);
+    assert.deepEqual(ready.jobs, []);
+    assert.deepEqual([...ready.skills.keys()], [400021012, 400021046, 400021073, 400021095]);
 });
 
 test('434 五转、六转选项仅派发既有技能，未学五转不能跳六转', () => {

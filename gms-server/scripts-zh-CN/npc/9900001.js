@@ -58,6 +58,7 @@ function action(mode, type, selection) {
 		text += "#L5#野外BOSS刷新#l \t #L76#匠人街与首领追货#l\r\n";
         if (cm.getPlayer().isGM()) text += "#L6#高版本首领测试#l\r\n";
 		text += "#L73#宠物购买#l \t #L74#坐骑购买#l\r\n"; // 2026-12-02 新增
+		text += "#L75#079MAX4脚本中心#l\r\n"; // 2026-12-24 移植主菜单入口
 		// text += "#L999#测试脚本>>>未上线#l \t \r\n";
         if (cm.getPlayer().isGM()) {
             text += "\r\n\r\n";
@@ -125,6 +126,9 @@ function doSelect(selection) {
             break;
         case 74:
             openNpc("坐骑购买");
+            break;
+        case 75:
+            openNpc("拍卖功能");
             break;
         // GM功能
         case 61:

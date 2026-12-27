@@ -153,7 +153,14 @@ function changedLeader(eim, leader) {}
 function playerDead(eim, player) {}
 
 function playerRevive(eim, player) {
+    if (player.getEventInstance() != eim) return false;
     partyPlayersCheck(eim, player);
+    // The event has already unregistered this player. Skip the generic field return.
+    if (player.getEventInstance() == null) {
+        player.sendPacket(Java.type("org.gms.util.PacketCreator").removeClock());
+        player.respawn(exitMap);
+    }
+    return false;
 }
 
 function playerDisconnected(eim, player) {

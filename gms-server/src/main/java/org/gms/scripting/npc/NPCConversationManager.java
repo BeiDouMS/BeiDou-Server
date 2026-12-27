@@ -69,6 +69,7 @@ import org.gms.server.partyquest.AriantColiseum;
 import org.gms.server.partyquest.MonsterCarnival;
 import org.gms.server.partyquest.Pyramid;
 import org.gms.server.partyquest.Pyramid.PyramidMode;
+import org.gms.server.CashShop;
 import org.gms.util.PacketCreator;
 import org.gms.util.I18nUtil;
 
@@ -1506,5 +1507,252 @@ public class NPCConversationManager extends AbstractPlayerInteraction {
         nextLevelContext.setLevelType(NextLevelType.SEND_YES_NO);
         nextLevelContext.setLastLevel(noLevel);
         nextLevelContext.setNextLevel(yesLevel);
+    }
+
+    // -------------------------------------------------------------------------
+    // 2026-12-24: 079MAX4 脚本中心移植最小适配层。
+    // 全部复用现有 AbstractPlayerInteraction / Character / CashShop 能力，不新增 DB 表。
+    // -------------------------------------------------------------------------
+
+    /** CongMS cm.getC() 别名，复用 getClient()。 */
+    public Client getC() {
+        return getClient();
+    }
+
+    /** CongMS cm.getPlayerStat(key) 别名，返回角色扩展表字符串值。 */
+    public String getPlayerStat(String key) {
+        return getCharacterExtendValue(key);
+    }
+
+    /** CongMS 每日记录：映射至 CHARACTER_EXTEND_DAILY 扩展表，避免迁移 bosslog 表。 */
+    public int getBossLog(String key) {
+        String v = getCharacterExtendValue(key, true);
+        if (v == null || v.isEmpty()) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(v);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** CongMS 每日记录写入：同键自增 1；需要设置具体数值请用 setBossLog(key, value)。 */
+    public void setBossLog(String key) {
+        setBossLog(key, getBossLog(key) + 1);
+    }
+
+    public void setBossLog(String key, int value) {
+        saveOrUpdateCharacterExtendValue(key, String.valueOf(value), true);
+    }
+
+    /** CongMS 在线分钟：映射至现有 getOnlineTime()。 */
+    public int getGamePoints() {
+        return getOnlineTime();
+    }
+
+    /** CongMS 永久记录：映射至角色永久扩展表。 */
+    public int getPrizeLog(String key) {
+        String v = getCharacterExtendValue(key);
+        if (v == null || v.isEmpty()) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(v);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    public void setPrizeLog(String key) {
+        saveOrUpdateCharacterExtendValue(key, "1");
+    }
+
+    public void setPrizeLog(String key, int value) {
+        saveOrUpdateCharacterExtendValue(key, String.valueOf(value));
+    }
+
+    /** CongMS 背包金币 / 银行余额（单位亿）：映射至现有 getMeso 与角色扩展表 RMB。 */
+    public long 判断金币() {
+        return getPlayer().getMeso();
+    }
+
+    public int getRMB() {
+        String v = getCharacterExtendValue("RMB");
+        if (v == null || v.isEmpty()) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(v);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    public void gainRMB(int yi) {
+        int cur = getRMB() + yi;
+        if (cur < 0) {
+            cur = 0;
+        }
+        saveOrUpdateCharacterExtendValue("RMB", String.valueOf(cur));
+        long mesoDelta = -(long) yi * 100000000L;
+        if (mesoDelta > 0) {
+            gainMeso((int) Math.min(mesoDelta, Integer.MAX_VALUE));
+        } else if (mesoDelta < 0) {
+            long spend = Math.min(-mesoDelta, getPlayer().getMeso());
+            gainMeso((int) -spend);
+        }
+    }
+
+    /** CongMS cm.getOneTimeLog / setOneTimeLog：映射至角色永久扩展表。 */
+    public int getOneTimeLog(String key) {
+        return getPrizeLog(key);
+    }
+
+    public void setOneTimeLog(String key) {
+        setPrizeLog(key, 1);
+    }
+
+    /** CongMS ShowWZEffect：复用现有 showEffect(String)。 */
+    public void ShowWZEffect(String path) {
+        showEffect(path);
+    }
+
+    /** CongMS getServerName：当前服务端未提供命名 API，返回固定标识避免脚本报错。 */
+    public String getServerName() {
+        return "BeiDou-83";
+    }
+
+    /** CongMS 每日在线/活动计数：复用 CHARACTER_EXTEND_DAILY。 */
+    public int getEventCount(String key) {
+        return getBossLog(key);
+    }
+
+    public void setEventCount(String key, int value) {
+        setBossLog(key, value);
+    }
+
+    /** CongMS 点券/抵用券增减：复用 CashShop.gainCash。 */
+    public void gainMaplePoint(int amount) {
+        getPlayer().getCashShop().gainCash(CashShop.MAPLE_POINT, amount);
+    }
+
+    public int getMP() {
+        return getPlayer().getCashShop().getCash(CashShop.MAPLE_POINT);
+    }
+
+    /** CongMS 通用商店：映射至现有 openShopNPC（无脚本商店时给提示）。 */
+    public void openShop(int shopId) {
+        sendOk("商店 " + shopId + " 尚未配置到当前服务端。");
+    }
+
+    /** CongMS worldMessage：复用全服公告；钓鱼排行榜 T1 降级提示。 */
+    public void worldMessage(int type, String text) {
+        喇叭(type, text);
+    }
+
+    public void 钓鱼积分排行榜() {
+        sendOk("当前服务端未启用钓鱼积分排行榜。");
+    }
+
+    /** CongMS 元宝：以角色扩展表字段 moneyb 承载，不接真实充值。 */
+    public int getmoneyb() {
+        String v = getCharacterExtendValue("moneyb");
+        if (v == null || v.isEmpty()) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(v);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    public void setmoneyb(int value) {
+        saveOrUpdateCharacterExtendValue("moneyb", String.valueOf(value));
+    }
+
+    public void gainmoneyb(int value) {
+        setmoneyb(getmoneyb() + value);
+    }
+
+    /** CongMS 点券快捷发放：复用 CashShop.NX_CREDIT。 */
+    public void gainNX(int amount) {
+        getPlayer().getCashShop().gainCash(CashShop.NX_CREDIT, amount);
+    }
+
+    public int getNX() {
+        return getPlayer().getCashShop().getCash(CashShop.NX_CREDIT);
+    }
+
+    public int getMaplePoint() {
+        return getPlayer().getCashShop().getCash(CashShop.MAPLE_POINT);
+    }
+
+    /** CongMS 会话安全收口：现有 dispose() 已清 nextLevelContext 并 enableActions。 */
+    public void safeDispose() {
+        dispose();
+    }
+
+    /** CongMS 对话无 ESC 变体：走 sendNext 同包，仅菜单主干降级使用。 */
+    public void sendNextNoESC(String text) {
+        sendNext(text);
+    }
+
+    public void sendNextPrevS(String text) {
+        sendNextPrev(text);
+    }
+
+    /** CongMS 全服公告：复用 PacketCreator.serverNotice。 */
+    public void 喇叭(int type, String text) {
+        getClient().getWorldServer().broadcastPacket(PacketCreator.serverNotice(type, text));
+    }
+
+    public void 全服黄色喇叭(String text) {
+        喇叭(6, text);
+    }
+
+    /** CongMS 指定地图公告：复用频道广播 + 地图过滤。 */
+    public void 给指定地图发公告(int mapid, String text, int type) {
+        MapleMap map = getClient().getChannelServer().getMapFactory().getMap(mapid);
+        if (map != null) {
+            for (Character chr : map.getCharacters()) {
+                if (chr != null && chr.getClient() != null) {
+                    chr.sendPacket(PacketCreator.serverNotice(type, text));
+                }
+            }
+        }
+    }
+
+    public int 当前地图ID() {
+        return getPlayer().getMapId();
+    }
+
+    /** T1 降级：openWeb 暂以提示文本展示 URL，避免 83 协议私包风险。 */
+    public void openWeb(String url) {
+        sendOk("请访问：" + url);
+    }
+
+    /** CongMS cm.getPlayer().getCSPoints(1/2)：映射 CashShop 点券/抵用券。 */
+    public int getCSPoints(int type) {
+        return getPlayer().getCashShop().getCash(type == 2 ? CashShop.MAPLE_POINT : CashShop.NX_CREDIT);
+    }
+
+    /** CongMS GM 控制台在线人数：T1 返回 0 占位，避免 GM 打开菜单时 ReferenceError。 */
+    public int 在线人数() {
+        return 0;
+    }
+
+    /** T1 禁用 GM 私有刷新/豆豆分支：保留方法避免 GM 点击时 ReferenceError。 */
+    public void 刷新地图() {
+        sendOk("当前服务端未启用该 GM 刷新功能。");
+    }
+
+    public void 刷新状态() {
+        sendOk("当前服务端未启用该 GM 刷新功能。");
+    }
+
+    public void 开启豆豆(int value) {
+        sendOk("当前服务端未启用豆豆系统。");
     }
 }

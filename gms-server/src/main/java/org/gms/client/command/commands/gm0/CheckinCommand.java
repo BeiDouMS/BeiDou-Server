@@ -26,7 +26,7 @@ public class CheckinCommand extends Command {
         DailyCheckinStore.State st = DailyCheckinStore.get().get(player.getId());
         int claimable = st.claimableNow();
         int viewDay = claimable >= 1 ? claimable : st.day;
-        c.sendPacket(PacketCreator.dailyCheckinSnapshot(viewDay, st.claimedMask, 0));
+        c.sendPacket(PacketCreator.dailyCheckinSnapshot(viewDay, st.claimedMask, 0, true));
         if (claimable < 1) {
             long secs = st.cooldownSeconds();
             player.dropMessage(6, "Daily Check-In: next reward in " + (secs / 3600) + "h "
