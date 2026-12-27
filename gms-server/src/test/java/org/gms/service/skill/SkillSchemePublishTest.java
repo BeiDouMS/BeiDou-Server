@@ -120,7 +120,7 @@ class SkillSchemePublishTest {
 
     @Test
     void projectilesDriveHitCountForDerivedSkills() {
-        for (int id : new int[]{23001000, 5321012}) {
+        for (int id : new int[]{23001000, 23101000, 5321012}) {
             var base = StatEffect.loadSkillEffectFromData(mock(Data.class), id, false);
             var next = base.withSchemeFields(Map.of("bulletCount", 5));
             assertEquals(5, next.getAttackCount());

@@ -110,7 +110,7 @@ class CreationAvailabilityTest {
         var flags = new HashMap<>(Map.of("enable_adventurers", true, "enable_mercedes", true, "enable_pathfinder", true));
         var ranks = new HashMap<Integer, Skill>();
         Map.of(3011004, 20, 3300002, 10, 3311002, 20, 3320002, 20,
-                23001000, 20, 23101000, 20, 23111000, 20, 23121000, 30).forEach((id, rank) -> {
+                23001000, 20, 23001002, 10, 23101000, 20, 23111000, 20, 23121000, 30).forEach((id, rank) -> {
             var template = mock(Skill.class);
             when(template.getMaxLevel()).thenReturn(rank);
             ranks.put(id, template);

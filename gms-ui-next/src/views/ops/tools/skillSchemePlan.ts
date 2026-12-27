@@ -20,7 +20,7 @@ export const fieldRange = (key: string) => Object.hasOwn(bounds, key) ? bounds[k
 // For these two templates the projectile count supplies the hit count
 // when attackCount isn't present in that level's actual fields.
 export function hitCountFromBullets(skillId: number, fields?: Record<string, number>) {
-  return (skillId === 23001000 || skillId === 5321012) && !integer(fields?.attackCount)
+  return (skillId === 23001000 || skillId === 23101000 || skillId === 5321012) && !integer(fields?.attackCount)
 }
 function allowedValue(skillId: number, fields: Record<string, number> | undefined, field: string, value: number) {
   const range = fieldRange(field)

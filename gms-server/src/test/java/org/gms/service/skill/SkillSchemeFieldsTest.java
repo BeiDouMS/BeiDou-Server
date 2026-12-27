@@ -19,7 +19,7 @@ class SkillSchemeFieldsTest {
         check(checked, 0, 32767, "mpCon", "hpCon", "bulletConsume", "cooltime");
         check(checked, 1, 15, "attackCount", "mobCount");
         check(checked, 0, 15, "bulletCount");
-        for (var skill : new int[]{23001000, 5321012}) {
+        for (var skill : new int[]{23001000, 23101000, 5321012}) {
             assertThrows(BizException.class, () -> SkillSchemeFields.validate(skill, false, "bulletCount", 0));
             SkillSchemeFields.validate(skill, true, "bulletCount", 0);
             SkillSchemeFields.validate(skill, false, "bulletCount", 1);

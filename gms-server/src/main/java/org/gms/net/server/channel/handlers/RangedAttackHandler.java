@@ -188,7 +188,7 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
             // 153 自带炮弹，既不扫描也不扣除子弹、飞镖或箭，广播弹药 ID 保持 0。
             // 远古弓普攻与 3011004 使用 0 号虚拟箭矢。bulletCount 是发射数，不是背包消耗。
             boolean deluge = ancientBow && attack.skill == PathfinderTraining.CARDINAL_DELUGE;
-            boolean dualShot = dualBowgun && attack.skill == MercedesTraining.SPEED_DUAL_SHOT;
+            boolean dualShot = dualBowgun && MercedesTraining.ranged(attack.skill);
             boolean noAmmoNeeded = cannon || (ancientBow || dualBowgun) && attack.skill == 0
                     || dualShot && effect.getBulletConsume() == 0
                     || deluge && effect.getBulletConsume() == 0

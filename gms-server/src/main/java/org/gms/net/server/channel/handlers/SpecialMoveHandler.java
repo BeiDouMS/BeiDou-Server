@@ -26,6 +26,8 @@ import org.gms.client.CannoneerSlumber;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.Job;
+import org.gms.client.MercedesSkillUse;
+import org.gms.client.MercedesTraining;
 import org.gms.client.PathfinderTraining;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
@@ -62,7 +64,18 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         p.readInt();
         chr.getAutoBanManager().setTimestamp(4, Server.getInstance().getCurrentTimestamp(), 28);
         int skillid = p.readInt();
-        // 3011004 的耗蓝和命中只由远程攻击结算，不能再按非攻击技能触发。
+        // 二段跳只有等级字节，实际位移随后走 MOVE_PLAYER，不接收客户端指定落点。
+        if (skillid == MercedesTraining.SPIRIT_JUMP) {
+            Skill jump = SkillFactory.getSkill(skillid);
+            int rank = MercedesSkillUse.jumpLevel(chr, jump);
+            if (rank <= 0 || p.available() != 1 || p.readByte() != rank) {
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
+            applyCommonMove(p, c, chr, jump, rank, currentServerTime());
+            return;
+        }
+        // 远程技能只由攻击包结算。未接入的双弩技能也不得走旧版非攻击路径。
         if (skillid == PathfinderTraining.CARDINAL_DELUGE || Job.isMercedes(skillid / 10000)) {
             c.sendPacket(PacketCreator.enableActions());
             return;
@@ -219,6 +232,11 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         }
         int skillLevel = CannoneerSkillUse.handles(skillid) ? CannoneerSkillUse.level(chr, skill, false)
                 : HexaSkillUse.isActive(skillid) ? HexaSkillUse.level(chr, skill) : VSkillUse.level(chr, skill);
+        applyCommonMove(p, c, chr, skill, skillLevel, now);
+    }
+
+    private static void applyCommonMove(InPacket p, Client c, Character chr, Skill skill, int skillLevel, long now) {
+        int skillid = skill.getId();
         // 恶魔爆炸和空间斩的消耗与攻击绑定，不能通过非攻击施放包触发。
         if (skillid == 400011038 || skillid == 400011027 || CannoneerSkillUse.ranged(skillid)
                 || skillLevel <= 0 || chr.skillIsCooling(skillid)) {
@@ -254,7 +272,7 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
             c.sendPacket(PacketCreator.skillCooldown(skillid, effect.getCooldown()));
             chr.addCooldown(skillid, now, SECONDS.toMillis(effect.getCooldown()));
         }
-        // XY 本人已经播放。本服五转 common 无旧版 statups，成功后给同图其他角色一次施放特效。
+        // XY 本人已经播放。common 无旧版 statups，成功后给同图其他角色一次施放特效。
         chr.getMap().broadcastMessage(chr, PacketCreator.showEffect_SkillUse(chr.getId(), skillid,
                 chr.getLevel(), skillLevel, (byte) (chr.isFacingLeft() ? 1 : 0)), false);
         VCoreEvents.skill(chr);

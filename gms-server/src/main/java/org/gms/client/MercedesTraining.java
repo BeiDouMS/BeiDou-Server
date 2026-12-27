@@ -9,11 +9,19 @@ public final class MercedesTraining {
     private MercedesTraining() {}
 
     public static final int SPEED_DUAL_SHOT = 23001000;
+    public static final int SPIRIT_JUMP = 23001002;
+    public static final int CROSS_PIERCING = 23101000;
     public static final int BOWGUN = 1522000;
     public static final int MAGIC_ARROW = 1352000;
 
+    /** 两种远程技用发射数表示缺省命中段数，魔法箭不作消耗品。 */
+    public static boolean ranged(int skill) {
+        return skill == SPEED_DUAL_SHOT || skill == CROSS_PIERCING;
+    }
+
     public static boolean ready(IntUnaryOperator maxLevel, IntPredicate hasGear) {
-        return maxLevel.applyAsInt(SPEED_DUAL_SHOT) == 20 && maxLevel.applyAsInt(23101000) == 20
+        return maxLevel.applyAsInt(SPEED_DUAL_SHOT) == 20 && maxLevel.applyAsInt(SPIRIT_JUMP) == 10
+                && maxLevel.applyAsInt(CROSS_PIERCING) == 20
                 && maxLevel.applyAsInt(23111000) == 20 && maxLevel.applyAsInt(23121000) == 30
                 && hasGear.test(BOWGUN) && hasGear.test(MAGIC_ARROW);
     }
@@ -34,8 +42,8 @@ public final class MercedesTraining {
 
     public static boolean ordinary(int skill) {
         return switch (skill) {
-            case SPEED_DUAL_SHOT, 23000001, 23001002, 23000003,
-                    23101000, 23101001, 23100004, 23100009, 23100003, 23100005, 23100006, 23100008,
+            case SPEED_DUAL_SHOT, 23000001, SPIRIT_JUMP, 23000003,
+                    CROSS_PIERCING, 23101001, 23100004, 23100009, 23100003, 23100005, 23100006, 23100008,
                     23111000, 23111001, 23111002, 23111003, 23111005, 23110006, 23111008, 23110004 -> true;
             default -> FOURTH.contains(skill);
         };

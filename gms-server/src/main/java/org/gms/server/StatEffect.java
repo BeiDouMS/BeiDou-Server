@@ -23,6 +23,7 @@ package org.gms.server;
 
 import org.gms.client.BuffStat;
 import org.gms.client.CannoneerSkillUse;
+import org.gms.client.MercedesTraining;
 import org.gms.client.Character;
 import org.gms.client.Disease;
 import org.gms.client.Job;
@@ -305,7 +306,7 @@ public class StatEffect implements Cloneable {
             if (common != null && common.getChildByPath("bulletCount") == null) {
                 ret.bulletCount = (short) DataTool.parseEval("BulletCount", common, level, 1);
             }
-            if ((sourceid == 5321012 || sourceid == 23001000) && common != null && common.getChildByPath("attackCount") == null) {
+            if ((sourceid == 5321012 || MercedesTraining.ranged(sourceid)) && common != null && common.getChildByPath("attackCount") == null) {
                 // 加农炮连击和双弩首技按发射数计段，两者均不消耗背包弹药。
                 ret.attackCount = ret.bulletCount;
             }
@@ -2365,7 +2366,7 @@ public class StatEffect implements Cloneable {
         try {
             StatEffect copy = (StatEffect) super.clone();
             copy.applySchemeFields(fields);
-            if ((sourceid == 5321012 || sourceid == 23001000) && fields.containsKey("bulletCount")
+            if ((sourceid == 5321012 || MercedesTraining.ranged(sourceid)) && fields.containsKey("bulletCount")
                     && !fields.containsKey("attackCount") && !rawFields.contains("attackCount")) {
                 copy.attackCount = copy.bulletCount;
             }

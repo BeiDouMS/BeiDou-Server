@@ -1,5 +1,6 @@
 package org.gms.service.skill;
 
+import org.gms.client.MercedesTraining;
 import org.gms.exception.BizException;
 import org.gms.util.I18nUtil;
 
@@ -16,7 +17,7 @@ public final class SkillSchemeFields {
 
     public record Change(int skillId, int level, String field, Integer before, int after) {}
 
-    static BizException error(String key, Object... args) {
+    public static BizException error(String key, Object... args) {
         return new BizException(I18nUtil.getMessage("SkillScheme." + key, args));
     }
 
@@ -48,7 +49,7 @@ public final class SkillSchemeFields {
 
     public static void validate(int skillId, boolean hasAttackCount, String field, int value) {
         // 两个技能在没有 attackCount 时以发射数作为命中段数。083 的段数字段只有四位。
-        if (!hasAttackCount && (skillId == 23001000 || skillId == 5321012)
+        if (!hasAttackCount && (MercedesTraining.ranged(skillId) || skillId == 5321012)
                 && "bulletCount".equals(field) && value == 0) {
             throw error("invalidFieldValue", field, value);
         }

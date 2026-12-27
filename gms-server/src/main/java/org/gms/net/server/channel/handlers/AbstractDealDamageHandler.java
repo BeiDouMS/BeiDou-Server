@@ -166,15 +166,16 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             }
             boolean activeHexa = HexaSkillUse.isActive(mySkill.getId());
             boolean cannon = CannoneerSkillUse.handles(mySkill.getId());
-            int skillLevel = Job.isMercedes(mySkill.getId() / 10000)
-                    ? MercedesSkillUse.dualShotLevel(chr, mySkill, ranged, magic, numAttacked, numDamage)
+            boolean mercedes = Job.isMercedes(mySkill.getId() / 10000);
+            int skillLevel = mercedes
+                    ? MercedesSkillUse.attackLevel(chr, mySkill, ranged, magic, numAttacked, numDamage)
                     : mySkill.getId() == PathfinderTraining.CARDINAL_DELUGE
                     ? PathfinderSkillUse.cardinalLevel(chr, mySkill, ranged, magic, numAttacked, numDamage)
                     : cannon ? CannoneerSkillUse.level(chr, mySkill, true)
                     : activeHexa ? HexaSkillUse.level(chr, mySkill) : VSkillUse.level(chr, mySkill);
-            if (cannon && skillLevel <= 0) return null;
+            if ((cannon || mercedes) && skillLevel <= 0) return null;
             // 已按解析时的等级编码攻击。授权发生变化时等待下一次施放，避免显示和扣费等级不符。
-            if (activeHexa && !cannon && skilllevel > 0 && skillLevel != skilllevel) return null;
+            if ((mercedes || activeHexa && !cannon) && skilllevel > 0 && skillLevel != skilllevel) return null;
             if (skillLevel == 0 && !activeHexa && !VSkillUse.isFifthJob(mySkill.getId())
                     && (Skill.isVSkill(mySkill.getId())
                     || GameConstants.isPqSkillMap(chr.getMapId()) && GameConstants.isPqSkill(mySkill.getId()))) {
@@ -242,7 +243,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     player.sendPacket(PacketCreator.enableActions());
                     return;
                 }
-                boolean enforceCost = hexa || attack.skill == MercedesTraining.SPEED_DUAL_SHOT
+                boolean enforceCost = hexa || MercedesTraining.ranged(attack.skill)
                         || attack.skill == PathfinderTraining.CARDINAL_DELUGE
                         || VSkillUse.isFifthJob(attack.skill) || CannoneerSkillUse.handles(attack.skill);
                 if (!enforceCost && player.getMp() < attackEffect.getMpCon()) {
@@ -1051,7 +1052,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             return null;
         }
         if (Job.isMercedes(ret.skill / 10000)) {
-            ret.skilllevel = MercedesSkillUse.dualShotLevel(chr, SkillFactory.getSkill(ret.skill),
+            ret.skilllevel = MercedesSkillUse.attackLevel(chr, SkillFactory.getSkill(ret.skill),
                     ranged, magic, ret.numAttacked, ret.numDamage);
             if (ret.skilllevel == 0 || chr.skillIsCooling(ret.skill)) {
                 chr.sendPacket(PacketCreator.enableActions());
@@ -1492,8 +1493,8 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             p.skip(4);
             ret.position.setLocation(p.readShort(), p.readShort());
         }
-        if (ret.skill == MercedesTraining.SPEED_DUAL_SHOT && (ret.allDamage.size() != ret.numAttacked
-                || !MercedesSkillUse.validTargets(chr, ret.direction == 1, ret.allDamage.keySet()))) {
+        if (MercedesTraining.ranged(ret.skill) && (ret.allDamage.size() != ret.numAttacked
+                || !MercedesSkillUse.validTargets(ret.skill, chr, ret.direction == 1, ret.allDamage.keySet()))) {
             chr.sendPacket(PacketCreator.enableActions());
             return null;
         }

@@ -6,6 +6,16 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class MercedesTrainingTest {
     @Test
+    void bothShotsAndJumpUseOrdinaryPointsButOnlyShotsUseAttackPackets() {
+        for (int skill : new int[]{23001000, 23001002, 23101000}) {
+            assertTrue(MercedesTraining.canSpend(0, skill, id -> 0));
+            assertEquals(skill != 23001002, MercedesTraining.ranged(skill));
+        }
+        assertFalse(MercedesTraining.ranged(23101001));
+        assertFalse(MercedesTraining.ranged(23100006));
+    }
+
+    @Test
     void distinguishAllOrdinaryEntriesFromHiddenFixedAndHyper() {
         int count = 0;
         for (int book : new int[]{2300, 2310, 2311, 2312}) {

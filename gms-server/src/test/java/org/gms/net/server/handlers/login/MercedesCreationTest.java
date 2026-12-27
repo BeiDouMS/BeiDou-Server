@@ -31,7 +31,7 @@ class MercedesCreationTest {
 
     @Test
     void rejectMissingLevelsAndMissingGear() {
-        var levels = Map.of(23001000, 20, 23101000, 20, 23111000, 20, 23121000, 30);
+        var levels = Map.of(23001000, 20, 23001002, 10, 23101000, 20, 23111000, 20, 23121000, 30);
         assertTrue(MercedesTraining.ready(levels::get, id -> id == 1522000 || id == 1352000));
         for (var missing : levels.keySet()) {
             assertFalse(MercedesTraining.ready(id -> id == missing ? 0 : levels.get(id), id -> true));

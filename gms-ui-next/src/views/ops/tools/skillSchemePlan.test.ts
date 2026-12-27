@@ -72,7 +72,7 @@ test('global comparison includes removed overrides, additions and baseline rollb
 
 test('a projectile-based hit count must stay positive at the affected level', () => {
   const zero: Adjustment = { ...spec, field:'bulletCount', mode:'set', value:'0' }
-  for (const id of [23001000,5321012]) {
+  for (const id of [23001000,23101000,5321012]) {
     const rows = {[id]:{1:{bulletCount:3},2:{bulletCount:3,attackCount:1}}}
     assert.equal(buildPlan(rows,[id],zero).error,'range')
     assert.equal(buildPlan(rows,[id],{ ...zero,first:'2' }).rows?.[0].after,0)
