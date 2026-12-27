@@ -154,7 +154,9 @@ public class MapItem extends AbstractMapObject {
     }
 
     public final boolean hasClientsideOwnership(Character player) {
-        return this.character_ownerid == player.getId() || this.party_ownerid == player.getPartyId() || hasExpiredOwnershipTime();
+        // -1 是无队伍标记，两个单人玩家不能因此在保护期内互相收到公共掉落标记。
+        return character_ownerid <= 0 || character_ownerid == player.getId()
+                || party_ownerid != -1 && party_ownerid == player.getPartyId() || hasExpiredOwnershipTime();
     }
 
     public final boolean isFFADrop() {
