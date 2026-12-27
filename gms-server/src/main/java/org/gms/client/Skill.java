@@ -22,6 +22,7 @@
 package org.gms.client;
 
 import org.gms.constants.HexaMatrixConstants;
+import org.gms.server.HeroOrigin;
 import org.gms.server.StatEffect;
 import org.gms.server.life.Element;
 
@@ -39,7 +40,10 @@ public class Skill {
     private boolean action;
     private boolean notCooltimeReset;
 
-    public boolean isNotCooltimeReset() { return notCooltimeReset; }
+    public boolean isNotCooltimeReset() {
+        // 旧模板可能没有此标志。超越符文和特殊核心均不得缩短起源技的持久化冷却。
+        return notCooltimeReset || id == HeroOrigin.SLASH;
+    }
 
     void setNotCooltimeReset(boolean value) { notCooltimeReset = value; }
 

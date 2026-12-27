@@ -1306,7 +1306,7 @@ public class StatEffect implements Cloneable {
             Mist mist = new Mist(bounds, applyfrom, this);
             applyfrom.getMap().spawnMist(mist, getDuration(), mist.isPoisonMist(), false, mist.isRecoveryMist());
         } else if (isTimeLeap()) {
-            applyto.removeAllCooldownsExcept(Buccaneer.TIME_LEAP, true);
+            applyTimeLeap(applyto, Server.getInstance().getCurrentTime());
         } else if (cp != 0 && applyto.getMonsterCarnival() != null) {
             applyto.gainCP(cp);
         } else if (nuffSkill != 0 && applyto.getParty() != null && applyto.getMap().isCPQMap()) { // added by Drago (Dragohe4rt)
@@ -1836,6 +1836,21 @@ public class StatEffect implements Cloneable {
 
     private boolean isTimeLeap() {
         return sourceid == Buccaneer.TIME_LEAP;
+    }
+
+    static void applyTimeLeap(Character target, long now) {
+        if (target.getJob() != Job.HERO) {
+            target.removeAllCooldownsExcept(Buccaneer.TIME_LEAP, true);
+            return;
+        }
+        // 六转起源有独立的持久化冷却。只清理快照中仍匹配的普通技能，不能先归零再补发。
+        for (var row : target.getAllCooldowns()) {
+            int id = row.skillId;
+            if (id == Buccaneer.TIME_LEAP || id == HeroOrigin.SLASH) continue;
+            if (target.reduceVCoreCooldown(id, row.startTime, row.length, now, 0)) {
+                target.sendPacket(PacketCreator.skillCooldown(id, 0));
+            }
+        }
     }
 
     public boolean isDragonBlood() {

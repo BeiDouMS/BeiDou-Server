@@ -7,6 +7,7 @@ import org.gms.net.packet.OutPacket;
 import org.gms.net.packet.Packet;
 import org.gms.server.life.Element;
 import org.gms.server.maps.MapleMap;
+import org.gms.service.HeroOriginCooldown;
 import org.gms.service.VCoreEvents;
 import org.gms.util.PacketCreator;
 
@@ -38,7 +39,7 @@ public final class HeroOrigin {
     private final Point center;
     private final LongSupplier clock;
     private final Scheduler scheduler;
-    private final long start;
+    private long start;
     private volatile ScheduledFuture<?> pending;
     private int next;
 
@@ -51,7 +52,6 @@ public final class HeroOrigin {
         this.center = new Point(owner.getPosition());
         this.clock = clock;
         this.scheduler = scheduler;
-        this.start = clock.getAsLong();
     }
 
     public static void start(Character owner, int level, StatEffect effect, Packet startup, long serverTime) {
@@ -73,14 +73,10 @@ public final class HeroOrigin {
         }
         boolean armed = false;
         try {
-            if (!cast.live() || owner.skillIsCooling(SLASH) || !effect.canPayVSkillCost(owner)) {
+            if (!cast.activate(effect, serverTime)) {
                 owner.sendPacket(PacketCreator.enableActions());
                 return;
             }
-            if (!effect.applyTo(owner)) return;
-            int seconds = effect.getCooldown();
-            owner.sendPacket(PacketCreator.skillCooldown(SLASH, seconds));
-            owner.addCooldown(SLASH, serverTime, TimeUnit.SECONDS.toMillis(seconds));
             if (!cast.live()) return;
             // 起手与命中对同一张地图可见，不能按普通攻击的 850 像素截断旁观者。
             cast.field.broadcastMessage(owner, startup, false, false);
@@ -89,6 +85,30 @@ public final class HeroOrigin {
             armed = true;
         } finally {
             if (!armed) cast.stop();
+        }
+    }
+
+    private boolean activate(StatEffect effect, long serverTime) {
+        // 与 Character.saveCooldowns 的快照互斥，避免预写完成而内存尚未更新时注销。
+        synchronized (owner) {
+            if (!live() || owner.skillIsCooling(SLASH) || !effect.canPayVSkillCost(owner)) return false;
+            long duration = TimeUnit.SECONDS.toMillis(effect.getCooldown());
+            var store = HeroOriginCooldown.getInstance();
+            var row = store.reserve(cid, serverTime, duration);
+            if (row == null) return false;
+            boolean paid = false;
+            try {
+                if (!live() || owner.skillIsCooling(SLASH)) return false;
+                paid = effect.applyTo(owner);
+                if (!paid) return false;
+            } finally {
+                if (!paid) store.cancel(row);
+            }
+            owner.addCooldown(SLASH, row.getStarttime(), duration);
+            // 落盘耗时不挤占第一轮 840ms 前摇，更不能令后续轮次立即补发。
+            start = clock.getAsLong();
+            owner.sendPacket(PacketCreator.skillCooldown(SLASH, (int) Math.ceilDiv(duration, 1000L)));
+            return true;
         }
     }
 

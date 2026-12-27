@@ -9,12 +9,16 @@ import org.gms.client.status.MonsterStatus;
 import org.gms.combat.element.ElementalEnchantService;
 import org.gms.combat.element.ElementalSnapshot;
 import org.gms.combat.stat.CombatStatProfile;
+import org.gms.constants.skills.Buccaneer;
+import org.gms.dao.entity.CooldownsDO;
 import org.gms.model.pojo.SkillEntry;
 import org.gms.net.opcodes.SendOpcode;
 import org.gms.net.packet.Packet;
+import org.gms.net.server.PlayerCoolDownValueHolder;
 import org.gms.server.life.ElementalEffectiveness;
 import org.gms.server.life.Monster;
 import org.gms.server.life.MonsterHit;
+import org.gms.service.HeroOriginCooldown;
 import org.gms.service.VCoreEvents;
 import org.gms.support.HexaMeleeFixture;
 import org.gms.support.OfflineSkillContext;
@@ -26,6 +30,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 
 import java.awt.Point;
 import java.nio.ByteBuffer;
@@ -48,6 +53,8 @@ class HeroOriginTest extends HexaMeleeFixture {
     private final Client client = mock(Client.class);
     private final StatEffect effect = mock(StatEffect.class);
     private final Packet opening = mock(Packet.class);
+    private final HeroOriginCooldown store = mock(HeroOriginCooldown.class);
+    private MockedStatic<HeroOriginCooldown> stores;
     private long now;
 
     @BeforeEach void prepare() throws ClassNotFoundException {
@@ -59,6 +66,11 @@ class HeroOriginTest extends HexaMeleeFixture {
         when(effect.getAttackCount(hero)).thenReturn(14);
         when(effect.getMobCount(hero)).thenReturn(15);
         when(map.getMonsters()).thenReturn(List.of(target));
+        stores = mockStatic(HeroOriginCooldown.class);
+        stores.when(HeroOriginCooldown::getInstance).thenReturn(store);
+        when(store.reserve(anyInt(), anyLong(), anyLong())).thenAnswer(call ->
+                CooldownsDO.builder().id(1).charid(call.getArgument(0)).skillid(HERO)
+                        .starttime(call.getArgument(1)).length(call.getArgument(2)).build());
         doAnswer(call -> {
             packets.add(call.<Packet>getArgument(0).getBytes());
             return null;
@@ -66,6 +78,7 @@ class HeroOriginTest extends HexaMeleeFixture {
     }
 
     @AfterEach void stop() {
+        if (stores != null) stores.close();
         HeroOrigin.leave(hero);
     }
 
@@ -322,6 +335,61 @@ class HeroOriginTest extends HexaMeleeFixture {
         }
     }
 
+    @Test void legacyTemplateProtectsOnlyTheOriginFromRuneAndCoreResets() {
+        assertTrue(new Skill(HERO).isNotCooltimeReset());
+        assertFalse(new Skill(1121008).isNotCooltimeReset());
+    }
+
+    @Test void timeLeapKeepsTheLiveOriginAndNeverConfirmsAStaleOrdinaryReset() {
+        when(hero.getJob()).thenReturn(Job.HERO);
+        when(hero.getAllCooldowns()).thenReturn(List.of(
+                new PlayerCoolDownValueHolder(HERO, 100, 360000),
+                new PlayerCoolDownValueHolder(Buccaneer.TIME_LEAP, 100, 300000),
+                new PlayerCoolDownValueHolder(1121008, 110, 9000),
+                new PlayerCoolDownValueHolder(1121010, 130, 5000)));
+        when(hero.reduceVCoreCooldown(1121008, 110, 9000, 1000, 0)).thenReturn(true);
+        StatEffect.applyTimeLeap(hero, 1000);
+        verify(hero, never()).removeAllCooldownsExcept(anyInt(), anyBoolean());
+        verify(hero, times(2)).reduceVCoreCooldown(anyInt(), anyLong(), anyLong(), anyLong(), eq(0L));
+        verify(hero).reduceVCoreCooldown(1121008, 110, 9000, 1000, 0);
+        verify(hero).reduceVCoreCooldown(1121010, 130, 5000, 1000, 0);
+        verify(hero).sendPacket(any(Packet.class));
+    }
+
+    @Test void timeLeapKeepsTheOriginalPathForOtherJobs() {
+        when(hero.getJob()).thenReturn(Job.BUCCANEER);
+        StatEffect.applyTimeLeap(hero, 1000);
+        verify(hero).removeAllCooldownsExcept(Buccaneer.TIME_LEAP, true);
+        verify(hero, never()).getAllCooldowns();
+    }
+
+    @Test void durableCooldownRefusalDoesNotPayOrArmAndCanRetryLater() {
+        doReturn(null).when(store).reserve(698, 100L, 360000L);
+        cast();
+        verify(effect, never()).applyTo(hero);
+        verify(hero, never()).addCooldown(anyInt(), anyLong(), anyLong());
+        verify(map, never()).broadcastMessage(eq(hero), any(Packet.class), anyBoolean(), anyBoolean());
+        assertTrue(pending.isEmpty());
+        var row = CooldownsDO.builder().id(17).charid(698).skillid(HERO).starttime(6500L).length(360000L).build();
+        doAnswer(call -> { now = 6400; return row; }).when(store).reserve(698, 100L, 360000L);
+        try (var events = mockStatic(VCoreEvents.class)) {
+            cast();
+        }
+        assertEquals(7240, pending.element().at());
+        verify(hero).addCooldown(HERO, 6500, 360000);
+        verify(store, never()).cancel(any());
+    }
+
+    @Test void fieldChangeDuringReservationReleasesOnlyThisClaim() {
+        var row = CooldownsDO.builder().id(18).charid(698).skillid(HERO).build();
+        doAnswer(call -> { HeroOrigin.leave(hero); return row; }).when(store).reserve(698, 100L, 360000L);
+        cast();
+        verify(store).cancel(same(row));
+        verify(effect, never()).applyTo(hero);
+        verify(hero, never()).addCooldown(anyInt(), anyLong(), anyLong());
+        assertTrue(pending.isEmpty());
+    }
+
     @Test void failedPaymentOrWrongJobDoesNotArmTheSkillOrSpendCooldown() {
         when(hero.getJob()).thenReturn(Job.PALADIN);
         cast();
@@ -329,6 +397,7 @@ class HeroOriginTest extends HexaMeleeFixture {
         when(hero.getJob()).thenReturn(Job.HERO);
         when(effect.applyTo(hero)).thenReturn(false);
         cast();
+        verify(store).cancel(argThat(row -> row.getId() == 1 && row.getCharid() == 698));
         verify(effect).applyTo(hero);
         verify(hero, never()).addCooldown(anyInt(), anyLong(), anyLong());
         verify(map, never()).broadcastMessage(eq(hero), any(Packet.class), anyBoolean(), anyBoolean());

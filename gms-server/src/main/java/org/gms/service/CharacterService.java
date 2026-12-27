@@ -465,13 +465,7 @@ public class CharacterService {
 
         QueryWrapper cdQueryWrapper = QueryWrapper.create().where(COOLDOWNS_D_O.CHARID.eq(cid));
         List<CooldownsDO> cooldownsDOList = cooldownsMapper.selectListByQuery(cdQueryWrapper);
-        cooldownsDOList.forEach(cooldownsDO -> {
-            if (cooldownsDO.getSkillid() != 5221999 && cooldownsDO.getLength() + cooldownsDO.getStarttime() < System.currentTimeMillis()) {
-                return;
-            }
-            chr.giveCoolDowns(cooldownsDO.getSkillid(), cooldownsDO.getStarttime(), cooldownsDO.getLength());
-        });
-        cooldownsMapper.deleteByQuery(cdQueryWrapper);
+        HeroOriginCooldown.restore(chr, cooldownsMapper, cooldownsDOList, System.currentTimeMillis());
 
         QueryWrapper pdWrapper = QueryWrapper.create().where(PLAYERDISEASES_D_O.CHARID.eq(cid));
         List<PlayerdiseasesDO> playerdiseasesDOList = playerdiseasesMapper.selectListByQuery(pdWrapper);
