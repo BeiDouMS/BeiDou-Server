@@ -5,8 +5,14 @@ var OldTitle = "#eBeiDou技能学习中心#n\r\n";
 var status = -1;
 var lastSkillInfo = null;
 var resultType = "";
+var batChoices = [];
+var batNames = ["停用", "暗影蝙蝠", "饥饿蝙蝠"];
 
 function start() {
+    status = -1;
+    lastSkillInfo = null;
+    resultType = "";
+    batChoices = [];
     action(1, 0, 0)
 }
 
@@ -71,6 +77,25 @@ function showSkillList() {
         text += "#L3##b#s1004# #q1004##k (学习并绑定#e8#n键)#l\r\n\r\n";
     }
 
+    batChoices = [];
+    var job = player.getJob().getId();
+    if (job === 1400 || job === 1410 || job === 1411 || job === 1412) {
+        var bats = Java.type("org.gms.server.VSkillCast");
+        var current = bats.batMode(player);
+        text += "#e夜行者蝙蝠#n\r\n";
+        if (current < 0) {
+            text += "请先装备拳套，在允许召唤的地图施放 #q14001005#。\r\n";
+        } else {
+            text += "当前为 #b" + batNames[current] + "#k。每命中三次投掷，积攒一只蝙蝠。\r\n";
+            text += "暗影能连跳，四转的饥饿优先攻击首领。切换会清空积攒，重召或换图后恢复暗影。\r\n";
+            for (var i = 0; i <= (job === 1412 ? 2 : 1); ++i) {
+                if (i === current) continue;
+                batChoices.push(i);
+                text += "#L" + (10 + i) + "##b" + batNames[i] + "#k#l  ";
+            }
+            text += "\r\n";
+        }
+    }
     text += "#L4#取消#l";
     
     cm.sendSimple(text);
@@ -78,6 +103,16 @@ function showSkillList() {
 
 function handleSkillSelection(selection) {
     var skillId, keyCode, skillName, keyName, keySymbol, needBind;
+    if (selection >= 10 && selection <= 12) {
+        var choice = selection - 10;
+        if (batChoices.indexOf(choice) >= 0) {
+            var changed = Java.type("org.gms.server.VSkillCast").setBatMode(cm.getPlayer(), choice);
+            cm.sendOk(changed ? "当前蝙蝠模式为 #b" + batNames[choice] + "#k。" : "召唤或装备条件已变化，请重新确认。");
+        }
+        batChoices = [];
+        cm.dispose();
+        return;
+    }
     
     switch (selection) {
         case 0:  // 二段跳
@@ -111,6 +146,9 @@ function handleSkillSelection(selection) {
             break;
         case 4:  // 取消
             cm.sendOk("#b已取消。#k");
+            cm.dispose();
+            return;
+        default:
             cm.dispose();
             return;
     }

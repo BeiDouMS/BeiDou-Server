@@ -170,12 +170,15 @@ final class VSkillSeries extends VSkillArea {
                 var box = rect(anchor, -450, -450, 450, 150);
                 strike(6, anchor, 1233 + 48 * level, lines(), targets(), box.and(Monster::isBoss));
                 int rest = targets() - landed.size();
+                var bitten = new ArrayList<>(landed);
                 var spear = session.active.get(SPEAR);
                 if (spear != null) landed.forEach(spear::shadowSpear);
                 if (rest > 0) {
                     strike(1, anchor, damage(), lines(), rest, box.and(m -> !m.isBoss()));
+                    bitten.addAll(landed);
                     if (spear != null) landed.forEach(spear::shadowSpear);
                 }
+                if (valid()) session.bats.bite(bitten);
             }
             case LIGHTNING -> bonus = 12 + level / 2;
             case SHARK -> shark();
@@ -590,9 +593,11 @@ final class VSkillSeries extends VSkillArea {
                 if (ref == null || rank <= 0 || rank > ref.getMaxLevel()) return;
                 var attack = ref.getEffect(rank);
                 if (attack == null || attack.getDamage() <= 0) return;
-                strike(1, anchor, Math.max(1, attack.getDamage() * (45 + level) / 100),
+                if (strike(1, anchor, Math.max(1, attack.getDamage() * (45 + level) / 100),
                         Math.clamp(attack.getAttackCount(), 1, 15), Math.clamp(attack.getMobCount(), 1, 15),
-                        m -> hits.containsKey(m.getObjectId()));
+                        m -> hits.containsKey(m.getObjectId()))) {
+                    session.bats.servant(skill, anchor, landed);
+                }
             }
             case LIGHTNING -> {
                 if (!present(target) || !gauge.lightningReady(now(), false)) return;
@@ -620,7 +625,7 @@ final class VSkillSeries extends VSkillArea {
 
     // 282 的 400041094.skillList 含暗影吞噬和暗影投掷收尾。
     // 每只仍在场的实际受击怪物各触发一次，不按伤害段数累加，也不重新选中附近的首领。
-    private void shadowSpear(Monster target) {
+    void shadowSpear(Monster target) {
         if (rule != SPEAR || !valid() || map.isTown() || !present(target)) return;
         int oid = target.getObjectId();
         if (stacks.getOrDefault(oid, 0) >= 75) return;

@@ -10,6 +10,7 @@ import org.gms.client.ZeroTimeForce;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.constants.inventory.ItemConstants;
+import org.gms.constants.skills.NightWalker;
 import org.gms.server.life.Element;
 import org.gms.server.life.Monster;
 import org.gms.server.maps.FieldLimit;
@@ -41,7 +42,7 @@ final class VSkillExpansion {
     private VSkillExpansion() {}
 
     static boolean handles(int id) {
-        if (VSkillStance.handles(id)) return true;
+        if (VSkillStance.handles(id) || ShadowBat.reserved(id)) return true;
         VSkillRule rule = VSkillRule.of(id);
         if (rule != null) return !rule.existing();
         return switch (id) {
@@ -114,6 +115,7 @@ final class VSkillExpansion {
         Session session = SESSIONS.remove(player);
         if (session == null) return;
         synchronized (session) {
+            session.bats.close();
             for (var cast : List.copyOf(session.active.values())) cast.stop();
             for (var cast : List.copyOf(session.lingering)) cast.stop();
             session.stance.close();
@@ -126,9 +128,10 @@ final class VSkillExpansion {
     static void ownerHit(Character player, int skill, Map<Integer, Integer> hits) {
         if (hits.isEmpty()) return;
         var session = SESSIONS.get(player);
+        boolean throwing = ShadowBat.throwing(player, skill) && player.getSummonByKey(NightWalker.DARKNESS) != null;
         if (session == null) {
             Job job = player.getJob();
-            if (job != Job.THUNDERBREAKER4 && job != Job.SHADOWER && job != Job.BLADE_MASTER
+            if (!throwing && job != Job.THUNDERBREAKER4 && job != Job.SHADOWER && job != Job.BLADE_MASTER
                     && job != Job.DAWNWARRIOR4 && job != Job.ARAN4 && job != Job.WINDARCHER4
                     && job != Job.NIGHTLORD && job != Job.BOWMASTER) return;
             session = SESSIONS.computeIfAbsent(player, owner -> new Session(owner, CLOCK, System.currentTimeMillis()));
@@ -136,6 +139,7 @@ final class VSkillExpansion {
         synchronized (session) {
             if (!session.ready()) return;
             long now = session.time();
+            if (throwing) session.bats.throwStar(hits);
             int first = hits.keySet().iterator().next();
             var target = session.map.getMonsterByOid(first);
             if (player.getJob() == Job.THUNDERBREAKER4 && !VSkillTimeline.present(session.map, target)) {
@@ -218,8 +222,33 @@ final class VSkillExpansion {
         }
     }
 
-    // 暗影投掷的连续段只吃加成，唯有 400041060 收尾的有效命中能生成影枪。
+    private static Session batSession(Character owner) {
+        if (!ShadowBat.nightWalker(owner) || owner.getMap() == null || !owner.isLoggedInWorld()
+                || owner.getSummonByKey(NightWalker.DARKNESS) == null) return null;
+        return SESSIONS.computeIfAbsent(owner, player -> new Session(player, CLOCK, System.currentTimeMillis()));
+    }
+
+    static int batMode(Character owner, int requested) {
+        var session = batSession(owner);
+        if (session == null) return -1;
+        synchronized (session) {
+            return session.bats.mode(requested);
+        }
+    }
+
+    // 每枚实际打中的投掷物只计一次，不能按目标数或段数复制蝙蝠。
+    static void rapidThrow(Character owner, Map<Integer, Integer> landed) {
+        if (landed.isEmpty()) return;
+        var session = batSession(owner);
+        if (session == null) return;
+        synchronized (session) {
+            session.bats.throwStar(landed);
+        }
+    }
+
+    // 连续投掷本身不生成影枪。收尾与蝙蝠各自只按实际受击目标触发。
     static void rapidFinish(Character owner, Map<Integer, Integer> landed) {
+        rapidThrow(owner, landed);
         var session = SESSIONS.get(owner);
         if (session == null || landed.isEmpty()) return;
         synchronized (session) {
@@ -300,6 +329,7 @@ final class VSkillExpansion {
         final MapleMap map;
         final VSkillGauge gauge;
         final VSkillStance stance;
+        final ShadowBat bats = new ShadowBat(this);
         final LongSupplier clock;
         final long offset;
         final Map<VSkillRule, VSkillSeries> active = new EnumMap<>(VSkillRule.class);

@@ -440,6 +440,15 @@ public final class VSkillCast {
         }
     }
 
+    /** 学习技能菜单仅切换本次黑暗精灵召唤的模式，不写入缺少资源的高版技能。 */
+    public static int batMode(Character owner) {
+        return VSkillExpansion.batMode(owner, -1);
+    }
+
+    public static boolean setBatMode(Character owner, int mode) {
+        return mode >= 0 && mode <= 2 && VSkillExpansion.batMode(owner, mode) == mode;
+    }
+
     /** 仅跟随形态由主人攻击技能触发。攻击伤害由本类统一结算，不递归触发自身。 */
     public static void ownerAttacked(Character owner, int skill) {
         ownerAttacked(owner, skill, java.util.Map.of());
