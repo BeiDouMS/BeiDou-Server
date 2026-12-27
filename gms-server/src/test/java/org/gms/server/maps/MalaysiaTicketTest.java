@@ -46,6 +46,7 @@ class MalaysiaTicketTest {
         landing(TOWN,4);
         landing(LOCAL,2);
         landing(SHUTTLE,4);
+        landing(SHUTTLE,0);
         landing(PORT,0);
         current = fields.get(START);
         doAnswer(call -> current).when(p).getMap();
@@ -89,6 +90,31 @@ class MalaysiaTicketTest {
         p.saveLocationOnWarp();
         state(TOWN,20000,START);
         assertEquals(PORT,p.peekSavedLocation("FREE_MARKET"));
+    }
+
+    @Test void classicGuideHonoursFlatFaresAndOnlyIssuesTicketsOnArrival() {
+        current = fields.get(SHUTTLE);
+        assertFalse(p.travelClassicTour(SHUTTLE,TOWN,10000));
+        when(current.containsNPC(9000020)).thenReturn(true);
+        assertFalse(p.travelClassicTour(SHUTTLE,TOWN,3000));
+        assertFalse(p.travelClassicTour(SHUTTLE,800000000,3000));
+        drop = true;
+        assertFalse(p.travelClassicTour(SHUTTLE,TOWN,10000));
+        state(SHUTTLE,62000,-1);
+        drop = false;
+        assertTrue(p.travelClassicTour(SHUTTLE,TOWN,10000));
+        state(TOWN,52000,SHUTTLE);
+        assertTrue(p.travelWorldTour(TOWN,SHUTTLE,0,0,true));
+        state(SHUTTLE,52000,-1);
+        current = fields.get(PORT);
+        when(current.containsNPC(9000020)).thenReturn(true);
+        var shrine = mock(MapleMap.class);
+        when(shrine.getId()).thenReturn(800000000);
+        fields.put(800000000,shrine);
+        doReturn(shrine).when(p).getWarpMap(800000000);
+        landing(800000000,0);
+        assertTrue(p.travelClassicTour(PORT,800000000,3000));
+        state(800000000,49000,PORT);
     }
 
     @Test void exactFourLegTripPreservesTicketAcrossPaidLocalTransfers() {

@@ -38,10 +38,13 @@ var travelDescription2 = ["Check out the female shaman serving the Mushroom God,
     "Once there, I strongly suggest you to schedule a visit to Kampung Village. Why? Surely you've come to know about the fantasy theme park Spooky World? No? It's simply put the greatest theme park around there, it's worth a visit! Now, let's head over to the #bTrend Zone of Malaysia#k."];
 
 var travelType;
-var travelStatus;
+var travelStatus, departure;
+var returnOrigin, returnTicket, returnDestination;
+var closed = false;
 
 function start() {
-    travelStatus = getTravelingStatus(cm.getPlayer().getMapId());
+    departure = Number(cm.getMapId());
+    travelStatus = getTravelingStatus(departure);
     action(1, 0, 0);
 }
 
@@ -66,55 +69,75 @@ function getTravelType(mapid) {
 }
 
 function action(mode, type, selection) {
+    if (closed) return;
     status++;
+    if (travelStatus !== -1) {
+        offerReturn(mode, type, selection);
+        return;
+    }
+    if (departure !== Number(cm.getMapId()) || (status === 2 && (type !== 4 || selection !== 0)) ||
+            (status !== 2 && type !== 0)) {
+        closed = true;
+        cm.dispose();
+        return;
+    }
     if (mode != 1) {
         if (mode == 0 && status == 4) {
             status -= 2;
         } else {
+            closed = true;
             cm.dispose();
             return;
         }
     }
 
-    if (travelStatus != -1) {
-        if (status == 0) {
-            cm.sendSimple("How's the traveling? Are you enjoying it?#b\r\n#L0#Yes, I'm done with traveling. Can I go back to #m" + cm.getPlayer().peekSavedLocation("WORLDTOUR") + "#?\r\n#L1#No, I'd like to continue exploring this place.");
-        } else if (status == 1) {
-            if (selection == 0) {
-                cm.sendNext("Alright. I'll take you back to where you were before the visit to Japan. If you ever feel like traveling again down the road, please let me know!");
-            } else if (selection == 1) {
-                cm.sendOk("OK. If you ever change your mind, please let me know.");
-                cm.dispose();
-            }
-        } else if (status == 2) {
-            var map = cm.getPlayer().getSavedLocation("WORLDTOUR");
-            if (map == -1) {
-                map = 104000000;
-            }
-
-            cm.warp(map);
+    if (status == 0) {
+        travelType = getTravelType(cm.getPlayer().getMapId());
+        cm.sendNext("If you're tired of the monotonous daily life, how about getting out for a change? there's nothing quite like soaking up a new culture, learning something new by the minute! It's time for you to get out and travel. We, at the Maple Travel Agency recommend you going on a #bWorld Tour#k! Are you worried about the travel expense? You shouldn't be! We, the #bMaple Travel Agency#k, have carefully come up with a plan to let you travel for ONLY #b" + cm.numberWithCommas(travelFee[travelType]) + " mesos#k!");
+    } else if (status == 1) {
+        cm.sendSimple("We currently offer this place for you traveling pleasure: #b" + travelPlace[travelType] + "#k. " + travelAgent[travelType] + "'ll be there serving you as the travel guide. Rest assured, the number of destinations will be increase over time. Now, would you like to head over to the " + travelPlaceShort[travelType] + "?#b\r\n#L0#Yes, take me to " + travelPlaceShort[travelType] + " (" + travelPlaceCountry[travelType] + ")");
+    } else if (status == 2) {
+        cm.sendNext("Would you like to travel to #b" + travelPlace[travelType] + "#k? " + travelDescription[travelType]);
+    } else if (status == 3) {
+        if (cm.getMeso() < travelFee[travelType]) {
+            closed = true;
+            cm.sendNext("You don't have enough mesos to take the travel.");
             cm.dispose();
+            return;
         }
-    } else {
-        if (status == 0) {
-            travelType = getTravelType(cm.getPlayer().getMapId());
-            cm.sendNext("If you're tired of the monotonous daily life, how about getting out for a change? there's nothing quite like soaking up a new culture, learning something new by the minute! It's time for you to get out and travel. We, at the Maple Travel Agency recommend you going on a #bWorld Tour#k! Are you worried about the travel expense? You shouldn't be! We, the #bMaple Travel Agency#k, have carefully come up with a plan to let you travel for ONLY #b" + cm.numberWithCommas(travelFee[travelType]) + " mesos#k!");
-        } else if (status == 1) {
-            cm.sendSimple("We currently offer this place for you traveling pleasure: #b" + travelPlace[travelType] + "#k. " + travelAgent[travelType] + "'ll be there serving you as the travel guide. Rest assured, the number of destinations will be increase over time. Now, would you like to head over to the " + travelPlaceShort[travelType] + "?#b\r\n#L0#Yes, take me to " + travelPlaceShort[travelType] + " (" + travelPlaceCountry[travelType] + ")");
-        } else if (status == 2) {
-            cm.sendNext("Would you like to travel to #b" + travelPlace[travelType] + "#k? " + travelDescription[travelType]);
-        } else if (status == 3) {
-            if (cm.getMeso() < travelFee[travelType]) {
-                cm.sendNext("You don't have enough mesos to take the travel.");
-                cm.dispose();
-                return;
+        cm.sendNextPrev(travelDescription2[travelType]);
+    } else if (status == 4) {
+        closed = true;
+        if (!cm.getPlayer().travelClassicTour(departure, travelMap[travelType], travelFee[travelType])) {
+            cm.sendOk("The trip could not start. No mesos were charged.");
+        }
+        cm.dispose();
+    }
+}
+
+function offerReturn(mode, type, selection) {
+    var p = cm.getPlayer();
+    var origin = Number(cm.getMapId());
+    var ticket = Number(p.peekSavedLocation("WORLDTOUR"));
+    if (status === 0) {
+        returnOrigin = origin;
+        returnTicket = ticket;
+        returnDestination = ticket > 0 && ticket < 999999999 ? ticket : 100000000;
+        cm.sendSimple("Ready to head back?\r\n#b#L0#Return to #m" + returnDestination + "# for free.#l\r\n#L1#Keep exploring.#l#k");
+        return;
+    }
+    if (mode === 1 && origin === returnOrigin && ticket === returnTicket) {
+        if (status === 1 && type === 4 && selection === 0) {
+            cm.sendNext("I'll take you to #b#m" + returnDestination + "##k. Enjoy the trip!");
+            return;
+        }
+        if (status === 2 && type === 0) {
+            closed = true;
+            if (!p.travelWorldTour(origin, returnDestination, 0, 0, true)) {
+                cm.sendOk("The ride is unavailable. Your return record has been kept.");
             }
-            cm.sendNextPrev(travelDescription2[travelType]);
-        } else if (status == 4) {
-            cm.gainMeso(-travelFee[travelType]);
-            cm.getPlayer().saveLocation("WORLDTOUR");
-            cm.warp(travelMap[travelType], 0);
-            cm.dispose();
         }
     }
+    closed = true;
+    cm.dispose();
 }

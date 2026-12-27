@@ -8729,7 +8729,12 @@ public class Character extends AbstractCharacterObject {
                 && getEventInstance() == null && channelActivity() == null && getTrade() == null;
     }
 
-    private enum TourMode { BUY, RETURN, MALAYSIA }
+    private enum TourMode { BUY, RETURN, MALAYSIA, CLASSIC }
+
+    /** The original English guide has two flat fares and uses the spawn portal. */
+    public boolean travelClassicTour(int from, int destination, int fare) {
+        return beginTour(from, destination, 0, fare, TourMode.CLASSIC);
+    }
 
     public boolean travelMalaysia(int from, int destination, int portalId, int fare) {
         return beginTour(from, destination, portalId, fare, TourMode.MALAYSIA);
@@ -8756,7 +8761,13 @@ public class Character extends AbstractCharacterObject {
         var previous = savedLocations[ticket.ordinal()];
         boolean returning = mode == TourMode.RETURN;
         boolean issueTicket = mode == TourMode.BUY;
-        if (mode == TourMode.MALAYSIA) {
+        if (mode == TourMode.CLASSIC) {
+            if (from == 800000000 || from == 550000000 || !getMap().containsNPC(9000020)) return false;
+            boolean singapore = from == 541000000;
+            if (destination != (singapore ? 550000000 : 800000000)
+                    || fare != (singapore ? 10000 : 3000)) return false;
+            issueTicket = true;
+        } else if (mode == TourMode.MALAYSIA) {
             boolean valid = switch (from) {
                 case 540000000 -> destination == 550000000 && portalId == 0 && fare == 42000;
                 case 550000000 -> (destination == 551000000 && portalId == 2 && fare == 10000)
