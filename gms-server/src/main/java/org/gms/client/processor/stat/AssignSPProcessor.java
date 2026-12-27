@@ -23,6 +23,7 @@
 */
 package org.gms.client.processor.stat;
 
+import org.gms.client.AranTraining;
 import org.gms.client.CannoneerTraining;
 import org.gms.client.MercedesTraining;
 import org.gms.client.NightWalkerTraining;
@@ -44,11 +45,14 @@ import org.gms.util.PacketCreator;
  */
 public class AssignSPProcessor {
     private static final Logger log = LoggerFactory.getLogger(AssignSPProcessor.class);
-    private static final int ARAN_MAXIMUM = 21120003;
 
+    // 洗点卷会分别验证来源与目标。新战神链不能拆掉前置，也不能把专属领取资格退回普通 SP。
     public static boolean canSPAssign(Client c, int skillid) {
-        // 282 的超技能及比耀德三段都不走普通 SP，也不能作为普通洗点卷的来源或目标。
-        if (skillid == 21120064 || skillid == 21121022 || skillid == 21121016 || skillid == 21121017) {
+        return allowed(c, skillid, true);
+    }
+
+    private static boolean allowed(Client c, int skillid, boolean reset) {
+        if (AranTraining.derived(skillid) || reset && AranTraining.governs(skillid)) {
             c.sendPacket(PacketCreator.enableActions());
             return false;
         }
@@ -72,11 +76,16 @@ public class AssignSPProcessor {
     public static void SPAssignAction(Client c, int skillid) {
         c.lockClient();
         try {
-            if (!canSPAssign(c, skillid)) {
+            if (!allowed(c, skillid, false)) {
                 return;
             }
 
             Character player = c.getPlayer();
+            if (skillid == AranTraining.HYPER) {
+                AranTraining.claimHyper(player, SkillFactory.getSkill(skillid));
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
             int[] books = player.getRemainingSps();
             int debitBook = JobSkillRules.debitBook(player.getJob().getId(),
                     GameConstants.getSkillBook(skillid / 10000), books);
@@ -116,20 +125,19 @@ public class AssignSPProcessor {
                 c.sendPacket(PacketCreator.enableActions());
                 return;
             }
-            // 21120003 是可主动施放的四转普通技能，282 模板固定精通 30，直接前置为 21110016。
-            boolean maximum = skillid == ARAN_MAXIMUM;
-            if (maximum && (player.getJob() != Job.ARAN4 || player.learnedSkillRank(21110016) < 20)) {
+            boolean aran = AranTraining.governs(skillid);
+            if (aran && !AranTraining.requirementsMet(player.getJob().getId(), skillid, player::learnedSkillRank)) {
                 c.sendPacket(PacketCreator.enableActions());
                 return;
             }
-            int curLevel = maximum || night || cannon || pathfinder || mercedes
+            int curLevel = aran || night || cannon || pathfinder || mercedes
                     ? player.learnedSkillRank(skillid) : player.getSkillLevel(skill);
             int maxLevel = JobSkillRules.learningLimit(skillid, skill.isFourthJob(),
                     skill.getMaxLevel(), player.getMasterLevel(skill));
-            if (night || maximum) {
-                maxLevel = maximum ? Math.min(30, skill.getMaxLevel())
+            if (night || aran) {
+                maxLevel = aran ? AranTraining.limit(skillid, skill.getMaxLevel())
                         : NightWalkerTraining.limit(skillid, skill.getMaxLevel());
-                if (remainingSp <= 0 || curLevel >= maxLevel || maximum && curLevel < 0) {
+                if (remainingSp <= 0 || curLevel >= maxLevel || aran && curLevel < 0) {
                     c.sendPacket(PacketCreator.enableActions());
                     return;
                 }
@@ -150,7 +158,7 @@ public class AssignSPProcessor {
                     player.changeSkillLevel(SkillFactory.getSkill(Aran.HIDDEN_OVER_TRIPLE), player.getSkillLevel(skill), player.getMasterLevel(skill), player.getSkillExpiration(skill));
                 } else {
                     int mastery = skillid / 10000 == 432 ? maxLevel : player.getMasterLevel(skill);
-                    if (maximum || NightWalkerTraining.fixedMastery(skillid)) mastery = Math.max(mastery, maxLevel);
+                    if (AranTraining.fixedMastery(skillid) || NightWalkerTraining.fixedMastery(skillid)) mastery = Math.max(mastery, maxLevel);
                     player.changeSkillLevel(skill, (byte) (curLevel + 1), mastery, player.getSkillExpiration(skill));
                     if (cannon) player.refreshCannoneerPassives(0, skillid);
                 }

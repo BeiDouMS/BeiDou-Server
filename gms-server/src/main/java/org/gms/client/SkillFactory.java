@@ -182,6 +182,7 @@ public class SkillFactory {
 
         NightWalkerTraining.register(loadedSkills);
         VSkillPrerequisites.register(loadedSkills);
+        AranTraining.register(loadedSkills);
         skills = loadedSkills;
     }
 
@@ -493,6 +494,7 @@ public class SkillFactory {
     }
 
     public static String getSkillName(int skillid) {
+        if (AranTraining.governs(skillid)) return AranTraining.name(skillid);
         String passive = NightWalkerTraining.name(skillid);
         if (passive != null) return passive;
         if (skillid == Character.DAMAGE_RANK_DOT_SKILL_ID) {
@@ -544,6 +546,7 @@ public class SkillFactory {
 
     /** 技能描述（String.wz Skill.img/{id}/desc），技改管理 UI 详情展示用；无则返回空串。 */
     public static String getSkillDesc(int skillid) {
+        if (AranTraining.governs(skillid)) return AranTraining.description(skillid);
         String passive = NightWalkerTraining.description(skillid);
         if (passive != null) return passive;
         try {
