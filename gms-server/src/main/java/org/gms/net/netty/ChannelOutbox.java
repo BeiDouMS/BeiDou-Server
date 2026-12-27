@@ -90,9 +90,14 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         // 不按在线人数猜测活跃度。个人响应和到达提前发送阈值的连接仍立即唤醒。
         static final int DENSE_SENDERS = 64;
         static final int DENSE_MS = 14;
+        // 忽略普通的亚毫秒抖动。调度或整批轮转已挤占合并时间时才收回 3ms。
+        private static final int RECOVERY_MS = 11;
+        private static final long SLOW_TIMER = TimeUnit.MILLISECONDS.toNanos(2);
+        private static final long RECOVERY_HORIZON = TimeUnit.MILLISECONDS.toNanos(DENSE_MS);
         private static final long RECENT = TimeUnit.MILLISECONDS.toNanos(60);
         private int expiredSenders;
         private long lastExpiry, deadline, lastLate;
+        private volatile long lastSlowTurn;
         private boolean dense;
         private long windows, denseWindows, totalExpired, lateWindows, maxLateNanos;
         private int maxBatch;
@@ -102,6 +107,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         private final LongSupplier clock;
         // 延后集合与连接一一对应。复用连接上的链接，提前唤醒和到期均按原顺序 O(1) 摘链。
         private ChannelOutbox first, last;
+        private int deferredCount, rotation;
         private boolean timerArmed;
         private ArrayDeque<ChannelOutbox> immediate = new ArrayDeque<>();
         private final Runnable wake = () -> dispatch(false);
@@ -136,10 +142,16 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
             if (sender == first || sender.waitingPrev != null) return;
             if (!timerArmed) {
                 long now = clock.getAsLong();
-                // 上次回调已迟到一整个普通窗口，先用短窗恢复，避免在积压上再加一轮长等待。
-                dense = expiredSenders >= DENSE_SENDERS && now - lastExpiry < RECENT
-                        && lastLate < TimeUnit.MILLISECONDS.toNanos(WINDOW_MS);
-                int delay = dense ? DENSE_MS : WINDOW_MS;
+                int delay = WINDOW_MS;
+                if (expiredSenders >= DENSE_SENDERS && now - lastExpiry < RECENT
+                        && lastLate < TimeUnit.MILLISECONDS.toNanos(WINDOW_MS)) {
+                    // 定时器准点不代表最后一个连接也准点。仅响应最近一次长窗内的实际积压，
+                    // 既不重设进行中的定时器，也不因历史峰值永久增加刷新次数。
+                    long slow = lastSlowTurn;
+                    delay = lastLate >= SLOW_TIMER || slow != 0 && now - slow < RECOVERY_HORIZON
+                            ? RECOVERY_MS : DENSE_MS;
+                }
+                dense = delay == DENSE_MS;
                 deadline = now + TimeUnit.MILLISECONDS.toNanos(delay);
                 loop.schedule(this, delay, TimeUnit.MILLISECONDS);
                 timerArmed = true;
@@ -148,6 +160,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
             if (last == null) first = sender;
             else last.waitingNext = sender;
             last = sender;
+            deferredCount++;
         }
 
         private boolean unlink(ChannelOutbox sender) {
@@ -159,7 +172,28 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
             if (next == null) last = prev;
             else next.waitingPrev = prev;
             sender.waitingPrev = sender.waitingNext = null;
+            deferredCount--;
             return true;
+        }
+
+        // 大地图通常按相同顺序反复广播。只旋转本次同时到期的链表，不能越过已经就绪的连接。
+        // 每次前移一个调度批次，连接自身的封包队列不动。小批次继续按原顺序发送。
+        private void rotateExpired() {
+            if (deferredCount < DENSE_SENDERS) {
+                rotation = 0;
+                return;
+            }
+            int offset = rotation % deferredCount;
+            rotation = (offset + MAX_SENDERS) % deferredCount;
+            if (offset == 0) return;
+            ChannelOutbox head = first;
+            for (int i = 0; i < offset; i++) head = head.waitingNext;
+            last.waitingNext = first;
+            first.waitingPrev = last;
+            last = head.waitingPrev;
+            last.waitingNext = null;
+            head.waitingPrev = null;
+            first = head;
         }
 
         private void enqueueNow(ChannelOutbox sender) {
@@ -198,7 +232,9 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
             synchronized (this) {
                 if (expired) {
                     timerArmed = false;
-                    if (draining) takeImmediate();
+                    // 定时器可能比已投递的即时唤醒先执行。先接住已提速的个人回包与首包。
+                    takeImmediate();
+                    rotateExpired();
                     expiredSenders = 0;
                     lastExpiry = clock.getAsLong();
                     lastLate = Math.max(0, lastExpiry - deadline);
@@ -256,6 +292,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                         long waited = now - box.waitingSince;
                         box.waitingSince = 0;
                         if (waited > maxWaitNanos) maxWaitNanos = waited;
+                        if (waited >= BURST_NANOS && lastSlowTurn != now) lastSlowTurn = now;
                     }
                     box.drain(ready.size() >= MAX_SENDERS - 1 ? this : null);
                 } catch (RuntimeException failure) {

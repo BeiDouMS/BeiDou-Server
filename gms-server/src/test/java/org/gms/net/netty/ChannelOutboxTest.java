@@ -245,6 +245,97 @@ class ChannelOutboxTest {
         }
     }
 
+    @Test void denseExpiryRotatesOneTurnAtATimeWithoutSplittingOrReorderingConnections() {
+        try (var probe = new WindowProbe()) {
+            int count = ChannelOutbox.Window.DENSE_SENDERS;
+            int turn = ChannelOutbox.Window.MAX_SENDERS;
+            for (int i = 0; i < count; i++) assertTrue(probe.connect().offer(frame(i)));
+            probe.pump();
+            for (int round = 0; round <= count / turn; round++) {
+                probe.writes.clear();
+                for (int i = 0; i < count; i++) {
+                    var sender = probe.boxes.get(i);
+                    assertTrue(sender.offer(frame(i)));
+                    assertTrue(sender.offer(frame(i + count)));
+                }
+                assertEquals(1, probe.timers.size());
+                probe.now.addAndGet(TimeUnit.MILLISECONDS.toNanos(round == 0 ? 6 : 14));
+                probe.timers.removeFirst().run();
+                assertEquals(turn * 2, probe.writes.size());
+                probe.pump();
+                assertEquals(count * 2, probe.writes.size());
+                for (int i = 0; i < count; i++) {
+                    int id = (round * turn + i) % count;
+                    assertEquals(id, probe.writes.get(i * 2));
+                    assertEquals(id + count, probe.writes.get(i * 2 + 1));
+                    var stats = probe.boxes.get(id).stats();
+                    assertEquals(round + 2, stats.flushes());
+                    assertEquals(0, stats.queued());
+                }
+            }
+        }
+    }
+
+    @Test void denseWindowOnlyBorrowsMergeTimeWhileLateOrRecoveringFromASlowTurn() {
+        try (var probe = new WindowProbe()) {
+            int count = ChannelOutbox.Window.DENSE_SENDERS;
+            for (int i = 0; i < count; i++) assertTrue(probe.connect().offer(frame(i)));
+            probe.pump();
+            for (var sender : probe.boxes) assertTrue(sender.offer(frame(1)));
+            // 第一轮定时器迟到 2ms。仅下一轮回收 3ms，准点之后恢复 14ms。
+            probe.now.addAndGet(TimeUnit.MILLISECONDS.toNanos(8));
+            probe.timers.removeFirst().run();
+            probe.pump();
+            for (var sender : probe.boxes) assertTrue(sender.offer(frame(2)));
+            verify(probe.loop).schedule(any(Runnable.class), eq(11L), eq(TimeUnit.MILLISECONDS));
+            probe.now.addAndGet(TimeUnit.MILLISECONDS.toNanos(11));
+            probe.timers.removeFirst().run();
+            probe.pump();
+            for (var sender : probe.boxes) assertTrue(sender.offer(frame(3)));
+            verify(probe.loop).schedule(any(Runnable.class), eq(14L), eq(TimeUnit.MILLISECONDS));
+            // 第三轮准点，但首片和续写之间停了 7ms。新连接仍可立即写出首包。
+            probe.now.addAndGet(TimeUnit.MILLISECONDS.toNanos(14));
+            var recent = probe.connect();
+            assertTrue(recent.offer(frame(4)));
+            probe.pump();
+            probe.timers.removeFirst().run();
+            assertFalse(probe.tasks.isEmpty());
+            probe.now.addAndGet(TimeUnit.MILLISECONDS.toNanos(7));
+            probe.pump();
+            assertTrue(recent.offer(frame(5)));
+            verify(probe.loop, times(2)).schedule(any(Runnable.class), eq(11L), eq(TimeUnit.MILLISECONDS));
+            assertEquals(1, probe.timers.size());
+            var window = assertInstanceOf(ChannelOutbox.Window.class, probe.timers.removeFirst());
+            assertEquals(TimeUnit.MILLISECONDS.toNanos(21), window.snapshot().maxWaitNanos());
+            assertEquals(1, window.snapshot().denseWindows());
+            probe.now.addAndGet(TimeUnit.MILLISECONDS.toNanos(11));
+            window.run();
+            probe.pump();
+            assertEquals(2, recent.stats().written());
+        }
+    }
+
+    @Test void timerOvertakingAnImmediateWakeStillDrainsThePromotedFifoFirst() {
+        try (var probe = new WindowProbe()) {
+            for (int i = 0; i <= ChannelOutbox.Window.DENSE_SENDERS; i++) {
+                assertTrue(probe.connect().offer(frame(i)));
+            }
+            probe.pump();
+            probe.writes.clear();
+            for (var sender : probe.boxes) assertTrue(sender.offer(frame(1)));
+            var promoted = probe.boxes.getLast();
+            assertTrue(promoted.offer(() -> new byte[]{2}));
+            assertEquals(1, probe.tasks.size());
+            probe.timers.removeFirst().run();
+            assertEquals(1, probe.writes.get(0));
+            assertEquals(2, probe.writes.get(1));
+            assertEquals(2, promoted.stats().flushes());
+            probe.pump();
+            assertEquals(probe.boxes.size() + 1, probe.writes.size());
+            assertTrue(probe.boxes.stream().allMatch(box -> box.stats().queued() == 0 && box.stats().flushes() == 2));
+        }
+    }
+
     @Test void crowdedRecoveryLetsPeersRunWithoutAddingFlushesOrCuttingPrivateReplies() {
         for (boolean personal : new boolean[]{false, true}) {
             try (var probe = new WindowProbe()) {
