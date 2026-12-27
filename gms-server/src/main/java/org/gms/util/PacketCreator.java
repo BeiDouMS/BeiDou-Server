@@ -303,6 +303,9 @@ public class PacketCreator {
         Map<Short, Integer> myEquip = new LinkedHashMap<>();
         Map<Short, Integer> maskedEquip = new LinkedHashMap<>();
         for (Item item : ii) {
+            // Character looks use byte slots. Never truncate a companion
+            // into a visible body part. The owner's inventory uses shorts.
+            if (item.getItemId() / 10000 == 166 || item.getItemId() / 10000 == 167) continue;
             short pos = (short) (item.getPosition() * -1);  //修复其他角色无法看到现金勋章
             // 融合外观：视觉 id 取 anvilItemId（非0），属性/真 itemId 不变。
             int visualId = (item instanceof Equip && ((Equip) item).getAnvilItemId() != 0)
@@ -2467,6 +2470,8 @@ public class PacketCreator {
             Pet pet = roster[slot];
             if (pet != null && pet.isSummoned()) result.add(petGear(chr, pet, slot));
         }
+        var pair = org.gms.client.inventory.AndroidPair.read(chr);
+        if (pair.powered()) result.add(pair.appearance(chr.getId()));
         return result;
     }
 

@@ -2871,6 +2871,8 @@ public class MapleMap {
         }
 
         if (!publishVisit(visit)) return;
+        // Initializing scripts may equip or remove an item before publication.
+        chr.sendAndroidAppearance();
         sendObjectPlacement(visit.client);
 
         if (isStartingEventMap() && !eventStarted()) {
@@ -3448,7 +3450,7 @@ public class MapleMap {
         chrRLock.lock();
         try {
             for (Character chr : recipientsLocked()) {
-                if (!chrDisconnected(chr) && chr != source) {
+                if (!chrDisconnected(chr) && chr != source && (!player.isHidden() || chr.isGM())) {
                     chr.sendPacket(PacketCreator.updateCharLook(chr.getClient(), player));
                 }
             }

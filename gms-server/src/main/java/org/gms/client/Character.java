@@ -386,9 +386,6 @@ public class Character extends AbstractCharacterObject {
     private Mount mapleMount;
 
     // ===== 2026-11-25 P0：机器人/心脏装备状态（197 逻辑参考；s9 无机器人实体系统） =====
-    // 197 有 MapleAndroid 实体 + android DB 表 + AndroidPacket；s9 经全库取证均无（详见交付报告）。
-    // 按用户拍板「wire 保持 s9 自洽」：仅记录装备状态 + INFO 日志，明确标注
-    // 「完整机器人外观实体未实现，仅装备状态同步」，不凭空造实体、不改 wire 枚举。
     /** 当前穿戴的机器人道具 ID（0=未穿戴）。 */
     @Getter
     @Setter
@@ -3382,6 +3379,7 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void equipChanged() {
+        refreshAndroidHeartState();
         getMap().broadcastUpdateCharLookMessage(this, this);
         refreshWornStats();
         // 197 武器突破上限：换装改变主/副武器突破值时即时重算并下发 0x3730
@@ -10862,45 +10860,23 @@ public class Character extends AbstractCharacterObject {
         this.autoBan = autoBan;
     }
 
-    // ===== 2026-11-25 P0：机器人/心脏装备状态同步（197 逻辑参考；s9 无实体系统，仅状态 + 日志） =====
-    // 197 的 checkHearts()/setAndroid()/updateAndroid()/removeAndroid() 依赖 MapleAndroid 实体 +
-    // AndroidPacket 广播；s9 全库取证均无这些底座（EquipSlot 仅有 wire 常量）。按用户拍板
-    // 「wire 保持 s9 自洽」，这里只维护两个 itemId 状态并记录 INFO 日志。
-    // 明确标注：完整机器人外观实体未实现，仅装备状态同步。
-    /**
-     * 换装后重算机器人/心脏装备状态。197 对应：checkHearts()/setAndroid()/removeAndroid()；
-     * 但 s9 无 MapleAndroid/AndroidPacket，故不 spawn/deactivate 广播，仅更新状态并日志。
-     */
-    public void refreshAndroidHeartState() {
-        Inventory equipped = getInventory(InventoryType.EQUIPPED);
-        if (equipped == null) {
-            return;
-        }
-        int newAndroidId = 0;
-        int newHeartId = 0;
-        // 以道具号段判定（与 ItemInformationProvider 的 Eqp/Android、Eqp/Heart 分类一致）。
-        for (Item it : equipped.list()) {
-            if (it == null) {
-                continue;
-            }
-            int id = it.getItemId();
-            if (ItemConstants.isAndroid(id)) {
-                newAndroidId = id;
-            } else if (ItemConstants.isHeart(id)) {
-                newHeartId = id;
-            }
-        }
-        if (newAndroidId != this.equippedAndroidItemId || newHeartId != this.equippedHeartItemId) {
-            log.info("[AndroidHeart] 角色 {} 装备状态同步: android {} -> {}, heart {} -> {}"
-                            + "（s9 无机器人外观实体/AndroidPacket，仅状态同步；完整实体未实现）",
-                    getName(), this.equippedAndroidItemId, newAndroidId,
-                    this.equippedHeartItemId, newHeartId);
-            this.equippedAndroidItemId = newAndroidId;
-            this.equippedHeartItemId = newHeartId;
-        }
+    /** Entering a field also clears a companion left over from a previous visit. */
+    public void sendAndroidAppearance() {
+        var pair = org.gms.client.inventory.AndroidPair.read(this);
+        equippedAndroidItemId = pair.android();
+        equippedHeartItemId = pair.heart();
+        sendPacket(pair.appearance(getId()));
     }
 
-    /** 197 checkHearts() 的 s9 逻辑等价：已穿戴心脏（s9 槽位 -61/-161）。 */
+    public void refreshAndroidHeartState() {
+        var pair = org.gms.client.inventory.AndroidPair.read(this);
+        if (equippedAndroidItemId == pair.android() && equippedHeartItemId == pair.heart()) return;
+        equippedAndroidItemId = pair.android();
+        equippedHeartItemId = pair.heart();
+        var field = getMap();
+        if (field != null) field.broadcastPetUpdate(this, List.of(pair.appearance(getId())));
+    }
+
     public boolean hasEquippedHeart() {
         return this.equippedHeartItemId != 0;
     }
