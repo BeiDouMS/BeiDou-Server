@@ -1,13 +1,17 @@
 package org.gms.net.netty;
 
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPipeline;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
+import org.gms.net.encryption.PacketCodec;
 import org.gms.net.packet.Packet;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -57,6 +61,7 @@ class ChannelOutboxTest {
         final java.util.List<Integer> writes = new java.util.ArrayList<>();
         final java.util.List<ChannelOutbox> boxes = new java.util.ArrayList<>();
         java.util.function.IntConsumer onWrite = ignored -> {};
+        Runnable onClock = () -> {};
         int wakes;
         boolean rejectContinuation;
         final AtomicLong now = new AtomicLong(1);
@@ -91,7 +96,10 @@ class ChannelOutboxTest {
         }
 
         ChannelOutbox connect() {
-            var box = new ChannelOutbox(channel, now::get);
+            var box = new ChannelOutbox(channel, () -> {
+                onClock.run();
+                return now.get();
+            });
             box.handlerAdded(context);
             boxes.add(box);
             return box;
@@ -333,6 +341,123 @@ class ChannelOutboxTest {
             probe.pump();
             assertEquals(probe.boxes.size() + 1, probe.writes.size());
             assertTrue(probe.boxes.stream().allMatch(box -> box.stats().queued() == 0 && box.stats().flushes() == 2));
+        }
+    }
+
+    @Test void promotionAndDetachDuringExpiryCannotBreakTheDetachedChainOrLoseTheNextWake() {
+        try (var probe = new WindowProbe()) {
+            for (int i = 0; i < 6; i++) assertTrue(probe.connect().offer(frame(0)));
+            probe.pump();
+            probe.writes.clear();
+            for (int i = 0; i < 5; i++) assertTrue(probe.boxes.get(i).offer(frame(i + 1)));
+            var removed = probe.boxes.get(1);
+            var promoted = probe.boxes.get(3);
+            var next = probe.boxes.get(5);
+            var timer = assertInstanceOf(ChannelOutbox.Window.class, probe.timers.removeFirst());
+            // 借用到期计时点精确复现：刚摘下旧链，尚未逐个发布 ready。
+            probe.onClock = () -> {
+                probe.onClock = () -> {};
+                assertTrue(Thread.holdsLock(timer));
+                removed.handlerRemoved(probe.context);
+                assertTrue(promoted.offer(() -> new byte[]{44}));
+            };
+            probe.onWrite = id -> {
+                if (id != 1) return;
+                assertFalse(Thread.holdsLock(timer));
+                assertTrue(next.offer(frame(6)));
+                assertTrue(next.offer(() -> new byte[]{66}));
+            };
+            timer.run();
+            probe.pump();
+            assertEquals(List.of(1, 3, 4, 44, 5, 6, 66), probe.writes);
+            assertFalse(removed.offer(frame(99)));
+            assertEquals(0, removed.stats().queued());
+            assertEquals(0, removed.stats().bytes());
+            assertEquals(5, timer.snapshot().expiredSenders());
+            assertEquals(1, probe.timers.size());
+            probe.timers.removeFirst().run();
+            probe.pump();
+            assertEquals(7, probe.writes.size());
+            assertTrue(promoted.offer(frame(7)));
+            probe.timers.removeFirst().run();
+            probe.pump();
+            assertEquals(7, probe.writes.getLast());
+            assertEquals(8, probe.writes.size());
+        }
+    }
+
+    @Test void exactByteBudgetTransfersOneIndependentBatchAndDefersArrivalsDuringWrite() {
+        try (var probe = new WindowProbe()) {
+            when(probe.context.pipeline().get(PacketCodec.class)).thenReturn(mock(PacketCodec.class));
+            var sender = probe.connect();
+            var writes = new ArrayList<ChannelOutbox.Batch>();
+            var future = mock(ChannelFuture.class);
+            doAnswer(call -> {
+                assertFalse(Thread.holdsLock(sender));
+                writes.add(assertInstanceOf(ChannelOutbox.Batch.class, call.getArgument(0)));
+                if (writes.size() == 1) {
+                    assertTrue(sender.offer(() -> new byte[]{4}));
+                    assertTrue(sender.offer(frame(5)));
+                }
+                return future;
+            }).when(probe.channel).write(any());
+            assertTrue(sender.offer(frame(1)));
+            assertTrue(sender.offer(() -> new byte[]{2}));
+            byte[] tail = new byte[64 * 1024 - 14];
+            tail[0] = 3;
+            assertTrue(sender.offer(ChannelOutbox.Frame.of(() -> tail)));
+            probe.tasks.removeFirst().run();
+            assertEquals(1, writes.size());
+            assertEquals(64 * 1024, writes.getFirst().bytes());
+            assertEquals(3, writes.getFirst().count());
+            assertEquals(2, sender.stats().queued());
+            assertEquals(10, sender.stats().bytes());
+            probe.pump();
+            assertEquals(2, writes.size());
+            assertEquals(10, writes.getLast().bytes());
+            assertEquals(2, writes.getLast().count());
+            int expected = 1;
+            for (var batch : writes) {
+                for (int i = 0; i < batch.count(); i++) {
+                    assertEquals(expected++, batch.packet(i).getBytes()[0]);
+                }
+            }
+            assertEquals(5, sender.stats().written());
+            assertEquals(2, sender.stats().flushes());
+            assertEquals(0, sender.stats().bytes());
+        }
+    }
+
+    @Test void codecPartialBatchAndBulkRemainderBothRespectWireHeadersAndOrder() {
+        try (var probe = new WindowProbe()) {
+            when(probe.context.pipeline().get(PacketCodec.class)).thenReturn(mock(PacketCodec.class));
+            var sender = probe.connect();
+            var writes = new ArrayList<ChannelOutbox.Batch>();
+            var future = mock(ChannelFuture.class);
+            doAnswer(call -> {
+                writes.add(assertInstanceOf(ChannelOutbox.Batch.class, call.getArgument(0)));
+                return future;
+            }).when(probe.channel).write(any());
+            for (int n = 0; n < 160; n++) {
+                byte[] data = new byte[800];
+                data[0] = (byte) n;
+                assertTrue(sender.offer(ChannelOutbox.Frame.of(() -> data)));
+            }
+            probe.pump();
+            assertEquals(2, writes.size());
+            assertEquals(81, writes.getFirst().count());
+            assertEquals(79, writes.getLast().count());
+            int expected = 0;
+            for (var batch : writes) {
+                assertEquals(batch.count() * 804, batch.bytes());
+                assertTrue(batch.bytes() <= 64 * 1024);
+                for (int i = 0; i < batch.count(); i++) {
+                    assertEquals(expected++, batch.packet(i).getBytes()[0] & 255);
+                }
+            }
+            assertEquals(160, sender.stats().written());
+            assertEquals(2, sender.stats().flushes());
+            assertEquals(0, sender.stats().queued());
         }
     }
 

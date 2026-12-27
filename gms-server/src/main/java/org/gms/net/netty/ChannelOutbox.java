@@ -105,9 +105,10 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         private volatile int maxReady;
         private volatile long recoverySlices, maxWaitNanos;
         private final LongSupplier clock;
-        // 延后集合与连接一一对应。复用连接上的链接，提前唤醒和到期均按原顺序 O(1) 摘链。
+        // 延后集合与连接一一对应。提前唤醒摘一个节点，到期摘整条链，都只在锁内做 O(1) 操作。
         private ChannelOutbox first, last;
         private int deferredCount, rotation;
+        private long generation;
         private boolean timerArmed;
         private ArrayDeque<ChannelOutbox> immediate = new ArrayDeque<>();
         private final Runnable wake = () -> dispatch(false);
@@ -139,7 +140,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         }
 
         synchronized void add(ChannelOutbox sender) {
-            if (sender == first || sender.waitingPrev != null) return;
+            if (sender.waitingGeneration == generation && (sender == first || sender.waitingPrev != null)) return;
             if (!timerArmed) {
                 long now = clock.getAsLong();
                 int delay = WINDOW_MS;
@@ -156,6 +157,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                 loop.schedule(this, delay, TimeUnit.MILLISECONDS);
                 timerArmed = true;
             }
+            sender.waitingGeneration = generation;
             sender.waitingPrev = last;
             if (last == null) first = sender;
             else last.waitingNext = sender;
@@ -164,6 +166,8 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         }
 
         private boolean unlink(ChannelOutbox sender) {
+            // 到期后由事件循环独占旧链。迟到的 promote/detach 不得读写旧链上的任何链接。
+            if (sender.waitingGeneration != generation) return false;
             ChannelOutbox prev = sender.waitingPrev;
             if (prev == null && first != sender) return false;
             ChannelOutbox next = sender.waitingNext;
@@ -176,24 +180,28 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
             return true;
         }
 
-        // 大地图通常按相同顺序反复广播。只旋转本次同时到期的链表，不能越过已经就绪的连接。
-        // 每次前移一个调度批次，连接自身的封包队列不动。小批次继续按原顺序发送。
-        private void rotateExpired() {
-            if (deferredCount < DENSE_SENDERS) {
-                rotation = 0;
-                return;
+        // 只由事件循环处理本次摘下的链，不能越过已经就绪的连接。轮换起点时从较近的一侧定位。
+        private void appendExpired(ChannelOutbox head, ChannelOutbox tail, int count, int offset) {
+            if (offset != 0) {
+                ChannelOutbox start;
+                if (offset <= count / 2) {
+                    start = head;
+                    for (int i = 0; i < offset; i++) start = start.waitingNext;
+                } else {
+                    start = tail;
+                    for (int i = count - 1; i > offset; i--) start = start.waitingPrev;
+                }
+                tail.waitingNext = head;
+                start.waitingPrev.waitingNext = null;
+                head = start;
             }
-            int offset = rotation % deferredCount;
-            rotation = (offset + MAX_SENDERS) % deferredCount;
-            if (offset == 0) return;
-            ChannelOutbox head = first;
-            for (int i = 0; i < offset; i++) head = head.waitingNext;
-            last.waitingNext = first;
-            first.waitingPrev = last;
-            last = head.waitingPrev;
-            last.waitingNext = null;
-            head.waitingPrev = null;
-            first = head;
+            while (head != null) {
+                var sender = head;
+                head = sender.waitingNext;
+                sender.waitingPrev = sender.waitingNext = null;
+                sender.deferred = false;
+                ready.addLast(sender);
+            }
         }
 
         private void enqueueNow(ChannelOutbox sender) {
@@ -229,35 +237,39 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         }
 
         private void dispatch(boolean expired) {
+            ChannelOutbox head = null, tail = null;
+            int offset = 0;
+            boolean start;
             synchronized (this) {
+                // 定时器可能比已投递的即时唤醒先执行。先接住已提速的个人回包与首包。
+                takeImmediate();
                 if (expired) {
                     timerArmed = false;
-                    // 定时器可能比已投递的即时唤醒先执行。先接住已提速的个人回包与首包。
-                    takeImmediate();
-                    rotateExpired();
-                    expiredSenders = 0;
+                    head = first;
+                    tail = last;
+                    first = last = null;
+                    generation++;
+                    expiredSenders = deferredCount;
+                    deferredCount = 0;
+                    if (expiredSenders >= DENSE_SENDERS) {
+                        offset = rotation % expiredSenders;
+                        rotation = (offset + MAX_SENDERS) % expiredSenders;
+                    } else rotation = 0;
                     lastExpiry = clock.getAsLong();
                     lastLate = Math.max(0, lastExpiry - deadline);
                     windows++;
                     if (dense) denseWindows++;
                     if (lastLate >= TimeUnit.MILLISECONDS.toNanos(1)) lateWindows++;
                     maxLateNanos = Math.max(maxLateNanos, lastLate);
-                    while (first != null) {
-                        expiredSenders++;
-                        ChannelOutbox sender = first;
-                        unlink(sender);
-                        sender.deferred = false;
-                        ready.addLast(sender);
-                    }
                     totalExpired += expiredSenders;
                     maxBatch = Math.max(maxBatch, expiredSenders);
-                } else {
-                    takeImmediate();
                 }
-                if (draining || ready.isEmpty()) return;
-                draining = true;
+                // 在释放锁前接管唤醒责任，交接期间到达的即时请求由本轮或已挂起的续写接住。
+                start = !draining && (head != null || !ready.isEmpty());
+                if (start) draining = true;
             }
-            drainWindow();
+            if (head != null) appendExpired(head, tail, expiredSenders, offset);
+            if (start) drainWindow();
         }
 
         // 只在本事件循环内调用。已排队但尚未执行的首次唤醒不能代替续写的网络轮询。
@@ -331,8 +343,9 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         }
     }
 
-    // 仅由所属 Window 在窗口锁内读写，与连接自身的 FIFO 锁无关。
+    // 当前代由 Window 在锁内读写。整链到期后，仅事件循环可访问其链接，直至入 ready。
     private ChannelOutbox waitingPrev, waitingNext;
+    private long waitingGeneration;
     private volatile Window window;
     private final LongSupplier clock;
     private volatile boolean deferred;
@@ -346,6 +359,14 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
         private int count;
 
         private Batch(int capacity) { frames = new Frame[capacity]; }
+        // 整批落入本轮额度时直接复制环形队列的引用，沿用在入队时核过的字节数。
+        // 仍由编码器逐帧处理，每次写入的数组只属于该批次。
+        private Batch(ArrayDeque<Frame> source, int totalBytes) {
+            count = source.size();
+            frames = source.toArray(new Frame[count]);
+            bytes = totalBytes;
+        }
+
         private void append(Frame packet) {
             frames[count++] = packet;
             bytes += packet.bytes();
@@ -474,19 +495,24 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                     Frame packet = pending.peekFirst();
                     // 首帧允许单独写出，后续帧必须留在本轮 64 KiB 预算内。
                     if (packet == null || sent != 0 && size + packet.bytes() > SLICE_BYTES) break;
-                    pending.removeFirst();
-                    int limit = Math.min(pending.size() + 1, packetLimit - sent);
+                    int limit = Math.min(pending.size(), packetLimit - sent);
                     if (canBatch && limit > 1 && size + packet.bytes() < SLICE_BYTES) {
-                        Batch batch = new Batch(limit);
-                        batch.append(packet);
-                        while (batch.count < limit && size + batch.bytes + pending.getFirst().bytes() <= SLICE_BYTES) {
-                            batch.append(pending.removeFirst());
+                        Batch batch;
+                        if (limit == pending.size() && size + bytes <= SLICE_BYTES) {
+                            batch = new Batch(pending, bytes);
+                            pending.clear();
+                        } else {
+                            batch = new Batch(limit);
+                            while (batch.count < limit && size + batch.bytes + pending.getFirst().bytes() <= SLICE_BYTES) {
+                                batch.append(pending.removeFirst());
+                            }
                         }
                         bytes -= batch.bytes;
                         size += batch.bytes;
                         sent += batch.count;
                         message = batch;
                     } else {
+                        pending.removeFirst();
                         bytes -= packet.bytes();
                         size += packet.bytes();
                         sent++;
