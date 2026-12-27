@@ -283,6 +283,10 @@ public class MapleMap {
         }
     }
 
+    boolean dropsEnabled() {
+        return dropsOn;
+    }
+
     public void toggleDrops() {
         this.dropsOn = !dropsOn;
     }

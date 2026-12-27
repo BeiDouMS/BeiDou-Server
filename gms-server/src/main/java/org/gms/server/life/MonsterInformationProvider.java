@@ -101,10 +101,31 @@ public class MonsterInformationProvider {
         }
     }
 
+    private volatile boolean globalReady;
+
+    /** Only allow a quest fallback after checking all forms and global rows on one snapshot. */
+    public boolean hasNoDropSource(int mapId, int itemId, int... forms) {
+        if (!globalReady || forms.length == 0) return false;
+        var snapshot = cache;
+        try {
+            for (var row : snapshot.global) {
+                if (row.itemId == itemId && (row.continentid < 0 || row.continentid == mapId / 100000000)) return false;
+            }
+            for (int form : forms) {
+                for (var row : snapshot.get(form)) if (row.itemId == itemId) return false;
+            }
+            return cache == snapshot;
+        } catch (SQLException e) {
+            log.warn("Cannot confirm quest drop sources for item {}", itemId, e);
+            return false;
+        }
+    }
+
     private boolean retrieveGlobal() {
         try (Connection con = DatabaseConnection.getConnection()) {
             var global = BorrowedMapper.call(con, MonsterDropMapper.class, MonsterDropMapper::global);
             cache = new MonsterDropCache(global, MonsterInformationProvider::load);
+            globalReady = true;
             return true;
         } catch (SQLException e) {
             log.error("Error retrieving global drops, keeping the previous snapshot", e);

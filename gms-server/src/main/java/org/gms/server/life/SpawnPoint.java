@@ -24,6 +24,7 @@ package org.gms.server.life;
 import org.gms.client.Character;
 import org.gms.net.server.Server;
 import org.gms.server.weather.WeatherEcology;
+import org.gms.util.NumberTool;
 
 import java.awt.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -31,6 +32,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
 public class SpawnPoint {
+    public static int scaleBossRespawn(int seconds, float rate) {
+        // -1 identifies a one-time spawn, 0 requests the normal respawn interval.
+        return seconds <= 0 ? seconds : Math.max(1, NumberTool.floatToInt(seconds * rate));
+    }
+
     private final int monster;
     private final int mobTime;
     private final int team;

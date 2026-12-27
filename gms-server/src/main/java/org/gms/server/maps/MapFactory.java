@@ -34,9 +34,9 @@ import org.gms.server.life.AbstractLoadedLife;
 import org.gms.server.life.LifeFactory;
 import org.gms.server.life.Monster;
 import org.gms.server.life.PlayerNPC;
+import org.gms.server.life.SpawnPoint;
 import org.gms.server.partyquest.GuardianSpawnPoint;
 import org.gms.server.weather.WeatherMapVisibility;
-import org.gms.util.NumberTool;
 
 import java.awt.*;
 import java.sql.SQLException;
@@ -114,7 +114,7 @@ public class MapFactory {
             }
             if (monster.isBoss()) {
                 mobRespawnRate = 1;
-                mobTime = NumberTool.floatToInt(mobTime * mobTimeRate);
+                mobTime = SpawnPoint.scaleBossRespawn(mobTime, mobTimeRate);
             }
             // 如果是事件地图，刷新倍率保持不变
             if (map.getEventInstance() != null) {
@@ -147,7 +147,8 @@ public class MapFactory {
         Data infoData = field.info();
         Data mapData = field.scene();
         float monsterRate = FieldDataResolver.decimal(infoData.getChildByPath("mobRate"), 0);
-        map = new MapleMap(mapid, world, channel, DataTool.getInt("returnMap", infoData), monsterRate);
+        int home = FieldReturnRecovery.resolve(mapid, DataTool.getInt("returnMap", infoData), false, mapSource::getData);
+        map = new MapleMap(mapid, world, channel, home, monsterRate);
         map.setEventInstance(event);
 
         String onFirstEnter = DataTool.getString(infoData.getChildByPath("onFirstUserEnter"), String.valueOf(mapid));
@@ -293,7 +294,8 @@ public class MapFactory {
         map.setTown(DataTool.getIntConvert("town", infoData, 0) != 0);
         map.setHPDec(DataTool.getIntConvert("decHP", infoData, 0));
         map.setHPDecProtect(DataTool.getIntConvert("protectItem", infoData, 0));
-        map.setForcedReturnMap(DataTool.getInt(infoData.getChildByPath("forcedReturn"), MapId.NONE));
+        int forced = DataTool.getInt(infoData.getChildByPath("forcedReturn"), MapId.NONE);
+        map.setForcedReturnMap(FieldReturnRecovery.resolve(mapid, forced, true, mapSource::getData));
         map.setBoat(mapData.getChildByPath("shipObj") != null);
         map.setTimeLimit(DataTool.getIntConvert("timeLimit", infoData, -1));
         map.setFieldType(DataTool.getIntConvert("fieldType", infoData, 0));
