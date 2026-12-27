@@ -1,0 +1,193 @@
+diff --git a/gms-server/src/main/java/org/gms/server/SoulActive.java b/gms-server/src/main/java/org/gms/server/SoulActive.java
+--- a/gms-server/src/main/java/org/gms/server/SoulActive.java
++++ b/gms-server/src/main/java/org/gms/server/SoulActive.java
+@@ -196,15 +196,19 @@
+         boolean left = c.isFacingLeft();
+         var hits = new ArrayList<Point>();
+         var mobs = cast.field.getAllMonsters().stream()
+-                .filter(m -> m.isAlive() && !m.isFake() && !m.getStats().isFriendly())
++                .filter(m -> m.isAlive() && !m.isFake() && !m.isSealedForDamage() && !m.getStats().isFriendly())
++                .filter(m -> cast.field.getMonsterByOid(m.getObjectId()) == m)
+                 .filter(m -> r.contains(m.getPosition().x-origin.x,m.getPosition().y-origin.y,left))
+                 .sorted(Comparator.comparingDouble(m -> m.getPosition().distanceSq(origin)))
+                 .limit(r.targets).toList();
+         for (var m : mobs) {
+             if (!valid(cast)) break;
+-            hits.add(new Point(m.getPosition()));
+-            if (r.damage > 0) hit(cast,m,r.damage);
+-            if (!m.isAlive()) continue;
++            Point at = new Point(m.getPosition());
++            if (r.damage > 0 && !hit(cast,m,r.damage)) continue;
++            hits.add(at);
++            // A kill can remove the target or move its owner to the next field.
++            if (!valid(cast)) return;
++            if (!m.isAlive() || cast.field.getMonsterByOid(m.getObjectId()) != m) continue;
+             if (r.dot > 0) dot(cast,m,r.ticksFor);
+             if (r.seconds > 0 && !r.summon() && !m.isBoss()) {
+                 Skill source = SkillFactory.getSkill(r.id);
+@@ -215,7 +219,7 @@
+                 }
+             }
+         }
+-        if (!r.summon() || !hits.isEmpty()) visual(c,cast.field,r,r.summon()?2:0,hits);
++        if (valid(cast) && (!r.summon() || !hits.isEmpty())) visual(c,cast.field,r,r.summon()?2:0,hits);
+     }
+ 
+     private void dot(Cast cast, Monster m, int remaining) {
+@@ -228,20 +232,22 @@
+         },r.interval*1000L);
+     }
+ 
+-    private void hit(Cast cast, Monster m, int percent) {
++    private boolean hit(Cast cast, Monster m, int percent) {
+         Character c = cast.owner;
+         boolean magic = c.getJobStyle() == Job.MAGICIAN;
+         if (m.isBuffed(magic ? MonsterStatus.MAGIC_IMMUNITY : MonsterStatus.WEAPON_IMMUNITY)
+-                || m.isBuffed(magic ? MonsterStatus.MAGIC_REFLECT : MonsterStatus.WEAPON_REFLECT)) return;
++                || m.isBuffed(magic ? MonsterStatus.MAGIC_REFLECT : MonsterStatus.WEAPON_REFLECT)) return false;
+         int base = magic ? c.calculateMaxBaseMagicDamage(c.getTotalMagic()) : c.calculateMaxBaseDamage(c.getTotalWatk());
+         int defense = magic ? m.getStats().getMDDamage() : m.getStats().getPDDamage();
+         long raw = Math.max(1L,base) * percent / 100;
+         if (cast.rule.critical > 0 && ThreadLocalRandom.current().nextInt(100) < cast.rule.critical) raw += raw/2;
+         long damage = Math.max(1L,raw - Math.max(0,defense) * (100L-cast.rule.ignoreDefense)/100);
+-        if (m.isAlive() && cast.field.getMonsterByOid(m.getObjectId()) == m) {
+-            cast.field.broadcastMessage(PacketCreator.damageMonster(m.getObjectId(),damage,c.getDamageSkin()));
+-            cast.field.damageMonster(c,m,damage);
+-        }
++        if (!valid(cast) || !m.isAlive() || m.isSealedForDamage()) return false;
++        // The field handles boss protection and caps damage to remaining HP.
++        // Emit only the committed amount, before a lethal hit removes the monster.
++        var result = cast.field.hitMonsterWithFeedback(c, m, damage, applied ->
++                cast.field.broadcastMessage(PacketCreator.damageMonster(m.getObjectId(), applied, c.getDamageSkin())));
++        return result.damage() > 0;
+     }
+ 
+     // 0 cast, 1 summon, 2 attack, 3 dismiss. Position snapshots also cover lethal hits.
+diff --git a/gms-server/src/test/java/org/gms/server/SoulVisualFlowTest.java b/gms-server/src/test/java/org/gms/server/SoulVisualFlowTest.java
+--- a/gms-server/src/test/java/org/gms/server/SoulVisualFlowTest.java
++++ b/gms-server/src/test/java/org/gms/server/SoulVisualFlowTest.java
+@@ -8,6 +8,10 @@
+ import org.gms.client.inventory.InventoryType;
+ import org.gms.net.packet.Packet;
+ import org.gms.server.life.Monster;
++import org.gms.server.life.MonsterHit;
++import org.gms.client.status.MonsterStatus;
++import org.gms.util.PacketCreator;
++import java.util.function.LongConsumer;
+ import org.gms.server.life.MonsterStats;
+ import org.gms.server.maps.MapleMap;
+ import org.gms.util.I18nUtil;
+@@ -45,7 +49,19 @@
+ 
+     private void replay(int id, boolean replace) { replay(id, replace, false); }
+ 
++    private enum Outcome { NORMAL, OVERKILL, BLOCKED, IMMUNE, SEALED, WARP, DOT }
++
++    @Test void feedbackUsesActualDamageAndBlocksInvalidFollowUps() {
++        replay(2591000, false, false, Outcome.OVERKILL);
++        for (Outcome result : List.of(Outcome.BLOCKED, Outcome.IMMUNE, Outcome.SEALED, Outcome.WARP, Outcome.DOT))
++            replay(2591006, false, false, result);
++    }
++
+     private void replay(int id, boolean replace, boolean depart) {
++        replay(id, replace, depart, Outcome.NORMAL);
++    }
++
++    private void replay(int id, boolean replace, boolean depart, Outcome outcome) {
+         var chr = mock(Character.class);
+         var map = mock(MapleMap.class);
+         var inv = mock(Inventory.class);
+@@ -73,6 +89,15 @@
+         when(mob.getPosition()).thenReturn(new Point(-100,-7));
+         when(mob.getObjectId()).thenReturn(49);
+         when(map.getMonsterByOid(49)).thenReturn(mob);
++        when(mob.isSealedForDamage()).thenReturn(outcome == Outcome.SEALED);
++        when(mob.isBuffed(MonsterStatus.WEAPON_IMMUNITY)).thenReturn(outcome == Outcome.IMMUNE);
++        when(map.hitMonsterWithFeedback(eq(chr), eq(mob), anyLong(), any())).thenAnswer(call -> {
++            if (outcome == Outcome.BLOCKED) return MonsterHit.BLOCKED;
++            long damage = outcome == Outcome.OVERKILL ? 17L : call.<Long>getArgument(2);
++            call.<LongConsumer>getArgument(3).accept(damage);
++            if (outcome == Outcome.WARP) when(chr.isChangingMaps()).thenReturn(true);
++            return MonsterHit.applied(damage, outcome == Outcome.OVERKILL);
++        });
+         when(far.isAlive()).thenReturn(true);
+         when(far.getStats()).thenReturn(mock(MonsterStats.class));
+         when(far.getPosition()).thenReturn(new Point(12000,-7));
+@@ -82,10 +107,12 @@
+         doAnswer(call -> { tasks.add(call.getArgument(0)); return null; })
+                 .when(timer).schedule(any(Runnable.class),anyLong());
+         var phases=new ArrayList<Integer>();
++        var damagePackets = new ArrayList<byte[]>();
+         doAnswer(call -> {
+             Packet p=call.getArgument(0);
+             var wire=ByteBuffer.wrap(p.getBytes()).order(ByteOrder.LITTLE_ENDIAN);
+-            if (Short.toUnsignedInt(wire.getShort())==0x375B) {
++            if (Short.toUnsignedInt(wire.getShort())!=0x375B) damagePackets.add(p.getBytes());
++            else {
+                 assertEquals(77,wire.getInt());
+                 assertEquals(rule.id(),wire.getInt());
+                 phases.add(Byte.toUnsignedInt(wire.get()));
+@@ -121,20 +148,39 @@
+                 verify(chr).sendPacket(argThat(packet -> java.util.Arrays.equals(packet.getBytes(),
+                         org.gms.util.PacketCreator.skillCooldown(rule.id(),rule.cooldown()).getBytes())));
+                 verify(chr).reapplyLocalStats();
+-                verify(map, never()).damageMonster(eq(chr), any(), anyLong());
++                verify(map, never()).hitMonsterWithFeedback(eq(chr), any(), anyLong(), any());
+                 assertTrue(phases.isEmpty());
+                 assertTrue(tasks.isEmpty());
+                 assertEquals(0, service.attackPercent());
+                 return;
+             }
+             service.use(chr);
++            if (outcome != Outcome.NORMAL) {
++                if (outcome == Outcome.OVERKILL) {
++                    assertEquals(1, damagePackets.size());
++                    assertArrayEquals(PacketCreator.damageMonster(49,17,0).getBytes(), damagePackets.get(0));
++                } else if (outcome == Outcome.WARP) {
++                    assertTrue(phases.isEmpty());
++                    assertEquals(1, damagePackets.size());
++                } else if (outcome == Outcome.DOT) {
++                    for (int i = 0; i < rule.ticksFor() / rule.interval(); i++) tasks.remove().run();
++                    assertEquals(11, damagePackets.size());
++                    assertArrayEquals(PacketCreator.damageMonster(49,500,0).getBytes(), damagePackets.get(10));
++                } else {
++                    assertTrue(damagePackets.isEmpty());
++                    if (outcome != Outcome.BLOCKED)
++                        verify(map,never()).hitMonsterWithFeedback(any(), any(), anyLong(), any());
++                }
++                assertTrue(tasks.isEmpty());
++                return;
++            }
+             if (replace) {
+                 service.unequipped(chr);
+                 when(chr.payForSoul(map,equip,rule,1L)).thenReturn(SoulActive.Payment.OK);
+                 service.use(chr);
+                 tasks.remove().run();
+                 assertEquals(List.of(1,1), phases);
+-                verify(map, never()).damageMonster(eq(chr), any(), anyLong());
++                verify(map, never()).hitMonsterWithFeedback(eq(chr), any(), anyLong(), any());
+                 tasks.remove().run();
+                 assertEquals(List.of(1,1,2), phases);
+                 service.clear(chr);
+@@ -147,7 +193,7 @@
+             if (rule.summon()) {
+                 assertEquals(List.of(1),phases);
+                 tasks.remove().run();
+-                verify(map).damageMonster(chr,mob,(long)rule.damage());
++                verify(map).hitMonsterWithFeedback(eq(chr),eq(mob),eq((long)rule.damage()),any());
+                 when(inv.getItem((short)-11)).thenReturn(null);
+                 tasks.remove().run();
+                 assertEquals(List.of(1,2,3),phases);
+@@ -158,10 +204,10 @@
+                     tasks.remove().run();
+                     assertEquals(0,service.attackPercent());
+                 } else {
+-                    verify(map).damageMonster(chr,mob,2500L);
++                    verify(map).hitMonsterWithFeedback(eq(chr),eq(mob),eq(2500L),any());
+                 }
+             }
+-            verify(map,never()).damageMonster(eq(chr),eq(far),anyLong());
++            verify(map,never()).hitMonsterWithFeedback(eq(chr),eq(far),anyLong(),any());
+             assertTrue(tasks.isEmpty());
+         }
+     }
