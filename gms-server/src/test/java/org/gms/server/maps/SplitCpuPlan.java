@@ -70,6 +70,11 @@ record SplitCpuPlan(Placement login, Placement combat, long authPid) {
 
     void beforeLogin(Process child) {
         WindowsCpuAffinity.bind(child.toHandle(), login.client);
+        if (Boolean.getBoolean("maple.splitPerformance")) {
+            WindowsCpuAffinity.performance(ProcessHandle.current());
+            WindowsCpuAffinity.performance(child.toHandle());
+            System.out.println("CPU_POLICY gameAboveNormal=1 clientAboveNormal=1 executionThrottle=0");
+        }
         login.check("LOGIN", worker(), child);
     }
 

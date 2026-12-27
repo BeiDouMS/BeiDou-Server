@@ -202,10 +202,13 @@ def main():
                         help="dedicate up to one load-client CPU to 1 ms dispatch slots")
     parser.add_argument("--cpu-masks", nargs=6, metavar=("GAME", "AUTH", "CLIENT", "GAME2", "AUTH2", "CLIENT2"),
                         help="Windows x64 hex affinity masks for login then battle, without 0x")
+    parser.add_argument("--performance-processes", action="store_true",
+                        help="dedicated Windows test JVMs only, above-normal scheduling without execution throttling")
     parser.add_argument("--lend-after-auth", action="store_true", help="release idle authentication CPUs before field completion")
     workload.add_argument("--trial", action="store_true", help="one short full-login profile, 31 rounds")
     args = parser.parse_args()
     placement = []
+    require(not args.performance_processes or args.cpu_masks, "CPU masks required for performance mode")
     require(not args.lend_after_auth or args.cpu_masks, "CPU masks required for lending")
     if args.cpu_masks:
         require(args.bundle and not args.compare and not args.compare_login, "Use local standalone login runs")
@@ -213,6 +216,7 @@ def main():
                 "Expected six nonzero hexadecimal processor masks")
         names = ("gameCpuMask", "loginCpuMask", "clientCpuMask", "battleGameMask", "battleAuthMask", "battleClientMask")
         placement = [f"-Dmaple.{name}={mask}" for name, mask in zip(names, args.cpu_masks)]
+        placement.append("-Dmaple.splitPerformance=" + str(args.performance_processes).lower())
         if args.lend_after_auth:
             lend = int(args.cpu_masks[3], 16) ^ int(args.cpu_masks[0], 16)
             require(lend != 0, "Missing CPUs for the game server to borrow")
@@ -271,6 +275,9 @@ def main():
                     key, value = option[2:].split("=", 1)
                     require(props.get(key) == value, f"Unexpected test configuration for {key}")
             if placement:
+                policy = "CPU_POLICY gameAboveNormal=1 clientAboveNormal=1 executionThrottle=0"
+                actual = any(policy in (node.text or "") for node in suite.iter("system-out"))
+                require(actual == args.performance_processes, "Unexpected CPU performance mode")
                 verify_placement(suite, args.cpu_masks, args.lend_after_auth)
             require(suite.get("tests") == "1" and all(suite.get(k) == "0" for k in ("failures", "errors", "skipped")),
                     "Missing successful joint test")
