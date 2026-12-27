@@ -75,19 +75,9 @@ function action(mode, type, selection) {
         } else if (status == 2) {
             var sPet = selection >= 0 && selection < dList.size() ? dList.get(selection) : null;
 
-            if (sPet != null && cm.canRevivePet(sPet)) {
-                cm.sendNext("Your doll has now reawaken as your pet! However, my magic isn't perfect, so I can't promise an eternal life for your pet... Please take care of that pet before the Water of Life dries. Well then, good bye...");
-
-                const InventoryType = Java.type('org.gms.client.inventory.InventoryType');
-                var it = cm.getPlayer().getInventory(InventoryType.CASH).getItem(sPet.getPosition());
-                it.setExpiration(Date.now() + (1000 * 60 * 60 * 24 * 90));
-                cm.getPlayer().forceUpdateItem(it);
-
-                cm.gainItem(5180000, -1);
-            } else {
-                cm.sendNext("Oh, well then. Good bye...");
-            }
-
+            var revived = sPet != null && cm.revivePet(sPet);
+            cm.sendNext(revived ? "Your pet has been revived for 90 days."
+                : "Check the pet and your Water of Life, then try again. No Water of Life was consumed.");
             cm.dispose();
         }
     }

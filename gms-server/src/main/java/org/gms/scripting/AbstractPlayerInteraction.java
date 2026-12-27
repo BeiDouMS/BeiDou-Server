@@ -1229,13 +1229,8 @@ public class AbstractPlayerInteraction {
         return getPlayer().getJailExpirationTimeLeft();
     }
 
-    /** 角色选择期间可能已换槽，确认时重新按实例检查，不能直接续期旧槽中的其他宠物。 */
-    public boolean canRevivePet(Pet selected) {
-        if (selected == null || selected.getUniqueId() <= 0 || !haveItem(5180000, 1)) return false;
-        Item current = getPlayer().getInventory(InventoryType.CASH).getItem(selected.getPosition());
-        return current != null && current.getPetId() == selected.getUniqueId()
-                && current.getItemId() == selected.getItemId() && current.getExpiration() < System.currentTimeMillis()
-                && ItemConstants.isPet(current.getItemId()) && !PetTemplateRules.forItem(current.getItemId()).noRevive();
+    public boolean revivePet(Pet selected) {
+        return PetRevival.revive(getPlayer(), selected);
     }
 
     public List<Pet> getDriedPets() {

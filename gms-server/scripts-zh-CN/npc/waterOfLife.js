@@ -30,7 +30,7 @@ function start() {
     status = -1;
     dList = cm.getDriedPets();
     if (dList.size() == 0) {
-        cm.playerMessage(5, "You currently do not own a pet that needs to be treated with Water of Life.");
+        cm.playerMessage(5, "你目前没有可以使用生命之水复活的宠物。");
         cm.dispose();
         return;
     }
@@ -56,7 +56,7 @@ function action(mode, type, selection) {
             cm.sendYesNo("我是仙子玛尔。你有#b生命之水#k...有了这个，我可以用我的魔法让玩偶复活。你觉得怎么样？你想要使用这个物品来唤醒你的宠物吗...？");
 
         } else if (status == 1) {
-            var talkStr = "So which pet you want to reawaken? Please choose the pet you'd most like to reawaken...\r\n\r\n";
+            var talkStr = "请选择要用生命之水复活的宠物。\r\n\r\n";
 
             var listStr = "";
             var i = 0;
@@ -65,7 +65,7 @@ function action(mode, type, selection) {
             while (dIter.hasNext()) {
                 var dPet = dIter.next();
 
-                listStr += "#b#L" + i + "# " + dPet.getName() + " #k - Lv " + dPet.getLevel() + " Closeness " + dPet.getTameness();
+                listStr += "#b#L" + i + "# " + dPet.getName() + " #k　等级 " + dPet.getLevel() + "　亲密度 " + dPet.getTameness();
                 listStr += "#l\r\n";
 
                 i++;
@@ -75,19 +75,9 @@ function action(mode, type, selection) {
         } else if (status == 2) {
             var sPet = selection >= 0 && selection < dList.size() ? dList.get(selection) : null;
 
-            if (sPet != null && cm.canRevivePet(sPet)) {
-                cm.sendNext("你的玩偶现在已经苏醒，成为了你的宠物！不过，我的魔法并不完美，所以我不能保证你的宠物会永生……请在生命之水干涸之前好好照顾你的宠物。那么，再见……");
-
-                const InventoryType = Java.type('org.gms.client.inventory.InventoryType');
-                var it = cm.getPlayer().getInventory(InventoryType.CASH).getItem(sPet.getPosition());
-                it.setExpiration(Date.now() + (1000 * 60 * 60 * 24 * 90));
-                cm.getPlayer().forceUpdateItem(it);
-
-                cm.gainItem(5180000, -1);
-            } else {
-                cm.sendNext("哦，那好吧。再见…");
-            }
-
+            var revived = sPet != null && cm.revivePet(sPet);
+            cm.sendNext(revived ? "生命之水已生效，你的宠物恢复了 90 天的活力！"
+                : "宠物或生命之水的状态已变化，请重新选择。未消耗生命之水。");
             cm.dispose();
         }
     }
