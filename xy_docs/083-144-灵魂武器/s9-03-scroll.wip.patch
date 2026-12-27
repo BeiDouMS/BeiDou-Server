@@ -1,0 +1,58 @@
+diff --git a/gms-server/src/main/java/org/gms/server/SoulRules.java b/gms-server/src/main/java/org/gms/server/SoulRules.java
+--- a/gms-server/src/main/java/org/gms/server/SoulRules.java
++++ b/gms-server/src/main/java/org/gms/server/SoulRules.java
+@@ -60,7 +60,19 @@
+     public static Marble marble(int id) { return MARBLES.get(id); }
+ 
+     public static boolean acceptsScroll(int id, int weapon, int requiredLevel) {
+-        return requiredLevel >= 75 && fitsWeapon(id, weapon);
++        return acceptsScroll(id, weapon, requiredLevel, 0);
++    }
++
++    /** Only the six level-limited scrolls require all ordinary upgrade slots to be spent.
++     * Check this before rolling for success. A later hammer must not remove an existing soul. */
++    public static boolean acceptsScroll(int id, int weapon, int requiredLevel, int slots) {
++        if (requiredLevel < 75 || !fitsWeapon(id, weapon)) return false;
++        return switch (id) {
++            case 2590000, 2590001, 2590002 -> slots == 0 && requiredLevel >= 120 && requiredLevel <= 135;
++            case 2590003 -> slots == 0 && requiredLevel >= 100 && requiredLevel <= 140;
++            case 2590011, 2590012 -> slots == 0 && requiredLevel >= 100 && requiredLevel <= 150;
++            default -> true;
++        };
+     }
+ 
+     private static boolean fitsWeapon(int id, int weapon) {
+diff --git a/gms-server/src/main/java/org/gms/net/server/channel/handlers/EnhanceHandler.java b/gms-server/src/main/java/org/gms/net/server/channel/handlers/EnhanceHandler.java
+--- a/gms-server/src/main/java/org/gms/net/server/channel/handlers/EnhanceHandler.java
++++ b/gms-server/src/main/java/org/gms/net/server/channel/handlers/EnhanceHandler.java
+@@ -339,7 +339,7 @@
+                                         }
+                                         if (percent < 1 || percent > 100 || equip.getSoulEnchanter() != 0
+                                                 || !org.gms.server.SoulRules.acceptsScroll(cashId, equip.getItemId(),
+-                                                        CubeUse.req(equip))) return RESULT_FAIL;
++                                                        CubeUse.req(equip), equip.getUpgradeSlots())) return RESULT_FAIL;
+                                         miss[0] = RANDOM.nextInt(100) >= percent;
+                                         return miss[0] || SoulWeaponService.applyScroll(equip, cashId) == SoulWeaponService.RESULT_OK
+                                                 ? RESULT_SUCCESS : RESULT_FAIL;
+diff --git a/gms-server/src/test/java/org/gms/server/SoulRulesTest.java b/gms-server/src/test/java/org/gms/server/SoulRulesTest.java
+--- a/gms-server/src/test/java/org/gms/server/SoulRulesTest.java
++++ b/gms-server/src/test/java/org/gms/server/SoulRulesTest.java
+@@ -20,6 +20,18 @@
+         assertNull(SoulRules.marble(5062113));
+         assertNull(SoulRules.marble(5062101));
+         assertNull(SoulRules.marble(2591999));
++    }
++    @Test void limitedScrollUsesInclusiveWeaponBandAndZeroRemainingSlots() {
++        for (int id : new int[]{2590000,2590001,2590002,2590003,2590011,2590012}) {
++            int min = id <= 2590002 ? 120 : 100;
++            int max = id <= 2590002 ? 135 : id == 2590003 ? 140 : 150;
++            assertTrue(SoulRules.acceptsScroll(id, 1302248, min, 0));
++            assertTrue(SoulRules.acceptsScroll(id, 1302248, max, 0));
++            assertFalse(SoulRules.acceptsScroll(id, 1302248, min - 1, 0));
++            assertFalse(SoulRules.acceptsScroll(id, 1302248, max + 1, 0));
++            assertFalse(SoulRules.acceptsScroll(id, 1302248, min, 1));
++        }
++        assertTrue(SoulRules.acceptsScroll(2590008, 1302248, 75, 4));
+     }
+     @Test void statsAreBoundToActualBandAndType() {
+         var zak = SoulRules.marble(2591155);
