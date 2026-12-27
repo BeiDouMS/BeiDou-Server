@@ -1,0 +1,15 @@
+diff --git a/gms-server/src/main/java/org/gms/net/server/channel/handlers/SoulRequest.java b/gms-server/src/main/java/org/gms/net/server/channel/handlers/SoulRequest.java
+--- a/gms-server/src/main/java/org/gms/net/server/channel/handlers/SoulRequest.java
++++ b/gms-server/src/main/java/org/gms/net/server/channel/handlers/SoulRequest.java
+@@ -27,7 +27,10 @@
+     }
+ 
+     boolean matches(Equip equip) {
+-        return equip != null && equip.getItemId() == weapon && SoulRules.wire(equip) == previous;
++        // Both opening and replacing a socket must satisfy the same requirements.
++        return equip != null && equip.getItemId() == weapon && SoulRules.wire(equip) == previous
++                && equip.getPosition() > 0 && CubeUse.req(equip) >= 75
++                && (equip.getExpiration() == -1 || equip.getExpiration() > System.currentTimeMillis());
+     }
+ 
+     public static void status(Character chr) {
