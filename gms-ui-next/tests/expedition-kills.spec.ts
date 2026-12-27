@@ -10,9 +10,10 @@ async function openKills(page: Page) {
     expeditionType: 'VONBON', bossName: '半半', bossMobId: 8910100, worldId: 0, channelId: 1,
     killAt: '2026-06-18T23:59:59.999', durationMs: 91578,
     leaderName: '队长甲', killerName: '尾刀乙', mvpName: '队长甲', mvpCid: 11,
-    totalDamage: 2100000000, mvpDamage: 1575000000, participantCount: 2, partyMemberCount: 2,
+    totalDamage: 2100000000, mvpDamage: 1470000000, participantCount: 3, partyMemberCount: 2,
     damageDetail: JSON.stringify([
-      { cid: 11, name: '队长甲', damage: 1575000000, ratio: 75, isMvp: true, inParty: true },
+      { cid: 11, name: '队长甲', damage: 1470000000, ratio: 70, isMvp: true, inParty: true },
+      { cid: 33, name: '离场丙', damage: 105000000, ratio: 5, isMvp: false, inParty: false },
       { cid: 22, name: '尾刀乙', damage: 525000000, ratio: 25, isMvp: false, inParty: true },
     ]),
   }
@@ -68,11 +69,19 @@ test('expedition kills include the last second by default and keep explicit time
   const details = list.locator('.participants')
   const leader = details.locator('div').filter({ hasText: '队长甲 #11' })
   const killer = details.locator('div').filter({ hasText: '尾刀乙 #22' })
-  await expect(leader).toContainText('75%')
+  await expect(leader).toContainText('70%')
   await expect(leader.getByText('MVP', { exact: true })).toBeVisible()
   await expect(killer).toContainText('25%')
   await expect(killer).not.toContainText('MVP')
-  await expect(details.getByText(/队内/)).toHaveCount(2)
+  await expect(list.locator('thead')).toContainText('伤害记录人数')
+  await expect(list.locator('thead')).toContainText('击杀时在场')
+  await expect(details.getByText(/击杀时在场/)).toHaveCount(2)
+  await expect(details.locator('div').filter({ hasText: '离场丙 #33' })).toContainText('击杀时不在场')
+  await expect(details).not.toContainText('队内')
+  const scroll = list.locator('.el-table__body-wrapper .el-scrollbar__wrap').first()
+  await scroll.evaluate(node => { node.scrollLeft = node.scrollWidth })
+  await expect(leader).toBeInViewport()
+  await expect(details.locator('small')).toContainText('早期记录')
 
   await end.fill('2026-06-18 18:05:03')
   await end.press('Enter')

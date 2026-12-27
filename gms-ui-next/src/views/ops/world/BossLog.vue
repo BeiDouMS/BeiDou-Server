@@ -65,7 +65,7 @@ const titles = computed<Record<string, string>>(() => ({
   killerName: t('击杀者','Killer'), partyId: t('队伍 ID','Party ID'), mvpCid: 'MVP ID', mvpName: 'MVP',
   mvpDamage: t('MVP 伤害','MVP damage'), totalDamage: t('总伤害','Total damage'), startAt: t('开始时间','Started'),
   killAt: t('击杀时间','Killed'), killedAt: t('击杀时间','Killed'), respawnAt: t('刷新时间','Respawn'),
-  durationMs: t('耗时','Duration'), participantCount: t('参与人数','Players'), partyMemberCount: t('队内人数','Party size'),
+  durationMs: t('耗时','Duration'), participantCount: t('伤害记录人数','Damage dealers'), partyMemberCount: t('击杀时在场','Present at kill'),
   operator: t('操作人','Operator'), opType: t('操作','Action'), targetCid: t('目标角色 ID','Target ID'),
   opAt: t('操作时间','Time'), eventAt: t('时间','Time'), eventType: t('事件','Event'), detail: t('详情','Details')
 }))
@@ -149,7 +149,7 @@ function resetUsage(row: Row) {
   <el-alert v-if="!can('list')" type="warning" :closable="false"
     :title="t('当前账号没有查询权限', 'This account cannot view these records.')" />
   <el-alert v-else-if="failed" type="error" :closable="false" :title="errorTitle" />
-  <el-table v-else v-loading="loading" size="small" border stripe :data="loading ? [] : result ?? []"
+  <el-table v-else v-loading="loading" :class="{ 'kill-table': kills }" size="small" border stripe :data="loading ? [] : result ?? []"
     :empty-text="loading ? translate('loading') : props.mode === 'getKillLog'
       ? t('本服暂无符合条件的远征通关记录', 'No completed expeditions match these filters on this server.')
       : undefined">
@@ -157,12 +157,16 @@ function resetUsage(row: Row) {
       <template #default="{ row }">
         <div class="participants">
           <b>{{ t('参与者与伤害','Participants and damage') }}</b>
+          <small v-if="!wild">{{ t('在场人数按击杀时同一副本内的远征成员统计。早期记录可能包含已离场的在线成员。', 'Attendance counts expedition members in the instance at the kill. Older records may include online members who had left.') }}</small>
           <span v-if="!participants(row).length">—</span>
           <div v-for="(member, i) in participants(row)" :key="i">
             {{ member.name }} #{{ member.cid }} · {{ Number(member.damage ?? 0).toLocaleString() }}
             <span v-if="member.ratio != null"> ({{ member.ratio }}%)</span>
             <el-tag v-if="member.mvp || member.isMvp" size="small">MVP</el-tag>
-            <span v-if="member.inParty"> · {{ t('队内','Party') }}</span>
+            <span v-if="wild && member.inParty"> · {{ t('队内','Party') }}</span>
+            <span v-else-if="!wild && typeof member.inParty === 'boolean'">
+              · {{ member.inParty ? t('击杀时在场','Present at kill') : t('击杀时不在场','Absent at kill') }}
+            </span>
           </div>
         </div>
       </template>
@@ -184,6 +188,18 @@ function resetUsage(row: Row) {
 </template>
 
 <style scoped>
-.participants { padding: 4px 16px; display: grid; gap: 6px; }
+.kill-table { container-type: inline-size; }
+.participants {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: calc(100cqw - 40px);
+  padding: 4px 16px;
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.participants small { color: var(--el-text-color-secondary); font-size: 12px; }
 .pager { margin-top: 12px; }
 </style>
