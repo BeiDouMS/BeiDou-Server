@@ -321,7 +321,8 @@ public class GameConstants {
             530000, 550000, 570000, 590000, 610000, 630000, 650000, 670000, 690000, 710000, 730000, 750000, 770000, 790000, 810000, 830000, 850000, 870000, 890000, 910000};
 
     public static String getJobName(int jobid) {
-        if (Job.isCannoneer(jobid) || Job.isPathfinder(jobid)) return Job.getById(jobid).getName();
+        if (Job.isCannoneer(jobid) || Job.isPathfinder(jobid) || Job.isMercedes(jobid)
+                || jobid == Job.WIND_ARCHER_BEGINNER.getId()) return Job.getById(jobid).getName();
         String name = jobNames.get(jobid);
 
         if (name == null) {
@@ -477,7 +478,7 @@ public class GameConstants {
         static int branch(int jobId) {
             // 双刀 431、432 同属二转。按尾号计算会让 433、434 超出上面两张表。
             return switch (jobId) {
-                case 2001 -> 0;
+                case 2001, 2002 -> 0;
                 case 301, 430, 501, 2200 -> 1;
                 case 431, 432, 2210, 2211, 2212 -> 2;
                 case 433, 2213, 2214, 2215 -> 3;
@@ -578,6 +579,10 @@ public class GameConstants {
     public static boolean isInJobTree(int skillId, int jobId) {
         int skillJob = skillId / 10000;
 
+        // 2000、2001、2002 都在 20xx 范围内，不能靠十位前缀判断共享新手书。
+        if (skillJob == 2002) return jobId == 2002 || Job.isMercedes(jobId);
+        if (Job.isMercedes(skillJob)) return Job.isMercedes(jobId) && skillJob <= jobId;
+        if (jobId == 2002 || Job.isMercedes(jobId)) return false;
         // 301 仍可穿弓手装备，但普通弓手、弩手与古迹猎人不共享职业技能。
         if (Job.isPathfinder(skillJob)) return Job.isPathfinder(jobId) && skillJob <= jobId;
         if (Job.isPathfinder(jobId) && skillJob / 100 == 3) return false;

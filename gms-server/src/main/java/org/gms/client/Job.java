@@ -81,7 +81,12 @@ public enum Job {
     // 注意：Job.getById() 对未知 id 静默回落 BEGINNER，故新职业 id 必须真实登记，
     // 否则重登后职业丢失。出生规格/白名单见 creator.JobType。
     RESISTANCE_LEGIONNAIRE(3000, I18nUtil.getMessage("job.name.3000")),
+    // 旧枚举名仅用于 192 创建分组 5。2002 是精灵新手，不是骑士团风灵使者。
     WIND_ARCHER_BEGINNER(2002, I18nUtil.getMessage("job.name.2002")),
+    MERCEDES1(2300, I18nUtil.getMessage("job.name.2300")),
+    MERCEDES2(2310, I18nUtil.getMessage("job.name.2310")),
+    MERCEDES3(2311, I18nUtil.getMessage("job.name.2311")),
+    MERCEDES4(2312, I18nUtil.getMessage("job.name.2312")),
     DEMON_SLAYER(3001, I18nUtil.getMessage("job.name.3001")),
     PHANTOM(2003, I18nUtil.getMessage("job.name.2003")),
     MIHILE(5000, I18nUtil.getMessage("job.name.5000")),
@@ -111,7 +116,7 @@ public enum Job {
     @Getter
     private final String name;
 
-    final static int maxId = 22;    // maxId = (EVAN / 100);
+    final static int maxId = 23;    // 2312 / 100
 
     Job(int id, String name) {
         this.id = id;
@@ -151,6 +156,10 @@ public enum Job {
 
     public boolean isA(Job basejob) {  // thanks Steve (kaito1410) for pointing out an improvement here
         // 501 与 500 共用海盗装备，拳手和火枪手并不属于 501 一转。
+        if (basejob == WIND_ARCHER_BEGINNER) return this == WIND_ARCHER_BEGINNER || isMercedes(id);
+        if (this == WIND_ARCHER_BEGINNER) return false;
+        if (isMercedes(basejob.id)) return isMercedes(id) && id >= basejob.id;
+        if (basejob == BOWMAN && isMercedes(id)) return true;
         if (isPathfinder(basejob.id)) {
             return isPathfinder(id) && id >= basejob.id;
         }
@@ -159,6 +168,10 @@ public enum Job {
         }
         int basebranch = basejob.getId() / 10;
         return (getId() / 10 == basebranch && getId() >= basejob.getId()) || (basebranch % 10 == 0 && getId() / 100 == basejob.getId() / 100);
+    }
+
+    public static boolean isMercedes(int id) {
+        return id == 2300 || (id >= 2310 && id <= 2312);
     }
 
     public static boolean isPathfinder(int id) {
@@ -189,7 +202,7 @@ public enum Job {
             return WARRIOR;
         } else if (jobtype == MAGICIAN.getId() / 100 || jobtype == BLAZEWIZARD1.getId() / 100 || jobtype == EVAN1.getId() / 100) {
             return MAGICIAN;
-        } else if (jobtype == BOWMAN.getId() / 100 || jobtype == WINDARCHER1.getId() / 100) {
+        } else if (jobtype == BOWMAN.getId() / 100 || jobtype == WINDARCHER1.getId() / 100 || isMercedes(jobid)) {
             if (jobid / 10 == CROSSBOWMAN.getId() / 10) {
                 return CROSSBOWMAN;
             } else {

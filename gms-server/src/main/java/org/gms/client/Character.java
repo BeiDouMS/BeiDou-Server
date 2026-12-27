@@ -6737,7 +6737,7 @@ public class Character extends AbstractCharacterObject {
     }
 
     public boolean isAran() {
-        return job.getId() >= 2000 && job.getId() <= 2112;
+        return job != Job.WIND_ARCHER_BEGINNER && job.getId() >= 2000 && job.getId() <= 2112;
     }
 
     // 与灵魂收藏、药剂罐一样借用独立负号，不依赖可能被出生脚本改写的地图或活动任务。
@@ -6756,7 +6756,7 @@ public class Character extends AbstractCharacterObject {
     }
 
     public boolean isBeginnerJob() {
-        return (job.getId() == 0 || job.getId() == 1000 || job.getId() == 2000 || job.getId() == 2001);
+        return (job.getId() == 0 || job.getId() == 1000 || job.getId() == 2000 || job.getId() == 2001 || job == Job.WIND_ARCHER_BEGINNER);
     }
 
     public boolean isGM() {
