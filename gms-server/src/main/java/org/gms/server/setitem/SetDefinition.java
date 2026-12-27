@@ -1,7 +1,7 @@
 package org.gms.server.setitem;
 
-import java.util.HashMap;
-import java.util.HashSet;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -11,8 +11,19 @@ public class SetDefinition {
     public String setName = "";
     public int completeCount;
     public boolean enabled = true;
-    /** 是否有 DB 覆盖记录；s9 以 DB 为唯一权威，加载后恒 true */
+    /** DB 同号定义（包括停用项）覆盖内置数据。 */
     public boolean fromDb;
-    public final Set<Integer> itemIds = new HashSet<>();
-    public final Map<Integer, SetBonus> tiers = new HashMap<>();
+    public boolean exactTier;
+    public int lunarGroup;
+    public final Map<Integer, Integer> parts = new TreeMap<>();
+
+    int partOf(int itemId) {
+        return parts.getOrDefault(itemId, itemId);
+    }
+
+    int requiredParts() {
+        return completeCount > 0 ? completeCount : (int) itemIds.stream().map(this::partOf).distinct().count();
+    }
+    public final Set<Integer> itemIds = new TreeSet<>();
+    public final Map<Integer, SetBonus> tiers = new TreeMap<>();
 }

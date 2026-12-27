@@ -5,7 +5,6 @@ import org.gms.client.Client;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.server.setitem.SetItemManager;
-import org.gms.util.PacketCreator;
 
 /**
  * 套装展示文案请求（Recv 0x177，2026-11-18）。
@@ -19,9 +18,6 @@ public final class SetItemBonusRequestHandler extends AbstractPacketHandler {
         if (chr == null || p.available() < 4) {
             return;
         }
-        int setId = p.readInt();
-        boolean enabled = SetItemManager.isSetEnabled(setId);
-        String text = enabled ? SetItemManager.buildSetBonusText(chr, setId) : "";
-        c.sendPacket(PacketCreator.setItemSkillBonusSingle(setId, enabled, text));
+        SetItemManager.sendSetBonusPacket(chr, p.readInt());
     }
 }

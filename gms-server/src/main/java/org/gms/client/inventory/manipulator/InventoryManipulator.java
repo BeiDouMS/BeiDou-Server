@@ -531,6 +531,12 @@ public class InventoryManipulator {
 
             announceModifyInventory(c, item, fromDrop, allowZero);
             syncPetGear(chr, slot);
+            if (chr.getMap() != null) {
+                if (ItemConstants.isAndroid(item.getItemId()) || ItemConstants.isHeart(item.getItemId())) {
+                    chr.refreshAndroidHeartState();
+                }
+                chr.refreshWornStats();
+            }
         } else {
             int petid = item.getPetId();
             if (petid > -1) { // thanks Vcoc for finding a d/c issue with equipped pets and pets remaining on DB here

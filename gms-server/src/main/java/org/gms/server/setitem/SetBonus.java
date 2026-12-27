@@ -34,6 +34,11 @@ public class SetBonus {
     public SetBonus() { }
     public SetBonus(int requiredCount) { this.requiredCount = requiredCount; }
 
+    /** 各档百分比先累加，再按裸属性向零取整。 */
+    public static int percent(int base, int rate) {
+        return (int) ((long) base * rate / 100);
+    }
+
     public void putCombatStat(String key, int value) {
         if (key == null || value == 0) return;
         combatStats.merge(key, value, Integer::sum);

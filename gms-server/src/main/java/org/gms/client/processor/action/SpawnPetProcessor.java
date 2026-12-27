@@ -92,6 +92,7 @@ public class SpawnPetProcessor {
                     chr.getMap().broadcastPetUpdate(chr, PacketCreator.showPetWithGear(chr, pet));
                     if (lead) chr.refreshShiftedPetGear(1, true);
                     c.sendPacket(PacketCreator.petStatUpdate(c.getPlayer()));
+                    chr.refreshWornStats();
                     c.sendPacket(PacketCreator.enableActions());
 
                     chr.commitExcludedItems();

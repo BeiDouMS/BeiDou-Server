@@ -75,6 +75,8 @@ import org.gms.scripting.AbstractPlayerInteraction;
 import org.gms.scripting.event.EventInstanceManager;
 import org.gms.scripting.item.ItemScriptManager;
 import org.gms.server.*;
+import org.gms.server.setitem.SetBonus;
+import org.gms.server.setitem.SetItemManager;
 import org.gms.server.ExpLogger.ExpLogRecord;
 import org.gms.server.ItemInformationProvider.ScriptedItem;
 import org.gms.server.events.Events;
@@ -3329,19 +3331,41 @@ public class Character extends AbstractCharacterObject {
         }
     }
 
-    public void equipChanged() {
-        getMap().broadcastUpdateCharLookMessage(this, this);
+    private final Object setPacketLock = new Object();
+
+    private long setSnapshotRevision;
+
+    public long beginSetSnapshot(boolean full) {
+        synchronized (setPacketLock) {
+            return full ? ++setSnapshotRevision : setSnapshotRevision;
+        }
+    }
+
+    public void sendSetPackets(long revision, List<Packet> frames) {
+        // 锁外读取宠物和背包，锁内丢弃过期快照并连续写出，避免互相穿插分片。
+        synchronized (setPacketLock) {
+            if (revision != setSnapshotRevision) return;
+            for (Packet packet : frames) sendPacket(packet);
+        }
+    }
+
+    /** 读档期间可能已计算过装备缓存，宠物恢复后需要重新核实有效宠装。 */
+    public void restoreWornStats() {
+        equipchanged = true;
+        reapplyLocalStats();
+    }
+
+    /** 收宠和替换宠装也会改变直接属性，不能只重发战斗百分比。 */
+    public void refreshWornStats() {
         equipchanged = true;
         updateLocalStats();
-        // 2026-11-18 套装系统：换装后把当前穿戴套装的展示文案下发（0x176），
-        // 客户端 SetTooltip 据此显示/刷新 companion 面板。
-        try {
-            org.gms.server.setitem.SetItemManager.sendSetBonusPackets(this);
-        } catch (Exception ignored) {
-            // 套装缓存未就绪时跳过
-        }
-        // 战斗面板属性随换装同步（Profile 已在 updateLocalStats 中刷新）
+        SetItemManager.sendSetBonusPackets(this);
         sendCombatPanelStats();
+    }
+
+    public void equipChanged() {
+        getMap().broadcastUpdateCharLookMessage(this, this);
+        refreshWornStats();
         // 197 武器突破上限：换装改变主/副武器突破值时即时重算并下发 0x3730
         // （197 PlayerStats.getLimitBreak 是实时汇总；s9 原本只在登录/突破石下发，这里补齐）。
         syncLimitBreak();
@@ -8137,7 +8161,9 @@ public class Character extends AbstractCharacterObject {
             //equipspeed = 0;
             //equipjump = 0;
 
+            var activeGear = SetItemManager.activePetGear(this);
             for (Item item : getInventory(InventoryType.EQUIPPED)) {
+                if (!activeGear.test(item)) continue;
                 Equip equip = (Equip) item;
                 // 只加当前已穿部位的工坊值。换装重新计算，不写进可交易物品。
                 var crafted = artisan.bonus(equip, artisanSlots);
@@ -8209,27 +8235,17 @@ public class Character extends AbstractCharacterObject {
 
             recalcEquipStats();
 
-            // 2026-11-18 套装系统：以 xy_set_item 为权威，穿戴件数达标后注入固定数值。
-            // 放在 recalcEquipStats() 之后、buff 叠加之前，与装备属性同一层生效。
-            // 战斗百分比（damR/bdR/fdR 等）由 CombatStatProfile 聚合，供伤害校验/发包消费，
-            // 不直接改固定属性；与套装固定数值同一时机刷新。
-            org.gms.server.setitem.SetBonus sbForProfile = null;
-            try {
-                org.gms.server.setitem.SetBonus sb = org.gms.server.setitem.SetItemManager.getTotalSetBonus(this);
-                sbForProfile = sb;
-                if (sb != null) {
-                    localstr += sb.str;
-                    localdex += sb.dex;
-                    localint_ += sb.int_;
-                    localluk += sb.luk;
-                    localmagic += sb.mad;
-                    localwatk += sb.pad;
-                    localMaxHp += sb.mhp;
-                    localMaxMp += sb.mmp;
-                }
-            } catch (Exception ignored) {
-                // 套装缓存尚未加载（启动早期）时跳过，不影响正常属性重算
-            }
+            // 固定属性与各套装裸属性百分比在此结算一次；战斗百分比只交给 CombatStatProfile。
+            SetBonus sbForProfile = SetItemManager.getTotalSetBonus(this);
+            int setInt = sbForProfile.int_ + SetBonus.percent(getInt(), sbForProfile.intR);
+            localstr += sbForProfile.str + SetBonus.percent(getStr(), sbForProfile.strR);
+            localdex += sbForProfile.dex + SetBonus.percent(getDex(), sbForProfile.dexR);
+            localint_ += setInt;
+            localluk += sbForProfile.luk + SetBonus.percent(getLuk(), sbForProfile.lukR);
+            localmagic += sbForProfile.mad + setInt;
+            localwatk += sbForProfile.pad;
+            localMaxHp += sbForProfile.mhp + SetBonus.percent(getMaxHp(), sbForProfile.mhpR);
+            localMaxMp += sbForProfile.mmp + SetBonus.percent(getMaxMp(), sbForProfile.mmpR);
             if (Job.isCannoneer(job.getId())) {
                 Item main = getInventory(InventoryType.EQUIPPED).getItem((short) -11);
                 var bonus = CannoneerTraining.passives(job.getId(),
@@ -10114,6 +10130,7 @@ public class Character extends AbstractCharacterObject {
         commitExcludedItems();
 
         sendPacket(PacketCreator.petStatUpdate(this));
+        refreshWornStats();
         enableActions();
     }
 

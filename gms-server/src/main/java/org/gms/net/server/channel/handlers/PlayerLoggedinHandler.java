@@ -28,6 +28,7 @@ import org.springframework.stereotype.Service;
 import org.gms.client.BuddyList;
 import org.gms.client.BuddylistEntry;
 import org.gms.client.Character;
+import org.gms.server.setitem.SetItemManager;
 import org.gms.client.CharacterNameAndId;
 import org.gms.client.Client;
 import org.gms.client.Disease;
@@ -234,13 +235,6 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
                 // 后续如需扩展系统设置字段，可在该包尾部追加，保持前两个字节为 HP/MP 警报。
                 player.sendPacket(PacketCreator.updateClientSettings(hpAlert, mpAlert));
             }
-            // 2026-11-18 套装系统：登录完成后下发一次当前穿戴套装展示文案（0x176），
-            // 保证首次悬停套装装备即可显示 companion 面板，无需先换装。
-            try {
-                org.gms.server.setitem.SetItemManager.sendSetBonusPackets(player);
-            } catch (Exception ignored) {
-                // 套装缓存未就绪时跳过
-            }
             // 2026-11-21 七彩棱镜中文包：登录下发本人染色列表（0x184 DYE_LIST，指南 §3.7）。
             // best-effort；染色表未建或异常时静默跳过，不影响登录。
             try {
@@ -383,9 +377,11 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
             org.gms.reincarnation.ReincarnationSupport.onLogin(player);
             player.refreshCannoneerSkills(false);
             player.refreshPathfinderSkills(false);
-        player.refreshMercedesSkills(false);
+            player.refreshMercedesSkills(false);
+            player.restoreWornStats();
             c.sendPacket(PacketCreator.getCharInfo(player));    //这里发送登录成功封包
             // 当前角色必须先创建，旧顺序会让登录快照写到切角前的 Player。
+            SetItemManager.sendSetBonusPackets(player);
             player.sendCombatPanelStats();
             // 破功值（单段伤害上限）同步：客户端 0x3730 handler 同时写标题与 clamp。
             // 方案 C 后值 = 角色破功值 + 主/副武器突破汇总（computeEffectiveDamageCap）。

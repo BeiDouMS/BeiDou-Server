@@ -2,10 +2,9 @@ package org.gms.server.setitem;
 
 import lombok.extern.slf4j.Slf4j;
 import org.gms.client.Character;
-import org.gms.client.inventory.Inventory;
-import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
-import org.gms.dao.entity.SetItemDO;
+import org.gms.client.inventory.Pet;
+import org.gms.net.packet.Packet;
 import org.gms.dao.mapper.SetItemMapper;
 import org.gms.manager.ServerManager;
 import org.gms.net.server.Server;
@@ -15,24 +14,15 @@ import org.gms.util.PacketCreator;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
-/**
- * 套装管理器 — s9 版（2026-11-18），以 DB `xy_set_item` 为唯一权威。
- *
- * <p>照 xy 分支 SetItemManager 的「静态缓存 + reload」骨架，但去掉 s9 没有的
- * combat.stat 框架：战斗百分比用字符串 key 存在 SetBonus.combatStats。
- * 数据来自 SetItemMapper（MyBatis-Flex），启动/热更时全量读表并原子替换快照。
- */
+/** 装备与召唤宠物共用一份目录和计数规则，DB 设置覆盖内置套装。 */
 @Slf4j
 public final class SetItemManager {
-    private static volatile Map<Integer, Integer> itemToSet = Collections.emptyMap();
-    private static volatile Map<Integer, SetDefinition> setDefinitions = Collections.emptyMap();
+    private static volatile SetCatalog catalog = new SetCatalog(Map.of(), Map.of());
     private static volatile boolean loaded = false;
 
     private SetItemManager() { }
@@ -43,42 +33,14 @@ public final class SetItemManager {
 
     /** 启动/热更全量加载：读 DB → 构建两张不可变映射 → 原子替换。 */
     public static synchronized void reload() {
-        Map<Integer, Integer> newItemToSet = new HashMap<>();
-        Map<Integer, SetDefinition> newDefs = new HashMap<>();
         try {
-            List<SetItemDO> rows = mapper().selectAll();
-            for (SetItemDO row : rows) {
-                if (row.getSetId() == null) continue;
-                SetDefinition def = new SetDefinition();
-                def.setId = row.getSetId();
-                def.setName = row.getSetName() == null ? "Set " + row.getSetId() : row.getSetName();
-                def.completeCount = row.getCompleteCount() == null ? 0 : row.getCompleteCount();
-                def.enabled = row.getEnabled() == null || row.getEnabled() == 1;
-                def.fromDb = true;
-
-                if (row.getItemIds() != null && !row.getItemIds().isBlank()) {
-                    for (String part : row.getItemIds().split(",")) {
-                        try {
-                            int itemId = Integer.parseInt(part.trim());
-                            if (itemId > 0) def.itemIds.add(itemId);
-                        } catch (NumberFormatException ignored) { }
-                    }
-                }
-                if (row.getTiersJson() != null && !row.getTiersJson().isBlank()) {
-                    SetTiersV2Parser.applyTiersJson(def, row.getTiersJson());
-                }
-                newDefs.put(def.setId, def);
-                if (def.enabled) {
-                    for (int itemId : def.itemIds) newItemToSet.put(itemId, def.setId);
-                }
-            }
-            itemToSet = Collections.unmodifiableMap(newItemToSet);
-            setDefinitions = Collections.unmodifiableMap(newDefs);
+            catalog = SetCatalog.read(mapper().selectAll());
             loaded = true;
-            log.info("[SetItem] loaded {} sets / {} item mappings from xy_set_item",
-                    setDefinitions.size(), itemToSet.size());
+            log.info("[SetItem] loaded {} sets / {} item mappings",
+                    catalog.definitions().size(), catalog.items().size());
         } catch (Exception e) {
             log.error("[SetItem] reload failed", e);
+            return;
         }
         refreshOnlinePlayers();
     }
@@ -96,8 +58,7 @@ public final class SetItemManager {
             for (Character chr : world.getPlayerStorage().getAllCharacters()) {
                 if (chr == null) continue;
                 try {
-                    chr.equipChanged();                 // 重算属性（内部会发套装包，见 Character 接线）
-                    sendSetBonusPackets(chr);            // 再显式发一次展示文案，保证热更新即时可见
+                    chr.refreshWornStats();
                 } catch (Exception e) {
                     log.warn("[SetItem] refresh player {} failed: {}", chr.getName(), e.getMessage());
                 }
@@ -106,21 +67,21 @@ public final class SetItemManager {
     }
 
     public static int getSetId(int itemId) {
-        return itemToSet.getOrDefault(itemId, 0);
+        return catalog.items().getOrDefault(itemId, 0);
     }
 
     public static boolean isSetEnabled(int setId) {
-        SetDefinition def = setDefinitions.get(setId);
+        SetDefinition def = getDefinition(setId);
         return def != null && def.enabled;
     }
 
     public static SetDefinition getDefinition(int setId) {
-        return setDefinitions.get(setId);
+        return catalog.definitions().get(setId);
     }
 
     /** 套装包含的 itemIds（发包给客户端建立 item→set 映射）。 */
-    public static java.util.Set<Integer> getItemIds(int setId) {
-        SetDefinition def = setDefinitions.get(setId);
+    public static Set<Integer> getItemIds(int setId) {
+        SetDefinition def = getDefinition(setId);
         return def == null ? null : java.util.Collections.unmodifiableSet(def.itemIds);
     }
 
@@ -139,11 +100,14 @@ public final class SetItemManager {
      * key 与客户端 Player.cpp:141-164 严格对齐：
      * 固定数值用 EquipStat 名，damR→DAMAGE、bdR/nbdR→BOSS、ignoreMobpdpR/mdR→IGNOREDEF。
      */
-    public static java.util.List<TierKV> getTierKVs(int setId) {
-        SetDefinition def = setDefinitions.get(setId);
-        if (def == null || def.tiers.isEmpty()) return null;
-        java.util.List<TierKV> out = new java.util.ArrayList<>();
-        for (java.util.Map.Entry<Integer, SetBonus> e : def.tiers.entrySet()) {
+    public static List<TierKV> getTierKVs(int setId) {
+        SetDefinition def = getDefinition(setId);
+        return def == null ? List.of() : tiers(def);
+    }
+
+    private static List<TierKV> tiers(SetDefinition def) {
+        List<TierKV> out = new ArrayList<>();
+        for (Map.Entry<Integer, SetBonus> e : def.tiers.entrySet()) {
             int count = e.getKey();
             SetBonus b = e.getValue();
             if (b == null || !b.tierEnabled) continue;
@@ -165,15 +129,15 @@ public final class SetItemManager {
             addKV(out, count, "IGNOREDEF", b.combatStats.getOrDefault("ignoreMobpdpR", 0)
                     + b.combatStats.getOrDefault("ignoreMobmdR", 0));
         }
-        return out.isEmpty() ? null : out;
+        return out;
     }
 
-    private static void addKV(java.util.List<TierKV> out, int count, String key, int value) {
+    private static void addKV(List<TierKV> out, int count, String key, int value) {
         if (value != 0) out.add(new TierKV(count, key, value));
     }
 
     public static List<SetDefinition> listAllDefinitions() {
-        List<SetDefinition> out = new ArrayList<>(setDefinitions.values());
+        List<SetDefinition> out = new ArrayList<>(catalog.definitions().values());
         out.sort(Comparator.comparingInt(d -> d.setId));
         return out;
     }
@@ -190,34 +154,25 @@ public final class SetItemManager {
         return sb.toString();
     }
 
-    /** 按套装统计已穿件数（同 set 下同一 itemId 只计一次）。 */
-    private static Map<Integer, Integer> countEquippedSets(Character chr) {
-        Map<Integer, Integer> countMap = new HashMap<>();
-        Map<Integer, Set<Integer>> seenBySet = new HashMap<>();
-        Inventory equipped = chr.getInventory(InventoryType.EQUIPPED);
-        if (equipped == null) return countMap;
-        for (Item item : equipped.list()) {
-            if (item == null) continue;
-            int itemId = item.getItemId();
-            int setId = getSetId(itemId);
-            if (setId == 0) continue;
-            Set<Integer> seen = seenBySet.computeIfAbsent(setId, k -> new HashSet<>());
-            if (!seen.add(itemId)) continue;
-            countMap.put(setId, countMap.getOrDefault(setId, 0) + 1);
-        }
-        return countMap;
+    /** 直接属性和套装件数使用相同的真实召唤槽、物品有效期和宠装兼容条件。 */
+    public static Predicate<Item> activePetGear(Character chr) {
+        long now = System.currentTimeMillis();
+        Pet[] pets = SetWearing.activePets(chr, now);
+        return item -> SetWearing.matchesPet(pets, item, now);
     }
 
-    /** 低档累加：合并所有「已启用 && 件数>=count」档位。 */
     public static SetBonus getBonusCumulative(int setId, int equipCount) {
-        SetDefinition def = setDefinitions.get(setId);
+        return bonusFor(getDefinition(setId), equipCount);
+    }
+
+    static SetBonus bonusFor(SetDefinition def, int equipCount) {
         if (def == null || !def.enabled || equipCount <= 0) return null;
         SetBonus total = new SetBonus();
         List<Integer> counts = new ArrayList<>(def.tiers.keySet());
         Collections.sort(counts);
         boolean any = false;
         for (int need : counts) {
-            if (equipCount < need) continue;
+            if (equipCount < need || (def.exactTier && need != equipCount)) continue;
             SetBonus tier = def.tiers.get(need);
             if (tier == null || !tier.tierEnabled) continue;
             total.merge(tier);
@@ -227,29 +182,24 @@ public final class SetItemManager {
     }
 
     public static SetBonus getSetBonus(Character chr, int setId) {
-        int count = countEquippedSets(chr).getOrDefault(setId, 0);
-        return getBonusCumulative(setId, count);
+        SetWearing view = SetWearing.capture(catalog, chr);
+        return bonusFor(view.catalog().definitions().get(setId), view.parts(setId).size());
     }
 
-    /** 单套装汇总加成（供属性注入）。 */
     public static SetBonus getTotalSetBonus(Character chr) {
-        SetBonus total = new SetBonus();
-        for (Map.Entry<Integer, Integer> e : countEquippedSets(chr).entrySet()) {
-            SetBonus b = getBonusCumulative(e.getKey(), e.getValue());
-            if (b != null) total.merge(b);
-        }
-        return total;
+        return SetWearing.capture(catalog, chr).total();
     }
 
-    /** 构造套装展示文案（服务端下发，客户端 0x176 显示）。 */
     public static String buildSetBonusText(Character chr, int setId) {
-        if (!isSetEnabled(setId)) return "";
-        SetDefinition def = setDefinitions.get(setId);
-        if (def == null) return "";
-        int count = countEquippedSets(chr).getOrDefault(setId, 0);
-        SetBonus bonus = getSetBonus(chr, setId);
+        SetWearing view = SetWearing.capture(catalog, chr);
+        return text(view.catalog().definitions().get(setId), view.parts(setId).size());
+    }
+
+    private static String text(SetDefinition def, int count) {
+        if (def == null || !def.enabled) return "";
+        SetBonus bonus = bonusFor(def, count);
         StringBuilder sb = new StringBuilder();
-        int need = def.completeCount > 0 ? def.completeCount : def.itemIds.size();
+        int need = def.requiredParts();
         sb.append(def.setName).append(" (").append(count).append('/').append(need).append(")");
         if (bonus != null) appendBonusLines(sb, bonus);
         return sb.toString().trim();
@@ -263,6 +213,9 @@ public final class SetItemManager {
         line(sb, "防御力", b.pdd); line(sb, "魔法防御", b.mdd);
         line(sb, "命中", b.acc); line(sb, "回避", b.eva);
         line(sb, "移动速度", b.speed); line(sb, "跳跃力", b.jump);
+        line(sb, "STR", b.strR, true); line(sb, "DEX", b.dexR, true);
+        line(sb, "INT", b.intR, true); line(sb, "LUK", b.lukR, true);
+        line(sb, "HP", b.mhpR, true); line(sb, "MP", b.mmpR, true);
         for (Map.Entry<String, Integer> e : b.combatStats.entrySet())
             line(sb, e.getKey(), e.getValue(), true);
     }
@@ -274,23 +227,38 @@ public final class SetItemManager {
         if (percent) sb.append('%');
     }
 
-    /**
-     * 对在线玩家发套装包（0x176）。
-     * 2026-11-18 修正：不只发已穿戴套装——必须下发**所有启用套装的 itemIds 映射**，
-     * 否则玩家「拿到但没穿」套装装备时，客户端 set_of(itemId)=0，hover 无面板。
-     * 文案 text 只对当前已穿戴的套装生成；未穿戴的 text 为空，客户端仅建映射。
-     */
+    /** need=0 保留为快照元数据，历史客户端不会把它当成属性。 */
+    private static byte[] entry(SetDefinition def, Map<Integer, Integer> parts) {
+        List<TierKV> fields = tiers(def);
+        fields.add(new TierKV(0, "COUNT", parts.size()));
+        fields.add(new TierKV(0, "COMPLETE", def.requiredParts()));
+        if (def.exactTier) fields.add(new TierKV(0, "EXACT", 1));
+        def.parts.forEach((id, group) -> fields.add(new TierKV(0, "GROUP:" + id, group)));
+        parts.values().forEach(id -> fields.add(new TierKV(0, "ACTIVE:" + id, 1)));
+        return PacketCreator.setBonusEntry(def.setId, true, text(def, parts.size()), def.itemIds, fields);
+    }
+
+    static List<Packet> snapshot(SetWearing view) {
+        List<byte[]> entries = new ArrayList<>();
+        for (SetDefinition def : view.catalog().definitions().values()) {
+            if (def.enabled && !def.itemIds.isEmpty()) entries.add(entry(def, view.parts(def.setId)));
+        }
+        return PacketCreator.setBonusFrames(entries, true, view.petGear());
+    }
+
     public static void sendSetBonusPackets(Character chr) {
         if (chr == null) return;
-        Map<Integer, String> texts = new LinkedHashMap<>();
-        for (SetDefinition def : setDefinitions.values()) {
-            if (def == null || !def.enabled || def.itemIds.isEmpty()) continue;
-            // 映射随 0x176 的 itemIds 下发（无论是否穿戴）。
-            // 文案对所有套装都生成：未穿戴时 buildSetBonusText 返回「套装名 (0/N)」，
-            // 让玩家「拿到但没穿」也能看到套装名与进度；已穿戴时含档位属性行。
-            String text = buildSetBonusText(chr, def.setId);
-            texts.put(def.setId, text == null ? "" : text);
-        }
-        chr.sendPacket(PacketCreator.setItemSkillBonusAll(texts));
+        long revision = chr.beginSetSnapshot(true);
+        chr.sendSetPackets(revision, snapshot(SetWearing.capture(catalog, chr)));
+    }
+
+    public static void sendSetBonusPacket(Character chr, int id) {
+        long revision = chr.beginSetSnapshot(false);
+        SetWearing view = SetWearing.capture(catalog, chr);
+        SetDefinition def = view.catalog().definitions().get(id);
+        byte[] entry = def != null && def.enabled && !def.itemIds.isEmpty()
+                ? entry(def, view.parts(id))
+                : PacketCreator.setBonusEntry(id, false, "", Set.of(), List.of());
+        chr.sendSetPackets(revision, PacketCreator.setBonusFrames(List.of(entry), false, Map.of()));
     }
 }

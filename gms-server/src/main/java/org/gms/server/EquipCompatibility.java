@@ -144,7 +144,7 @@ public final class EquipCompatibility {
     }
 
     /** 以实际存储的现金槽为准，尤其不能把第二只宠物的 -133 当成角色口袋 -33。 */
-    static int petWearIndex(int itemId, int dst) {
+    public static int petWearIndex(int itemId, int dst) {
         if (dst >= 0) return -1;
         int category = itemId / 10000;
         for (int i = 0; i < ItemConstants.PET_EQUIP_SLOTS.size(); i++) {

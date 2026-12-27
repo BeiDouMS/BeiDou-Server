@@ -88,6 +88,7 @@ import org.gms.net.server.world.PartyOperation;
 import org.gms.net.server.world.World;
 import org.gms.server.*;
 import org.gms.server.CashShop.CashItemFactory;
+import org.gms.server.setitem.SetItemManager.TierKV;
 import org.gms.server.events.gm.Snowball;
 import org.gms.server.life.MobSkill;
 import org.gms.server.life.MobSkillId;
@@ -8536,59 +8537,56 @@ public class PacketCreator {
 
     // ==================== 套装系统（2026-11-18，服务端权威）====================
 
-    /**
-     * 套装展示文案下发（0x176 SET_ITEM_SKILL_BONUS）。
-     * 布局：short count + {int setId, byte enabled, string text, short itemCount, int itemId×N} × count。
-     * 带 itemIds 是为了让客户端从服务端建立 item→set 映射，彻底不依赖本地 WZ
-     * （live Etc 合并时漏掉 SetItemInfo.img 的历史坑）。
-     */
-    public static Packet setItemSkillBonusAll(java.util.Map<Integer, String> texts) {
-        OutPacket p = OutPacket.create(SendOpcode.SET_ITEM_SKILL_BONUS);
-        p.writeShort(texts == null ? 0 : texts.size());
-        if (texts != null) {
-            for (java.util.Map.Entry<Integer, String> e : texts.entrySet()) {
-                writeSetBonusEntry(p, e.getKey(), true, e.getValue());
-            }
-        }
-        return p;
-    }
-
-    /** 单条套装展示文案回包（Recv 0x177 请求时用）。 */
-    public static Packet setItemSkillBonusSingle(int setId, boolean enabled, String text) {
-        OutPacket p = OutPacket.create(SendOpcode.SET_ITEM_SKILL_BONUS);
-        p.writeShort(1);
-        writeSetBonusEntry(p, setId, enabled, text);
-        return p;
-    }
-
-    /** 0x176 单条共享写入：setId + enabled + text + itemIds + tier 加成列表。
-     *  tier 让客户端本地 SetItemData→CharStats 注入链路复活（damR/bossR/ignoreDef/固定数值）。 */
-    private static void writeSetBonusEntry(OutPacket p, int setId, boolean enabled, String text) {
+    /** 0x176 单条。参数均来自同一目录快照，写包中途不再查询可热载的全局映射。 */
+    public static byte[] setBonusEntry(int setId, boolean enabled, String text, Set<Integer> ids, List<TierKV> tiers) {
+        OutPacket p = new ByteBufOutPacket();
         p.writeInt(setId);
-        p.writeByte(enabled ? 1 : 0);
-        p.writeString(text == null ? "" : text);
-        java.util.Set<Integer> ids = org.gms.server.setitem.SetItemManager.getItemIds(setId);
-        p.writeShort(ids == null ? 0 : Math.min(ids.size(), 32767));
-        if (ids != null) {
-            int n = 0;
-            for (int itemId : ids) {
-                if (n++ >= 32767) break;
-                p.writeInt(itemId);
-            }
+        p.writeBool(enabled);
+        p.writeString(text);
+        p.writeShort(ids.size());
+        for (int id : ids) p.writeInt(id);
+        p.writeShort(tiers.size());
+        for (TierKV tier : tiers) {
+            p.writeShort(tier.count);
+            p.writeString(tier.statKey);
+            p.writeInt(tier.value);
         }
-        // tier 列表：short count + {short need, string statKey, int value}
-        java.util.List<org.gms.server.setitem.SetItemManager.TierKV> tiers =
-                org.gms.server.setitem.SetItemManager.getTierKVs(setId);
-        p.writeShort(tiers == null ? 0 : Math.min(tiers.size(), 32767));
-        if (tiers != null) {
-            int n = 0;
-            for (org.gms.server.setitem.SetItemManager.TierKV t : tiers) {
-                if (n++ >= 32767) break;
-                p.writeShort(t.count);
-                p.writeString(t.statKey);
-                p.writeInt(t.value);
+        return p.getBytes();
+    }
+
+    /** 0x177 单条响应不加尾标。全量仅在条目之间切分，末片到达后客户端一次性发布。 */
+    public static List<Packet> setBonusFrames(List<byte[]> entries, boolean full, Map<Integer, Integer> petGear) {
+        List<Packet> frames = new ArrayList<>();
+        int start = 0;
+        do {
+            int bytes = full ? 7 + petGear.size() * 6 : 4; // 为末片预留宠装有效槽及尾标
+            int end = start;
+            while (end < entries.size()) {
+                int length = entries.get(end).length;
+                if (bytes + length > 30000) break;
+                bytes += length;
+                end++;
             }
-        }
+            if (end == start && start < entries.size()) throw new IllegalArgumentException("0x176");
+            OutPacket p = OutPacket.create(SendOpcode.SET_ITEM_SKILL_BONUS);
+            p.writeShort(end - start);
+            for (int i = start; i < end; i++) p.writeBytes(entries.get(i));
+            if (full) {
+                boolean last = end == entries.size();
+                if (last) {
+                    p.writeByte(0x50);
+                    p.writeByte(petGear.size());
+                    petGear.forEach((slot, itemId) -> {
+                        p.writeShort(slot);
+                        p.writeInt(itemId);
+                    });
+                }
+                p.writeByte(start == 0 ? (last ? 0x53 : 0x54) : (last ? 0x56 : 0x55));
+            }
+            frames.add(p);
+            start = end;
+        } while (start < entries.size());
+        return frames;
     }
 
     /**
