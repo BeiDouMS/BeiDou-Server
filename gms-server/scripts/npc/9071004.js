@@ -1,5 +1,9 @@
 var pending = 0;
 var routes = [954050000, 954060000];
+// Some 083 clients lack the Park map names. Keep the same labels on all pages.
+function routeName(index) {
+    return "Advanced " + (index === 0 ? "A" : "B") + " (" + routes[index] + ")";
+}
 var reasons = {
     PENDING: "A party member has a pending reward. Claim it before starting another run.",
     SPACE: "Make room in your Use inventory. Your reward will remain here.",
@@ -24,7 +28,7 @@ function start() {
     for (var i = 0; i < routes.length; ++i) {
         var state = String(park.availability(routes[i]));
         var label = state === 'READY' ? "Check eligibility" : "Closed";
-        menu += "\r\n#b#L" + i + "##m" + routes[i] + "#    " + label + "#l#k";
+        menu += "\r\n#b#L" + i + "#" + routeName(i) + "    " + label + "#l#k";
     }
     menu += "\r\n#b#L2#Claim a pending reward on this character#l#k";
     cm.sendSimple(menu);
@@ -44,12 +48,12 @@ function action(mode, type, selection) {
         var check = String(park.availability(course));
         if (check === 'READY') check = String(park.status(cm.getPlayer(), course));
         if (check !== 'READY') {
-            cm.sendOk((reasons[check] || "This route is unavailable.") + "\r\nNo daily clear was used.");
+            cm.sendOk("#b" + routeName(selection) + "#k\r\n" + (reasons[check] || "This route is unavailable.") + "\r\nNo daily clear was used.");
             cm.dispose();
             return;
         }
         pending = course;
-        cm.sendYesNo("Take the party into #b#m" + course + "##k? Leaving the party or course will end the run.");
+        cm.sendYesNo("Take the party into #b" + routeName(selection) + "#k? Leaving the party or course will end the run.");
         return;
     }
     var leader = cm.getPlayer(), picked = pending;

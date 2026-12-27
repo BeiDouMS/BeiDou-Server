@@ -1,5 +1,9 @@
 var pending = 0;
 var routes = [954050000, 954060000];
+// 083 的地图名表可能没有公园副本。菜单和确认页始终保留可辨别的线路编号。
+function routeName(index) {
+    return "高级线路 " + (index === 0 ? "A" : "B") + " (" + routes[index] + ")";
+}
 var reasons = {
     PENDING: "有成员尚未领取上次的奖励，请先补领。",
     SPACE: "请在消耗栏留出空间，奖励会为你保留。",
@@ -24,7 +28,7 @@ function start() {
     for (var i = 0; i < routes.length; ++i) {
         var state = String(park.availability(routes[i]));
         var label = state === 'READY' ? "查看资格" : "暂未开放";
-        menu += "\r\n#b#L" + i + "##m" + routes[i] + "#    " + label + "#l#k";
+        menu += "\r\n#b#L" + i + "#" + routeName(i) + "    " + label + "#l#k";
     }
     menu += "\r\n#b#L2#补领当前角色的通关奖励#l#k";
     cm.sendSimple(menu);
@@ -44,12 +48,12 @@ function action(mode, type, selection) {
         var check = String(park.availability(course));
         if (check === 'READY') check = String(park.status(cm.getPlayer(), course));
         if (check !== 'READY') {
-            cm.sendOk((reasons[check] || "当前线路暂未开放。") + "\r\n本次未扣除次数。");
+            cm.sendOk("#b" + routeName(selection) + "#k\r\n" + (reasons[check] || "当前线路暂未开放。") + "\r\n本次未扣除次数。");
             cm.dispose();
             return;
         }
         pending = course;
-        cm.sendYesNo("确认全队进入 #b#m" + course + "##k 吗？中途退队或离开将结束本场挑战。");
+        cm.sendYesNo("确认全队进入 #b" + routeName(selection) + "#k 吗？中途退队或离开将结束本场挑战。");
         return;
     }
     var leader = cm.getPlayer(), picked = pending;

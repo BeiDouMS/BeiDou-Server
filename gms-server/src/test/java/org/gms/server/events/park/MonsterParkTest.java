@@ -428,6 +428,35 @@ class MonsterParkTest {
         }
     }
 
+    @Test void routeLabelsSurviveMissingMapStringsInBothLanguages() throws Exception {
+        for (String locale : List.of("scripts", "scripts-zh-CN")) {
+            try (var park = mockStatic(MonsterPark.class);
+                 var js = GraalJSScriptEngine.create()) {
+                var cm = mock(NPCConversationManager.class);
+                when(cm.getPlayer()).thenReturn(one);
+                when(cm.getMapId()).thenReturn(951000000);
+                park.when(() -> MonsterPark.availability(FIRST)).thenReturn("BOX");
+                park.when(() -> MonsterPark.availability(SECOND)).thenReturn("READY");
+                park.when(() -> MonsterPark.status(one, SECOND)).thenReturn("READY");
+                var bindings = js.getBindings(ScriptContext.ENGINE_SCOPE);
+                bindings.put("polyglot.js.allowHostAccess", true);
+                bindings.put("polyglot.js.allowHostClassLookup", true);
+                js.put("cm", cm);
+                js.eval(Files.readString(Path.of(locale, "npc/9071004.js")));
+                String prefix = locale.equals("scripts") ? "Advanced " : "高级线路 ";
+                String first = prefix + "A (954050000)", second = prefix + "B (954060000)";
+                js.eval("start(); action(1,4,0);");
+                verify(cm).sendSimple(argThat(message -> !message.contains("#m")
+                        && message.contains("#L0#" + first) && message.contains("#L1#" + second)
+                        && message.contains("#L2#")));
+                verify(cm).sendOk(contains(first));
+                js.eval("start(); action(1,4,1); action(0,1,0);");
+                verify(cm).sendYesNo(contains(second));
+                park.verify(() -> MonsterPark.start(any(), anyInt()), never());
+            }
+        }
+    }
+
     private void exerciseScripts() throws Exception {
         for (String locale : List.of("scripts","scripts-zh-CN")) {
             var scripts = new ArrayList<>(List.of("event/MonsterPark.js","portal/mPark_in00.js","portal/mPark_in01.js",
