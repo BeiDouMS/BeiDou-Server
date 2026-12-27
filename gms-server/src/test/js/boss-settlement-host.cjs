@@ -2,6 +2,7 @@
 const empty = () => {};
 const spawns = [], timers = [], released = [], victories = [];
 let fakeBody = null;
+const spawned = new Map(), objects = new Map();
 const map = {
     getId: () => currentMap, getEventInstance: () => wrongRoom ? null : eim,
     getWorldServer: () => ({dropMessage: empty}),
@@ -9,19 +10,20 @@ const map = {
     broadcastBalrogVictory: name => victories.push(name), broadcastZakumVictory: empty,
     killAllMonsters: empty,
     spawnFakeMonsterOnGroundBelow: mob => {fakeBody = mob;},
-    getMonsterById: id => fakeBody && id === fakeBody.getId() ? fakeBody : null,
+    getMonsterById: id => fakeBody && id === fakeBody.getId() ? fakeBody : spawned.get(id) || null,
     makeMonsterReal: mob => released.push(mob.getId()),
     killMonster: id => {
         // S9 8830006 的 revive 为 8830001，测试在地图边界代替该次重生。
         if (id !== 8830006 || !spawns.includes(id)) throw Error("Unexpected release " + id);
         spawns.push(8830001);
     },
-    spawnMonsterOnGroundBelow: mob => spawns.push(mob.getId())
+    spawnMonsterOnGroundBelow: mob => { spawned.set(mob.getId(), mob); spawns.push(mob.getId()); }
 };
 const em = {getChannelServer: () => ({getMapFactory: () => ({
     getMap: () => ({getReactorById: () => ({forceHitReactor: empty})})
 })})};
 const eim = {
+    setObjectProperty: (k, v) => objects.set(k, v), getObjectProperty: k => objects.get(k),
     getIntProperty: k => host.getIntProperty(k),
     setIntProperty: (k, v) => host.setIntProperty(k, Number(v)),
     setProperty: (k, v, previous) => previous ?
@@ -40,15 +42,17 @@ const Java = {type: name => {
     if (name.endsWith("ExpeditionType")) return {[routeCode]: expedition};
     if (name.endsWith("GameConfig")) return {getServerBoolean: () => false};
     if (name.endsWith("LifeFactory")) return {getMonster: id => ({
-        getId: () => id, getMobMaxHp: () => 1000, hasBossHPBar: () => false,
-        applyAndGetHpDamage: empty
+        getId: () => id, getMobMaxHp() { return this.maxHp; }, maxHp: 1000, hp: 1000,
+        setStartingHp(maxHp) { this.hp = this.maxHp = maxHp; }, isAlive() { return this.hp > 0; },
+        applyAndGetHpDamage(damage, stayAlive) { this.hp = Math.max(stayAlive ? 1 : 0, this.hp - damage); },
+        hasBossHPBar: () => false
     })};
     throw Error("Unmapped host API " + name);
 }};
 var remaining=60000, alive=false, wrongRoom=false, disposed=false;
 function dispatch(name, id, killer) {
     const mob = {getId: () => id, getMap: () => map, isAlive: () => alive,
-        getPosition: () => ({x: 0, y: 0}), getHp: () => 0};
+        getPosition: () => ({x: 0, y: 0}), getHp: () => 0, getMobMaxHp: () => 515000000};
     if (name === "monsterKilled") return monsterKilled(mob, eim, killer);
     if (name === "allMonstersDead") return allMonstersDead(eim, killer);
     if (name === "playerUnregistered") return playerUnregistered(eim, null);
