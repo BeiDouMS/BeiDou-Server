@@ -726,7 +726,8 @@ public class PacketCreator {
         addExpirationTime(p, item.getExpiration());
         if (isPet) {
             Pet pet = item.getPet();
-            p.writeFixedString(StringUtil.getRightPaddedStr(pet.getName(), '\0', 13));
+            p.writeBytes(PetNameField.encode(item.getItemId(), pet.getName(),
+                    CharsetConstants.getCharset(ThreadLocalUtil.getClientLang()), ii::getName));
             p.writeByte(pet.getLevel());
             p.writeShort(pet.getTameness());
             p.writeByte(pet.getFullness());
