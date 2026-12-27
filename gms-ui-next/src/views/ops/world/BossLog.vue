@@ -142,12 +142,16 @@ function resetUsage(row: Row) {
     </el-select>
     <el-date-picker v-if="!usage" v-model="range" type="datetimerange" :default-time="defaultTime" value-format="YYYY-MM-DD HH:mm:ss"
       :start-placeholder="t('起始时间','Start')" :end-placeholder="t('结束时间','End')" />
-    <el-button type="primary" :disabled="writing" :loading="loading" @click="search()">{{ t('查询','Search') }}</el-button>
-    <el-button :disabled="writing || loading" @click="search(true)">{{ t('重置','Reset') }}</el-button>
+    <el-button type="primary" :disabled="!can('list') || writing" :loading="loading" @click="search()">{{ t('查询','Search') }}</el-button>
+    <el-button :disabled="!can('list') || writing || loading" @click="search(true)">{{ t('重置','Reset') }}</el-button>
   </div>
-  <el-alert v-if="failed" type="error" :closable="false" :title="errorTitle" />
+  <el-alert v-if="!can('list')" type="warning" :closable="false"
+    :title="t('当前账号没有查询权限', 'This account cannot view these records.')" />
+  <el-alert v-else-if="failed" type="error" :closable="false" :title="errorTitle" />
   <el-table v-else v-loading="loading" size="small" border stripe :data="loading ? [] : result ?? []"
-    :empty-text="loading ? translate('loading') : undefined">
+    :empty-text="loading ? translate('loading') : props.mode === 'getKillLog'
+      ? t('本服暂无符合条件的远征通关记录', 'No completed expeditions match these filters on this server.')
+      : undefined">
     <el-table-column v-if="kills" type="expand">
       <template #default="{ row }">
         <div class="participants">
@@ -171,7 +175,7 @@ function resetUsage(row: Row) {
       </template>
     </el-table-column>
   </el-table>
-  <div v-if="!stats && !failed" class="world-bar pager">
+  <div v-if="can('list') && !stats && !failed" class="world-bar pager">
     <el-button :disabled="loading || writing || !offset" @click="page(offset-limit)">{{ t('上一页','Previous') }}</el-button>
     <span>{{ offset / limit + 1 }}</span>
     <el-button :disabled="loading || writing || failed || result?.length !== limit" @click="page(offset+limit)">{{ t('下一页','Next') }}</el-button>

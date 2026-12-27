@@ -78,7 +78,7 @@ test('expedition kills include the last second by default and keep explicit time
   await end.press('Enter')
   await search.click()
   await expect.poll(() => queries[2]).toEqual({ ...expected, to: '2026-06-18 18:05:03' })
-  await expect(list.locator('.el-table__empty-text')).toHaveText('暂无数据')
+  await expect(list.locator('.el-table__empty-text')).toHaveText('本服暂无符合条件的远征通关记录')
   await page.getByRole('button', { name: '重置', exact: true }).click()
   await expect(list).toContainText('00:01:31.578')
   await expect(end).toHaveValue('')
