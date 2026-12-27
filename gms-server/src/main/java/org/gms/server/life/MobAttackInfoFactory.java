@@ -69,7 +69,7 @@ public class MobAttackInfoFactory {
             MobAttackInfo ret = null;
             if (data != null) {
                 ret = new MobAttackInfo(mob.getId(), attack);
-                ret.setDeadlyAttack(data.getChildByPath("deadlyAttack") != null);
+                ret.setDeadlyAttack(DataTool.getIntConvert("deadlyAttack", data, 0) > 0);
                 ret.setMpBurn(DataTool.getInt("mpBurn", data, 0));
                 ret.setDiseaseSkill(DataTool.getInt("disease", data, 0));
                 ret.setDiseaseLevel(DataTool.getInt("level", data, 0));

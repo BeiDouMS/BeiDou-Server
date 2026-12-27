@@ -569,6 +569,23 @@ public abstract class AbstractCharacterObject extends AbstractAnimatedMapObject 
         }
     }
 
+    // Read and apply under the same stat locks as addMPHP. A concurrent potion
+    // or second hit cannot turn a nonlethal skill into a kill or a resurrection.
+    public int applyDeadlyBossHit(int confirmedHit) {
+        if (confirmedHit <= 0) return 0;
+        effLock.lock();
+        statWlock.lock();
+        try {
+            if (hp <= 0) return 0;
+            int loss = hp - 1;
+            if (loss > 0 || mp > 1) updateHpMp(1, Math.min(1, mp));
+            return loss;
+        } finally {
+            statWlock.unlock();
+            effLock.unlock();
+        }
+    }
+
     public void addMPHP(int hpDelta, int mpDelta) {
         effLock.lock();
         statWlock.lock();

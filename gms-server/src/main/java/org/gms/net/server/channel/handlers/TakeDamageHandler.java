@@ -189,7 +189,7 @@ public final class TakeDamageHandler extends AbstractPacketHandler {
             MobAttackInfo attackInfo = MobAttackInfoFactory.getMobAttackInfo(attacker, damagefrom);
             if (attackInfo != null) {
                 if (attackInfo.isDeadlyAttack()) {
-                    mpattack = chr.getMp() - 1;
+                    mpattack = Math.max(0, chr.getMp() - 1);
                     is_deadly = true;
                 }
                 mpattack += attackInfo.getMpBurn();
@@ -221,6 +221,7 @@ public final class TakeDamageHandler extends AbstractPacketHandler {
             }
         }
 
+        final boolean bossDrain = is_deadly && attacker != null && attacker.isBoss() && damagefrom >= 0 && damagefrom < 8;
         if (damage == -1) {
             fake = 4020002 + (chr.getJob().getId() / 10 - 40) * 100000;
         }
@@ -347,7 +348,7 @@ public final class TakeDamageHandler extends AbstractPacketHandler {
             try {
                 int deathImmune = chr.getTalentLevels().getOrDefault(
                         org.gms.combat.provider.TalentConfig.T_DEATH_IMMUNE, 0);
-                if (deathImmune > 0 && damage >= chr.getHp() && chr.getHp() > 0) {
+                if (!bossDrain && deathImmune > 0 && damage >= chr.getHp() && chr.getHp() > 0) {
                     int resist = deathImmune * 10;  // 每级 +10%，满级100%
                     if (resist >= 100 || org.gms.util.Randomizer.rand(0, 99) < resist) {
                         damage = chr.getHp() - 1;
@@ -357,7 +358,11 @@ public final class TakeDamageHandler extends AbstractPacketHandler {
                 // 天赋未就绪时跳过
             }
             Integer mesoguard = chr.getBuffedValue(BuffStat.MESOGUARD);
-            if (chr.getBuffedValue(BuffStat.MAGIC_GUARD) != null && mpattack == 0) {
+            // After immunity and block. A 1/1 hit sets pools directly, so no
+            // percentage guard, meso debit, or additional MP burn can apply.
+            if (bossDrain) {
+                damage = chr.applyDeadlyBossHit(damage);
+            } else if (chr.getBuffedValue(BuffStat.MAGIC_GUARD) != null && mpattack == 0) {
                 int mploss = (int) (damage * (chr.getBuffedValue(BuffStat.MAGIC_GUARD).doubleValue() / 100.0));
                 int hploss = damage - mploss;
 
