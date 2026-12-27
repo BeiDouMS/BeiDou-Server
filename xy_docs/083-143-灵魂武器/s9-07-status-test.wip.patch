@@ -1,0 +1,49 @@
+diff --git a/gms-server/src/test/java/org/gms/server/SoulActiveTest.java b/gms-server/src/test/java/org/gms/server/SoulActiveTest.java
+--- a/gms-server/src/test/java/org/gms/server/SoulActiveTest.java
++++ b/gms-server/src/test/java/org/gms/server/SoulActiveTest.java
+@@ -4,6 +4,9 @@
+ import org.gms.client.inventory.Equip;
+ import org.gms.client.inventory.Inventory;
+ import org.gms.client.inventory.InventoryType;
++import org.gms.net.server.PlayerCoolDownValueHolder;
++import org.gms.net.server.channel.handlers.SoulRequest;
++import org.gms.util.I18nUtil;
+ import org.gms.server.life.Monster;
+ import org.gms.server.life.MonsterStats;
+ import org.junit.jupiter.api.Test;
+@@ -23,6 +26,35 @@
+         eq.setSoulEnchanter(2590004);
+         assertTrue(SoulRules.attach(eq,id,new Random(282)));
+         return eq;
++    }
++
++    @Test void statusReportsPassiveChargeCooldownAndInvalidBinding() {
++        var chr = mock(Character.class);
++        var inv = mock(Inventory.class);
++        var passive = attach(2591001);
++        var active = attach(2591000);
++        when(chr.getInventory(InventoryType.EQUIPPED)).thenReturn(inv);
++        when(inv.getItem((short)-11)).thenReturn(passive, active);
++        when(chr.getSoulCharge()).thenReturn(120, 120, 200, 200);
++        try (var items = mockStatic(ItemInformationProvider.class);
++             var i18n = mockStatic(I18nUtil.class, call -> call.getArgument(0))) {
++            var templates = mock(ItemInformationProvider.class);
++            items.when(ItemInformationProvider::getInstance).thenReturn(templates);
++            when(templates.getEquipStats(active.getItemId())).thenReturn(Map.of("reqLevel", 75));
++            SoulRequest.status(chr);
++            verify(chr).dropMessage(5, "soul.status.passive");
++            SoulRequest.status(chr);
++            verify(chr).dropMessage(5, "soul.status.cost soul.status.short");
++            SoulRequest.status(chr);
++            verify(chr).dropMessage(5, "soul.status.cost soul.status.ready");
++            when(chr.getAllCooldowns()).thenReturn(java.util.List.of(
++                    new PlayerCoolDownValueHolder(active.getSoulSkill(), System.currentTimeMillis(), 60000)));
++            SoulRequest.status(chr);
++            verify(chr).dropMessage(5, "soul.status.cost soul.status.remaining");
++            active.setSoulSkill(80001805);
++            SoulRequest.status(chr);
++            verify(chr).dropMessage(5, "soul.status.invalid");
++        }
+     }
+ 
+     @Test void passiveAndSocketCannotSpendAndOldWireSurvivesReload() {
