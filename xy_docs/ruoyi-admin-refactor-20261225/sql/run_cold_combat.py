@@ -202,6 +202,8 @@ def main():
                         help="dedicate up to one load-client CPU to 1 ms dispatch slots")
     parser.add_argument("--cpu-masks", nargs=6, metavar=("GAME", "AUTH", "CLIENT", "GAME2", "AUTH2", "CLIENT2"),
                         help="Windows x64 hex affinity masks for login then battle, without 0x")
+    parser.add_argument("--io-loops", type=int, nargs=2, metavar=("GAME", "LOAD"),
+                        help="local test only, event loop counts for the game and load JVMs")
     parser.add_argument("--performance-processes", action="store_true",
                         help="dedicated Windows test JVMs only, above-normal scheduling without execution throttling")
     parser.add_argument("--lend-after-auth", action="store_true", help="release idle authentication CPUs before field completion")
@@ -221,12 +223,15 @@ def main():
             lend = int(args.cpu_masks[3], 16) ^ int(args.cpu_masks[0], 16)
             require(lend != 0, "Missing CPUs for the game server to borrow")
             placement.append(f"-Dmaple.loginLendMask={lend:x}")
+    if args.io_loops:
+        require(args.bundle and all(1 <= v <= 32 for v in args.io_loops), "Expected local loop counts from 1 to 32")
+        placement.extend([f"-Dmaple.loops={args.io_loops[0]}", f"-Dmaple.readers={args.io_loops[1]}"])
     available = getattr(os, "process_cpu_count", os.cpu_count)() or 1
     budget = args.server_cpus if args.server_cpus is not None else server_budget(available, bool(args.bundle))
     require(1 <= budget <= available, "server-cpus must fit the available logical processors")
     # The independent verifier has its own bounded CPU workers during the login burst.
     auth_budget = max(1, min(20, available - min(4, max(1, available // 4))))
-    if placement:
+    if args.cpu_masks:
         auth_budget = min(20, int(args.cpu_masks[1], 16).bit_count())
     require(not args.compare_login or args.bundle is not None, "Login comparison requires a local load client")
     require(os.name == "nt", "This launcher checks process ownership on Windows")
@@ -274,7 +279,13 @@ def main():
                                       "-Dmaple.loginWorkerCpus=", "-Dmaple.loginInProcess=", "-Dmaple.loginVerificationThreads=")):
                     key, value = option[2:].split("=", 1)
                     require(props.get(key) == value, f"Unexpected test configuration for {key}")
-            if placement:
+            if args.io_loops:
+                output = "\n".join(node.text or "" for node in suite.iter("system-out"))
+                game = re.findall(r"SPLIT_IO workers=(\d+)", output)
+                load = re.findall(r"LOAD_READY [^\n]*?readerThreads=(\d+)", output)
+                require(game == [str(args.io_loops[0])] and load == [str(args.io_loops[1])],
+                        "Unexpected I/O loop counts")
+            if args.cpu_masks:
                 policy = "CPU_POLICY gameAboveNormal=1 clientAboveNormal=1 executionThrottle=0"
                 actual = any(policy in (node.text or "") for node in suite.iter("system-out"))
                 require(actual == args.performance_processes, "Unexpected CPU performance mode")
