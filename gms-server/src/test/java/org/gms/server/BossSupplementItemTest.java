@@ -129,14 +129,14 @@ class BossSupplementItemTest {
         when(player.getMapId()).thenReturn(105200111);
         when(player.getPartyId()).thenReturn(-1);
         when(player.needQuestItem(anyInt(), anyInt())).thenReturn(true);
-        doCallRealMethod().when(player).pickupItem(any(MapObject.class), anyInt());
+        doCallRealMethod().when(player).pickupItem(any(MapObject.class));
         doCallRealMethod().when(player).applyConsumeOnPickup(anyInt());
         try (var source = provider(); var net = mockStatic(PacketCreator.class)) {
             for (int id : new int[]{MEDAL, COIN}) {
                 short count = (short) (id == MEDAL ? 7 : 9);
                 var drop = new MapItem(new Item(id,(short)0,count),new Point(),null,player,null,(byte)2,false);
                 drop.setDropTime(System.currentTimeMillis() - 1000);
-                player.pickupItem(drop, -1);
+                player.pickupItem(drop);
                 verify(field).pickItemDrop(any(), same(drop));
                 assertEquals(count, (id == MEDAL ? use : etc).countById(id));
             }
