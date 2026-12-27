@@ -259,6 +259,11 @@ class SplitCombatScratchTest {
                     hello.hello(peer.channel, peer);
                 }
                 await(() -> ready.getCount() == 0, timeout);
+                // 客户端可能先读到屏障，出站统计在 flush 返回后才发布。避免以尚未计数的进图包作为战斗起点。
+                await(() -> peers.subList(0, PLAYERS).stream().allMatch(peer -> {
+                    var out = peer.outbox.stats();
+                    return out.accepted() == out.written() && peer.input.stats().processed() == (LOGIN ? 1 : 0);
+                }), timeout);
                 long fieldFrames = 0, fieldFlushes = 0;
                 int fieldPeak = 0;
                 for (var peer : peers.subList(0, PLAYERS)) {
@@ -492,11 +497,13 @@ class SplitCombatScratchTest {
         for (var peer : peers.subList(0, PLAYERS)) {
             var in = peer.input.stats();
             var out = peer.outbox.stats();
-            assertTrue(peer.channel.isActive());
-            assertEquals(ROUNDS + (LOGIN ? 1 : 0), in.processed());
-            assertEquals(0, in.rejected() + in.queued() + out.queued());
-            assertEquals((long) ROUNDS * (PLAYERS + 3) + peer.baseline, out.written());
-            assertFalse(out.overloaded() || in.overloaded());
+            java.util.function.Supplier<String> context = () ->
+                    "Active peer " + peer.id + " baseline=" + peer.baseline + " in=" + in + " out=" + out;
+            assertTrue(peer.channel.isActive(), context);
+            assertEquals(ROUNDS + (LOGIN ? 1 : 0), in.processed(), context);
+            assertEquals(0, in.rejected() + in.queued() + out.queued(), context);
+            assertEquals((long) ROUNDS * (PLAYERS + 3) + peer.baseline, out.written(), context);
+            assertFalse(out.overloaded() || in.overloaded(), context);
             peakIn = Math.max(peakIn, in.peakPackets());
             peakOut = Math.max(peakOut, out.peakPackets());
             frames += out.written() - peer.baseline;
@@ -511,7 +518,8 @@ class SplitCombatScratchTest {
         assertEquals(CharacterSavePacer.fullCount(PLAYERS, PASSES, Boolean.getBoolean("maple.fullOnly")), full);
         if (PASSES > 2 && !Boolean.getBoolean("maple.fullOnly")) assertTrue(delta > 0 && skipped > 0);
         for (var peer : peers.subList(PLAYERS, peers.size())) {
-            assertTrue(peer.outbox.stats().overloaded() && !peer.channel.isActive());
+            assertTrue(peer.outbox.stats().overloaded() && !peer.channel.isActive(),
+                    () -> "Slow peer " + peer.id + " out=" + peer.outbox.stats());
         }
         long overlap = Arrays.stream(completed).filter(t -> t >= first.get() && t <= last.get()).count();
         assertTrue(overlap > 0);
