@@ -74,7 +74,8 @@ public class MapFactory {
             int hide = DataTool.getInt("hide", life, 0);
             int mobTime = DataTool.getInt("mobTime", life, 0);
 
-            loadLifeRaw(map, Integer.parseInt(id), type, cy, f, fh, rx0, rx1, x, y, hide, mobTime, team);
+            int localId = NightMarketLife.localId(map.getId(), type, Integer.parseInt(id));
+            loadLifeRaw(map, localId, type, cy, f, fh, rx0, rx1, x, y, hide, mobTime, team);
         }
     }
 
