@@ -60,6 +60,14 @@ public class VCoreDataService extends MapperService<VCoreDataMapper> {
         return mapped(m -> m.saveSlotExtendInsertVmatrixslots(characterid, slot, extend));
     }
 
+    public List<StoreRow> loadAllSelectVmatrixslots(int characterid) throws SQLException {
+        return mapped(m -> m.loadAllSelectVmatrixslots(characterid));
+    }
+
+    public int saveAllInsertVmatrixslots(int characterid, int index, int index3) throws SQLException {
+        return mapped(m -> m.saveAllInsertVmatrixslots(characterid, index, index3));
+    }
+
     public record SaveCoresInsertVcoresRow(int characterid, int vcoreid, int skill1, int skill2, int skill3, int level, int exp, long dateexpire, int slot, int idx, int lock) {}
 
     public void saveCoresInsertVcoresBatch(List<SaveCoresInsertVcoresRow> rows) throws SQLException {

@@ -15,4 +15,6 @@ public interface VCoreDataMapper {
     int saveFragmentsInsertVcorefragments(@Param("characterid") int characterid, @Param("fragments") int fragments);
     int saveSlotExtendDeleteVmatrixslots(@Param("characterid") int characterid);
     int saveSlotExtendInsertVmatrixslots(@Param("characterid") int characterid, @Param("slot") int slot, @Param("extend") int extend);
+    List<StoreRow> loadAllSelectVmatrixslots(@Param("characterid") int characterid);
+    int saveAllInsertVmatrixslots(@Param("characterid") int characterid, @Param("index") int index, @Param("index3") int index3);
 }

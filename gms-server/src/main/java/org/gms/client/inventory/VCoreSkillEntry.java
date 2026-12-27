@@ -19,6 +19,7 @@
 package org.gms.client.inventory;
 
 import java.io.Serializable;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** V 核心实例（197 VCoreSkillEntry 的 s9 版，字段与行为一致，见类注释）。 */
 public class VCoreSkillEntry implements Serializable {
@@ -26,6 +27,21 @@ public class VCoreSkillEntry implements Serializable {
 
     /** 核心模板 ID（197 第 6 行）。 */
     private int vcoreid;
+
+    // 仅用于本次载入。与数据库自动递增行号、核心模板编号都分离，旧请求不能选中新实例。
+    private static final AtomicInteger NEXT = new AtomicInteger(100_000_000);
+    private transient int instanceId = NEXT.incrementAndGet();
+
+    public int getInstanceId() {
+        return instanceId;
+    }
+
+    public VCoreSkillEntry snapshot() {
+        VCoreSkillEntry entry = new VCoreSkillEntry(vcoreid, level, exp, skill1, skill2, skill3,
+                dateExpire, slot, index, lock);
+        entry.instanceId = instanceId;
+        return entry;
+    }
     /** 核心等级 0-25（197 第 7 行，上限见 levelUP 第 128 行）。 */
     private int level;
     /** 当前经验（197 第 8 行）。 */
@@ -156,8 +172,8 @@ public class VCoreSkillEntry implements Serializable {
 
     /** 升级：197 第 127-134 行，等级上限 25，满级后经验清零。 */
     public void levelUP() {
-        if (level >= 25) {
-            level = 25;
+        if (level >= 60) {
+            level = 60;
             exp = 0;
             return;
         }

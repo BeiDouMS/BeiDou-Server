@@ -20,9 +20,15 @@
         INSERT INTO vcorefragments (characterid, fragments) VALUES (#{characterid}, #{fragments}) AS new ON DUPLICATE KEY UPDATE fragments = new.fragments
     </insert>
     <delete id="saveSlotExtendDeleteVmatrixslots">
-        DELETE FROM vmatrixslots WHERE characterid = #{characterid}
+        DELETE FROM vmatrixslots WHERE characterid = #{characterid} AND slot &gt;= 0
     </delete>
     <insert id="saveSlotExtendInsertVmatrixslots">
         INSERT INTO vmatrixslots (characterid, slot, `index`, `extend`, `unlock`) VALUES (#{characterid}, #{slot}, -1, #{extend}, 0)
+    </insert>
+    <select id="loadAllSelectVmatrixslots" resultType="org.gms.dao.model.StoreRow">
+        SELECT `index` FROM vmatrixslots WHERE characterid = #{characterid} AND slot = -1
+    </select>
+    <insert id="saveAllInsertVmatrixslots">
+        INSERT INTO vmatrixslots (characterid, slot, `index`, `extend`, `unlock`) VALUES (#{characterid}, -1, #{index}, 0, 0) ON DUPLICATE KEY UPDATE `index` = #{index3}
     </insert>
 </mapper>
