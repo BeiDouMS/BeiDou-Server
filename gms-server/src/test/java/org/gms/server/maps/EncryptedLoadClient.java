@@ -321,7 +321,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
             }
         }) : null;
         // 仍由唯一发送者按计划提交，预编码成功不计入已发送前缀。
-        // 仅显式 1 ms 压测使用高一级的普通线程优先级。调度器不保证优先级或绑核。
+        // 仅 1 ms 定时提交线程请求 Java 优先级 7。接收、编码、游戏服及系统进程优先级不变。
         var writer = Thread.ofPlatform().name("load-dispatch").daemon()
                 .priority(dispatch.writerPriority()).unstarted(() -> {
             try {
@@ -356,6 +356,8 @@ public final class EncryptedLoadClient implements AutoCloseable {
                 check();
                 if (!commands.isEmpty()) throw new IOException("Stopped by parent");
                 if (System.nanoTime() - start > period * rounds + 120 * SECOND) {
+                    System.out.println("LOAD_TIMEOUT submitted=" + dispatch.submitted() + " " + dispatch.progressMetrics());
+                    System.out.flush();
                     throw new IOException("Incomplete cast submissions: " + dispatch.submitted());
                 }
             }
@@ -415,6 +417,9 @@ public final class EncryptedLoadClient implements AutoCloseable {
             long elapsed = System.nanoTime() - start;
             System.out.printf(Locale.ROOT, "LOAD_PROGRESS elapsedMs=%.3f sent=%d frames=%d %s%n",
                     elapsed / 1e6, to, frames(), recentMetrics(sendLag, replied, from, to));
+            if (dispatch.precise()) {
+                System.out.println("LOAD_PIPELINE submitted=" + to + " " + dispatch.progressMetrics());
+            }
             System.out.flush();
             from = to;
             next += interval;

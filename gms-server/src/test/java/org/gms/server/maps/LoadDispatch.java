@@ -47,9 +47,16 @@ final class LoadDispatch {
     private final AtomicReferenceArray<ByteBuf> prepared = new AtomicReferenceArray<>(LOOKAHEAD);
     private final Semaphore space = new Semaphore(LOOKAHEAD), available = new Semaphore(0);
     private volatile boolean closed;
-    private long prepareWaits, maxPrepareWait, maxSubmit, maxWake;
+    // 报告线程每 30 秒读取独立的累计指标，超时也需要能看到最晚一次采样。
+    private volatile long prepareWaits, maxPrepareWait, maxSubmit, maxWake, longGaps, largestGap;
+    private volatile long creditWaits;
     private long nextSlot;
-    private long recoveryWaits, recoveryNanos, creditWaits, creditNanos;
+    private long recoveryWaits, recoveryNanos, creditNanos;
+
+    String progressMetrics() {
+        return pipelineMetrics() + " pendingCreditWaits=" + creditWaits + " gapsAtLeast10ms=" + longGaps
+                + " largestGapNs=" + largestGap;
+    }
 
     String pipelineMetrics() {
         return "lookahead=" + (precise ? LOOKAHEAD : 0) + " prepareWaits=" + prepareWaits
@@ -142,7 +149,7 @@ final class LoadDispatch {
     }
 
     int writerPriority() {
-        return precise ? Thread.NORM_PRIORITY + 1 : Thread.NORM_PRIORITY;
+        return precise ? Thread.NORM_PRIORITY + 2 : Thread.NORM_PRIORITY;
     }
 
     boolean precise() {
@@ -240,6 +247,11 @@ final class LoadDispatch {
             check();
             long time = clock.getAsLong();
             if (precise) nextSlot = (time - nextSlot > 0 ? time : nextSlot) + REFILL;
+            if (precise && index != 0) {
+                long gap = time - sentAt.get(index - 1);
+                if (gap >= TimeUnit.MILLISECONDS.toNanos(10)) longGaps++;
+                if (gap > largestGap) largestGap = gap;
+            }
             sentAt.set(index, time);
             lag[index] = time - due;
             long submitStart = precise ? System.nanoTime() : 0;
