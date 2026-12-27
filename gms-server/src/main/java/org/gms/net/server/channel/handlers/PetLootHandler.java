@@ -25,6 +25,8 @@ import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.autoban.AutobanFactory;
 import org.gms.client.inventory.Pet;
+import org.gms.client.inventory.PetPickupRules;
+import org.gms.client.inventory.PetPickupRules.Rule;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.server.maps.MapItem;
@@ -56,45 +58,50 @@ public final class PetLootHandler extends AbstractPacketHandler {
 
         p.skip(13);
         MapObject drop = chr.getMap().getMapObject(p.readInt());
-        if (!(drop instanceof MapItem item) || !canCollect(chr, slot, petId, item)
-                || !checkPetPickupDistance(chr, pet, item)) {
+        Rule rule = PetPickupRules.current().forItem(pet.getItemId());
+        if (!(drop instanceof MapItem item) || !canCollect(chr, slot, petId, item, rule)
+                || !checkPetPickupDistance(chr, pet, item, rule)) {
             c.sendPacket(PacketCreator.enableActions());
             return;
         }
 
         // 归属、掉落保护期、背包空间与实际结算仍由通用拾取流程处理。
-        chr.pickupItem(item, slot);
+        chr.pickupPetItem(item, slot, petId);
     }
 
     static boolean canCollect(Character chr, byte slot, int petId, MapItem item) {
+        return canCollect(chr, slot, petId, item, PetPickupRules.ORDINARY);
+    }
+
+    static boolean canCollect(Character chr, byte slot, int petId, MapItem item, Rule rule) {
         // 与掉落包的宠物可拾取标志一致，玩家主动丢弃的金币和道具由玩家手动捡回。
         if (item.isPlayerDrop()) return false;
         boolean mesos = item.getMeso() > 0;
-        if (mesos ? !chr.isEquippedMesoMagnet(slot) : !chr.isEquippedItemPouch(slot) || item.getItem() == null) {
-            return false;
+        if (!rule.allows(mesos)) return false;
+        if (!rule.premium() && !(mesos ? chr.isEquippedMesoMagnet(slot) : chr.isEquippedItemPouch(slot))) return false;
+        if (!mesos) {
+            var object = item.getItem();
+            if (object == null) return false;
+            long expiration = object.getExpiration();
+            if (expiration > 0 && expiration <= System.currentTimeMillis()) return false;
         }
         int key = mesos ? Integer.MAX_VALUE : item.getItemId();
         return !chr.isEquippedPetItemIgnore(slot) || !chr.getExcludedForPet(petId).contains(key);
     }
 
-    private boolean checkPetPickupDistance(Character chr, Pet pet, MapObject ob) {
+    /** 等待掉落锁后不能再使用入包时的规则与装备快照。 */
+    public static boolean canSettle(Character chr, Pet pet, byte slot, MapItem item) {
+        Rule rule = PetPickupRules.current().forItem(pet.getItemId());
+        if (!canCollect(chr, slot, pet.getUniqueId(), item, rule)) return false;
+        return withinRange(chr, pet.getPos(), item.getPosition(), rule);
+    }
+
+    private boolean checkPetPickupDistance(Character chr, Pet pet, MapObject ob, Rule rule) {
         Point itemPos = ob.getPosition();
         Point petPos = pet.getPos();
-        // 原点也是正常地图坐标。收到召唤和过图位置之前不作拾取结算。
         if (itemPos == null || petPos == null) return false;
-
-        // 传送补偿：玩家最近用过内传送门时，拾取参照点可取传送前玩家坐标
-        // （等价于"宠物本应跟随到那里"），避免传送后捡旧掉落被误判为真空。
-        Point beforePos = chr.getPetLootTeleportBeforePos();
-        Point refPos = petPos;
-        if (beforePos != null
-                && Math.abs(petPos.x - chr.getPosition().x) > 800) {
-            // 宠物明显滞后于传送后的玩家，才启用补偿点
-            refPos = beforePos;
-        }
-
-        int diffX = Math.abs(refPos.x - itemPos.x);
-        int diffY = Math.abs(refPos.y - itemPos.y);
+        long diffX = Math.abs((long) petPos.x - itemPos.x);
+        long diffY = Math.abs((long) petPos.y - itemPos.y);
 
         // 全图真空：远超正常拾取范围，直接判定为作弊
         if (diffX > 800 || diffY > 600) {
@@ -112,6 +119,12 @@ public final class PetLootHandler extends AbstractPacketHandler {
             return false;
         }
 
-        return true;
+        return withinRange(chr, petPos, itemPos, rule);
+    }
+
+    private static boolean withinRange(Character chr, Point petPos, Point itemPos, Rule rule) {
+        int radius = PetPickupRange.radius(chr, rule);
+        return PetPickupRange.contains(petPos, itemPos, radius, rule.maxDy())
+                && PetPickupRange.sameFloor(chr.getMap().getFootholds(), petPos, itemPos, rule.maxDy());
     }
 }

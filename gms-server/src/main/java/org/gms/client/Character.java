@@ -60,6 +60,7 @@ import org.gms.net.packet.Packet;
 import org.gms.net.server.PlayerBuffValueHolder;
 import org.gms.net.server.PlayerCoolDownValueHolder;
 import org.gms.net.server.Server;
+import org.gms.net.server.channel.handlers.PetLootHandler;
 import org.gms.net.server.coordinator.session.SessionCoordinator;
 import org.gms.net.server.coordinator.world.InviteCoordinator;
 import org.gms.net.server.guild.Alliance;
@@ -493,6 +494,7 @@ public class Character extends AbstractCharacterObject {
     private final Lock chrLock = new ReentrantLock(true);
     private final Lock evtLock = new ReentrantLock(true);
     private final Lock petLock = new ReentrantLock(true);
+    private final AtomicBoolean petPickupBusy = new AtomicBoolean();
     private final Lock prtLock = new ReentrantLock();
     private final Lock cpnLock = new ReentrantLock();
     private final Map<Integer, Set<Integer>> excluded = new LinkedHashMap<>();
@@ -2459,10 +2461,35 @@ public class Character extends AbstractCharacterObject {
     }
 
     public final void pickupItem(MapObject ob) {
-        pickupItem(ob, -1);
+        pickupItem(ob, -1, -1);
     }
 
-    public final void pickupItem(MapObject ob, int petIndex) {     // yes, one picks the MapObject, not the MapItem     //是的，选择MapObject，而不是MapItem
+    public final void pickupItem(MapObject ob, int petIndex) {
+        if (petIndex < 0) {
+            pickupItem(ob, -1, -1);
+            return;
+        }
+        Pet picker = petIndex < 3 ? getPet(petIndex) : null;
+        if (picker == null || !(ob instanceof MapItem drop)) {
+            enableActions();
+            return;
+        }
+        pickupPetItem(drop, (byte) petIndex, picker.getUniqueId());
+    }
+
+    public final void pickupPetItem(MapItem drop, byte slot, int petId) {
+        if (slot < 0 || !petPickupBusy.compareAndSet(false, true)) {
+            enableActions();
+            return;
+        }
+        try {
+            pickupItem(drop, slot, petId);
+        } finally {
+            petPickupBusy.set(false);
+        }
+    }
+
+    private void pickupItem(MapObject ob, int petIndex, int petId) {
         if (ob == null) {                                               // pet index refers to the one picking up the item      //宠物指数是指捡起物品的人
             return;
         }
@@ -2499,6 +2526,16 @@ public class Character extends AbstractCharacterObject {
                 }
 
                 boolean isPet = petIndex > -1;
+                if (isPet) {
+                    Pet picker = getPet(petIndex);
+                    if (picker == null || !picker.isSummoned() || picker.getUniqueId() != petId
+                            || !isAlive() || isChangingMaps() || !getMap().isCurrentPetDrop(mapitem)
+                            || !mapitem.canBePickedBy(this)
+                            || !PetLootHandler.canSettle(this, picker, (byte) petIndex, mapitem)) {
+                        enableActions();
+                        return;
+                    }
+                }
                 final Packet pickupPacket = PacketCreator.removeItemFromMap(mapitem.getObjectId(), (isPet) ? 5 : 2, this.getId(), isPet, petIndex);
 
                 Item mItem = mapitem.getItem();

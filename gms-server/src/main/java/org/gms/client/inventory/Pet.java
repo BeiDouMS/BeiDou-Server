@@ -52,7 +52,7 @@ public class Pet extends Item {
     private byte level = 1;
     private int fullness = 100;
     private int Fh;
-    private Point pos;
+    private volatile Point pos;
     private int stance;
     private volatile boolean summoned;
     private int petAttribute = 0;
@@ -384,7 +384,8 @@ public class Pet extends Item {
             if (move instanceof LifeMovement) {
                 if (move instanceof AbsoluteLifeMovement absolute) {
                     this.setPos(absolute.getPosition());
-                    this.setFh(absolute.getFh());
+                    // 绳梯动作没有落脚平台，离开时下一个绝对移动片段会恢复平台号。
+                    this.setFh((absolute.getNewstate() & ~1) == 30 ? 0 : absolute.getFh());
                 }
                 this.setStance(((LifeMovement) move).getNewstate());
             }

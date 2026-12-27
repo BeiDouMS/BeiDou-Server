@@ -999,6 +999,18 @@ public class MapleMap {
         droppedItems.put(mdrop, !everlast ? Server.getInstance().getCurrentTime() + GameConfig.getServerLong("item_expire_time") : Long.MAX_VALUE);
     }
 
+    /** 结算时再次确认对象及其在当前地图登记的过期时间，避免清扫轮询期间捡到已过期物品。 */
+    public boolean isCurrentPetDrop(MapItem drop) {
+        objectRLock.lock();
+        try {
+            Long deadline = droppedItems.get(drop);
+            return deadline != null && mapobjects.get(drop.getObjectId()) == drop
+                    && deadline > Server.getInstance().getCurrentTime();
+        } finally {
+            objectRLock.unlock();
+        }
+    }
+
     private void unregisterItemDrop(MapItem mdrop) {
         objectWLock.lock();
         try {
