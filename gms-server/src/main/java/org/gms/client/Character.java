@@ -10860,21 +10860,47 @@ public class Character extends AbstractCharacterObject {
         this.autoBan = autoBan;
     }
 
-    /** Entering a field also clears a companion left over from a previous visit. */
+    private final Object androidPublication = new Object();
+    private volatile AndroidPair publishedAndroid;
+
+    /** 切图时本人没有远端角色出生帧，未供电时也需明确清空。 */
     public void sendAndroidAppearance() {
-        var pair = org.gms.client.inventory.AndroidPair.read(this);
-        equippedAndroidItemId = pair.android();
-        equippedHeartItemId = pair.heart();
-        sendPacket(pair.appearance(getId()));
+        publishAndroid(true, null);
     }
 
     public void refreshAndroidHeartState() {
-        var pair = org.gms.client.inventory.AndroidPair.read(this);
-        if (equippedAndroidItemId == pair.android() && equippedHeartItemId == pair.heart()) return;
-        equippedAndroidItemId = pair.android();
-        equippedHeartItemId = pair.heart();
-        var field = getMap();
-        if (field != null) field.broadcastPetUpdate(this, List.of(pair.appearance(getId())));
+        publishAndroid(false, null);
+    }
+
+    /** 旧面板只校正当前连接，不消费正在等待地图广播的变化。 */
+    public void resyncAndroidAppearance(Client source) {
+        if (source != null) publishAndroid(false, source);
+    }
+
+    private void publishAndroid(boolean entering, Client retry) {
+        for (;;) {
+            AndroidPair before = publishedAndroid;
+            // 背包取快照与地图发包不同时持锁。期间有较新的发布，重新取当前实例。
+            AndroidPair pair = AndroidPair.read(this);
+            synchronized (androidPublication) {
+                if (before != publishedAndroid) continue;
+                if (retry != null) {
+                    if (retry == getClient()) retry.sendPacket(pair.appearance(getId()));
+                    return;
+                }
+                if (!entering && pair.equals(before)) return;
+                equippedAndroidItemId = pair.android();
+                equippedHeartItemId = pair.heart();
+                publishedAndroid = pair;
+                if (entering) {
+                    sendPacket(pair.appearance(getId()));
+                } else {
+                    var field = getMap();
+                    if (field != null) field.broadcastPetUpdate(this, List.of(pair.appearance(getId())));
+                }
+                return;
+            }
+        }
     }
 
     public boolean hasEquippedHeart() {

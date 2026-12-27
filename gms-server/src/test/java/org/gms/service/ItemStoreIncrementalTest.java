@@ -70,6 +70,9 @@ class ItemStoreIncrementalTest {
         var locked = Map.of(99L, actual);
         when(mapper.lockSnapshot(1, false, OWNER, null, false)).thenReturn(List.of(actual));
         assertTrue(image.matches(mapper, 1, false, OWNER, List.of(live), locked));
+        live.setAndroidAppearance(1);
+        assertFalse(image.matches(mapper, 1, false, OWNER, List.of(live), locked));
+        live.setAndroidAppearance(0);
         live.setLimitBreak(1L << 34);
         assertFalse(image.matches(mapper, 1, false, OWNER, List.of(live), locked));
         live.setLimitBreak(0);

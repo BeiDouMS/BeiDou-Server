@@ -120,6 +120,14 @@ public class Equip extends Item {
     // 融合外观（anvil）：视觉替换用的皮肤 itemId（0=无）。属性/真 itemId 不变。
     @Getter
     private int anvilItemId;
+    // 仅跟随本件机器人保存。每次在线写入还需验证当前装备槽、实例及旧值。
+    @Getter
+    private volatile int androidAppearance;
+
+    void restoreAndroidAppearance(int packed) {
+        androidAppearance = AndroidChoices.valid(getItemId(), packed) ? packed : 0;
+    }
+
     private float itemExp;
     private int ringid = -1;
     private boolean wear = false;
@@ -195,6 +203,7 @@ public class Equip extends Item {
         ret.autExp = autExp;
         ret.arc = arc;
         ret.aut = aut;
+        ret.androidAppearance = androidAppearance;
         ret.itemLog = new LinkedList<>(itemLog);
         ret.setOwner(getOwner());
         ret.setQuantity(getQuantity());
@@ -219,6 +228,7 @@ public class Equip extends Item {
                 && limitBreak == e.limitBreak && addLimitPoint == e.addLimitPoint && addLimitNum == e.addLimitNum
                 && arcLevel == e.arcLevel && arcExp == e.arcExp && autLevel == e.autLevel && autExp == e.autExp
                 && arc == e.arc && aut == e.aut && anvilItemId == e.anvilItemId
+                && androidAppearance == e.androidAppearance
                 && itemExp == e.itemExp && ringid == e.ringid && nirvanaFlame.sameStats(e.nirvanaFlame);
     }
 

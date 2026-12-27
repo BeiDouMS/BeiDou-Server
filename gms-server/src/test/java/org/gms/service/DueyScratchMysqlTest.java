@@ -86,7 +86,8 @@ class DueyScratchMysqlTest {
                 try (var con = ds.getConnection()) {
                     CharacterSaveScratchMysqlTest.setup(con);
                     for (String file : List.of("V1.0.9__create_dueyi", "V1.12.109__equipment_instance",
-                            "V1.12.110__equipment_listing", "V1.12.111__item_container_version")) {
+                            "V1.12.110__equipment_listing",
+                            "V1.12.118__android_appearance", "V1.12.119__android_listing_appearance", "V1.12.111__item_container_version")) {
                         ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/" + file + ".sql"));
                     }
                 }

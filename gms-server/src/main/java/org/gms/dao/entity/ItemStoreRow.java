@@ -65,6 +65,7 @@ public class ItemStoreRow {
     private int soul;
     private int starForce;
     private int anvilItemId;
+    private int androidAppearance;
     private long limitBreak;
     private long addLimitPoint;
     private int addLimitNum;

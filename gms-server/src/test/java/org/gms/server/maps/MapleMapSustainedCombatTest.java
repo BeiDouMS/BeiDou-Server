@@ -139,6 +139,7 @@ class MapleMapSustainedCombatTest {
     static void populate(Connection db, MapleMapBroadcastFixture scene) throws Exception {
         CharacterSaveScratchMysqlTest.setup(db);
         for (String script : List.of("V1.0.0__create_accounts", "V1.11.38__hexa", "V1.12.109__equipment_instance", "V1.12.110__equipment_listing",
+                "V1.12.118__android_appearance", "V1.12.119__android_listing_appearance",
                 "V1.0.2__create_area_info", "V1.0.5__create_buddies", "V1.0.10__create_eventstats",
                 "V1.0.19__create_keymap", "V1.0.23__create_monster", "V1.0.34__create_quickslotkeymapped",
                 "V1.0.39__create_savedlocations", "V1.0.43__create_skill", "V1.0.46__create_trocklocations",

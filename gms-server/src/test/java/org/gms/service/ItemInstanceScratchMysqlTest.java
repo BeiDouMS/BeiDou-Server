@@ -1,7 +1,10 @@
 package org.gms.service;
 
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
+import org.gms.client.Character;
+import org.gms.client.inventory.AndroidPair;
 import org.gms.client.inventory.Equip;
+import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryTransfer;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
@@ -47,6 +50,7 @@ class ItemInstanceScratchMysqlTest {
                 long id = migrate(con);
                 verifyTransfers(con, id);
                 verifyMarkets(con, id);
+                verifyAndroidAppearance(con);
                 concurrentRegistration(ds, con);
                 concurrentRebind(ds, con);
             } finally {
@@ -174,6 +178,12 @@ class ItemInstanceScratchMysqlTest {
         var listings = new ClassPathResource("db/migration/V1.12.110__equipment_listing.sql");
         ScriptUtils.executeSqlScript(con, listings);
         ScriptUtils.executeSqlScript(con, listings);
+        var styles = new ClassPathResource("db/migration/V1.12.118__android_appearance.sql");
+        ScriptUtils.executeSqlScript(con, styles);
+        ScriptUtils.executeSqlScript(con, styles);
+        var listingStyles = new ClassPathResource("db/migration/V1.12.119__android_listing_appearance.sql");
+        ScriptUtils.executeSqlScript(con, listingStyles);
+        ScriptUtils.executeSqlScript(con, listingStyles);
         assertEquals(2, scalar(con, "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() "
                 + "AND table_name='bd_equipment_instance' AND index_name='uk_equipment_listing' AND non_unique=0"));
         ScriptUtils.executeSqlScript(con, migration);
@@ -323,6 +333,41 @@ class ItemInstanceScratchMysqlTest {
         main.saveItems(List.of(), 104, con, targetVersion, null);
         assertEquals(3, targetVersion.revision());
         assertEquals(id, load(con, main, 105).getInstanceId());
+    }
+
+    private static void verifyAndroidAppearance(Connection con) throws SQLException {
+        var main = ItemFactory.INVENTORY;
+        var version = new ItemContainerVersion();
+        var robot = new Equip(1662000, (short) -1200);
+        long instance = robot.getEquipmentInstanceId();
+        save(con, main, 106, robot, version);
+        assertEquals(0, load(con, main, 106).getAndroidAppearance());
+
+        var owner = mock(Character.class);
+        var worn = new Inventory(owner, InventoryType.EQUIPPED, (short) 0);
+        when(owner.getInventory(InventoryType.EQUIPPED)).thenReturn(worn);
+        worn.addItemFromDB(robot);
+        worn.addItemFromDB(new Equip(1672000, (short) -61));
+        assertTrue(AndroidPair.change(owner, 1662000, instance, 0, 0x010101));
+        save(con, main, 106, robot, version);
+        var loaded = (Equip) main.loadItems(106, false).getFirst().getLeft();
+        assertEquals(instance, loaded.getEquipmentInstanceId());
+        assertEquals(0x010101, loaded.getAndroidAppearance());
+
+        assertTrue(AndroidPair.change(owner, 1662000, instance, 0x010101, 1));
+        worn.removeSlot((short) -1200);
+        robot.setPosition((short) 1);
+        con.setAutoCommit(false);
+        try {
+            ItemMarket.MTS.hold(con, 35, 106, robot);
+            var listing = ItemMarket.MTS.find(con, 35, 1662000);
+            assertEquals(instance, listing.getInstanceId());
+            assertEquals(1, listing.getAndroidAppearance());
+        } finally {
+            con.rollback();
+            con.setAutoCommit(true);
+        }
+        assertEquals(0x010101, load(con, main, 106).getAndroidAppearance());
     }
 
     private static long enchantOwner(Connection con, long id) throws SQLException {

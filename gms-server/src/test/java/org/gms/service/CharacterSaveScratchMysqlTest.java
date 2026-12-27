@@ -54,6 +54,8 @@ public class CharacterSaveScratchMysqlTest {
             try (var con = ds.getConnection()) {
                 setup(con);
                 ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.12.109__equipment_instance.sql"));
+                ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.12.118__android_appearance.sql"));
+                ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.12.119__android_listing_appearance.sql"));
                 ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.12.110__equipment_listing.sql"));
                 verifyConcurrentCooldowns(ds, con);
                 verifySnapshots(con);

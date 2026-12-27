@@ -250,6 +250,7 @@ public enum ItemFactory {
         row.setSoul(equip.getSoul());
         row.setStarForce(equip.getStarForce());
         row.setAnvilItemId(equip.getAnvilItemId());
+        row.setAndroidAppearance(equip.getAndroidAppearance());
         // 197 武器突破值三列（V1.11.30）。
         row.setLimitBreak(equip.getLimitBreak());
         row.setAddLimitPoint(equip.getAddLimitPoint());
@@ -323,6 +324,7 @@ public enum ItemFactory {
         equip.setSoul(row.getSoul());
         equip.setStarForce(row.getStarForce());
         equip.setAnvilItemId(row.getAnvilItemId());
+        equip.restoreAndroidAppearance(row.getAndroidAppearance());
         // 197 武器突破值：V1.11.30 三列（DEFAULT 0，旧装备读出 0 即无突破属性）。
         equip.setLimitBreak(row.getLimitBreak());
         equip.setAddLimitPoint(row.getAddLimitPoint());

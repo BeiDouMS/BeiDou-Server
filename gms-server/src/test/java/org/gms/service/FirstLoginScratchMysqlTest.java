@@ -35,7 +35,8 @@ class FirstLoginScratchMysqlTest {
             ds.setUrl(url + schema);
             try (var con = ds.getConnection()) {
                 CharacterSaveScratchMysqlTest.setup(con);
-                for (var step : List.of("V1.12.109__equipment_instance", "V1.12.110__equipment_listing")) {
+                for (var step : List.of("V1.12.109__equipment_instance", "V1.12.110__equipment_listing",
+                        "V1.12.118__android_appearance", "V1.12.119__android_listing_appearance")) {
                     ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/" + step + ".sql"));
                 }
                 firstLogins(ds, con, 8, 8);

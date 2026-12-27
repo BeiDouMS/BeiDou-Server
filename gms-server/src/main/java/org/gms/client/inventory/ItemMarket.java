@@ -31,6 +31,7 @@ public enum ItemMarket {
         Item offered = item.copyForTransfer();
         ItemFactory.INVENTORY.receive(offered, seller);
         offered.writeEquipmentKey(row);
+        row.setAndroidAppearance(((Equip) offered).getAndroidAppearance());
         row.setItemId(item.getItemId());
         row.setInventoryType(InventoryType.EQUIP.getType());
         row.setQuantity(1);
@@ -79,5 +80,6 @@ public enum ItemMarket {
         if (row == null) return;
         if (row.getStoreType() != code || row.getItemId() != item.getItemId()) throw new IllegalArgumentException();
         item.restoreEquipmentKey(row);
+        item.restoreAndroidAppearance(row.getAndroidAppearance());
     }
 }

@@ -279,6 +279,7 @@ public enum RecvOpcode implements Opcode {
     MARKET_SEARCH_ACTION(0x37A3),// int mode + 载荷（1搜索 string+short channel, 2刷新 string, 3详情 int+short）
     GAME_HELPER_DROP(0x37A5),    // 游戏助手怪物金币掉落查询：int mobId → S→C GAME_HELPER_DROP_INFO
     GAME_NOTICE_ACTION(0x37A6),  // 游戏助手公告：int mode(1列表+int limit/2详情+int id)
+    ANDROID_STYLE(0x37AE),      // v1, template, equipment instance, current and requested appearance
     HUNT_ASSIST(0x37AC),        // 在线挂机 v1，预检、启动、心跳、释放
     GAME_QUEST_INFO(0x37A8),     // 游戏助手任务详情：int questId → 接取/交付NPC与状态
     ;

@@ -52,6 +52,7 @@
         <result column="soul" property="soul"/>
         <result column="starForce" property="starForce"/>
         <result column="anvilItemId" property="anvilItemId"/>
+        <result column="android_appearance" property="androidAppearance"/>
         <result column="limitBreak" property="limitBreak"/>
         <result column="addLimitPoint" property="addLimitPoint"/>
         <result column="addLimitNum" property="addLimitNum"/>
@@ -90,7 +91,7 @@
         e.`hands`, e.`speed`, e.`jump`, e.`vicious`, e.`itemlevel`,
         e.`itemexp`, e.`ringid`, e.`potential1`, e.`potential2`, e.`potential3`,
         e.`bonusPotential1`, e.`bonusPotential2`, e.`bonusPotential3`, e.`potState`, e.`addState`,
-        e.`spark`, e.`soul`, e.`starForce`, e.`anvilItemId`, e.`limitBreak`,
+        e.`spark`, e.`soul`, e.`starForce`, e.`anvilItemId`, e.`android_appearance`, e.`limitBreak`,
         e.`addLimitPoint`, e.`addLimitNum`, e.`arcLevel`, e.`arcExp`, e.`autLevel`,
         e.`autExp`, e.`nstr`, e.`ndex`, e.`nint`, e.`nluk`,
         e.`nhp`, e.`nmp`, e.`nwatk`, e.`nmatk`, e.`nwdef`,
@@ -256,7 +257,7 @@
     <update id="bindInstances">
         <!-- 只锁定已校验的实例主键，避免并发存档在 inventory_item_id IS NULL 索引范围交叉等待。 -->
         UPDATE bd_equipment_instance FORCE INDEX (PRIMARY)
-        SET store_type = #{storeType}, store_owner = #{ownerId}, listing_id = NULL,
+        SET store_type = #{storeType}, store_owner = #{ownerId}, listing_id = NULL, android_listing_appearance = 0,
             inventory_item_id = CASE instance_id
                 <foreach collection="rows" item="row">WHEN #{row.instanceId} THEN #{row.inventoryItemId}</foreach>
             END,
@@ -273,18 +274,19 @@
 
     <insert id="insertListing">
         INSERT INTO bd_equipment_instance
-            (instance_id, template_id, store_type, store_owner, claim_key, listing_id)
-        VALUES (#{item.instanceId}, #{item.itemId}, #{market}, #{seller}, #{item.claimKey}, #{listing})
+            (instance_id, template_id, store_type, store_owner, claim_key, listing_id, android_listing_appearance)
+        VALUES (#{item.instanceId}, #{item.itemId}, #{market}, #{seller}, #{item.claimKey}, #{listing}, #{item.androidAppearance})
     </insert>
 
     <update id="holdListing">
         UPDATE bd_equipment_instance
-        SET store_type = #{market}, store_owner = #{seller}, listing_id = #{listing}, claim_key = #{item.claimKey}
+        SET store_type = #{market}, store_owner = #{seller}, listing_id = #{listing}, claim_key = #{item.claimKey},
+            android_listing_appearance = #{item.androidAppearance}
         WHERE instance_id = #{item.instanceId} AND template_id = #{item.itemId} AND inventory_item_id IS NULL
     </update>
 
     <select id="findListing" resultMap="item">
-        SELECT instance_id, template_id AS itemid, claim_key, store_type, store_owner
+        SELECT instance_id, template_id AS itemid, claim_key, store_type, store_owner, android_listing_appearance AS android_appearance
         FROM bd_equipment_instance
         WHERE store_type = #{market} AND listing_id = #{listing} AND inventory_item_id IS NULL
     </select>
@@ -328,7 +330,7 @@
             `mdef`, `acc`, `avoid`, `hands`, `speed`, `jump`,
             `locked`, `vicious`, `itemlevel`, `itemexp`, `ringid`, `potential1`,
             `potential2`, `potential3`, `bonusPotential1`, `bonusPotential2`, `bonusPotential3`, `potState`,
-            `addState`, `spark`, `soul`, `starForce`, `anvilItemId`, `limitBreak`,
+            `addState`, `spark`, `soul`, `starForce`, `anvilItemId`, `android_appearance`, `limitBreak`,
             `addLimitPoint`, `addLimitNum`, `arcLevel`, `arcExp`, `autLevel`, `autExp`,
             `nstr`, `ndex`, `nint`, `nluk`, `nhp`, `nmp`,
             `nwatk`, `nmatk`, `nwdef`, `nmdef`, `nacc`, `navoid`,
@@ -342,7 +344,7 @@
              #{row.hands}, #{row.speed}, #{row.jump}, 0, #{row.vicious},
              #{row.itemLevel}, #{row.itemExp}, #{row.ringId}, #{row.potential1}, #{row.potential2},
              #{row.potential3}, #{row.bonusPotential1}, #{row.bonusPotential2}, #{row.bonusPotential3}, #{row.potState},
-             #{row.addState}, #{row.spark}, #{row.soul}, #{row.starForce}, #{row.anvilItemId},
+             #{row.addState}, #{row.spark}, #{row.soul}, #{row.starForce}, #{row.anvilItemId}, #{row.androidAppearance},
              #{row.limitBreak}, #{row.addLimitPoint}, #{row.addLimitNum}, #{row.arcLevel}, #{row.arcExp},
              #{row.autLevel}, #{row.autExp}, #{row.nstr}, #{row.ndex}, #{row.nint},
              #{row.nluk}, #{row.nhp}, #{row.nmp}, #{row.nwatk}, #{row.nmatk},

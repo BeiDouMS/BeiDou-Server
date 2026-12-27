@@ -37,6 +37,8 @@ class ItemContainerVersionScratchMysqlTest {
             try (var con = ds.getConnection()) {
                 CharacterSaveScratchMysqlTest.setup(con);
                 ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.12.109__equipment_instance.sql"));
+                ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.12.118__android_appearance.sql"));
+                ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.12.119__android_listing_appearance.sql"));
                 staleEmptyAndMissing(con);
                 retryAcrossContainers(con);
                 concurrentSaves(ds, con);

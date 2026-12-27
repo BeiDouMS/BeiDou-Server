@@ -7,7 +7,11 @@ import org.gms.net.packet.OutPacket;
 import org.gms.net.packet.Packet;
 
 /** A paired appearance is derived from equipped items, never persisted separately. */
-public record AndroidPair(int android, int heart) {
+public record AndroidPair(int android, int heart, int packed, long key) {
+    private static final int[] BODIES = {1200, 1300, 60, 160, 1201, 1202, 1203, 1204, 1205, 1206,
+            1301, 1302, 1303, 1304, 1305, 1306};
+    private static final int[] CORES = {61, 161};
+
     // TMS 282 Character/Android info.grade. Keep local-only IDs on their installed grades.
     public static int grade(int id) {
         return switch (id) {
@@ -55,24 +59,51 @@ public record AndroidPair(int android, int heart) {
         return android != 0 && heart != 0 && accepts(android, heart);
     }
 
-    private static int itemAt(Inventory inv, long now, boolean robot, int... slots) {
+    private static Equip itemAt(Inventory inv, long now, boolean robot, int[] slots) {
         for (int slot : slots) {
             Item item = inv.getItem((short) -slot);
-            if (item == null || (item.getExpiration() > 0 && item.getExpiration() <= now
+            if (!(item instanceof Equip equip) || (item.getExpiration() > 0 && item.getExpiration() <= now
                     && (item.getFlag() & ItemConstants.LOCK) == 0)) continue;
             int id = item.getItemId();
-            if (robot ? ItemConstants.isAndroid(id) : ItemConstants.isHeart(id)) return id;
+            if (robot ? ItemConstants.isAndroid(id) : ItemConstants.isHeart(id)) return equip;
         }
-        return 0;
+        return null;
     }
 
+    /** 机体和心脏取自同一装备快照。旧槽只兼容实际存在的装备，不以模板号代替实例。 */
     public static AndroidPair read(Character owner) {
         var inv = owner.getInventory(InventoryType.EQUIPPED);
-        if (inv == null) return new AndroidPair(0, 0);
-        long now = System.currentTimeMillis();
-        return new AndroidPair(itemAt(inv, now, true, 1200, 1300, 60, 160, 1201, 1202, 1203, 1204, 1205, 1206,
-                        1301, 1302, 1303, 1304, 1305, 1306),
-                itemAt(inv, now, false, 61, 161));
+        if (inv == null) return new AndroidPair(0, 0, 0, 0);
+        inv.lockInventory();
+        try {
+            long now = System.currentTimeMillis();
+            Equip robot = itemAt(inv, now, true, BODIES);
+            Equip core = itemAt(inv, now, false, CORES);
+            return new AndroidPair(robot == null ? 0 : robot.getItemId(), core == null ? 0 : core.getItemId(),
+                    robot == null ? 0 : robot.getAndroidAppearance(), robot == null ? 0 : robot.getEquipmentInstanceId());
+        } finally {
+            inv.unlockInventory();
+        }
+    }
+
+    /** 只对当前角色的供电实例作比较并替换。锁内不广播，不访问数据库。 */
+    public static boolean change(Character owner, int template, long key, int before, int after) {
+        if (key <= 0 || before == after || !ItemConstants.isAndroid(template)
+                || !AndroidChoices.valid(template, before) || !AndroidChoices.valid(template, after)) return false;
+        Inventory inv = owner.getInventory(InventoryType.EQUIPPED);
+        if (inv == null) return false;
+        inv.lockInventory();
+        try {
+            long now = System.currentTimeMillis();
+            Equip robot = itemAt(inv, now, true, BODIES);
+            Equip core = itemAt(inv, now, false, CORES);
+            if (robot == null || core == null || robot.getItemId() != template || !accepts(template, core.getItemId())
+                    || robot.getEquipmentInstanceId() != key || robot.getAndroidAppearance() != before) return false;
+            robot.restoreAndroidAppearance(after);
+            return true;
+        } finally {
+            inv.unlockInventory();
+        }
     }
 
     public static boolean permits(Character owner, int incoming, short dest) {
@@ -92,10 +123,13 @@ public record AndroidPair(int android, int heart) {
 
     public Packet appearance(int owner) {
         OutPacket out = OutPacket.create(SendOpcode.ANDROID_COMPANION);
-        out.writeByte(1);
+        boolean visible = powered() && key > 0;
+        out.writeByte(2);
         out.writeInt(owner);
-        out.writeInt(powered() ? android : 0);
-        out.writeInt(powered() ? heart : 0);
+        out.writeInt(visible ? android : 0);
+        out.writeInt(visible ? heart : 0);
+        out.writeInt(visible ? packed : 0);
+        out.writeLong(visible ? key : 0);
         return out;
     }
 }
