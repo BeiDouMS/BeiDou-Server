@@ -1,0 +1,50 @@
+var pending = 0;
+var routes = [954050000, 954060000];
+var reasons = {
+    LEADER: "请先组队，由队长报名。",
+    PARTY: "请让全队在同一频道的大厅集合，并结束其他活动或交易。",
+    LEVEL: "队员都需要达到 200 级。",
+    LIMIT: "有成员已达到今日通关上限。",
+    BOX: "每日礼盒尚未备齐，线路暂未开放。",
+    CONTRACT: "关卡与结算尚未配置完整，线路暂未开放。",
+    BUSY: "队伍或场地正在使用中，请稍后再试。"
+};
+function start() {
+    if (cm.getMapId() !== 951000000 || cm.getPlayer().getLevel() < 100) {
+        cm.sendOk("请达到 100 级后到怪物公园大厅咨询。");
+        cm.dispose();
+        return;
+    }
+    var menu = "怪物公园有六关，限时 20 分钟。请由队长带队，全员需达到 200 级。每个账号每天最多通关 10 次。\r\n选择线路查看资格和开放情况，不扣次数。";
+    var park = Java.type('org.gms.server.events.park.MonsterPark');
+    for (var i = 0; i < routes.length; ++i) {
+        var state = String(park.availability(routes[i]));
+        var label = state === 'READY' ? "查看资格" : "暂未开放";
+        menu += "\r\n#b#L" + i + "##m" + routes[i] + "#    " + label + "#l#k";
+    }
+    cm.sendSimple(menu);
+}
+function action(mode, type, selection) {
+    var park = Java.type('org.gms.server.events.park.MonsterPark');
+    if (mode !== 1 || cm.getMapId() !== 951000000) { cm.dispose(); return; }
+    if (!pending) {
+        if (type !== 4 || (selection !== 0 && selection !== 1)) { cm.dispose(); return; }
+        var course = routes[selection];
+        var check = String(park.availability(course));
+        if (check === 'READY') check = String(park.status(cm.getPlayer(), course));
+        if (check !== 'READY') {
+            cm.sendOk((reasons[check] || "当前线路暂未开放。") + "\r\n本次未扣除次数。");
+            cm.dispose();
+            return;
+        }
+        pending = course;
+        cm.sendYesNo("确认全队进入 #b#m" + course + "##k 吗？中途退队或离开将结束本场挑战。");
+        return;
+    }
+    var leader = cm.getPlayer(), picked = pending;
+    pending = 0;
+    cm.dispose();
+    if (type !== 1) return;
+    var result = String(park.start(leader, picked));
+    if (result !== 'STARTED') leader.dropMessage(5, reasons[result] || "入场失败，请稍后重试。");
+}
