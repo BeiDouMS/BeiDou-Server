@@ -190,7 +190,9 @@ public class World {
     private ScheduledFuture<?> srvMessagesSchedule;
 
     private final Lock activePetsLock = new ReentrantLock(true);
-    private final Map<Integer, Integer> activePets = new LinkedHashMap<>();
+    // 宠物换领队或前一只被收起时槽位会改变，倒计时跟随宠物本身。
+    private record PetKey(int ownerId, int petId) {}
+    private final Map<PetKey, Integer> activePets = new LinkedHashMap<>();
     private ScheduledFuture<?> petsSchedule;
     private long petUpdate;
 
@@ -607,6 +609,12 @@ public class World {
         }
 
         players.removePlayer(chr.getId());
+        activePetsLock.lock();
+        try {
+            activePets.keySet().removeIf(key -> key.ownerId() == chr.getId());
+        } finally {
+            activePetsLock.unlock();
+        }
     }
 
     public void addFamily(int id, Family f) {
@@ -1327,10 +1335,6 @@ public class World {
         }
     }
 
-    private static Integer getPetKey(Character chr, byte petSlot) {    // assuming max 3 pets
-        return (chr.getId() << 2) + petSlot;
-    }
-
     public void addOwlItemSearch(Integer itemid) {
         suggestWLock.lock();
         try {
@@ -1457,27 +1461,23 @@ public class World {
         if (chr.isGM() && GameConfig.getServerBoolean("gm_pets_never_hungry") || GameConfig.getServerBoolean("pets_never_hungry")) {
             return;
         }
-
-        Integer key = getPetKey(chr, petSlot);
-
+        var pet = chr.getPet(petSlot);
+        if (pet == null || !pet.isSummoned()) return;
+        var key = new PetKey(chr.getId(), pet.getUniqueId());
+        int interval = Math.max(1, GameConfig.getServerInt("pet_exhaust_count"));
         activePetsLock.lock();
         try {
-            int initProc;
-            if (Server.getInstance().getCurrentTime() - petUpdate > 55000) {
-                initProc = GameConfig.getServerInt("pet_exhaust_count") - 2;
-            } else {
-                initProc = GameConfig.getServerInt("pet_exhaust_count") - 1;
-            }
-
-            activePets.put(key, initProc);
+            int wait = Server.getInstance().getCurrentTime() - petUpdate > 55000 ? 2 : 1;
+            activePets.putIfAbsent(key, interval - wait);
         } finally {
             activePetsLock.unlock();
         }
     }
 
     public void unregisterPetHunger(Character chr, byte petSlot) {
-        Integer key = getPetKey(chr, petSlot);
-
+        var pet = chr.getPet(petSlot);
+        if (pet == null) return;
+        var key = new PetKey(chr.getId(), pet.getUniqueId());
         activePetsLock.lock();
         try {
             activePets.remove(key);
@@ -1487,34 +1487,33 @@ public class World {
     }
 
     public void runPetSchedule() {
-        Map<Integer, Integer> deployedPets;
-
+        Set<PetKey> deployedPets;
         activePetsLock.lock();
         try {
             petUpdate = Server.getInstance().getCurrentTime();
-            deployedPets = new HashMap<>(activePets);   // exception here found thanks to MedicOP
+            deployedPets = Set.copyOf(activePets.keySet());
         } finally {
             activePetsLock.unlock();
         }
 
-        for (Map.Entry<Integer, Integer> dp : deployedPets.entrySet()) {
-            Character chr = this.getPlayerStorage().getCharacterById(dp.getKey() / 4);
-            if (chr == null || !chr.isLoggedInWorld()) {
-                continue;
-            }
-
-            int dpVal = dp.getValue() + 1;
-            if (dpVal == GameConfig.getServerInt("pet_exhaust_count")) {
-                chr.runFullnessSchedule(dp.getKey() % 4);
-                dpVal = 0;
-            }
-
+        int interval = Math.max(1, GameConfig.getServerInt("pet_exhaust_count"));
+        for (var key : deployedPets) {
+            Character chr = this.getPlayerStorage().getCharacterById(key.ownerId());
+            if (chr == null || !chr.isLoggedInWorld()) continue;
             activePetsLock.lock();
             try {
-                activePets.put(dp.getKey(), dpVal);
+                Integer ticks = activePets.get(key);
+                if (ticks == null) continue;
+                if (ticks + 1 < interval) {
+                    activePets.put(key, ticks + 1);
+                    continue;
+                }
+                // 先结算计时再释放锁。回调可能因饥饿收宠，禁止在回调后写回旧登记。
+                activePets.put(key, 0);
             } finally {
                 activePetsLock.unlock();
             }
+            chr.runPetFullnessSchedule(key.petId());
         }
     }
 

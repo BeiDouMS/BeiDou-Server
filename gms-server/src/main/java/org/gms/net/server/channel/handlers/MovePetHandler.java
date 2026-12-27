@@ -57,30 +57,34 @@ public final class MovePetHandler extends AbstractMovementPacketHandler {
             return;
         }
         Pet pet = player.getPet(slot);
+        if (pet == null || !pet.isSummoned() || pet.getUniqueId() != petId || player.isChangingMaps()) return;
 
-        // 2026-12-09: MOVE_PET 权威位移校验（防隔空吸物作弊链）。
-        // 原实现无条件 setPos(客户端坐标)，配合 PetLootHandler.checkPetPickupDistance
-        // 用 pet.getPos() 判距离 → 作弊者可先发 MOVE_PET 把宠物瞬移到任意掉落物旁再拾取。
-        // 这里取最后一个绝对坐标 fragment，与服务端权威旧位置比较：
-        // 位移 > MAX_PET_STEP(600px，容纳原生 280px 瞬移 + 缓冲) 视为异常，忽略该包并回拉。
-        // 正常跟随每帧位移远小于 600，零影响。
-        Point oldPos = pet.getPos();
-        if (oldPos != null && !res.isEmpty()) {
-            LifeMovementFragment last = res.get(res.size() - 1);
-            if (last instanceof AbsoluteLifeMovement) {
-                Point newPos = ((AbsoluteLifeMovement) last).getPosition();
-                if (newPos != null
-                        && (Math.abs(newPos.x - oldPos.x) > MAX_PET_STEP
-                            || Math.abs(newPos.y - oldPos.y) > MAX_PET_STEP)) {
-                    log.warn("Pet move too far, drop. petId={} old={} new={} cid={}",
-                            petId, oldPos, newPos, player.getId());
-                    c.sendPacket(PacketCreator.enableActions());
-                    return;
-                }
+        Point previous = pet.getPos();
+        for (var fragment : res) {
+            if (!(fragment instanceof AbsoluteLifeMovement absolute)) continue;
+            Point next = absolute.getPosition();
+            if (!canFollow(player, previous, next)) {
+                log.warn("Pet move too far, drop. petId={} old={} new={} cid={}",
+                        petId, previous, next, player.getId());
+                c.sendPacket(PacketCreator.enableActions());
+                return;
             }
+            previous = next;
         }
 
         pet.updatePosition(res);
         player.getMap().broadcastMessage(player, PacketCreator.movePet(player.getId(), petId, slot, res), false);
+    }
+
+    static boolean canFollow(Character owner, Point previous, Point next) {
+        if (previous == null || next == null) return false;
+        if (near(previous, next, MAX_PET_STEP)) return true;
+        // 同图传送需要跨越普通跟随步长，只允许从旧门附近回到主人当前落点附近。
+        Point before = owner.getPetLootTeleportBeforePos();
+        return before != null && near(previous, before, 280) && near(next, owner.getPosition(), 280);
+    }
+
+    private static boolean near(Point first, Point second, int limit) {
+        return Math.abs((long) first.x - second.x) <= limit && Math.abs((long) first.y - second.y) <= limit;
     }
 }

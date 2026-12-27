@@ -496,7 +496,6 @@ public class Character extends AbstractCharacterObject {
     private final Lock prtLock = new ReentrantLock();
     private final Lock cpnLock = new ReentrantLock();
     private final Map<Integer, Set<Integer>> excluded = new LinkedHashMap<>();
-    private final Set<Integer> excludedItems = new LinkedHashSet<>();
     @Getter
     private final Set<Integer> disabledPartySearchInvites = ConcurrentHashMap.newKeySet();
     private long portaldelay = 0;
@@ -5236,65 +5235,18 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void commitExcludedItems() {
-        Map<Integer, Set<Integer>> petExcluded = this.getExcluded();
-
-        chrLock.lock();
-        try {
-            excludedItems.clear();
-        } finally {
-            chrLock.unlock();
-        }
-
-        for (Map.Entry<Integer, Set<Integer>> pe : petExcluded.entrySet()) {
-            byte petIndex = this.getPetIndex(pe.getKey());
-            if (petIndex < 0) {
-                continue;
-            }
-
-            Set<Integer> exclItems = pe.getValue();
-            if (!exclItems.isEmpty()) {
-                sendPacket(PacketCreator.loadExceptionList(this.getId(), pe.getKey(), petIndex, new ArrayList<>(exclItems)));
-
-                chrLock.lock();
-                try {
-                    excludedItems.addAll(exclItems);
-                } finally {
-                    chrLock.unlock();
-                }
-            }
-        }
+        exportExcludedItems(client);
     }
 
+    /** 名单跟随宠物唯一编号；即使清空也应覆盖客户端缓存。装备仅控制拾取时是否生效。 */
     public void exportExcludedItems(Client c) {
-        Map<Integer, Set<Integer>> petExcluded = this.getExcluded();
-        for (Map.Entry<Integer, Set<Integer>> pe : petExcluded.entrySet()) {
-            byte petIndex = this.getPetIndex(pe.getKey());
-            if (petIndex < 0) {
-                continue;
-            }
-
-            Set<Integer> exclItems = pe.getValue();
-            if (!exclItems.isEmpty()) {
-                c.sendPacket(PacketCreator.loadExceptionList(this.getId(), pe.getKey(), petIndex, new ArrayList<>(exclItems)));
-            }
-        }
-    }
-
-    public Map<Integer, Set<Integer>> getExcluded() {
-        chrLock.lock();
-        try {
-            return Collections.unmodifiableMap(excluded);
-        } finally {
-            chrLock.unlock();
-        }
-    }
-
-    public Set<Integer> getExcludedItems() {
-        chrLock.lock();
-        try {
-            return Collections.unmodifiableSet(excludedItems);
-        } finally {
-            chrLock.unlock();
+        if (c == null) return;
+        Pet[] active = getPets();
+        for (byte slot = 0; slot < active.length; slot++) {
+            Pet pet = active[slot];
+            if (pet == null || !pet.isSummoned()) continue;
+            int petId = pet.getUniqueId();
+            c.sendPacket(PacketCreator.loadExceptionList(getId(), petId, slot, new ArrayList<>(getExcludedForPet(petId))));
         }
     }
 
@@ -9966,17 +9918,16 @@ public class Character extends AbstractCharacterObject {
         }
     }
 
-    public void runFullnessSchedule(int petSlot) {
-        Pet pet = getPet(petSlot);
-        if (pet == null) {
+    public void runPetFullnessSchedule(int petId) {
+        Pet pet = getPet(getPetIndex(petId));
+        if (pet == null || pet.getUniqueId() != petId || !pet.isSummoned()) {
             return;
         }
 
         int newFullness = pet.getFullness() - PetDataFactory.getHunger(pet.getItemId());
         if (newFullness <= 5) {
             pet.setFullness(15);
-            pet.saveToDb();
-            unEquipPet(pet, true);
+            unEquipPet(pet, true, true);
             dropMessage(6, I18nUtil.getMessage("Character.runFullnessSchedule"));
         } else {
             pet.setFullness(newFullness);
@@ -10015,8 +9966,8 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void unEquipAllPets() {
-        for (int i = 0; i < 3; i++) {
-            Pet pet = getPet(i);
+        // 每次收起都会压缩槽位，遍历快照避免跳过第二只。
+        for (Pet pet : getPets()) {
             if (pet != null) {
                 unEquipPet(pet, true);
             }
@@ -10030,11 +9981,9 @@ public class Character extends AbstractCharacterObject {
     public void unEquipPet(Pet pet, boolean shift_left, boolean hunger) {
         byte petIdx = this.getPetIndex(pet);
         Pet chrPet = this.getPet(petIdx);
-
-        if (chrPet != null) {
-            chrPet.setSummoned(false);
-            chrPet.saveToDb();
-        }
+        if (chrPet == null || chrPet.getUniqueId() != pet.getUniqueId()) return;
+        chrPet.setSummoned(false);
+        chrPet.saveToDb();
 
         this.getClient().getWorldServer().unregisterPetHunger(this, petIdx);
         getMap().broadcastMessage(this, PacketCreator.showPet(this, pet, true, hunger), true);

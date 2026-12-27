@@ -1997,6 +1997,17 @@ public class MapleMap {
         spawnFakeMonster(mob);
     }
 
+    /** 召唤和进场共用落点，水底或无平台的坐标允许先跟随主人。 */
+    public void positionPet(Pet pet, Point owner) {
+        Point start = new Point(owner.x, owner.y - 14);
+        Foothold foothold = footholds == null ? null : footholds.findBelow(start);
+        Point ground = foothold == null ? null : calcPointBelow(start);
+        if (ground != null) ground.y--;
+        pet.setPos(ground == null ? start : ground);
+        pet.setFh(foothold == null ? 0 : foothold.getId());
+        pet.setStance(0);
+    }
+
     public Point getGroundBelow(Point pos) {
         Point spos = new Point(pos.x, pos.y - 14); // Using -14 fixes spawning pets causing a lot of issues.
         spos = calcPointBelow(spos);
@@ -2728,10 +2739,11 @@ public class MapleMap {
             chr.sendPacket(PacketCreator.getClock(pqTimer / 1000));
         }
 
+        chr.setPetLootTeleportBeforePos(null);
         Pet[] pets = chr.getPets();
         for (Pet pet : pets) {
             if (pet != null) {
-                pet.setPos(getGroundBelow(chr.getPosition()));
+                positionPet(pet, chr.getPosition());
                 chr.sendPacket(PacketCreator.showPet(chr, pet, false, false));
             } else {
                 break;

@@ -32,7 +32,6 @@ import org.gms.provider.DataTool;
 import org.gms.provider.wz.WZFiles;
 import org.gms.util.PacketCreator;
 
-import java.awt.*;
 
 /**
  * @author RonanLana - just added locking on OdinMS' SpawnPetHandler method body
@@ -44,8 +43,10 @@ public class SpawnPetProcessor {
         if (c.tryacquireClient()) {
             try {
                 Character chr = c.getPlayer();
-                Pet pet = chr.getInventory(InventoryType.CASH).getItem(slot).getPet();
-                if (pet == null) {
+                var cashItem = chr.getInventory(InventoryType.CASH).getItem(slot);
+                Pet pet = cashItem == null ? null : cashItem.getPet();
+                if (pet == null || chr.isChangingMaps()) {
+                    c.sendPacket(PacketCreator.enableActions());
                     return;
                 }
 
@@ -74,15 +75,15 @@ public class SpawnPetProcessor {
                 } else {
                     if (chr.getSkillLevel(SkillFactory.getSkill(8)) == 0 && chr.getPet(0) != null) {
                         chr.unEquipPet(chr.getPet(0), false);
+                    } else if (chr.getPet(2) != null) {
+                        // 三个栏位已满，不得先写入第四只的召唤状态。
+                        c.sendPacket(PacketCreator.enableActions());
+                        return;
                     }
                     if (lead) {
                         chr.shiftPetsRight();
                     }
-                    Point pos = chr.getPosition();
-                    pos.y -= 12;
-                    pet.setPos(pos);
-                    pet.setFh(chr.getMap().getFootholds().findBelow(pet.getPos()).getId());
-                    pet.setStance(0);
+                    chr.getMap().positionPet(pet, chr.getPosition());
                     pet.setSummoned(true);
                     pet.saveToDb();
                     chr.addPet(pet);

@@ -54,7 +54,7 @@ public class Pet extends Item {
     private int Fh;
     private Point pos;
     private int stance;
-    private boolean summoned;
+    private volatile boolean summoned;
     private int petAttribute = 0;
     // 已知数据库状态和本次事务尝试分别保留，不能因回滚或迟到的回执丢掉更新。
     private State persisted;
@@ -382,8 +382,9 @@ public class Pet extends Item {
     public void updatePosition(List<LifeMovementFragment> movement) {
         for (LifeMovementFragment move : movement) {
             if (move instanceof LifeMovement) {
-                if (move instanceof AbsoluteLifeMovement) {
-                    this.setPos(move.getPosition());
+                if (move instanceof AbsoluteLifeMovement absolute) {
+                    this.setPos(absolute.getPosition());
+                    this.setFh(absolute.getFh());
                 }
                 this.setStance(((LifeMovement) move).getNewstate());
             }
