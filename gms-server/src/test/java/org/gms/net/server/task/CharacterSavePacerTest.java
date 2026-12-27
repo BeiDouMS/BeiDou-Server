@@ -165,6 +165,51 @@ class CharacterSavePacerTest {
         }
     }
 
+    @Test void fullWindowUsesRealStartsEvenWhenTheFirstLateWakeLeavesTheWindow() throws Exception {
+        var clock = new LateClock();
+        long origin = clock.now = Long.MAX_VALUE - MILLISECONDS.toNanos(10);
+        var pacer = new CharacterSavePacer(clock);
+        // 第 2 次实到 142ms，第 3 次折抵 12ms。若只看相邻间隔，第 10 次会在
+        // 1130ms 提前开始，落入从 142ms 算起的同一秒，故必须等到 1142ms。
+        long[] expectedMs = {0, 142, 255, 380, 505, 630, 755, 880, 1005, 1142, 1267};
+        for (int i = 0; i < expectedMs.length; i++) {
+            clock.late = MILLISECONDS.toNanos(i == 1 ? 17 : 0);
+            if (i == 9) assertNull(pacer.acquire(true, () -> true));
+            try (var slot = pacer.acquire(true, i % 2 == 0, () -> false)) {
+                assertEquals(MILLISECONDS.toNanos(expectedMs[i]), slot.admittedNanos() - origin);
+            }
+        }
+    }
+
+    @Test void rollingLimitsSurviveChangingJitterAndHeavyWorkNeverLendsToOtherClasses() throws Exception {
+        var clock = new LateClock();
+        var pacer = new CharacterSavePacer(clock);
+        long previous = 0;
+        for (boolean full : new boolean[]{true, false}) {
+            int limit = full ? 8 : 13;
+            long target = full ? 125_000_000L : 78_125_000L;
+            long[] recent = new long[limit];
+            for (int i = 0; i < 1000; i++) {
+                clock.late = MILLISECONDS.toNanos(i < 64 ? 17 : i % 23 == 0 ? 350 : i % 19);
+                try (var slot = pacer.acquire(full, !full, () -> false)) {
+                    long at = slot.admittedNanos();
+                    if (i > 0) assertTrue(at - previous >= target - MILLISECONDS.toNanos(12));
+                    if (i >= limit) assertTrue(at - recent[i % limit] >= SECONDS.toNanos(1));
+                    if (full && i >= 9 && i < 64) {
+                        // 同样每次迟醒 17ms，连续 8 段从 1136ms 降为 1040ms，并未多放行。
+                        assertEquals(MILLISECONDS.toNanos(1040), at - recent[i % limit]);
+                    }
+                    recent[i % limit] = previous = at;
+                }
+            }
+            // 最后一次有迟醒也不能压缩下一类工作之前的名义间隔。
+            clock.late = 0;
+            try (var other = pacer.acquire(false, () -> false)) {
+                assertEquals(target, other.admittedNanos() - previous);
+            }
+        }
+    }
+
     @Test void delayedWakesStayBoundedAcrossAllThirtyOneThousandAdmissions() throws Exception {
         var clock = new LateClock();
         clock.late = MILLISECONDS.toNanos(17);
@@ -183,8 +228,11 @@ class CharacterSavePacerTest {
                     long at = slot.admittedNanos();
                     if (nominal != 0) {
                         long gap = at - previous;
-                        if (nominal >= 78_125_000L) assertEquals(nominal + clock.late, gap);
-                        else assertTrue(gap >= Math.max(24_000_000L, nominal - 12_000_000L) + clock.late);
+                        if (nominal >= 78_125_000L) {
+                            // 进入重写轮后的首段按原速，连续迟醒才允许折抵，跨轮换类恢复原速。
+                            long correction = player >= 2 && (heavy || rebuild) ? 12_000_000L : 0;
+                            assertEquals(nominal + clock.late - correction, gap);
+                        } else assertTrue(gap >= Math.max(24_000_000L, nominal - 12_000_000L) + clock.late);
                     }
                     previous = at;
                     nominal = pacer.gapNanos(heavy, rebuild, ordinary);
@@ -205,7 +253,7 @@ class CharacterSavePacerTest {
         assertEquals(30_999, clock.delays);
         // 同样的 17ms 误差若永久后移，最后一次启动已超过原战斗及收尾窗口。
         assertTrue(1_492_187_500_000L - nominal + clock.delays * clock.late > SECONDS.toNanos(2011));
-        assertTrue(clock.now < window - SECONDS.toNanos(60));
+        assertTrue(clock.now < window - SECONDS.toNanos(120));
     }
 
     @Test void aSingleStallNeverFundsMultipleShortGapsOrCrossesHeavyWork() throws Exception {

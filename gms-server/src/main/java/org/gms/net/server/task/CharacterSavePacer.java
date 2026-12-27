@@ -10,7 +10,7 @@ import java.util.function.BooleanSupplier;
 
 /**
  * 后台存档共用的放行时钟。完整保存占用较长间隔，等待数据库时还受并行额度限制。
- * 仅连续普通增量允许折抵本次迟醒，停顿和空闲均不积攒额度。交易和退出存档不经过本类。
+ * 仅连续同类任务允许折抵本次迟醒，停顿和空闲均不积攒额度。交易和退出存档不经过本类。
  */
 public final class CharacterSavePacer {
     // JDBC 在途超过四个间隔时允许重叠，避免慢事务挡住所有后继。
@@ -19,6 +19,7 @@ public final class CharacterSavePacer {
     public static final int MAX_FULL = 4;
     private static final double WINDOW_SHARE = 0.93;
     private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
+    private static final int FULL_PER_SECOND = 8;
     private static final int DELTA_PERIOD = 4;
     private static final long MAX_CORRECTION = TimeUnit.MILLISECONDS.toNanos(12);
     private static final long MIN_DELTA = TimeUnit.MILLISECONDS.toNanos(24);
@@ -45,17 +46,22 @@ public final class CharacterSavePacer {
     private final long deltaGap;
     private final long alternateGap;
     private final Clock clock;
-    private final boolean correctDeltas;
-    private boolean previousDelta;
+    private enum Cost { FULL, BASELINE, DELTA }
+    private final boolean compensate;
+    // 只记实际放行，取消、候队和 JDBC 完成均不推进这个窗口。
+    private final long[] fullAdmissions = new long[FULL_PER_SECOND];
+    private int oldestFull;
+    private boolean fullWindow;
+    private Cost previous;
+    private long correction;
     private int deltaPhase;
     private long next;
-    private boolean started;
     private int active;
     private int activeFull;
 
     /**
      * 千人联测中，完整保存和强制存档后首次增量的每秒表写入均远高于普通增量。
-     * 完整存档间隔 125ms，首次重建间隔 78.125ms，任意连续一秒分别最多启动 8、13 个。
+     * 完整存档和首次重建的目标间隔为 125ms 和 78.125ms，任意连续一秒分别最多启动 8、13 个。
      * 这里限制工作开始，数据库仍可能集中完成。普通增量每四次占用 2、2、2、3 个
      * 15.625ms 时钟刻度，均值 35.15625ms，避免重写错峰拖长整轮普通存档。
      */
@@ -64,7 +70,7 @@ public final class CharacterSavePacer {
     }
 
     CharacterSavePacer(Clock clock) {
-        this(SECOND / 8, 5 * SECOND / 64, SECOND / 32, 3 * SECOND / 64, clock, true);
+        this(SECOND / FULL_PER_SECOND, 5 * SECOND / 64, SECOND / 32, 3 * SECOND / 64, clock, true);
     }
 
     private CharacterSavePacer(long fullGap, long deltaGap) {
@@ -72,13 +78,13 @@ public final class CharacterSavePacer {
     }
 
     private CharacterSavePacer(long fullGap, long warmupGap, long deltaGap, long alternateGap,
-                               Clock clock, boolean correctDeltas) {
+                               Clock clock, boolean compensate) {
         this.fullGap = fullGap;
         this.warmupGap = warmupGap;
         this.deltaGap = deltaGap;
         this.alternateGap = alternateGap;
         this.clock = clock;
-        this.correctDeltas = correctDeltas;
+        this.compensate = compensate;
     }
 
     public static CharacterSavePacer perSecond(int full, int incremental) {
@@ -139,7 +145,7 @@ public final class CharacterSavePacer {
     /** 取消信号须为无阻塞查询。返回 null 表示放行之前已取消，不占用名额或改变节奏。 */
     public Slot acquire(boolean full, boolean warmup, BooleanSupplier cancelled) throws InterruptedException {
         var slot = new Slot(full);
-        boolean delta = !full && !warmup;
+        Cost cost = full ? Cost.FULL : warmup ? Cost.BASELINE : Cost.DELTA;
         boolean waited = false;
         lock.lockInterruptibly();
         try {
@@ -154,21 +160,31 @@ public final class CharacterSavePacer {
                     continue;
                 }
                 long now = clock.now();
-                long remaining = started ? next - now : 0;
+                boolean same = previous == cost;
+                long remaining = previous == null ? 0 : next - now - (same ? correction : 0);
+                if (full && fullWindow) {
+                    // 一秒刚好容纳八段全量间隔。再短的迟醒折抵也不能提前第九次真实启动。
+                    remaining = Math.max(remaining, fullAdmissions[oldestFull] + SECOND - now);
+                }
                 if (remaining <= 0) {
                     active++;
                     if (full) activeFull++;
                     slot.admitted = now;
                     long gap = gapNanos(full, warmup, deltaPhase);
-                    if (correctDeltas && delta && previousDelta && waited) {
-                        // 只折抵本次实等截止后的迟醒。连续 29 段名义间隔至少 1015.625ms，
-                        // 除首项外，每次折抵都由上一段的超时支付，故至少仍有 1003.625ms。
-                        gap -= Math.min(-remaining, Math.min(MAX_CORRECTION, gap - MIN_DELTA));
+                    if (compensate && full) {
+                        fullAdmissions[oldestFull] = now;
+                        if (++oldestFull == fullAdmissions.length) {
+                            oldestFull = 0;
+                            fullWindow = true;
+                        }
                     }
+                    // 只用实等本次有效截止后的迟醒，下一次不同类时也不折抵。13 段基线或
+                    // 29 段增量的名义间隔至少 1015.625ms，区间外最多带入 12ms。
+                    correction = compensate && same && waited
+                            ? Math.min(-remaining, Math.min(MAX_CORRECTION, gap - MIN_DELTA)) : 0;
                     next = now + gap;
-                    previousDelta = delta;
-                    if (delta) deltaPhase = (deltaPhase + 1) % DELTA_PERIOD;
-                    started = true;
+                    previous = cost;
+                    if (cost == Cost.DELTA) deltaPhase = (deltaPhase + 1) % DELTA_PERIOD;
                     return slot;
                 }
                 slot.timing = true;
