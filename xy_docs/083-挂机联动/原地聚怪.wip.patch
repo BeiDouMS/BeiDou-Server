@@ -1,0 +1,511 @@
+diff --git a/gms-server/src/main/java/org/gms/server/mobvac/MobVacManager.java b/gms-server/src/main/java/org/gms/server/mobvac/MobVacManager.java
+--- a/gms-server/src/main/java/org/gms/server/mobvac/MobVacManager.java
++++ b/gms-server/src/main/java/org/gms/server/mobvac/MobVacManager.java
+@@ -126,1 +126,2 @@
+-        return activeSessions.get(sessionKey(map.getWorld(), map.getChannel(), map.getId()));
++        MobVacSession session = activeSessions.get(sessionKey(map.getWorld(), map.getChannel(), map.getId()));
++        return session != null && session.inMap(map) ? session : null;
+@@ -141,1 +142,2 @@
+-            if (!currentVisit(map, chr, c) || !chr.isAlive() || !HuntManager.allowManualUse(map)) {
++            if (!currentVisit(map, chr, c) || !chr.isAlive() || chr.isChangingMaps()
++                    || chr.getEventInstance() != null) {
+@@ -145,1 +147,1 @@
+-            toggle(c, chr, map);
++            useOrb(c, chr, map);
+@@ -148,0 +151,18 @@
++    /** 单独的停止入口。仅本次在场的持有人可停，丢失道具、冷却中仍可主动结束。 */
++    public static void handleManualClose(Client c, Character chr, MapleMap map, MobVacSession expected) {
++        if (c == null || chr == null) return;
++        try {
++            if (map == null || expected == null) return;
++            synchronized (map) {
++                if (!currentVisit(map, chr, c)) return;
++                MobVacSession session = getSession(map);
++                if (session != expected || !session.heldBy(chr) || c.getAccID() != session.getOwnerAccountId()) return;
++                lastToggleMs.put(chr.getId(), System.currentTimeMillis());
++                closeVac(map, session, "MANUAL_CLOSE", "PLAYER", chr.getName(),
++                        I18nUtil.getMessage("MobVac.close.manual", chr.getName()));
++            }
++        } finally {
++            c.sendPacket(PacketCreator.enableActions());
++        }
++    }
++
+@@ -154,1 +174,1 @@
+-    private static void toggle(Client c, Character chr, MapleMap map) {
++    private static void useOrb(Client c, Character chr, MapleMap map) {
+@@ -176,1 +196,1 @@
+-        // 若本图已由本人开启 → 一键关闭（不消耗）
++        // 只允许同次进图的本人换点，禁止同号重登或同图其他角色抢占。
+@@ -178,10 +198,1 @@
+-        if (existing != null && existing.getOwnerCharId() == chr.getId()) {
+-            lastToggleMs.put(chr.getId(), nowMs);
+-            closeVac(map, existing, "MANUAL_CLOSE", "PLAYER", chr.getName(),
+-                    I18nUtil.getMessage("MobVac.close.manual", chr.getName()));
+-            c.sendPacket(PacketCreator.enableActions());
+-            return;
+-        }
+-
+-        // 若本图已由他人开启 → 拒绝（同图互斥）
+-        if (existing != null) {
++        if (existing != null && (!existing.heldBy(chr) || existing.getOwnerAccountId() != c.getAccID())) {
+@@ -198,0 +210,4 @@
++            if (existing != null) {
++                closeVac(map, existing, "ADMIN_POLICY_REVOKE", "SYSTEM", chr.getName(),
++                        I18nUtil.getMessage("MobVac.close.policyRevoked"));
++            }
+@@ -241,1 +256,7 @@
+-        activate(chr, map, cfg, decision, anchor, nowMs);
++        if (!HuntManager.allowManualUse(map)) {
++            chr.dropMessage(5, I18nUtil.getMessage("MobVac.deny.huntActive"));
++        } else if (existing == null) {
++            activate(chr, map, cfg, decision, anchor, nowMs);
++        } else {
++            relocate(chr, map, existing, cfg, decision, anchor);
++        }
+@@ -261,1 +282,1 @@
+-            if (getSession(map) != null || chr.getMap() != map || !chr.isAlive()
++            if (getSession(map) != null || !currentVisit(map, chr, chr.getClient()) || !chr.isAlive()
+@@ -306,0 +328,1 @@
++        newSession.bind(map, chr);
+@@ -318,1 +340,1 @@
+-            publish(chr, map, newSession, anchor, decision, nowMs);
++            publish(chr, map, newSession, anchor, decision, nowMs, false);
+@@ -325,0 +348,22 @@
++    /** 地图锁内换成新对象。旧定时器、关联确认及恢复凭据均按对象身份失效。 */
++    private static void relocate(Character chr, MapleMap map, MobVacSession old, MobVacGlobalConfig cfg,
++                                 MobVacPolicyEngine.Decision decision, MobVacMapValidator.SafeAnchor anchor) {
++        long now = System.currentTimeMillis();
++        MobVacSession next = old.relocated(anchor, decision, cfg.getGatherRadius(), now);
++        if (next == null) {
++            closeVac(map, old, "AUTO_CLOSE_EXPIRED", "SYSTEM", chr.getName(), I18nUtil.getMessage("MobVac.close.expired"));
++            return;
++        }
++        String key = sessionKey(map.getWorld(), map.getChannel(), map.getId());
++        if (activeSessions.computeIfPresent(key, (k, current) -> current == old ? next : current) != next) return;
++        old.cancelExpireTask();
++        try {
++            // 先替换再撤原挂机。旧场的 finish 只能释放自己创建的原对象，不会关闭新手动磁珠。
++            HuntManager.onOrbClosed(map, old);
++            publish(chr, map, next, anchor, decision, now, true);
++        } catch (RuntimeException ex) {
++            closeVac(map, next, "MOVE_FAILED", "SYSTEM", chr.getName(), null);
++            throw ex;
++        }
++    }
++
+@@ -327,1 +371,2 @@
+-                                MobVacMapValidator.SafeAnchor anchor, MobVacPolicyEngine.Decision decision, long nowMs) {
++                                MobVacMapValidator.SafeAnchor anchor, MobVacPolicyEngine.Decision decision,
++                                long nowMs, boolean relocated) {
+@@ -333,1 +378,1 @@
+-        map.broadcastMessage(MobVacPackets.activeState(newSession, nowMs));
++        map.broadcastMessage(MobVacPackets.activeState(newSession, nowMs, eligibleOids(map, newSession)));
+@@ -338,2 +383,3 @@
+-        map.broadcastMessage(PacketCreator.serverNotice(6,
+-                I18nUtil.getMessage("MobVac.open.broadcast", chr.getName(), durationText)));
++        map.broadcastMessage(PacketCreator.serverNotice(6, relocated
++                ? I18nUtil.getMessage("MobVac.move.broadcast", chr.getName(), anchor.x(), anchor.y(), durationText)
++                : I18nUtil.getMessage("MobVac.open.broadcast", chr.getName(), durationText)));
+@@ -341,1 +387,1 @@
+-        recordPlayerAudit("OPEN_OK", chr, map, anchor.x(), anchor.y(),
++        recordPlayerAudit(relocated ? "MOVE_OK" : "OPEN_OK", chr, map, anchor.x(), anchor.y(),
+@@ -351,3 +397,1 @@
+-    /**
+-     * 供 {@link MapleMap#respawn()} 调用：若本图开启吸怪，则将普通新刷怪的落点重定向至安全锚点。
+-     */
++    /** 统一用于新刷、复活和移动回包。保留原生出生点，不改刷新数量、频率和资格。 */
+@@ -354,0 +399,9 @@
++        if (map == null || mob == null) return;
++        synchronized (map) {
++            MobVacSession session = anchorFor(map, mob);
++            if (session != null) place(mob, session, System.currentTimeMillis());
++        }
++    }
++
++    /** 仅已授权地图中的合格存活普通怪受控，同号副本不继承。 */
++    public static MobVacSession anchorFor(MapleMap map, Monster mob) {
+@@ -356,2 +409,14 @@
+-        if (session == null || mob == null || !MobVacMapValidator.isEligibleMob(mob)) {
+-            return;
++        if (session == null || !globalConfig.isGlobalEnabled() || !MobVacMapValidator.isEligibleMob(mob)
++                || session.remainingSeconds(System.currentTimeMillis()) == 0) return null;
++        return session;
++    }
++
++    /** 正常移动审查完成后才恢复服务端站点，不重复延长合法重定位的位移宽限。 */
++    public static boolean pinMovement(MapleMap map, Monster monster) {
++        if (map == null || monster == null || getSession(map) == null) return false;
++        synchronized (map) {
++            MobVacSession session = anchorFor(map, monster);
++            if (session == null || map.getMonsterByOid(monster.getObjectId()) != monster) return false;
++            monster.setPosition(session.anchorPoint());
++            monster.setFh(session.getAnchorFh());
++            return true;
+@@ -359,2 +424,10 @@
+-        Point target = session.nextScatteredAnchorPoint();
+-        mob.setPosition(target);
++    }
++
++    public static int[] eligibleOids(MapleMap map, MobVacSession session) {
++        if (session == null || getSession(map) != session) return new int[0];
++        return map.getAllMonsters().stream().filter(MobVacMapValidator::isEligibleMob)
++                .mapToInt(Monster::getObjectId).toArray();
++    }
++
++    private static void place(Monster mob, MobVacSession session, long nowMs) {
++        mob.setPosition(session.anchorPoint());
+@@ -362,1 +435,1 @@
+-        mob.setVacGraceUntilMs(System.currentTimeMillis() + VAC_GATHER_GRACE_MS);
++        mob.setVacGraceUntilMs(nowMs + VAC_GATHER_GRACE_MS);
+@@ -376,1 +449,1 @@
+-                c.sendPacket(MobVacPackets.activeState(session, System.currentTimeMillis()));
++                c.sendPacket(MobVacPackets.activeState(session, System.currentTimeMillis(), eligibleOids(map, session)));
+@@ -415,1 +488,1 @@
+-        if (expected == null) return null;
++        if (expected == null || !expected.heldBy(chr)) return null;
+@@ -426,1 +499,1 @@
+-        if (session != null && session.getOwnerCharId() == chr.getId()) {
++        if (session != null && session.heldBy(chr)) {
+@@ -553,1 +626,1 @@
+-        if (map != null) {
++        if (session.inMap(map)) {
+@@ -605,0 +679,4 @@
++            if (!session.inMap(map)) {
++                detach(session);
++                continue;
++            }
+@@ -625,4 +701,0 @@
+-            if (map == null) {
+-                detach(session);
+-                continue;
+-            }
+@@ -637,1 +710,1 @@
+-                    map.broadcastMessage(MobVacPackets.activeState(session, nowMs));
++                    map.broadcastMessage(MobVacPackets.activeState(session, nowMs, eligibleOids(map, session)));
+@@ -651,5 +724,4 @@
+-            Point target = session.nextScatteredAnchorPoint();
+-            mob.setPosition(target);
+-            mob.setFh(session.getAnchorFh());
+-            mob.setVacGraceUntilMs(nowMs + VAC_GATHER_GRACE_MS);
+-            map.broadcastMessage(PacketCreator.spawnMonster(mob, false));
++            if (map.getMonsterByOid(mob.getObjectId()) != mob) continue;
++            place(mob, session, nowMs);
++            // 只对刚进入视野的怪物发首次出生，已见怪保留攻击、受击及在途伤害。
++            map.moveMonster(mob, session.anchorPoint());
+@@ -727,1 +799,1 @@
+-            if (map == null) {
++            if (!session.inMap(map)) {
+@@ -736,1 +808,2 @@
+-                if (map.getCharacterById(session.getOwnerCharId()) == null) {
++                Character owner = map.getCharacterById(session.getOwnerCharId());
++                if (!session.heldBy(owner) || !currentVisit(map, owner, owner.getClient())) {
+@@ -738,0 +812,3 @@
++                } else if (owner.getItemQuantity(ItemId.MOB_VAC_ORB, false) <= 0 || !permission(owner, globalConfig).allowed()) {
++                    closeVac(map, session, "ADMIN_POLICY_REVOKE", "SYSTEM", owner.getName(),
++                            I18nUtil.getMessage("MobVac.close.policyRevoked"));
+diff --git a/gms-server/src/main/java/org/gms/server/mobvac/MobVacSession.java b/gms-server/src/main/java/org/gms/server/mobvac/MobVacSession.java
+--- a/gms-server/src/main/java/org/gms/server/mobvac/MobVacSession.java
++++ b/gms-server/src/main/java/org/gms/server/mobvac/MobVacSession.java
+@@ -2,0 +3,1 @@
++import lombok.AccessLevel;
+@@ -5,0 +7,2 @@
++import lombok.EqualsAndHashCode;
++import lombok.Getter;
+@@ -6,0 +10,4 @@
++import lombok.Setter;
++import lombok.ToString;
++import org.gms.client.Character;
++import org.gms.server.maps.MapleMap;
+@@ -8,0 +16,1 @@
++import java.lang.ref.WeakReference;
+@@ -10,1 +17,0 @@
+-import java.util.concurrent.ThreadLocalRandom;
+@@ -17,1 +24,1 @@
+-@Builder
++@Builder(toBuilder = true)
+@@ -49,0 +57,21 @@
++    /** 不让同编号副本或同账号重新登录继承旧场，也不把整张地图挂在后台查询结果上。 */
++    private record Visit(WeakReference<MapleMap> map, WeakReference<Character> owner) {}
++
++    @Getter(AccessLevel.NONE)
++    @Setter(AccessLevel.NONE)
++    @EqualsAndHashCode.Exclude
++    @ToString.Exclude
++    private transient Visit visit;
++
++    void bind(MapleMap map, Character owner) {
++        visit = new Visit(new WeakReference<>(map), new WeakReference<>(owner));
++    }
++
++    boolean inMap(MapleMap map) {
++        return map != null && visit != null && visit.map().get() == map;
++    }
++
++    boolean heldBy(Character owner) {
++        return owner != null && visit != null && visit.owner().get() == owner && ownerCharId == owner.getId();
++    }
++
+@@ -60,21 +88,2 @@
+-    /**
+-     * 在安全锚点所在平台范围内产生微小水平散落点（±15px），
+-     * 避免多只怪像素级完全重叠导致同帧碰撞秒杀或掉落堆叠卡顿。
+-     */
+-    public Point nextScatteredAnchorPoint() {
+-        int jitter = ThreadLocalRandom.current().nextInt(-15, 16);
+-        int x = anchorX + jitter;
+-        if (anchorFhMaxX > anchorFhMinX) {
+-            int pad = Math.min(8, Math.max(0, (anchorFhMaxX - anchorFhMinX) / 4));
+-            int minX = anchorFhMinX + pad;
+-            int maxX = anchorFhMaxX - pad;
+-            if (minX <= maxX) {
+-                x = Math.max(minX, Math.min(maxX, x));
+-            }
+-            int y = anchorY;
+-            if (anchorFhY1 != anchorFhY2) {
+-                y = anchorFhY1 + (int) Math.round((double) (x - anchorFhMinX)
+-                        * (anchorFhY2 - anchorFhY1) / (anchorFhMaxX - anchorFhMinX));
+-            }
+-            return new Point(x, y);
+-        }
++    /** 每次返回独立坐标，存量、复活、移动校正共用同一个脚点。 */
++    public Point anchorPoint() {
+@@ -83,0 +93,15 @@
++    /** 换点不是续费。保留首次使用时刻、原有截止时间及空闲计时，只能按当前策略提前截止。 */
++    MobVacSession relocated(MobVacMapValidator.SafeAnchor anchor, MobVacPolicyEngine.Decision policy,
++                            int radius, long nowMs) {
++        if (anchor == null || policy == null || !policy.allowed()) return null;
++        long end = MobVacPolicyEngine.recomputeExpireAtMs(startedAtMs, policy);
++        if (expireAtMs > 0 && (end == 0 || end > expireAtMs)) end = expireAtMs;
++        if (end > 0 && end <= nowMs) return null;
++        return toBuilder().expireTask(null).expireAtMs(end)
++                .anchorX(anchor.x()).anchorY(anchor.y()).anchorFh(anchor.fhId())
++                .anchorFhMinX(anchor.fhMinX()).anchorFhMaxX(anchor.fhMaxX())
++                .anchorFhY1(anchor.fhY1()).anchorFhY2(anchor.fhY2())
++                .gatherRadius(radius).durationMinutes(policy.durationMinutes()).policySource(policy.policySource())
++                .build();
++    }
++
+diff --git a/gms-server/src/main/java/org/gms/server/mobvac/MobVacMapValidator.java b/gms-server/src/main/java/org/gms/server/mobvac/MobVacMapValidator.java
+--- a/gms-server/src/main/java/org/gms/server/mobvac/MobVacMapValidator.java
++++ b/gms-server/src/main/java/org/gms/server/mobvac/MobVacMapValidator.java
+@@ -7,0 +8,1 @@
++import org.gms.server.maps.FootholdTree;
+@@ -157,4 +158,1 @@
+-    /**
+-     * 校验角色当前站位合法性（禁止绳梯/悬空/传送门禁区），并计算安全锚点。
+-     * 安全锚点默认落在玩家面朝方向前方 {@code anchorOffsetX} 像素并钳制在当前平台内。
+-     */
++    /** 手动和挂机共用服务端收到的脚下位置。旧版朝向偏移量不再移动聚怪点。 */
+@@ -162,1 +160,9 @@
+-        if (map == null || chr == null || chr.getPosition() == null || map.getFootholds() == null) {
++        return map == null || chr == null ? null
++                : standingAnchor(map.getFootholds(), chr.getPosition(), chr.getStance());
++    }
++
++    static SafeAnchor standingAnchor(FootholdTree tree, Point pos, int stance) {
++        // 083 移动姿态最低位为朝向。刚入图可能尚无移动帧，仍须校验实地落脚点。
++        int pose = stance & ~1;
++        if (tree == null || pos == null || (pose != 0 && pose != 2 && pose != 4 && pose != 8)
++                || pos.x != (short) pos.x || pos.y != (short) pos.y) {
+@@ -165,4 +171,5 @@
+-        Point pos = chr.getPosition();
+-        Foothold fh = map.getFootholds().findBelow(new Point(pos.x, pos.y - 1));
+-        if (fh == null || fh.isWall()) {
+-            return null;
++        Foothold fh = tree.findBelow(new Point(pos.x, pos.y - 1));
++        // 与 HuntFooting 一致。斜坡投影截断和取整差一像素时，只补查这一像素。
++        if (fh == null || fh.isWall() || groundY(fh, pos.x) > pos.y + 1) {
++            Foothold edge = tree.findBelow(new Point(pos.x, pos.y - 2));
++            if (edge != null && !edge.isWall() && groundY(edge, pos.x) == pos.y - 1) fh = edge;
+@@ -170,7 +177,2 @@
+-        int minX = Math.min(fh.getX1(), fh.getX2());
+-        int maxX = Math.max(fh.getX1(), fh.getX2());
+-        int y1 = fh.getX1() <= fh.getX2() ? fh.getY1() : fh.getY2();
+-        int y2 = fh.getX1() <= fh.getX2() ? fh.getY2() : fh.getY1();
+-        int groundY = interpolateY(pos.x, minX, maxX, y1, y2);
+-        // 角色距正下方平台超过 80px 视为悬空/攀爬中，拒绝开启
+-        if (Math.abs(pos.y - groundY) > 80) {
++        if (fh == null || fh.getId() <= 0 || fh.getId() > 0xffff
++                || fh.getX1() >= fh.getX2() || pos.x < fh.getX1() || pos.x > fh.getX2()) {
+@@ -179,7 +181,6 @@
+-
+-        int offset = config == null ? 60 : config.getAnchorOffsetX();
+-        boolean facingLeft = chr.isFacingLeft();
+-        int rawX = pos.x + (facingLeft ? -offset : offset);
+-        int pad = Math.min(12, Math.max(0, (maxX - minX) / 4));
+-        int clampedX = Math.max(minX + pad, Math.min(maxX - pad, rawX));
+-        int clampedY = interpolateY(clampedX, minX, maxX, y1, y2);
++        int y = groundY(fh, pos.x);
++        if (y != (short) y || Math.abs(pos.y - y) > 4) return null;
++        Point foot = new Point(pos.x, y);
++        if (tree.findWall(foot, foot) != null) return null;
++        return new SafeAnchor(pos.x, y, fh.getId(), fh.getX1(), fh.getX2(), fh.getY1(), fh.getY2());
++    }
+@@ -187,1 +188,2 @@
+-        return new SafeAnchor(clampedX, clampedY, fh.getId(), minX, maxX, y1, y2);
++    private static int groundY(Foothold floor, int x) {
++        return interpolateY(x, floor.getX1(), floor.getX2(), floor.getY1(), floor.getY2());
+diff --git a/gms-server/src/main/java/org/gms/server/mobvac/MobVacPackets.java b/gms-server/src/main/java/org/gms/server/mobvac/MobVacPackets.java
+--- a/gms-server/src/main/java/org/gms/server/mobvac/MobVacPackets.java
++++ b/gms-server/src/main/java/org/gms/server/mobvac/MobVacPackets.java
+@@ -5,0 +6,1 @@
++import org.gms.server.life.Monster;
+@@ -20,0 +22,1 @@
++ *   // active 追加 kind (1=完整, 2=重刷增量), long 首次使用时间, ushort 数量, int[] OID
+@@ -28,1 +30,10 @@
+-    public static Packet activeState(MobVacSession session, long nowMs) {
++    public static Packet activeState(MobVacSession session, long nowMs, int[] eligible) {
++        if (eligible.length > 8192) throw new IllegalArgumentException("Map roster too large");
++        return state(session, nowMs, 1, eligible);
++    }
++
++    public static Packet spawned(MobVacSession session, int oid) {
++        return state(session, System.currentTimeMillis(), 2, new int[]{oid});
++    }
++
++    private static Packet state(MobVacSession session, long nowMs, int kind, int[] eligible) {
+@@ -38,0 +50,26 @@
++        out.writeByte(kind);
++        out.writeLong(session.getStartedAtMs());
++        out.writeShort((short) eligible.length);
++        for (int oid : eligible) out.writeInt(oid);
++        return out;
++    }
++
++    /** Same header and action as MOVE_MONSTER, one absolute, stationary movement fragment. */
++    public static Packet stationary(Monster mob, boolean possible, int action, int skill, int level, int option) {
++        var position = mob.getPosition();
++        OutPacket out = OutPacket.create(SendOpcode.MOVE_MONSTER);
++        out.writeInt(mob.getObjectId());
++        out.writeByte(0);
++        out.writeBool(possible);
++        out.writeByte(action);
++        out.writeByte(skill);
++        out.writeByte(level);
++        out.writeShort(option);
++        out.writePos(position);
++        out.writeByte(1);
++        out.writeByte(0);
++        out.writePos(position);
++        out.writeInt(0); // horizontal and vertical velocity
++        out.writeShort(mob.getFh());
++        out.writeByte(mob.getStance());
++        out.writeShort(1);
+diff --git a/gms-server/src/main/java/org/gms/server/maps/MapleMap.java b/gms-server/src/main/java/org/gms/server/maps/MapleMap.java
+--- a/gms-server/src/main/java/org/gms/server/maps/MapleMap.java
++++ b/gms-server/src/main/java/org/gms/server/maps/MapleMap.java
+@@ -55,0 +56,1 @@
++import org.gms.server.mobvac.MobVacPackets;
+@@ -2095,0 +2097,23 @@
++    private int pinnedSpawnCount; // guarded by this map
++
++    // Only redirect the instance, never the spawn point or its timer. Assign the OID
++    // before publishing it and serialize both packets with relocation and teardown.
++    private void spawnOrdinaryMonster(Monster monster, DelayedPacketCreation send) {
++        synchronized (this) {
++            if (monster.getInitialSpawnPos() == null && monster.getPosition() != null)
++                monster.setInitialSpawnPos(monster.getPosition());
++            MobVacManager.redirectSpawnedMonster(this, monster);
++            spawnAndAddRangedMapObject(monster, send);
++            var session = MobVacManager.anchorFor(this, monster);
++            if (session != null) {
++                // Spectators beyond the death broadcast radius may miss removals.
++                if ((++pinnedSpawnCount & 127) == 0) {
++                    broadcastMessage(MobVacPackets.activeState(session, System.currentTimeMillis(),
++                            MobVacManager.eligibleOids(this, session)));
++                } else {
++                    broadcastMessage(MobVacPackets.spawned(session, monster.getObjectId()));
++                }
++            }
++        }
++    }
++
+@@ -2102,1 +2126,1 @@
+-        spawnAndAddRangedMapObject(monster, c -> c.sendPacket(PacketCreator.spawnMonster(monster, false)));
++        spawnOrdinaryMonster(monster, c -> c.sendPacket(PacketCreator.spawnMonster(monster, false)));
+@@ -2229,3 +2252,0 @@
+-        if (monster.getInitialSpawnPos() == null && monster.getPosition() != null) {
+-            monster.setInitialSpawnPos(monster.getPosition());
+-        }
+@@ -2236,1 +2257,1 @@
+-        spawnAndAddRangedMapObject(monster, c -> c.sendPacket(PacketCreator.spawnMonster(monster, true)), null);
++        spawnOrdinaryMonster(monster, c -> c.sendPacket(PacketCreator.spawnMonster(monster, true)));
+@@ -2240,1 +2260,0 @@
+-        MobVacManager.onBossOrEliteSpawned(this, monster);
+@@ -2300,1 +2320,1 @@
+-        spawnAndAddRangedMapObject(monster, c -> c.sendPacket(PacketCreator.spawnMonster(monster, true, effect)));
++        spawnOrdinaryMonster(monster, c -> c.sendPacket(PacketCreator.spawnMonster(monster, true, effect)));
+@@ -3351,0 +3372,1 @@
++        MobVacManager.onBossOrEliteSpawned(this, monster);
+@@ -4445,1 +4465,0 @@
+-                        MobVacManager.redirectSpawnedMonster(this, spawnedMob);
+diff --git a/gms-server/src/main/java/org/gms/net/server/channel/handlers/MoveLifeHandler.java b/gms-server/src/main/java/org/gms/net/server/channel/handlers/MoveLifeHandler.java
+--- a/gms-server/src/main/java/org/gms/net/server/channel/handlers/MoveLifeHandler.java
++++ b/gms-server/src/main/java/org/gms/net/server/channel/handlers/MoveLifeHandler.java
+@@ -39,0 +40,3 @@
++import org.gms.server.mobvac.MobVacManager;
++import org.gms.server.mobvac.MobVacPackets;
++import org.gms.server.maps.AbstractAnimatedMapObject;
+@@ -159,1 +162,2 @@
+-            updatePosition(p, monster, -2);  // Thanks Doodle & ZERO傑洛 for noticing sponge-based bosses moving out of stage in case of no-offset applied
++            var reported = new ReportedPose(serverStartPos, monster.getStance());
++            updatePosition(p, reported, -2);
+@@ -165,1 +169,1 @@
+-                    player, map, monster, serverStartPos, new Point(monster.getPosition()), isSkill);
++                    player, map, monster, serverStartPos, reported.getPosition(), isSkill);
+@@ -167,1 +170,0 @@
+-                monster.setPosition(serverStartPos);
+@@ -178,3 +181,14 @@
+-            map.broadcastMessage(player, PacketCreator.moveMonster(objectid, nextMovementCouldBeSkill, rawActivity, useSkillId, useSkillLevel, pOption, startPos, p, movementDataLength), serverStartPos);
+-            //updatePosition(res, monster, -2); //does this need to be done after the packet is broadcast?
+-            map.moveMonster(monster, monster.getPosition());
++            synchronized (map) {
++                // A move from the previous spot can still be in flight when an owner relocates.
++                if (map.getMonsterByOid(objectid) == monster && monster.isAlive()) {
++                    monster.setStance(reported.getStance());
++                    if (MobVacManager.pinMovement(map, monster)) {
++                        map.broadcastMessage(player, MobVacPackets.stationary(monster, nextMovementCouldBeSkill,
++                                rawActivity, useSkillId, useSkillLevel, pOption), monster.getPosition());
++                    } else {
++                        map.broadcastMessage(player, PacketCreator.moveMonster(objectid, nextMovementCouldBeSkill,
++                                rawActivity, useSkillId, useSkillLevel, pOption, startPos, p, movementDataLength), serverStartPos);
++                        map.moveMonster(monster, reported.getPosition());
++                    }
++                }
++            }
+@@ -188,0 +203,12 @@
++    }
++
++    /** Decode into a temporary pose so collision and damage never see an uncommitted endpoint. */
++    private static final class ReportedPose extends AbstractAnimatedMapObject {
++        ReportedPose(Point position, int stance) {
++            setPosition(position);
++            setStance(stance);
++        }
++
++        @Override public MapObjectType getType() { return MapObjectType.MONSTER; }
++        @Override public void sendSpawnData(Client client) { throw new UnsupportedOperationException(); }
++        @Override public void sendDestroyData(Client client) { throw new UnsupportedOperationException(); }
+diff --git a/gms-server/src/main/resources/i18n/message_zh_CN.properties b/gms-server/src/main/resources/i18n/message_zh_CN.properties
+--- a/gms-server/src/main/resources/i18n/message_zh_CN.properties
++++ b/gms-server/src/main/resources/i18n/message_zh_CN.properties
+@@ -1523,1 +1523,3 @@
+-MobVac.deny.portalZone = 距离传送门过近（安全距离 {0}px），请远离传送门后再开启。
++MobVac.deny.portalZone = 请离开传送门或出生点周围 {0} 像素的保护区再使用磁珠。
++MobVac.move.broadcast = [{0}] 将聚灵磁珠定在 ({1}, {2})，剩余时间 {3}。再次使用可移点。
++MobVac.deny.huntActive = 普通挂机已停止，请站稳后再使用磁珠。
+@@ -1526,1 +1528,1 @@
+-MobVac.open.broadcast = [{0}] 开启了聚灵磁珠，本地图怪物将向其点位聚集并刷新（持续：{1}）。
++MobVac.open.broadcast = [{0}] 已在脚下定点，普通怪将在此刷新（{1}）。本人再次用珠可移点，在战斗辅助的在线挂机页可关闭磁珠。
+diff --git a/gms-server/src/main/resources/i18n/message_en_US.properties b/gms-server/src/main/resources/i18n/message_en_US.properties
+--- a/gms-server/src/main/resources/i18n/message_en_US.properties
++++ b/gms-server/src/main/resources/i18n/message_en_US.properties
+@@ -1526,1 +1526,3 @@
+-MobVac.deny.portalZone = Too close to a portal (safe distance {0}px). Move away and try again.
++MobVac.deny.portalZone = Move at least {0} pixels away from portals and spawn points before using the orb.
++MobVac.move.broadcast = [{0}] anchored the orb at ({1}, {2}). Remaining time {3}. Use it again to reposition.
++MobVac.deny.huntActive = Hunting stopped. Stand still and use the orb again.
+@@ -1529,1 +1531,1 @@
+-MobVac.open.broadcast = [{0}] activated Spirit Magnet Orb. Monsters will gather and respawn at the anchor ({1}).
++MobVac.open.broadcast = [{0}] anchored the orb here ({1}). Use it again to move it or close it on the Online Hunt tab.
