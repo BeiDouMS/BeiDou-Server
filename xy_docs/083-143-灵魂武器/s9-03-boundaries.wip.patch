@@ -1,0 +1,109 @@
+diff --git a/gms-server/src/test/java/org/gms/server/SoulActiveTest.java b/gms-server/src/test/java/org/gms/server/SoulActiveTest.java
+--- a/gms-server/src/test/java/org/gms/server/SoulActiveTest.java
++++ b/gms-server/src/test/java/org/gms/server/SoulActiveTest.java
+@@ -1,13 +1,20 @@
+ package org.gms.server;
+ 
++import org.gms.client.Character;
+ import org.gms.client.inventory.Equip;
++import org.gms.client.inventory.Inventory;
++import org.gms.client.inventory.InventoryType;
++import org.gms.server.life.Monster;
++import org.gms.server.life.MonsterStats;
+ import org.junit.jupiter.api.Test;
+ 
+ import java.util.HashSet;
++import java.util.Map;
+ import java.util.Random;
+ import java.util.Set;
+ 
+ import static org.junit.jupiter.api.Assertions.*;
++import static org.mockito.Mockito.*;
+ 
+ class SoulActiveTest {
+     private static Equip attach(int id) {
+@@ -16,6 +23,84 @@
+         eq.setSoulEnchanter(2590004);
+         assertTrue(SoulRules.attach(eq,id,new Random(282)));
+         return eq;
++    }
++
++    @Test void passiveAndSocketCannotSpendAndOldWireSurvivesReload() {
++        var e = attach(2591001);
++        assertEquals(2, SoulRules.wire(e));
++        assertEquals(0, e.getSoulSkill());
++        assertTrue(SoulRules.equippedSocket(e, 1));
++        assertNotNull(SoulRules.binding(e));
++        assertNull(SoulActive.equipped(e, 1));
++        e.setSoulSkill(80001805);
++        assertFalse(SoulRules.equippedSocket(e, 1));
++        e.setSoulSkill(0);
++        e.setSoulOption(163);
++        assertFalse(SoulRules.equippedSocket(e, 1));
++        e.setSoul(0);
++        assertFalse(SoulRules.equippedSocket(e, 1));
++        e.setSoulOption(0);
++        assertTrue(SoulRules.equippedSocket(e, 1));
++        assertNull(SoulActive.equipped(e, 1));
++
++        var first = attach(2591155);
++        var copy = new Equip(first.getItemId(), (short)-11);
++        copy.setSoul(2591155);
++        copy.setSoulSkill(first.getSoulSkill());
++        copy.setSoulOption(first.getSoulOption());
++        copy.setSoulEnchanter(first.getSoulEnchanter());
++        assertSame(SoulActive.equipped(first, 1), SoulActive.equipped(copy, 1));
++        copy.setSoulOption(32001);
++        assertNull(SoulActive.equipped(copy, 1));
++        copy.setSoulOption(first.getSoulOption());
++        copy.setPosition((short)-111);
++        assertNull(SoulActive.equipped(copy, 1));
++        copy.setPosition((short)-11);
++        copy.setSoulEnchanter(2590016);
++        assertNull(SoulActive.equipped(copy, 1));
++        copy.setSoulEnchanter(1);
++        assertNull(SoulActive.equipped(copy, 1));
++    }
++
++    @Test void onlyEligibleMainWeaponCanChargeAndOldApiCannotSpendNewCharges() {
++        var chr = mock(Character.class);
++        var inventory = mock(Inventory.class);
++        var mob = mock(Monster.class);
++        var stats = mock(MonsterStats.class);
++        var weapon = attach(2591001);
++        var active = attach(2591000);
++        when(chr.isAlive()).thenReturn(true);
++        when(chr.getInventory(InventoryType.EQUIPPED)).thenReturn(inventory);
++        when(inventory.getItem((short)-11)).thenReturn(weapon);
++        when(mob.getStats()).thenReturn(stats);
++        when(chr.getSoulCharge()).thenReturn(40, 50, 50, 70, 1000);
++        try (var items = mockStatic(ItemInformationProvider.class)) {
++            var templates = mock(ItemInformationProvider.class);
++            items.when(ItemInformationProvider::getInstance).thenReturn(templates);
++            when(templates.getEquipStats(weapon.getItemId())).thenReturn(Map.of("reqLevel", 75));
++            SoulWeaponService.chargeOnMobKill(chr, mob);
++            when(stats.isBoss()).thenReturn(true);
++            SoulWeaponService.chargeOnMobKill(chr, mob);
++            SoulWeaponService.chargeOnMobKill(chr, mob);
++            verify(chr).gainSoulCharge(10);
++            verify(chr).gainSoulCharge(20);
++            verify(chr).reapplyLocalStats();
++            when(templates.getEquipStats(weapon.getItemId())).thenReturn(Map.of("reqLevel", 75, "cash", 1));
++            assertFalse(SoulRules.usable(weapon, 1));
++            when(templates.getEquipStats(weapon.getItemId())).thenReturn(Map.of("reqLevel", 74));
++            assertFalse(SoulRules.usable(weapon, 1));
++            when(templates.getEquipStats(weapon.getItemId())).thenReturn(Map.of("reqLevel", 75));
++            weapon.setExpiration(1L);
++            when(chr.getSoulCharge()).thenReturn(100);
++            SoulWeaponService.chargeOnMobKill(chr, mob);
++            when(inventory.getItem((short)-11)).thenReturn(active, weapon);
++            SoulWeaponService.chargeOnMobKill(chr, mob);
++            verify(chr, times(2)).gainSoulCharge(anyInt());
++            when(chr.getSoulCharge()).thenReturn(1000);
++            when(inventory.getItem((short)-11)).thenReturn(active);
++            assertEquals(0, SoulWeaponService.castSoulSkill(chr));
++            verify(chr, never()).tryConsumeSoul(anyInt());
++        }
+     }
+ 
+     @Test void everyGrantedSkillIsBackedByAnActiveRule() {
