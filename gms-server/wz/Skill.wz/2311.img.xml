@@ -1,0 +1,605 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<imgdir name="2311.img" indent="2" media="BASE64">
+  <imgdir name="info"/>
+  <imgdir name="skill">
+    <imgdir name="23111000">
+      <imgdir name="info">
+        <int name="type" value="2"/>
+        <int name="multiTargeting" value="1"/>
+        <int name="rectBasedOnTarget" value="1"/>
+      </imgdir>
+      <imgdir name="action">
+        <string name="0" value="strikeDual"/>
+      </imgdir>
+      <imgdir name="common">
+        <int name="maxLevel" value="20"/>
+        <string name="mpCon" value="20+3*d(x/4)"/>
+        <string name="damage" value="160+5*x"/>
+        <string name="mobCount" value="5"/>
+        <vector name="lt" x="-460" y="-75"/>
+        <vector name="rb" x="0" y="30"/>
+        <string name="bulletCount" value="4"/>
+        <string name="ballDelay" value="180"/>
+        <string name="ballDelay1" value="90"/>
+        <string name="ballDelay2" value="90"/>
+        <string name="ballDelay3" value="90"/>
+      </imgdir>
+      <imgdir name="effect"/>
+      <imgdir name="ball"/>
+      <imgdir name="hit">
+        <imgdir name="0">
+          <int name="randomHitOrigin" value="15"/>
+        </imgdir>
+        <imgdir name="1">
+          <int name="randomHitOrigin" value="15"/>
+        </imgdir>
+        <int name="randomHit" value="1"/>
+      </imgdir>
+      <imgdir name="finalAttack">
+        <imgdir name="23100006">
+          <int name="0" value="52"/>
+        </imgdir>
+      </imgdir>
+      <int name="weapon" value="52"/>
+      <int name="subWeapon" value="35"/>
+      <imgdir name="addAttack">
+        <int name="skill" value="23101001"/>
+        <int name="reqCount" value="1"/>
+        <string name="pattern" value="151"/>
+        <imgdir name="skillPlus">
+          <int name="0" value="23111002"/>
+          <int name="1" value="23121002"/>
+          <int name="2" value="23121003"/>
+          <int name="3" value="23121052"/>
+          <int name="4" value="23101007"/>
+          <int name="5" value="23141005"/>
+          <int name="6" value="23141006"/>
+          <int name="7" value="23141003"/>
+          <int name="8" value="23141004"/>
+          <int name="9" value="23141011"/>
+        </imgdir>
+        <int name="skipActionFrame" value="5"/>
+      </imgdir>
+      <imgdir name="changeSkill">
+        <imgdir name="0">
+          <int name="skill" value="23141010"/>
+          <int name="quickslot" value="1"/>
+        </imgdir>
+      </imgdir>
+    </imgdir>
+    <imgdir name="23111001">
+      <imgdir name="info">
+        <int name="type" value="1"/>
+        <int name="areaAttack" value="1"/>
+        <int name="requireHighestJump" value="1"/>
+        <int name="avaliableInJumpingState" value="1"/>
+      </imgdir>
+      <imgdir name="action">
+        <string name="0" value="elfTornado"/>
+      </imgdir>
+      <imgdir name="common">
+        <int name="maxLevel" value="20"/>
+        <string name="mpCon" value="30+3*u(x/4)"/>
+        <string name="damage" value="180+4*x"/>
+        <string name="mobCount" value="8"/>
+        <string name="attackCount" value="4"/>
+        <string name="x" value="0"/>
+        <string name="y" value="600"/>
+        <vector name="lt" x="-290" y="-150"/>
+        <vector name="rb" x="290" y="280"/>
+        <string name="u" value="2"/>
+        <string name="w" value="95"/>
+      </imgdir>
+      <imgdir name="addAttack">
+        <int name="skill" value="23111003"/>
+        <int name="reqCount" value="1"/>
+        <string name="pattern" value="151"/>
+        <int name="skipActionFrame" value="6"/>
+        <imgdir name="skillPlus">
+          <int name="0" value="23121052"/>
+          <int name="1" value="23121002"/>
+          <int name="2" value="23121011"/>
+          <int name="3" value="23141005"/>
+          <int name="4" value="23141006"/>
+          <int name="5" value="23141003"/>
+          <int name="6" value="23141004"/>
+          <int name="7" value="23141012"/>
+        </imgdir>
+      </imgdir>
+      <imgdir name="finalAttack">
+        <imgdir name="23100006">
+          <int name="0" value="52"/>
+        </imgdir>
+      </imgdir>
+      <imgdir name="specialActionFrame">
+        <int name="delay" value="0"/>
+      </imgdir>
+      <imgdir name="effect"/>
+      <imgdir name="effect0">
+        <int name="z" value="-2"/>
+      </imgdir>
+      <imgdir name="hit">
+        <imgdir name="0"/>
+        <imgdir name="1"/>
+      </imgdir>
+      <imgdir name="mob">
+        <int name="pos" value="2"/>
+        <int name="repeat" value="1"/>
+      </imgdir>
+      <imgdir name="tile">
+        <imgdir name="0">
+          <string name="3" value="WzComparerR2.WzLib.Wz_Uol"/>
+          <string name="4" value="WzComparerR2.WzLib.Wz_Uol"/>
+          <string name="5" value="WzComparerR2.WzLib.Wz_Uol"/>
+        </imgdir>
+        <imgdir name="1">
+          <string name="3" value="WzComparerR2.WzLib.Wz_Uol"/>
+          <string name="4" value="WzComparerR2.WzLib.Wz_Uol"/>
+          <string name="5" value="WzComparerR2.WzLib.Wz_Uol"/>
+        </imgdir>
+        <int name="effectDistance" value="80"/>
+      </imgdir>
+      <int name="weapon" value="52"/>
+      <int name="subWeapon" value="35"/>
+      <imgdir name="changeSkill">
+        <imgdir name="0">
+          <int name="skill" value="23141007"/>
+          <int name="quickslot" value="1"/>
+        </imgdir>
+      </imgdir>
+    </imgdir>
+    <imgdir name="23111002">
+      <imgdir name="info">
+        <int name="type" value="1"/>
+        <int name="areaAttack" value="1"/>
+        <string name="mes" value="amplifyDamage"/>
+      </imgdir>
+      <imgdir name="action">
+        <string name="0" value="windEffect"/>
+      </imgdir>
+      <imgdir name="common">
+        <int name="maxLevel" value="20"/>
+        <string name="mpCon" value="30+8*u(x/5)"/>
+        <string name="damage" value="265+4*x"/>
+        <string name="mobCount" value="8"/>
+        <string name="attackCount" value="6"/>
+        <string name="time" value="20+2*x"/>
+        <string name="x" value="20+d(x/2)"/>
+        <string name="prop" value="20+4*x"/>
+        <string name="cooltime" value="19-d(x/2)"/>
+        <string name="cr" value="100"/>
+        <vector name="lt" x="-500" y="-165"/>
+        <vector name="rb" x="0" y="30"/>
+      </imgdir>
+      <imgdir name="special"/>
+      <imgdir name="effect"/>
+      <imgdir name="effect0">
+        <int name="z" value="-1"/>
+      </imgdir>
+      <imgdir name="mob">
+        <int name="pos" value="2"/>
+        <int name="repeat" value="1"/>
+      </imgdir>
+      <imgdir name="hit">
+        <imgdir name="0"/>
+        <imgdir name="1"/>
+      </imgdir>
+      <imgdir name="finalAttack">
+        <imgdir name="23100006">
+          <int name="0" value="52"/>
+        </imgdir>
+      </imgdir>
+      <imgdir name="addAttack">
+        <int name="skill" value="23101001"/>
+        <int name="reqCount" value="1"/>
+        <string name="pattern" value="151"/>
+        <imgdir name="skillPlus">
+          <int name="0" value="23111000"/>
+          <int name="1" value="23121002"/>
+          <int name="2" value="23121003"/>
+          <int name="3" value="23120013"/>
+          <int name="4" value="23121052"/>
+          <int name="5" value="23101007"/>
+          <int name="6" value="23141005"/>
+          <int name="7" value="23141006"/>
+          <int name="8" value="23141003"/>
+          <int name="9" value="23141004"/>
+          <int name="10" value="23141010"/>
+        </imgdir>
+        <int name="skipActionFrame" value="2"/>
+      </imgdir>
+      <imgdir name="psdSkill">
+        <imgdir name="23111002"/>
+      </imgdir>
+      <int name="weapon" value="52"/>
+      <int name="subWeapon" value="35"/>
+      <int name="psd" value="1"/>
+      <int name="canJobRidingUse" value="1"/>
+      <imgdir name="changeSkill">
+        <imgdir name="0">
+          <int name="skill" value="23141011"/>
+          <int name="quickslot" value="1"/>
+        </imgdir>
+      </imgdir>
+    </imgdir>
+    <imgdir name="23111003">
+      <imgdir name="info">
+        <int name="type" value="1"/>
+        <int name="areaAttack" value="1"/>
+        <int name="pushTarget" value="1"/>
+        <int name="casterMove" value="1"/>
+        <int name="avaliableInJumpingState" value="1"/>
+        <int name="requireHighestJump" value="1"/>
+      </imgdir>
+      <imgdir name="action">
+        <string name="0" value="dealingRush"/>
+      </imgdir>
+      <imgdir name="common">
+        <int name="maxLevel" value="20"/>
+        <string name="mpCon" value="25+5*u(x/5)"/>
+        <string name="damage" value="220+3*x"/>
+        <string name="mobCount" value="6"/>
+        <string name="attackCount" value="4"/>
+        <string name="x" value="27+4*u(x/3)"/>
+        <vector name="lt" x="-320" y="0"/>
+        <vector name="rb" x="0" y="120"/>
+        <vector name="lt2" x="-390" y="-30"/>
+        <vector name="rb2" x="0" y="220"/>
+        <string name="u" value="95"/>
+      </imgdir>
+      <imgdir name="addAttack">
+        <int name="skill" value="23101001"/>
+        <int name="reqCount" value="1"/>
+        <string name="pattern" value="151"/>
+        <imgdir name="skillPlus">
+          <int name="0" value="23111000"/>
+          <int name="1" value="23111001"/>
+          <int name="2" value="23111002"/>
+          <int name="3" value="23121002"/>
+          <int name="4" value="23121003"/>
+          <int name="5" value="23120013"/>
+          <int name="6" value="23121052"/>
+          <int name="7" value="23101007"/>
+          <int name="8" value="23141007"/>
+          <int name="9" value="23141008"/>
+          <int name="10" value="23141009"/>
+          <int name="11" value="23141005"/>
+          <int name="12" value="23141006"/>
+          <int name="13" value="23141003"/>
+          <int name="14" value="23141004"/>
+          <int name="15" value="23141010"/>
+          <int name="16" value="23141011"/>
+        </imgdir>
+        <int name="skipActionFrame" value="5"/>
+        <int name="activeTime" value="1000"/>
+        <int name="permitTime" value="1000"/>
+      </imgdir>
+      <imgdir name="specialActionFrame">
+        <int name="delay" value="0"/>
+      </imgdir>
+      <imgdir name="finalAttack">
+        <imgdir name="23100006">
+          <int name="0" value="52"/>
+        </imgdir>
+      </imgdir>
+      <imgdir name="effect"/>
+      <imgdir name="hit">
+        <imgdir name="0"/>
+      </imgdir>
+      <int name="weapon" value="52"/>
+      <int name="subWeapon" value="35"/>
+      <int name="canJobRidingUse" value="1"/>
+      <imgdir name="changeSkill">
+        <imgdir name="0">
+          <int name="skill" value="23141012"/>
+          <int name="quickslot" value="1"/>
+        </imgdir>
+      </imgdir>
+    </imgdir>
+    <imgdir name="23111005">
+      <imgdir name="info">
+        <int name="type" value="11"/>
+        <string name="condition" value="damaged"/>
+      </imgdir>
+      <imgdir name="action">
+        <string name="0" value="alert6"/>
+      </imgdir>
+      <imgdir name="common">
+        <int name="maxLevel" value="9"/>
+        <string name="time" value="2"/>
+        <string name="asrR" value="7+2*x"/>
+        <string name="terR" value="7+2*x"/>
+        <string name="damAbsorbShieldR" value="12+2*x"/>
+        <string name="cooltime" value="60"/>
+        <string name="mpRCon" value="5"/>
+        <string name="stanceProp" value="4+4*x"/>
+      </imgdir>
+      <imgdir name="effect"/>
+      <imgdir name="repeat">
+        <int name="z" value="1"/>
+        <int name="a0" value="200"/>
+      </imgdir>
+      <imgdir name="repeat2">
+        <int name="z" value="1"/>
+        <int name="a0" value="200"/>
+      </imgdir>
+      <int name="weapon" value="52"/>
+      <int name="subWeapon" value="35"/>
+      <int name="canJobRidingUse" value="1"/>
+      <int name="psd" value="1"/>
+    </imgdir>
+    <imgdir name="23110006">
+      <imgdir name="effect"/>
+      <imgdir name="hit">
+        <imgdir name="0"/>
+        <imgdir name="1"/>
+      </imgdir>
+      <imgdir name="action">
+        <string name="0" value="demolitionElf"/>
+      </imgdir>
+      <imgdir name="common">
+        <int name="maxLevel" value="5"/>
+        <string name="mpCon" value="20+8*u(x/5)"/>
+        <string name="damage" value="95+2*x"/>
+        <string name="attackCount" value="6"/>
+        <string name="mobCount" value="8"/>
+        <string name="prop" value="0"/>
+        <string name="damPlus" value="50+10*x"/>
+        <vector name="lt" x="-200" y="-225"/>
+        <vector name="rb" x="90" y="20"/>
+        <string name="y" value="-190"/>
+      </imgdir>
+      <imgdir name="specialActionFrame">
+        <int name="delay" value="8"/>
+      </imgdir>
+      <imgdir name="psdSkill">
+        <imgdir name="23101001"/>
+        <imgdir name="23101007"/>
+      </imgdir>
+      <imgdir name="info">
+        <int name="type" value="1"/>
+        <int name="areaAttack" value="1"/>
+      </imgdir>
+      <imgdir name="finalAttack">
+        <imgdir name="23100006">
+          <int name="0" value="52"/>
+        </imgdir>
+      </imgdir>
+      <int name="psd" value="1"/>
+      <int name="subWeapon" value="35"/>
+      <int name="weapon" value="52"/>
+      <imgdir name="addAttack">
+        <int name="skill" value="23111001"/>
+        <int name="reqCount" value="1"/>
+        <string name="pattern" value="151"/>
+        <imgdir name="skillPlus">
+          <int name="0" value="23111003"/>
+          <int name="1" value="23121011"/>
+          <int name="2" value="23121052"/>
+          <int name="3" value="23121002"/>
+          <int name="4" value="23141007"/>
+          <int name="5" value="23141008"/>
+          <int name="6" value="23141009"/>
+          <int name="7" value="23141005"/>
+          <int name="8" value="23141006"/>
+          <int name="9" value="23141003"/>
+          <int name="10" value="23141004"/>
+          <int name="11" value="23141012"/>
+        </imgdir>
+        <int name="skipActionFrame" value="6"/>
+        <int name="activeTime" value="1000"/>
+        <int name="permitTime" value="1000"/>
+      </imgdir>
+    </imgdir>
+    <imgdir name="23111008">
+      <imgdir name="info">
+        <int name="type" value="33"/>
+        <string name="minionAttack" value="freeze"/>
+      </imgdir>
+      <imgdir name="common">
+        <int name="maxLevel" value="10"/>
+        <string name="mpCon" value="140-8*x"/>
+        <string name="time" value="90+12*x"/>
+        <string name="damage" value="335+10*x"/>
+        <string name="subTime" value="3+d(x/5)"/>
+        <string name="prop" value="10+8*x"/>
+        <string name="cooltime" value="200-8*x"/>
+        <string name="v" value="335+10*x"/>
+        <string name="w" value="3+d(x/5)"/>
+        <string name="x" value="1"/>
+        <string name="y" value="50+6*x"/>
+        <string name="z" value="448+10*x"/>
+      </imgdir>
+      <int name="showSummonedBuffIcon" value="2"/>
+      <int name="canJobRidingUse" value="1"/>
+      <imgdir name="changeSkill">
+        <imgdir name="0">
+          <int name="skill" value="23141013"/>
+          <int name="quickslot" value="1"/>
+        </imgdir>
+      </imgdir>
+      <int name="resummonByUnionCharTag" value="1"/>
+    </imgdir>
+    <imgdir name="23111009">
+      <imgdir name="info">
+        <int name="type" value="33"/>
+        <string name="minionAttack" value="dot"/>
+        <string name="dotType" value="burn"/>
+      </imgdir>
+      <imgdir name="info2">
+        <int name="ignoreCounter" value="1"/>
+      </imgdir>
+      <imgdir name="common">
+        <int name="maxLevel" value="10"/>
+        <string name="mpCon" value="0"/>
+        <string name="time" value="90+12*x"/>
+        <string name="damage" value="335+10*x"/>
+        <string name="dotTime" value="3+d(x/5)"/>
+        <string name="dotInterval" value="1"/>
+        <string name="dot" value="50+6*x"/>
+      </imgdir>
+      <imgdir name="summon">
+        <imgdir name="summoned"/>
+        <imgdir name="fly"/>
+        <imgdir name="stand"/>
+        <imgdir name="attack1">
+          <imgdir name="info">
+            <imgdir name="range">
+              <vector name="lt" x="-301" y="-120"/>
+              <vector name="rb" x="300" y="30"/>
+            </imgdir>
+            <int name="attackAfter" value="180"/>
+            <string name="attackCount" value="1"/>
+          </imgdir>
+        </imgdir>
+        <imgdir name="die"/>
+      </imgdir>
+      <imgdir name="hit">
+        <imgdir name="0">
+          <int name="pos" value="2"/>
+        </imgdir>
+      </imgdir>
+      <imgdir name="mob">
+        <int name="pos" value="2"/>
+        <int name="repeat" value="1"/>
+      </imgdir>
+      <int name="invisible" value="1"/>
+      <string name="elemAttr" value="f"/>
+      <int name="showSummonedBuffIcon" value="2"/>
+      <int name="canJobRidingUse" value="1"/>
+      <imgdir name="changeSkill">
+        <imgdir name="0">
+          <int name="skill" value="23141014"/>
+          <int name="quickslot" value="1"/>
+        </imgdir>
+      </imgdir>
+      <int name="resummonByUnionCharTag" value="1"/>
+    </imgdir>
+    <imgdir name="23111010">
+      <imgdir name="info">
+        <int name="type" value="33"/>
+        <string name="minionAttack" value="normal"/>
+      </imgdir>
+      <imgdir name="info2">
+        <int name="ignoreCounter" value="1"/>
+      </imgdir>
+      <imgdir name="common">
+        <int name="maxLevel" value="10"/>
+        <string name="mpCon" value="0"/>
+        <string name="time" value="90+12*x"/>
+        <string name="damage" value="448+10*x"/>
+      </imgdir>
+      <imgdir name="summon">
+        <imgdir name="summoned"/>
+        <imgdir name="fly"/>
+        <imgdir name="stand"/>
+        <imgdir name="attack1">
+          <imgdir name="info">
+            <imgdir name="range">
+              <vector name="lt" x="-301" y="-120"/>
+              <vector name="rb" x="300" y="30"/>
+            </imgdir>
+            <int name="attackAfter" value="180"/>
+            <string name="attackCount" value="1"/>
+          </imgdir>
+        </imgdir>
+        <imgdir name="die"/>
+      </imgdir>
+      <imgdir name="hit">
+        <imgdir name="0">
+          <int name="pos" value="2"/>
+        </imgdir>
+      </imgdir>
+      <int name="invisible" value="1"/>
+      <int name="showSummonedBuffIcon" value="2"/>
+      <int name="canJobRidingUse" value="1"/>
+      <imgdir name="changeSkill">
+        <imgdir name="0">
+          <int name="skill" value="23141015"/>
+          <int name="quickslot" value="1"/>
+        </imgdir>
+      </imgdir>
+      <int name="resummonByUnionCharTag" value="1"/>
+    </imgdir>
+    <imgdir name="23111011">
+      <imgdir name="info">
+        <int name="type" value="33"/>
+        <string name="minionAttack" value="freeze"/>
+      </imgdir>
+      <imgdir name="info2">
+        <string name="mes" value="freeze"/>
+        <int name="ignoreCounter" value="1"/>
+      </imgdir>
+      <imgdir name="common">
+        <int name="maxLevel" value="10"/>
+        <string name="mpCon" value="140-8*x"/>
+        <string name="time" value="90+12*x"/>
+        <string name="damage" value="335+10*x"/>
+        <string name="subTime" value="3+d(x/5)"/>
+        <string name="prop" value="10+8*x"/>
+        <string name="cooltime" value="200-8*x"/>
+        <string name="v" value="285+10*x"/>
+        <string name="w" value="3+d(x/5)"/>
+        <string name="x" value="1"/>
+        <string name="y" value="50+6*x"/>
+        <string name="z" value="385+10*x"/>
+      </imgdir>
+      <imgdir name="summon">
+        <imgdir name="summoned"/>
+        <imgdir name="fly"/>
+        <imgdir name="stand"/>
+        <imgdir name="attack1">
+          <imgdir name="info">
+            <imgdir name="range">
+              <vector name="lt" x="-301" y="-120"/>
+              <vector name="rb" x="300" y="30"/>
+            </imgdir>
+            <int name="attackAfter" value="180"/>
+            <string name="attackCount" value="1"/>
+          </imgdir>
+        </imgdir>
+        <imgdir name="die"/>
+      </imgdir>
+      <imgdir name="hit">
+        <imgdir name="0">
+          <int name="pos" value="2"/>
+        </imgdir>
+      </imgdir>
+      <imgdir name="mob">
+        <int name="pos" value="2"/>
+        <int name="repeat" value="1"/>
+      </imgdir>
+      <int name="showSummonedBuffIcon" value="2"/>
+      <int name="canJobRidingUse" value="1"/>
+      <int name="invisible" value="1"/>
+      <imgdir name="changeSkill">
+        <imgdir name="0">
+          <int name="skill" value="23141016"/>
+          <int name="quickslot" value="1"/>
+        </imgdir>
+      </imgdir>
+      <int name="resummonByUnionCharTag" value="1"/>
+    </imgdir>
+    <imgdir name="23110004">
+      <imgdir name="common">
+        <int name="maxLevel" value="20"/>
+        <string name="prop" value="5+3*d(x/4)"/>
+        <string name="y" value="5"/>
+        <string name="x" value="4"/>
+        <string name="subTime" value="45"/>
+        <string name="padX" value="2*x"/>
+        <string name="pdR" value="7+d(x/2)"/>
+        <string name="u" value="-1"/>
+      </imgdir>
+      <imgdir name="info">
+        <int name="type" value="10"/>
+        <int name="magicSteal" value="1"/>
+      </imgdir>
+      <int name="weapon" value="52"/>
+      <int name="subWeapon" value="35"/>
+      <imgdir name="number"/>
+      <int name="psd" value="1"/>
+      <int name="isBeneficial" value="1"/>
+    </imgdir>
+  </imgdir>
+</imgdir>
