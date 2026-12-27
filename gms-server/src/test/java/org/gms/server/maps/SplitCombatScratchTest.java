@@ -151,7 +151,8 @@ class SplitCombatScratchTest {
                             if (!line.contains(" observers=1 ")) throw new IOException("Missing observer timing support");
                             if (LoadDispatch.usePreciseClock(Boolean.getBoolean("maple.preciseDispatch"),
                                     PLAYERS, TimeUnit.SECONDS.toNanos(DIVISOR))
-                                    && !line.endsWith(" precise=true " + LoadDispatch.PROFILE)) {
+                                    && (!line.endsWith(" precise=true " + LoadDispatch.PROFILE)
+                                    || !line.contains(" decodeThreads=" + Integer.getInteger("maple.decodeLoops", 8) + " "))) {
                                 throw new IOException("Load client does not support requested precise dispatch");
                             }
                             ready.countDown();

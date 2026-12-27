@@ -24,6 +24,12 @@ final class SplitLoadProcess {
         return name.startsWith("BD_") || name.contains("MYSQL");
     }
 
+    static int decoderCount(String value) {
+        int count = Integer.parseInt(value);
+        if (count < 1 || count > 32) throw new IllegalArgumentException();
+        return count;
+    }
+
     static List<String> command(int channel, int login, Path classpath, boolean timing,
                                 List<String> arguments, String alias, String bundle) {
         var command = new ArrayList<String>();
@@ -46,6 +52,7 @@ final class SplitLoadProcess {
             command.add("java");
         } else {
             command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+            command.add("-Dmaple.decodeLoops=" + decoderCount(System.getProperty("maple.decodeLoops", "8")));
         }
         command.addAll(List.of("-Xms256m", "-Xmx960m", "-Dmaple.login=" + (login != 0),
                 "-Dmaple.preciseDispatch=" + Boolean.getBoolean("maple.preciseDispatch"),

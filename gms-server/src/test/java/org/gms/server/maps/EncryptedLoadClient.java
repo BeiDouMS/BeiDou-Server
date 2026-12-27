@@ -3,10 +3,11 @@ package org.gms.server.maps;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.AdaptiveRecvByteBufAllocator;
 import io.netty.channel.ChannelHandlerContext;
-import io.netty.channel.EventLoop;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.handler.codec.ByteToMessageDecoder;
+import io.netty.util.concurrent.DefaultEventExecutorGroup;
+import io.netty.util.concurrent.EventExecutor;
 import org.gms.net.opcodes.SendOpcode;
 
 import java.io.BufferedReader;
@@ -41,6 +42,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
     private final int port, players, rounds, slow, threads, divisor, warmup;
     private final EncryptedSkillScene skills;
     private final NioEventLoopGroup group;
+    private final DefaultEventExecutorGroup decoders;
     private final List<Receiver> peers = new ArrayList<>();
     private final List<Socket> sockets = new ArrayList<>();
     private final AtomicReference<Throwable> failure = new AtomicReference<>();
@@ -50,8 +52,8 @@ public final class EncryptedLoadClient implements AutoCloseable {
     private final AtomicLongArray sentAt, replied;
     private final long[] sendLag;
     private final AtomicLongArray writes;
-    // 每个事件循环独享分段统计。避免为每个玩家再分配全部 30 秒直方图。
-    private final IdentityHashMap<EventLoop, BroadcastTiming[]> windows = new IdentityHashMap<>();
+    // 每个解码分片独享分段统计。普通模式仍由连接的 NIO 线程负责。
+    private final IdentityHashMap<EventExecutor, BroadcastTiming[]> windows = new IdentityHashMap<>();
     // 控制线程单写。精确定时等待循环只读标记，避免每次自旋进入控制队列锁。
     private volatile boolean stopDispatch;
     private long start;
@@ -81,6 +83,8 @@ public final class EncryptedLoadClient implements AutoCloseable {
         replied = new AtomicLongArray(players * rounds);
         sendLag = new long[players * rounds];
         writes = Boolean.getBoolean("maple.diagnose") ? new AtomicLongArray(sendLag.length) : null;
+        decoders = LoadDispatch.usePreciseClock(Boolean.getBoolean("maple.preciseDispatch"), players, divisor * SECOND)
+                ? LoadDecode.workers(number(System.getProperty("maple.decodeLoops", "8"), 1, 32)) : null;
         group = new NioEventLoopGroup(threads);
     }
 
@@ -132,10 +136,9 @@ public final class EncryptedLoadClient implements AutoCloseable {
         }
     }
 
-    // 同一事件循环负责解码和兑现施法写操作。大积压时限制一次就绪事件的读取量，
-    // 让轮询能及时回到写任务。保留 TCP 余下字节，跨块帧由已有解码器累积处理。
+    // 每次只交接一块。解码拥塞时可以在有界容量内停止下一次读取，余下字节留在 TCP。
     static AdaptiveRecvByteBufAllocator fairReads() {
-        var allocator = new AdaptiveRecvByteBufAllocator(512, 2048, 16384);
+        var allocator = new AdaptiveRecvByteBufAllocator(512, 2048, LoadDecode.BLOCK);
         allocator.maxMessagesPerRead(1);
         return allocator;
     }
@@ -159,12 +162,16 @@ public final class EncryptedLoadClient implements AutoCloseable {
             var peer = new Receiver(id, wire, new NioSocketChannel(socket.getChannel()),
                     login == null ? null : new ScratchLoginPeer.Field(id, players));
             peers.add(peer);
-            if (LoadDispatch.usePreciseClock(Boolean.getBoolean("maple.preciseDispatch"), players, divisor * SECOND)) {
+            EventExecutor decoder = decoders == null ? null : decoders.next();
+            if (decoder == null) {
+                peer.channel.pipeline().addLast(peer);
+            } else {
                 peer.channel.config().setRecvByteBufAllocator(fairReads());
+                peer.bridge = new LoadDecode(decoder, peer::readBlock, peer::checkEnd, failure);
+                peer.channel.pipeline().addLast(peer.bridge);
             }
-            peer.channel.pipeline().addLast(peer);
             group.register(peer.channel).sync();
-            peer.byTime = windows.computeIfAbsent(peer.channel.eventLoop(), ignored -> {
+            peer.byTime = windows.computeIfAbsent(decoder != null ? decoder : peer.channel.eventLoop(), ignored -> {
                 var parts = new BroadcastTiming[Math.ceilDiv(rounds * divisor, 30)];
                 Arrays.setAll(parts, index -> new BroadcastTiming());
                 return parts;
@@ -239,9 +246,9 @@ public final class EncryptedLoadClient implements AutoCloseable {
     private void run() throws Exception {
         Thread.ofPlatform().daemon().name("load-control").start(this::readControl);
         open();
-        boolean exact = LoadDispatch.usePreciseClock(Boolean.getBoolean("maple.preciseDispatch"), players, divisor * SECOND);
-        System.out.printf(Locale.ROOT, "LOAD_READY players=%d slow=%d rounds=%d rateDivisor=%d warmup=%d readerThreads=%d observers=1 precise=%s %s%n",
-                players, slow, rounds, divisor, warmup, group.executorCount(), exact,
+        boolean exact = decoders != null;
+        System.out.printf(Locale.ROOT, "LOAD_READY players=%d slow=%d rounds=%d rateDivisor=%d warmup=%d readerThreads=%d decodeThreads=%d observers=1 precise=%s %s%n",
+                players, slow, rounds, divisor, warmup, group.executorCount(), exact ? decoders.executorCount() : 0, exact,
                 exact ? LoadDispatch.PROFILE : "readPolicy=default");
         System.out.flush();
         String go = control();
@@ -384,6 +391,21 @@ public final class EncryptedLoadClient implements AutoCloseable {
                 }
             }
             long end = System.nanoTime();
+            if (decoders != null) {
+                // 收齐计时仍止于最后一个预期帧。所有分片先越过交接队列，复核释放与尾部异常。
+                var drained = new CountDownLatch(decoders.executorCount());
+                for (var decoder : decoders) decoder.execute(drained::countDown);
+                long deadline = sentEnd + 180 * SECOND;
+                while (drained.getCount() != 0) {
+                    check();
+                    if (!commands.isEmpty()) throw new IOException("Stopped by parent");
+                    long left = deadline - System.nanoTime();
+                    if (left <= 0) throw new IOException("Decoder drain timed out");
+                    drained.await(Math.min(left, TimeUnit.MILLISECONDS.toNanos(50)), TimeUnit.NANOSECONDS);
+                }
+                check();
+                reportDecode(true);
+            }
             long minGap = Long.MAX_VALUE, maxGap = 0, stalls = 0;
             for (int i = 1; i < sent; i++) {
                 long gap = sentAt.get(i) - sentAt.get(i - 1);
@@ -420,6 +442,26 @@ public final class EncryptedLoadClient implements AutoCloseable {
         }
     }
 
+    private void reportDecode(boolean done) {
+        long blocks = 0, decoded = 0, pending = 0, pauses = 0, maxWait = 0;
+        int peak = 0;
+        for (var peer : peers) {
+            var bridge = peer.bridge;
+            blocks += bridge.blocks();
+            decoded += bridge.decoded();
+            pending += bridge.pending();
+            peak = Math.max(peak, bridge.peak());
+            pauses += bridge.pauses();
+            maxWait = Math.max(maxWait, bridge.maxWait());
+        }
+        System.out.printf(Locale.ROOT, "%s decodeBlocks=%d decodedBlocks=%d decodePending=%d "
+                        + "decodePeak=%d decodePauses=%d decodeMaxWaitNs=%d%n",
+                done ? "DECODE_DONE" : "DECODE_PROGRESS", blocks, decoded, pending, peak, pauses, maxWait);
+        if (done && (blocks != decoded || pending != 0 || peak > LoadDecode.LIMIT || peak == 0)) {
+            throw new AssertionError("Decoder backlog mismatch");
+        }
+    }
+
     private void reportProgress(LoadDispatch dispatch, CountDownLatch stop) throws InterruptedException {
         int from = 0;
         long interval = 30 * SECOND;
@@ -431,6 +473,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
                     elapsed / 1e6, to, frames(), recentMetrics(sendLag, replied, from, to));
             if (dispatch.precise()) {
                 System.out.println("LOAD_PIPELINE submitted=" + to + " " + dispatch.progressMetrics());
+                reportDecode(false);
             }
             System.out.flush();
             from = to;
@@ -483,20 +526,33 @@ public final class EncryptedLoadClient implements AutoCloseable {
     }
 
     @Override public void close() throws Exception {
-        for (var peer : peers) peer.channel.close();
-        for (var socket : sockets) {
-            try { socket.close(); } catch (IOException ignored) {}
+        try {
+            for (var peer : peers) peer.channel.close();
+            var closing = group.shutdownGracefully(0, 10, TimeUnit.SECONDS);
+            if (!closing.awaitUninterruptibly(15, TimeUnit.SECONDS)) throw new IOException("Load reader shutdown timed out");
+            if (!closing.isSuccess()) throw new IOException("Load reader shutdown failed", closing.cause());
+        } finally {
+            // 不与仍在使用底层 SocketChannel 的 NIO 读事件争抢关闭。
+            for (var socket : sockets) {
+                try { socket.close(); } catch (IOException ignored) {}
+            }
+            if (decoders != null) {
+                // 等所有 NIO 连接先交接关闭通知。失败时也要释放已入队的密文块和半帧。
+                var stopped = decoders.shutdownGracefully(0, 10, TimeUnit.SECONDS);
+                if (!stopped.awaitUninterruptibly(15, TimeUnit.SECONDS) || !stopped.isSuccess()) {
+                    throw new IOException("Load decoder shutdown failed", stopped.cause());
+                }
+                for (var peer : peers) if (peer.bridge != null) peer.bridge.release();
+                check();
+            }
         }
-        var closing = group.shutdownGracefully(0, 10, TimeUnit.SECONDS);
-        if (!closing.await(15, TimeUnit.SECONDS)) throw new IOException("Load reader shutdown timed out");
-        if (!closing.isSuccess()) throw new IOException("Load reader shutdown failed", closing.cause());
     }
 
     private static int intLE(byte[] packet, int p) {
         return packet[p] & 255 | (packet[p + 1] & 255) << 8 | (packet[p + 2] & 255) << 16 | packet[p + 3] << 24;
     }
 
-    /** 每个连接始终在自己的 NIO 循环上验包，不保留广播明文或数十亿条逐帧时间戳。 */
+    /** 每个连接始终由自己的单一分片验包，不保留广播明文或数十亿条逐帧时间戳。 */
     private final class Receiver extends ByteToMessageDecoder {
         private final int id;
         private final Encrypted083Peer wire;
@@ -507,6 +563,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
         private final int[] attacks = new int[players + 1];
         private final BroadcastTiming receipts = new BroadcastTiming();
         private BroadcastTiming[] byTime;
+        private LoadDecode bridge;
         private final int expected = rounds * (players + 3);
         private int stats, hp, mask;
         private volatile int frames;
@@ -521,7 +578,19 @@ public final class EncryptedLoadClient implements AutoCloseable {
         @Override protected void decode(ChannelHandlerContext context, ByteBuf input, List<Object> output)
                 throws IOException {
             byte[] plain = wire.tryReceive(input);
-            if (plain == null) return;
+            if (plain != null) consume(plain);
+        }
+
+        private void readBlock(ByteBuf input) throws IOException {
+            while (input.isReadable()) {
+                if (frames == expected) throw new IOException("Trailing load data " + id);
+                byte[] plain = wire.tryReceive(input);
+                if (plain == null) return;
+                consume(plain);
+            }
+        }
+
+        private void consume(byte[] plain) throws IOException {
             if (field != null && !field.complete()) {
                 boolean beforeEntry = !field.entered();
                 try {
@@ -587,6 +656,10 @@ public final class EncryptedLoadClient implements AutoCloseable {
 
         @Override public void channelInactive(ChannelHandlerContext ctx) throws Exception {
             super.channelInactive(ctx);
+            checkEnd();
+        }
+
+        private void checkEnd() {
             if (frames != expected) failure.compareAndSet(null, new IOException("Short read " + id + " frames=" + frames));
         }
     }

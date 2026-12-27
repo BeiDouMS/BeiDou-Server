@@ -8,6 +8,14 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SplitLoadProcessTest {
+    @Test void decoderCountRejectsInvalidOrUnboundedLoops() {
+        assertEquals(1, SplitLoadProcess.decoderCount("1"));
+        assertEquals(32, SplitLoadProcess.decoderCount("32"));
+        for (String value : List.of("0", "-1", "33", "", "4 5", "999999999999999")) {
+            assertThrows(IllegalArgumentException.class, () -> SplitLoadProcess.decoderCount(value));
+        }
+    }
+
     @Test void remoteForwardsOnlyFixtureListenersAndKeepsLocalClasspathPrivate() {
         var command = SplitLoadProcess.command(45451, 45452, Path.of("local.args"), true,
                 List.of("45451", "1000", "true"), "lab-083", "");
