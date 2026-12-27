@@ -2,7 +2,7 @@ package org.gms.server;
 
 import org.gms.client.Character;
 import org.gms.client.Job;
-import org.gms.client.SkillFactory;
+import org.gms.client.NightWalkerTraining;
 import org.gms.client.inventory.InventoryType;
 import org.gms.constants.skills.NightWalker;
 import org.gms.server.life.Element;
@@ -24,7 +24,7 @@ import java.util.concurrent.ScheduledFuture;
 /** 083 的黑暗精灵实例是开关载体。状态只在持有本次地图 Session 锁时读写。 */
 final class ShadowBat {
     static final int SHADOW = 1, RAVENOUS = 2;
-    static final int AFFINITY = 14120008;
+    static final int AFFINITY = NightWalkerTraining.BAT_III;
     private static final int RANGE = 450, CHAIN_RANGE = 350;
     private static final int ENHANCED = 14110034, BOUNCE = 14110035, EXPLOSION = 14111036, BLOOD = 14120019;
     private static final int TRAVEL = 240, IMPACT = 120;
@@ -179,13 +179,6 @@ final class ShadowBat {
         survivors.forEach(marks::proc);
     }
 
-    // 仅在对应 282 模板缺失时，按同职业已学的 083 等级换算。补入模板后，零级仍为零。
-    static int project(Character owner, int id, int legacy, int oldCap, int cap) {
-        int nativeRank = owner.getSkillLevel(id);
-        if (nativeRank > 0 || SkillFactory.getSkill(id) != null) return Math.clamp(nativeRank, 0, cap);
-        return Math.ceilDiv(Math.clamp(owner.getSkillLevel(legacy), 0, oldCap) * cap, oldCap);
-    }
-
     private record Affinity(int one, int two, int three) {
         int bonuses() { return Integer.signum(one) + Integer.signum(two) + Integer.signum(three); }
         int chance() { return 50 + (one > 0 ? 20 : 0) + (three > 0 ? 30 : 0); }
@@ -200,11 +193,9 @@ final class ShadowBat {
 
     private Affinity affinity() {
         var owner = session.owner;
-        var job = owner.getJob();
-        return new Affinity(job == Job.NIGHTWALKER1 ? 0 : project(owner, 14100027, NightWalker.CLAW_MASTERY, 20, 20),
-                job == Job.NIGHTWALKER3 || job == Job.NIGHTWALKER4
-                        ? project(owner, 14110029, NightWalker.SHADOW_PARTNER, 30, 20) : 0,
-                job == Job.NIGHTWALKER4 ? Math.clamp(owner.getSkillLevel(AFFINITY), 0, 30) : 0);
+        return new Affinity(NightWalkerTraining.rank(owner, NightWalkerTraining.BAT_I),
+                NightWalkerTraining.rank(owner, NightWalkerTraining.BAT_II),
+                NightWalkerTraining.rank(owner, AFFINITY));
     }
 
     private void landedStar(Point origin, Monster survivor) {
@@ -212,6 +203,12 @@ final class ShadowBat {
         while (!flock.isEmpty() && now >= flock.getFirst().expires()) flock.removeFirst();
         var passive = affinity();
         boolean hungry = mode == RAVENOUS;
+        // 洗点后先清掉超额库存和已无资格的强化，再判定本次出击概率。
+        if ((hungry ? passive.three() : passive.two()) == 0) {
+            summonedCount = 0;
+            flock.removeIf(Bat::enhanced);
+        }
+        while (flock.size() > (hungry ? 5 : 2 + passive.bonuses())) flock.removeLast();
         // 只让已有蝙蝠参与本击。标记增援一只，不能在本次递归起飞或越过召唤上限。
         if (!flock.isEmpty() && present(survivor)) {
             Monster target = hungry ? nearby(origin, Set.of(), true, RANGE) : survivor;

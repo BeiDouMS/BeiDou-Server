@@ -1380,7 +1380,7 @@ class VSkillCastTest {
             case BEHOLDER -> summonFor(1321007);
             case IFRIT -> summonFor(2121005);
             case FLAME -> summonFor(12001004);
-            case SHADOW_BITE -> when(owner.getSkillLevel(14120008)).thenReturn(30);
+            case SHADOW_BITE -> when(owner.learnedSkillRank(14120008)).thenReturn(30);
             case DEAD_EYE, THROWING_TALISMAN -> when(owner.getBuffedValue(org.gms.client.BuffStat.SOULARROW)).thenReturn(1);
             case SHARK -> {
                 castRule(rule);
@@ -1797,7 +1797,7 @@ class VSkillCastTest {
     void shadowBiteCanTriggerSpearsOnBothArtVariantsButNotOnImmuneTargets() {
         equipRule(VSkillRule.SPEAR);
         equipRule(VSkillRule.SHADOW_BITE);
-        when(owner.getSkillLevel(14120008)).thenReturn(30);
+        when(owner.learnedSkillRank(14120008)).thenReturn(30);
         var boss = enemy(790, -110, 21);
         when(boss.isBoss()).thenReturn(true);
         var immune = enemy(791, -140, 21);
@@ -1840,7 +1840,7 @@ class VSkillCastTest {
     @Test
     void shadowBiteSelectsTheBossHitArtForBossesOnly() {
         equipRule(VSkillRule.SHADOW_BITE);
-        when(owner.getSkillLevel(14120008)).thenReturn(30);
+        when(owner.learnedSkillRank(14120008)).thenReturn(30);
         when(mob.isBoss()).thenReturn(true);
         castRule(VSkillRule.SHADOW_BITE);
         assertEquals(1, phases(6));

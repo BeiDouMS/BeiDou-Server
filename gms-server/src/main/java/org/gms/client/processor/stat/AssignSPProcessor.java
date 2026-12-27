@@ -25,6 +25,7 @@ package org.gms.client.processor.stat;
 
 import org.gms.client.CannoneerTraining;
 import org.gms.client.MercedesTraining;
+import org.gms.client.NightWalkerTraining;
 import org.gms.client.PathfinderTraining;
 import org.gms.client.Character;
 import org.gms.client.Job;
@@ -104,9 +105,22 @@ public class AssignSPProcessor {
                 c.sendPacket(PacketCreator.enableActions());
                 return;
             }
-            int curLevel = cannon || pathfinder || mercedes ? player.learnedSkillRank(skillid) : player.getSkillLevel(skill);
+            boolean night = NightWalkerTraining.governs(skillid);
+            if (night && !NightWalkerTraining.canSpend(player.getJob().getId(), 0, skillid, player::learnedSkillRank)) {
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
+            int curLevel = night || cannon || pathfinder || mercedes
+                    ? player.learnedSkillRank(skillid) : player.getSkillLevel(skill);
             int maxLevel = JobSkillRules.learningLimit(skillid, skill.isFourthJob(),
                     skill.getMaxLevel(), player.getMasterLevel(skill));
+            if (night) {
+                maxLevel = NightWalkerTraining.limit(skillid, skill.getMaxLevel());
+                if (remainingSp <= 0 || curLevel >= maxLevel) {
+                    c.sendPacket(PacketCreator.enableActions());
+                    return;
+                }
+            }
             if (remainingSp > 0 && curLevel < maxLevel) {
                 if (!isBeginnerSkill) {
                     player.gainSp(-1, debitBook, false);
@@ -123,6 +137,7 @@ public class AssignSPProcessor {
                     player.changeSkillLevel(SkillFactory.getSkill(Aran.HIDDEN_OVER_TRIPLE), player.getSkillLevel(skill), player.getMasterLevel(skill), player.getSkillExpiration(skill));
                 } else {
                     int mastery = skillid / 10000 == 432 ? maxLevel : player.getMasterLevel(skill);
+                    if (NightWalkerTraining.fixedMastery(skillid)) mastery = Math.max(mastery, maxLevel);
                     player.changeSkillLevel(skill, (byte) (curLevel + 1), mastery, player.getSkillExpiration(skill));
                     if (cannon) player.refreshCannoneerPassives(0, skillid);
                 }

@@ -517,7 +517,7 @@ final class VSkillExpansion {
                         && owner.getSkillLevel(4341009) >= 30;
                 case LIGHTNING_SPEAR -> gauge.spearChain >= 9;
                 case FLARE -> trigger == VSkillStance.MOON || trigger == VSkillStance.SUN;
-                case SHADOW_BITE -> owner.getSkillLevel(14120008) >= 30;
+                case SHADOW_BITE -> owner.learnedSkillRank(14120008) >= 30;
                 case LIMIT, JOIN, FLASH, WEAPON -> ZeroTimeForce.canPay(owner, rule.id);
                 case TIGER -> trigger == 21121022 && gauge.beyond == 3 && time() < gauge.beyondUntil
                         && owner.getSkillLevel(21121022) >= 30;

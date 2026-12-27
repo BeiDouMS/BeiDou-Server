@@ -403,7 +403,7 @@ public class ShadowBatTest {
 
     @Test
     void fifthRavenousBatUsesAffinityAndHealsOnce() {
-        when(owner.getSkillLevel(ShadowBat.AFFINITY)).thenReturn(30);
+        when(owner.learnedSkillRank(ShadowBat.AFFINITY)).thenReturn(30);
         assertTrue(VSkillCast.setBatMode(owner, 2));
         toss(16);
         advance(240);
@@ -533,7 +533,7 @@ public class ShadowBatTest {
         var immune = monster(103, 200);
         when(immune.isBuffed(MonsterStatus.WEAPON_IMMUNITY)).thenReturn(true);
         when(field.getMonsters()).thenReturn(List.of(target, boss, immune));
-        when(owner.getSkillLevel(ShadowBat.AFFINITY)).thenReturn(30);
+        when(owner.learnedSkillRank(ShadowBat.AFFINITY)).thenReturn(30);
         assertTrue(VSkillCast.setBatMode(owner, 2));
         toss(3);
         cast(VSkillRule.SHADOW_BITE);
@@ -589,22 +589,26 @@ public class ShadowBatTest {
     }
 
     @Test
-    void mappedSkillsRequireRealRanksAndDoNotOverrideExistingTemplates() {
-        assertEquals(0, ShadowBat.project(owner, 14110029, NightWalker.SHADOW_PARTNER, 30, 20));
-        when(owner.getSkillLevel(NightWalker.SHADOW_PARTNER)).thenReturn(16);
-        assertEquals(11, ShadowBat.project(owner, 14110029, NightWalker.SHADOW_PARTNER, 30, 20));
-        var template = mock(Skill.class);
-        skills.when(() -> SkillFactory.getSkill(14110029)).thenReturn(template);
-        assertEquals(0, ShadowBat.project(owner, 14110029, NightWalker.SHADOW_PARTNER, 30, 20));
-        when(owner.getSkillLevel(14110029)).thenReturn(3);
-        assertEquals(3, ShadowBat.project(owner, 14110029, NightWalker.SHADOW_PARTNER, 30, 20));
+    void unrelatedLegacyRanksAndCoreBoostsCannotActivateUnlearnedPassives() {
+        when(owner.getSkillLevel(NightWalker.CLAW_MASTERY)).thenReturn(20);
+        when(owner.getSkillLevel(NightWalker.SHADOW_PARTNER)).thenReturn(30);
+        when(owner.getSkillLevel(14100027)).thenReturn(20);
+        when(owner.getSkillLevel(14110029)).thenReturn(20);
+        when(owner.getSkillLevel(14001021)).thenReturn(10);
+        when(owner.getSkillLevel(ShadowBat.AFFINITY)).thenReturn(30);
+        rolls.when(() -> Randomizer.nextInt(10_000)).thenReturn(0);
+        toss(16);
+        advance(240);
+        verify(field, times(5)).hitMonster(owner, target, 2020L);
+        assertEquals(0, VSkillExpansion.markIgnore(owner, target));
+        assertEquals(0, effects(14110034));
     }
 
     @Test
     void thirdJobFifthBatBouncesThenBlastsOnlyThreeAndHalvesRepeatDamage() {
-        when(owner.getSkillLevel(NightWalker.CLAW_MASTERY)).thenReturn(10);
-        when(owner.getSkillLevel(NightWalker.SHADOW_PARTNER)).thenReturn(30);
-        when(owner.getSkillLevel(ShadowBat.AFFINITY)).thenReturn(30);
+        when(owner.learnedSkillRank(14100027)).thenReturn(10);
+        when(owner.learnedSkillRank(14110029)).thenReturn(20);
+        when(owner.learnedSkillRank(ShadowBat.AFFINITY)).thenReturn(30);
         when(target.isBoss()).thenReturn(true);
         toss(13);
         advance(240);
@@ -636,9 +640,9 @@ public class ShadowBatTest {
     @Test
     void affinityChanceAndJobRequirementAreSeparateFromOrdinaryClawDamage() {
         when(owner.getJob()).thenReturn(Job.NIGHTWALKER2);
-        when(owner.getSkillLevel(NightWalker.CLAW_MASTERY)).thenReturn(20);
-        when(owner.getSkillLevel(NightWalker.SHADOW_PARTNER)).thenReturn(30);
-        when(owner.getSkillLevel(ShadowBat.AFFINITY)).thenReturn(30);
+        when(owner.learnedSkillRank(14100027)).thenReturn(20);
+        when(owner.learnedSkillRank(14110029)).thenReturn(20);
+        when(owner.learnedSkillRank(ShadowBat.AFFINITY)).thenReturn(30);
         rolls.when(() -> Randomizer.nextInt(100)).thenReturn(70, 69);
         toss(4);
         assertTrue(packets.isEmpty());
@@ -651,10 +655,11 @@ public class ShadowBatTest {
     void passiveStacksOnPositiveThrowsOnlyEvenWhenBatsAreOff() {
         VSkillCast.use(owner, VSkillRule.SHADOW_BITE.id, 12345, time::get);
         when(owner.getSummonByKey(NightWalker.DARKNESS)).thenReturn(null);
-        when(owner.getSkillLevel(NightWalker.VAMPIRE)).thenReturn(20);
-        when(owner.getSkillLevel(NightWalker.VENOM)).thenReturn(20);
-        when(owner.getSkillLevel(14120007)).thenReturn(10);
+        when(owner.learnedSkillRank(14100026)).thenReturn(10);
+        when(owner.learnedSkillRank(14110028)).thenReturn(10);
+        when(owner.learnedSkillRank(14120007)).thenReturn(10);
         when(target.getStats().getPdr()).thenReturn(50);
+        when(owner.learnedSkillRank(14001021)).thenReturn(10);
         rolls.when(() -> Randomizer.nextInt(10_000)).thenReturn(3500, 3499);
         VSkillCast.ownerAttacked(owner, NightWalker.LUCKY_SEVEN, Map.of(101, 0));
         toss(1);
@@ -680,6 +685,7 @@ public class ShadowBatTest {
 
     @Test
     void markedTargetTriggersExtraBatAndNoLateMarkDamageAfterLeave() {
+        when(owner.learnedSkillRank(14001021)).thenReturn(10);
         rolls.when(() -> Randomizer.nextInt(10_000)).thenReturn(0);
         rolls.when(() -> Randomizer.nextInt(100)).thenReturn(99);
         toss(5);
@@ -697,6 +703,7 @@ public class ShadowBatTest {
     void overdueMarkDoesNotCatchUpOrBorrowTheNextMarksFirstTick() {
         VSkillCast.use(owner, VSkillRule.SHADOW_BITE.id, 12345, time::get);
         when(owner.getSummonByKey(NightWalker.DARKNESS)).thenReturn(null);
+        when(owner.learnedSkillRank(14001021)).thenReturn(10);
         rolls.when(() -> Randomizer.nextInt(10_000)).thenReturn(0);
         toss(1);
         var first = pulses.getFirst();
@@ -735,7 +742,7 @@ public class ShadowBatTest {
 
     @Test
     void explosionUsesTheRealRectangularSkillAndNotTheBounceRadius() {
-        when(owner.getSkillLevel(NightWalker.SHADOW_PARTNER)).thenReturn(30);
+        when(owner.learnedSkillRank(14110029)).thenReturn(20);
         toss(13);
         advance(240);
         var edge = monster(102, 220);
@@ -754,6 +761,7 @@ public class ShadowBatTest {
     void lethalMarkCreditsActualDamageAndStopsOnRemoval() {
         VSkillCast.use(owner, VSkillRule.SHADOW_BITE.id, 12345, time::get);
         when(owner.getSummonByKey(NightWalker.DARKNESS)).thenReturn(null);
+        when(owner.learnedSkillRank(14001021)).thenReturn(10);
         rolls.when(() -> Randomizer.nextInt(10_000)).thenReturn(0);
         var removed = new AtomicBoolean();
         when(target.isAlive()).thenAnswer(call -> !removed.get());
@@ -769,5 +777,39 @@ public class ShadowBatTest {
         verify(owner).dptOnDamage(14001021, 9L);
         verify(tick.task()).cancel(false);
         assertEquals(0, VSkillExpansion.markIgnore(owner, target));
+    }
+
+    @Test
+    void resettingAffinityRemovesTheGuaranteedBatBeforeItCanLaunch() {
+        when(owner.learnedSkillRank(14110029)).thenReturn(20);
+        toss(15);
+        advance(240);
+        assertEquals(4, effects(14000028));
+        when(owner.learnedSkillRank(14110029)).thenReturn(0);
+        rolls.when(() -> Randomizer.nextInt(100)).thenReturn(99);
+        toss(1);
+        advance(480);
+        assertEquals(4, effects(14000028));
+        assertEquals(0, effects(14110034));
+        verify(field, times(4)).hitMonster(eq(owner), any(), anyLong());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {14001021, 14100026})
+    void resettingPassiveStopsLiveMarksAndImmediatelyRemovesDefenseBypass(int reset) {
+        VSkillCast.use(owner, VSkillRule.SHADOW_BITE.id, 12345, time::get);
+        when(owner.getSummonByKey(NightWalker.DARKNESS)).thenReturn(null);
+        when(owner.learnedSkillRank(14001021)).thenReturn(10);
+        when(owner.learnedSkillRank(14100026)).thenReturn(10);
+        rolls.when(() -> Randomizer.nextInt(10_000)).thenReturn(0);
+        toss(1);
+        var tick = pulses.getFirst();
+        assertEquals(5, VSkillExpansion.markIgnore(owner, target));
+        when(owner.learnedSkillRank(reset)).thenReturn(reset == 14001021 ? 0 : 9);
+        assertEquals(0, VSkillExpansion.markIgnore(owner, target));
+        time.set(1000);
+        tick.action().run();
+        verify(tick.task()).cancel(false);
+        verify(field, never()).hitMonster(eq(owner), any(), anyLong());
     }
 }

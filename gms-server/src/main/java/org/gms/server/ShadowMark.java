@@ -1,7 +1,6 @@
 package org.gms.server;
 
-import org.gms.client.Job;
-import org.gms.constants.skills.NightWalker;
+import org.gms.client.NightWalkerTraining;
 import org.gms.server.life.Element;
 import org.gms.server.life.Monster;
 import org.gms.util.Randomizer;
@@ -13,7 +12,7 @@ import java.util.concurrent.ScheduledFuture;
 
 /** 黑暗标记归本次施法者和怪物实例所有。投掷时刷新层数和期限，不重置下一次扣血。 */
 final class ShadowMark {
-    static final int ELEMENT = 14001021;
+    static final int ELEMENT = NightWalkerTraining.ELEMENT;
     private final VSkillExpansion.Session session;
     private final Map<Monster, Mark> marks = new ConcurrentHashMap<>();
 
@@ -33,16 +32,20 @@ final class ShadowMark {
 
     private Power power() {
         var owner = session.owner;
-        var job = owner.getJob();
-        int base = ShadowBat.project(owner, ELEMENT, NightWalker.DARKNESS, 20, 10);
+        int base = NightWalkerTraining.rank(owner, ELEMENT);
         if (base == 0) return null;
-        int one = job == Job.NIGHTWALKER1 ? 0 : ShadowBat.project(owner, 14100026, NightWalker.VAMPIRE, 20, 10);
-        int two = job == Job.NIGHTWALKER3 || job == Job.NIGHTWALKER4
-                ? ShadowBat.project(owner, 14110028, NightWalker.VENOM, 20, 10) : 0;
-        int three = job == Job.NIGHTWALKER4 ? Math.clamp(owner.getSkillLevel(14120007), 0, 10) : 0;
+        int one = NightWalkerTraining.rank(owner, NightWalkerTraining.DARK_I);
+        int two = NightWalkerTraining.rank(owner, NightWalkerTraining.DARK_II);
+        int three = NightWalkerTraining.rank(owner, NightWalkerTraining.DARK_III);
         int extra = Integer.signum(one) + Integer.signum(two) + Integer.signum(three);
         return new Power(base, 20 + (one + 1) / 2 + (two + 1) / 2 + (three + 1) / 2, 2 + extra,
                 50 + 3 * base + 4 * one + 5 * (two + three), (base + 2) / 3 + extra);
+    }
+
+    private boolean retains(Power used) {
+        var actual = power();
+        return actual != null && actual.level() >= used.level() && actual.limit() >= used.limit()
+                && actual.ignore() >= used.ignore() && actual.damage() >= used.damage();
     }
 
     // 普通攻击持有其他锁时也会查询无视；读快照，不能反向等待召唤会话锁。
@@ -51,7 +54,7 @@ final class ShadowMark {
         var mark = marks.get(target);
         if (mark == null) return null;
         State state = mark.state;
-        return session.time() < state.expires() ? state : null;
+        return session.time() < state.expires() && retains(state.power()) ? state : null;
     }
 
     int stacks(Monster target) {
@@ -72,7 +75,7 @@ final class ShadowMark {
         long now = session.time();
         var state = new State(count, power, now + 15_000);
         var mark = marks.get(target);
-        if (mark != null && now < mark.state.expires()) {
+        if (mark != null && now < mark.state.expires() && retains(mark.state.power())) {
             mark.state = state;
             return;
         }
@@ -85,7 +88,8 @@ final class ShadowMark {
     }
 
     private boolean live(Monster target, Mark mark) {
-        return marks.get(target) == mark && session.present() && ShadowBat.nightWalker(session.owner);
+        return marks.get(target) == mark && session.present() && ShadowBat.nightWalker(session.owner)
+                && retains(mark.state.power());
     }
 
     private boolean valid(Monster target, Mark mark) {

@@ -180,6 +180,7 @@ public class SkillFactory {
             }
         }
 
+        NightWalkerTraining.register(loadedSkills);
         skills = loadedSkills;
     }
 
@@ -448,7 +449,7 @@ public class SkillFactory {
         Data levelRoot = data.getChildByPath("level");
         // 282 火炮手、古迹猎人和双弩精灵以 common 为准；无有效 common 时仍兼容旧版的逐级模板。
         boolean modernBook = CannoneerSkillUse.handles(id) || Job.isPathfinder(id / 10000)
-                || Job.isMercedes(id / 10000);
+                || Job.isMercedes(id / 10000) || levelRoot == null && NightWalkerTraining.governs(id);
         boolean formulaBook = modernBook && DataTool.getInt("common/maxLevel", data, 0) > 0;
         if (levelRoot != null && !formulaBook) {
             for (Data level : levelRoot) {
@@ -491,6 +492,8 @@ public class SkillFactory {
     }
 
     public static String getSkillName(int skillid) {
+        String passive = NightWalkerTraining.name(skillid);
+        if (passive != null) return passive;
         if (skillid == Character.DAMAGE_RANK_DOT_SKILL_ID) {
             return "DoT Damage";
         }
@@ -540,6 +543,8 @@ public class SkillFactory {
 
     /** 技能描述（String.wz Skill.img/{id}/desc），技改管理 UI 详情展示用；无则返回空串。 */
     public static String getSkillDesc(int skillid) {
+        String passive = NightWalkerTraining.description(skillid);
+        if (passive != null) return passive;
         try {
             Data data = stringSkillData();
             if (data == null) {

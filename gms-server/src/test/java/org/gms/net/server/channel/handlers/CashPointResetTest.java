@@ -147,4 +147,40 @@ class CashPointResetTest {
         assertTrue(supportsSkillReset(5050009, Job.EVAN10, 22181001, 22181002));
         assertFalse(supportsSkillReset(5050008, Job.EVAN10, 22181001, 22181002));
     }
+
+    @Test
+    void nightWalkerCannotTransferAwayTheLastPrerequisiteOrFundItsOwnUpgrade() {
+        when(player.getJob()).thenReturn(Job.NIGHTWALKER2);
+        Item scroll = stock(5050002, SLOT);
+        Skill element = skill(14001021, 10, 0, -1);
+        Skill passive = skill(14100026, 0, 0, -1);
+        Skill other = skill(14100000, 0, 0, -1);
+        when(player.learnedSkillRank(14001021)).thenReturn(10);
+        assertNull(submit(5050002, 14100026, 14001021));
+        learned.get(passive).skillLevel = 1;
+        when(player.learnedSkillRank(14100026)).thenReturn(1);
+        assertNull(submit(5050002, 14100000, 14001021));
+        assertEquals(2, scroll.getQuantity());
+        verify(player, never()).changeSkillLevel(any(), anyByte(), anyInt(), anyLong());
+        when(player.learnedSkillRank(14100026)).thenReturn(0);
+        learned.get(passive).skillLevel = 0;
+        assertNotNull(submit(5050002, 14100000, 14001021));
+        verify(player).changeSkillLevel(element, (byte) 9, 0, -1);
+        verify(player).changeSkillLevel(other, (byte) 1, 0, -1);
+        assertEquals(1, scroll.getQuantity());
+    }
+
+    @Test
+    void nightWalkerFourthJobResetNeedsThirdJobAndUses282Mastery() {
+        when(player.getJob()).thenReturn(Job.NIGHTWALKER4);
+        Item scroll = stock(5050004, SLOT);
+        skill(14121001, 2, 20, -1);
+        Skill target = skill(14120007, 0, 0, -1);
+        when(player.learnedSkillRank(14110028)).thenReturn(9, 10);
+        assertNull(submit(5050004, 14120007, 14121001));
+        assertEquals(2, scroll.getQuantity());
+        assertNotNull(submit(5050004, 14120007, 14121001));
+        verify(player).changeSkillLevel(target, (byte) 1, 10, -1);
+        assertEquals(1, scroll.getQuantity());
+    }
 }

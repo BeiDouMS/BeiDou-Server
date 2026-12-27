@@ -810,21 +810,26 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
                 && !PathfinderTraining.canSpend(from, to, player::learnedSkillRank)) return false;
         if (Job.isCannoneer(player.getJob().getId())
                 && !CannoneerTraining.canSpend(from, to, player::learnedSkillRank)) return false;
+        boolean night = org.gms.client.NightWalkerTraining.governs(from) || org.gms.client.NightWalkerTraining.governs(to);
+        if (night && !org.gms.client.NightWalkerTraining.canSpend(player.getJob().getId(), from, to,
+                player::learnedSkillRank)) return false;
         // 只转移实际学习的点数。getSkillLevel 会混入加成等级。
         SkillEntry spent = player.getSkills().get(source);
         SkillEntry dest = player.getSkills().getOrDefault(target, new SkillEntry((byte) 0, 0, -1));
         int max = target.getMaxLevel();
         // 与 JobSkillRules.learningLimit 一致，432 是二转，登录包的四转标记不限制学习。
-        if (target.isFourthJob() && to / 10000 != 432) {
+        boolean fixedMastery = org.gms.client.NightWalkerTraining.fixedMastery(to);
+        if (target.isFourthJob() && to / 10000 != 432 && !fixedMastery) {
             max = Math.min(max, dest.masterLevel);
         }
+        if (night) max = org.gms.client.NightWalkerTraining.limit(to, max);
         if (spent == null || spent.skillLevel <= 0 || dest.skillLevel < 0 || dest.skillLevel >= max
                 || dest.skillLevel == Byte.MAX_VALUE) {
             return false;
         }
         setResetSkill(player, skills, source, (byte) (spent.skillLevel - 1), spent.masterLevel, spent.expiration);
         setResetSkill(player, skills, target, (byte) (dest.skillLevel + 1),
-                to / 10000 == 432 ? max : dest.masterLevel, dest.expiration);
+                to / 10000 == 432 ? max : fixedMastery ? Math.max(dest.masterLevel, max) : dest.masterLevel, dest.expiration);
         if (spent.skillLevel == 1) {
             clearResetMacros(player, from);
         }
