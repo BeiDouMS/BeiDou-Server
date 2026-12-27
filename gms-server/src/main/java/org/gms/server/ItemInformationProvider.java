@@ -741,6 +741,9 @@ public class ItemInformationProvider {
         if (itemId / 10000 == 156 || itemId / 10000 == 157) {
             return WeaponType.SWORD2H;
         }
+        if (ItemConstants.isDualBowgun(itemId)) {
+            return WeaponType.DUAL_BOWGUN;
+        }
         if (ItemConstants.isAncientBow(itemId)) {
             return WeaponType.ANCIENT_BOW;
         }
@@ -1875,6 +1878,7 @@ public class ItemInformationProvider {
             case SPEAR_STAB:
             case SWORD2H:
             case GUN:
+            case DUAL_BOWGUN:
             case ANCIENT_BOW:
             case HAND_CANNON:
             case KNUCKLE:

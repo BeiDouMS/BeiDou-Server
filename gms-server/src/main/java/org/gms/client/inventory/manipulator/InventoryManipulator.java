@@ -811,6 +811,7 @@ public class InventoryManipulator {
         Item offHand = equipped.getItem((short) -10);
         if (offHand == null || (!EquipSlot.hasPairedBlade(src, offHand.getItemId())
                 && !ItemConstants.isPowderKeg(offHand.getItemId())
+                && !ItemConstants.isMagicArrow(offHand.getItemId())
                 && !ItemConstants.isPathfinderRelic(offHand.getItemId()))) {
             return false;
         }

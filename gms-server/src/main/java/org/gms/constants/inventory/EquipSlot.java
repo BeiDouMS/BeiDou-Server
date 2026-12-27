@@ -167,6 +167,17 @@ public enum EquipSlot {
         if (this == DRAGON_MASK || this == DRAGON_PENDANT || this == DRAGON_WINGS || this == DRAGON_TAIL) {
             return (jobId == 2200 || jobId >= 2210 && jobId <= 2218) && isAllowed(dst, false);
         }
+        // 魔法箭是副手装备，不是背包内消耗的弩箭。先穿双弩枪，再穿魔法箭。
+        if (ItemConstants.isDualBowgun(itemId)
+                && (dst != -11 || this != WEAPON || !Job.isMercedes(jobId))) return false;
+        if (ItemConstants.isMagicArrow(itemId)) {
+            return this == SHIELD && dst == -10 && Job.isMercedes(jobId)
+                    && ItemConstants.isDualBowgun(otherHandId);
+        }
+        if (dst == -10 && ItemConstants.isDualBowgun(otherHandId)) return false;
+        if (dst == -11 && ItemConstants.isMagicArrow(otherHandId)) {
+            return Job.isMercedes(jobId) && ItemConstants.isDualBowgun(itemId);
+        }
         // 远古弓为 WpSi。遗物只占真实副手位，换主手也要反查已装备的遗物。
         if (ItemConstants.isAncientBow(itemId)
                 && (dst != -11 || this != WEAPON_2 || !Job.isPathfinder(jobId))) return false;
@@ -205,7 +216,8 @@ public enum EquipSlot {
 
     public static boolean supportsOffHand(int weapon, int offHand) {
         return isCannonPair(weapon, offHand)
-                || ItemConstants.isAncientBow(weapon) && ItemConstants.isPathfinderRelic(offHand);
+                || ItemConstants.isAncientBow(weapon) && ItemConstants.isPathfinderRelic(offHand)
+                || ItemConstants.isDualBowgun(weapon) && ItemConstants.isMagicArrow(offHand);
     }
 
     /** 手炮与火药桶是双手武器自动卸盾的精确例外。 */

@@ -962,7 +962,7 @@ public class Character extends AbstractCharacterObject {
             weapon = WeaponType.DAGGER_THIEVES;
         }
 
-        if (weapon == WeaponType.BOW || weapon == WeaponType.ANCIENT_BOW
+        if (weapon == WeaponType.BOW || weapon == WeaponType.ANCIENT_BOW || weapon == WeaponType.DUAL_BOWGUN
                 || weapon == WeaponType.CROSSBOW || weapon == WeaponType.GUN) {
             mainstat = localdex;
             secondarystat = localstr;

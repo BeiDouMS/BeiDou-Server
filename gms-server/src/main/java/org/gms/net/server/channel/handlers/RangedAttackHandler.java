@@ -55,6 +55,11 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 
 
 public final class RangedAttackHandler extends AbstractDealDamageHandler {
+    static boolean canShootDualBowgun(int jobId, int weapon, int secondary) {
+        return Job.isMercedes(jobId) && ItemConstants.isDualBowgun(weapon)
+                && ItemConstants.isMagicArrow(secondary);
+    }
+
     static boolean canShootAncientBow(int jobId, int weapon, int secondary) {
         return Job.isPathfinder(jobId) && ItemConstants.isAncientBow(weapon)
                 && ItemConstants.isPathfinderRelic(secondary);
@@ -122,6 +127,15 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
             if (type == WeaponType.NOT_A_WEAPON) {
                 return;
             }
+            boolean dualBowgun = type == WeaponType.DUAL_BOWGUN;
+            if (dualBowgun || Job.isMercedes(attack.skill / 10000)) {
+                Item secondary = chr.getInventory(InventoryType.EQUIPPED).getItem((short) -10);
+                if (!canShootDualBowgun(chr.getJob().getId(), weapon.getItemId(),
+                        secondary == null ? 0 : secondary.getItemId())) {
+                    c.sendPacket(PacketCreator.enableActions());
+                    return;
+                }
+            }
             boolean ancientBow = type == WeaponType.ANCIENT_BOW;
             if (ancientBow || Job.isPathfinder(attack.skill / 10000)) {
                 Item secondary = chr.getInventory(InventoryType.EQUIPPED).getItem((short) -10);
@@ -172,7 +186,7 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
             // 153 自带炮弹，既不扫描也不扣除子弹、飞镖或箭，广播弹药 ID 保持 0。
             // 远古弓普攻与 3011004 使用 0 号虚拟箭矢。bulletCount 是发射数，不是背包消耗。
             boolean deluge = ancientBow && attack.skill == PathfinderTraining.CARDINAL_DELUGE;
-            boolean noAmmoNeeded = cannon || ancientBow && attack.skill == 0
+            boolean noAmmoNeeded = cannon || (ancientBow || dualBowgun) && attack.skill == 0
                     || deluge && effect.getBulletConsume() == 0
                     || usesBulletConsume && effect.getBulletConsume() == 0;
             Inventory inv = noAmmoNeeded ? null : chr.getInventory(InventoryType.USE);
