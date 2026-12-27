@@ -168,13 +168,20 @@ def run_surefire(cmd, module, env, children, budget):
                 path.unlink(missing_ok=True)
 
 
-def verify_placement(suite, masks):
+def verify_placement(suite, masks, lend=False):
     """Reject stale compiled fixtures, a missing phase or an unverified handoff."""
     text = "\n".join(node.text or "" for node in suite.iter("system-out"))
     records = re.findall(r"CPU_PLACEMENT phase=(\w+) gameMask=(-?\d+) authMask=(-?\d+) clientMask=(-?\d+) workerPid=(\d+)", text)
-    require([r[0] for r in records] == ["LOGIN", "FIELD", "COMBAT", "END"], "Missing CPU placement")
+    phases = ["LOGIN", "FIELD", "COMBAT", "END"]
+    expected = [masks[:3], masks[:3], masks[3:], masks[3:]]
+    if lend:
+        phases.insert(1, "DRAIN")
+        waiting = int(masks[1], 16) & ~int(masks[3], 16)
+        expected[1:2] = [[masks[3], format(waiting, "x"), masks[2]], masks[3:]]
+        require("CPU_HANDOFF authDrainMs=" in text, "Missing authentication handoff")
+    require([r[0] for r in records] == phases, "Missing CPU placement")
     require(len({r[4] for r in records}) == 1 and int(records[0][4]) > 0, "Unexpected authentication PID")
-    for row, bits in zip(records, [masks[:3], masks[:3], masks[3:], masks[3:]]):
+    for row, bits in zip(records, expected):
         require([int(v) % (1 << 64) for v in row[1:4]] == [int(v, 16) for v in bits], "Unexpected CPU mask")
 
 
@@ -195,15 +202,21 @@ def main():
                         help="dedicate up to one load-client CPU to 1 ms dispatch slots")
     parser.add_argument("--cpu-masks", nargs=6, metavar=("GAME", "AUTH", "CLIENT", "GAME2", "AUTH2", "CLIENT2"),
                         help="Windows x64 hex affinity masks for login then battle, without 0x")
+    parser.add_argument("--lend-after-auth", action="store_true", help="release idle authentication CPUs before field completion")
     workload.add_argument("--trial", action="store_true", help="one short full-login profile, 31 rounds")
     args = parser.parse_args()
     placement = []
+    require(not args.lend_after_auth or args.cpu_masks, "CPU masks required for lending")
     if args.cpu_masks:
         require(args.bundle and not args.compare and not args.compare_login, "Use local standalone login runs")
         require(all(re.fullmatch("[0-9a-fA-F]{1,16}", mask) and int(mask, 16) for mask in args.cpu_masks),
                 "Expected six nonzero hexadecimal processor masks")
         names = ("gameCpuMask", "loginCpuMask", "clientCpuMask", "battleGameMask", "battleAuthMask", "battleClientMask")
         placement = [f"-Dmaple.{name}={mask}" for name, mask in zip(names, args.cpu_masks)]
+        if args.lend_after_auth:
+            lend = int(args.cpu_masks[3], 16) ^ int(args.cpu_masks[0], 16)
+            require(lend != 0, "Missing CPUs for the game server to borrow")
+            placement.append(f"-Dmaple.loginLendMask={lend:x}")
     available = getattr(os, "process_cpu_count", os.cpu_count)() or 1
     budget = args.server_cpus if args.server_cpus is not None else server_budget(available, bool(args.bundle))
     require(1 <= budget <= available, "server-cpus must fit the available logical processors")
@@ -258,7 +271,7 @@ def main():
                     key, value = option[2:].split("=", 1)
                     require(props.get(key) == value, f"Unexpected test configuration for {key}")
             if placement:
-                verify_placement(suite, args.cpu_masks)
+                verify_placement(suite, args.cpu_masks, args.lend_after_auth)
             require(suite.get("tests") == "1" and all(suite.get(k) == "0" for k in ("failures", "errors", "skipped")),
                     "Missing successful joint test")
 

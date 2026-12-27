@@ -40,14 +40,19 @@ record SplitCpuPlan(Placement login, Placement combat, long authPid) {
         return WindowsCpuAffinity.parse(System.getProperty("maple." + name));
     }
 
+    static boolean lending() {
+        return option("loginLendMask") != 0;
+    }
+
     static SplitCpuPlan prepare(boolean enabled) {
         long game = option("gameCpuMask"), worker = option("loginCpuMask"), client = option("clientCpuMask");
         long nextGame = option("battleGameMask"), nextWorker = option("battleAuthMask"), nextClient = option("battleClientMask");
-        if ((game | worker | client | nextGame | nextWorker | nextClient) == 0) return null;
+        if ((game | worker | client | nextGame | nextWorker | nextClient | option("loginLendMask")) == 0) return null;
         if (!enabled || !System.getProperty("maple.clientSsh", "").isEmpty()) throw new IllegalArgumentException();
         var initial = new Placement(game, worker, client);
         var next = new Placement(nextGame, nextWorker, nextClient);
         validate(initial, next);
+        if (lending() && option("loginLendMask") != (game ^ nextGame)) throw new IllegalArgumentException();
         if ((initial.total() & ~WindowsCpuAffinity.current()) != 0) throw new IllegalArgumentException();
         long start = System.nanoTime();
         LoginVerification.prepareIsolated();
@@ -68,15 +73,42 @@ record SplitCpuPlan(Placement login, Placement combat, long authPid) {
         login.check("LOGIN", worker(), child);
     }
 
-    void beforeCombat(Process child, int players) {
+    boolean drained(int players) {
+        if (LoginVerification.lendFailures() != 0) throw new IllegalStateException();
+        return LoginVerification.stats().completed() == players;
+    }
+
+    boolean lent() {
+        return LoginVerification.idleCoresLent();
+    }
+
+    void afterAuthentication(Process child, int players, long began) {
+        var process = worker();
+        checkIdle(players);
+        // 此刻游戏服已由生产路径借到核。余下的空闲核仅在固定请求数的夹具内交接给负载端。
+        new Placement(combat.game, login.auth & ~combat.game, login.client).check("DRAIN", process, child);
+        WindowsCpuAffinity.bind(process, combat.auth);
+        WindowsCpuAffinity.bind(child.toHandle(), combat.client);
+        System.out.printf(Locale.ROOT, "CPU_HANDOFF authDrainMs=%.3f%n", (System.nanoTime() - began) / 1e6);
+    }
+
+    private void checkIdle(int players) {
         var stats = LoginVerification.stats();
         if (stats.queued() != 0 || stats.running() != 0 || stats.completed() != players
                 || LoginVerification.serviceStats().replies() != players) throw new IllegalStateException();
+    }
+
+    void beforeCombat(Process child, int players) {
+        checkIdle(players);
         var process = worker();
-        login.check("FIELD", process, child);
-        WindowsCpuAffinity.bind(process, combat.auth);
-        WindowsCpuAffinity.bind(ProcessHandle.current(), combat.game);
-        WindowsCpuAffinity.bind(child.toHandle(), combat.client);
+        if (lending()) {
+            combat.check("FIELD", process, child);
+        } else {
+            login.check("FIELD", process, child);
+            WindowsCpuAffinity.bind(process, combat.auth);
+            WindowsCpuAffinity.bind(ProcessHandle.current(), combat.game);
+            WindowsCpuAffinity.bind(child.toHandle(), combat.client);
+        }
         combat.check("COMBAT", process, child);
     }
 

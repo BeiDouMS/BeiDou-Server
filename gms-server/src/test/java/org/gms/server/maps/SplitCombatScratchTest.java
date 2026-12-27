@@ -230,6 +230,7 @@ class SplitCombatScratchTest {
             child = client(port, loginPort, skills);
             if (cpu != null) cpu.beforeLogin(child);
             try (var commands = new PrintWriter(child.outputWriter(), true)) {
+                long loginStart = System.nanoTime();
                 if (LOGIN) commands.println("FIXTURE_BURST " + loginPort + " " + port + " " + password);
                 var timeout = System.nanoTime() + TimeUnit.SECONDS.toNanos(LOGIN ? 900 : 150);
                 if (LOGIN) {
@@ -260,6 +261,12 @@ class SplitCombatScratchTest {
                     peer.channel.pipeline().addLast(peer.outbox, peer.input);
                     loops.register(peer.channel).sync();
                     hello.hello(peer.channel, peer);
+                }
+                if (cpu != null && SplitCpuPlan.lending()) {
+                    await(() -> cpu.drained(PLAYERS), timeout);
+                    await(() -> cpu.drained(PLAYERS) && cpu.lent(),
+                            Math.min(timeout, System.nanoTime() + TimeUnit.SECONDS.toNanos(10)));
+                    cpu.afterAuthentication(child, PLAYERS, loginStart);
                 }
                 await(() -> ready.getCount() == 0, timeout);
                 // 客户端可能先读到屏障，出站统计在 flush 返回后才发布。避免以尚未计数的进图包作为战斗起点。

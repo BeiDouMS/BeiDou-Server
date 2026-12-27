@@ -13,7 +13,11 @@ def require(condition, detail):
 
 def verify_placement(result, records):
     """Check readbacks from the same three local JVMs, including the idle-worker handoff."""
-    require([r["phase"] for r in records] == ["LOGIN", "FIELD", "COMBAT", "END"], "CPU phases")
+    phases = ["LOGIN", "FIELD", "COMBAT", "END"]
+    if "authDrainMs" in result:
+        require(0 < float(result["authDrainMs"]) < math.inf, "authentication drain time")
+        phases.insert(1, "DRAIN")
+    require([r["phase"] for r in records] == phases, "CPU phases")
     pids = {int(result[k]) for k in ("server", "client", "authPid")}
     require(len(pids) == 3 and min(pids) > 0 and result["localAuth"] == "false", "separate JVMs")
     require(int(result["authStarts"]) == 1 and int(result["authReplies"]) == int(result["approved"]),
@@ -27,8 +31,13 @@ def verify_placement(result, records):
         game, auth, client = [mask % (1 << 64) for mask in selection]
         require(not ((game & auth) | (game & client) | (auth & client)), "overlapping CPU masks")
         plans.append((game, auth, client))
-    first, field, battle, last = plans
-    require(first == field and battle == last, "unexpected placement change")
+    first, battle, last = plans[0], plans[-2], plans[-1]
+    require(battle == last, "unexpected placement change")
+    if "authDrainMs" in result:
+        require(plans[1] == (battle[0], first[1] & ~battle[0], first[2]), "early CPU handoff")
+        require(first[0] != battle[0] and plans[2] == battle, "field CPU handoff")
+    else:
+        require(plans[1] == first, "login CPU handoff")
     require((first[0] | first[1] | first[2]) == (battle[0] | battle[1] | battle[2]), "CPU set changed")
     require(not ((first[0] & ~battle[0]) | (first[2] & ~battle[2])), "invalid handoff")
     require(0 < int(result["peakWorkers"]) <= int(result["limit"]) <= first[1].bit_count(),

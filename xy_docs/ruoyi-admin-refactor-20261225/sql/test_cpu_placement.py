@@ -18,6 +18,16 @@ class PlacementTest(unittest.TestCase):
             r["clientMask"] = str(int(r["clientMask"]) - (1 << 63))
         verify_placement(self.result, self.records)
 
+    def test_early_release(self):
+        result = {**self.result, "authDrainMs": "21234"}
+        drained = {**self.records[0], "phase": "DRAIN", "gameMask": "3", "authMask": "12"}
+        early = [self.records[0], drained, {**self.records[2], "phase": "FIELD"}, *self.records[2:]]
+        verify_placement(result, early)
+        with self.assertRaises(ValueError):
+            verify_placement(result, self.records)
+        with self.assertRaises(ValueError):
+            verify_placement(result, [early[0], {**drained, "authMask": "4"}, *early[2:]])
+
     def test_missing_or_inconsistent(self):
         with self.assertRaises(ValueError):
             verify_placement(self.result, self.records[:-1])
