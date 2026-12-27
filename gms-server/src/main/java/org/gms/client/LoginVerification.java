@@ -41,6 +41,8 @@ public final class LoginVerification {
         if (CPU_PLAN.worker() == 0) return;
         try {
             SERVICE.prepare();
+            // 只预启动平台线程。仍允许空闲超时，不提前占用校验名额。
+            WORKERS.prestartAllCoreThreads();
         } catch (Exception failure) {
             SERVICE.close();
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();

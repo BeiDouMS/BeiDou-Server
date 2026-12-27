@@ -119,10 +119,14 @@ final class LoginWorkerProcess implements AutoCloseable {
         long now = System.nanoTime();
         if (lastAttempt != 0 && now - lastAttempt < TimeUnit.SECONDS.toNanos(2)) throw new IOException();
         lastAttempt = now;
-        Process child = builder(workers).start();
+        var launch = builder(workers);
+        if (cpu.worker() != 0) launch.command().add(1, "-Dmaple.workerPrestart=true");
+        Process child = launch.start();
         try {
             // 进程启动和重启都必须在发送首个请求前绑定并读回。
             if (cpu.worker() != 0) WindowsCpuAffinity.bind(child.toHandle(), cpu.worker());
+            // 仅对明确划分计算区的直属子进程生效。读回调度状态失败时不接收首个请求。
+            if (cpu.performance()) WindowsCpuAffinity.performance(child.toHandle());
             current = new Session(child);
         } catch (RuntimeException | Error failure) {
             child.destroyForcibly();

@@ -48,7 +48,7 @@ public final class WindowsCpuAffinity {
         return access(process, mask, false);
     }
 
-    /** 仅供显式启用的专属负载 JVM 使用。退出时随进程撤销，不涉及系统电源方案。 */
+    /** 仅供显式启用的专属工作进程使用。退出时随进程撤销，不涉及系统电源方案。 */
     public static void performance(ProcessHandle process) {
         access(process, 0, true);
     }

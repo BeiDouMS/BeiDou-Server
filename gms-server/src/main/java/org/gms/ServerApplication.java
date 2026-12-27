@@ -25,7 +25,7 @@ import java.util.LinkedHashMap;
 public class ServerApplication {
     public static void main(String[] args) {
         if (System.getProperty("maple.gameCpuMask") != null || System.getProperty("maple.loginCpuMask") != null
-                || System.getProperty("maple.loginLendMask") != null) {
+                || System.getProperty("maple.loginLendMask") != null || Boolean.getBoolean("maple.loginPerformance")) {
             LoginVerification.prepareIsolated();
         }
         try {

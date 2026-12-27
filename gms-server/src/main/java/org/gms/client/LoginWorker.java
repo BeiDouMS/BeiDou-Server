@@ -30,6 +30,10 @@ public final class LoginWorker {
         var input = new DataInputStream(System.in);
         var output = new DataOutputStream(new java.io.FileOutputStream(java.io.FileDescriptor.out));
         try {
+            // 同一批请求到达前就创建计算线程。就绪回执不包含额外的校验或模拟登录。
+            if (Boolean.getBoolean("maple.workerPrestart") && pool.prestartAllCoreThreads() != workers) {
+                throw new IOException();
+            }
             output.writeInt(MAGIC);
             output.writeInt(workers);
             output.flush();

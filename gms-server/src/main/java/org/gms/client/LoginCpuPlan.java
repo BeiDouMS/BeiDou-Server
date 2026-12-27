@@ -3,7 +3,11 @@ package org.gms.client;
 import org.gms.util.WindowsCpuAffinity;
 
 /** 启动时固定可分配范围。禁用时不调用任何本机接口。 */
-record LoginCpuPlan(long game, long worker, long lend) {
+record LoginCpuPlan(long game, long worker, long lend, boolean performance) {
+    LoginCpuPlan(long game, long worker, long lend) {
+        this(game, worker, lend, false);
+    }
+
     LoginCpuPlan(long game, long worker) {
         this(game, worker, 0);
     }
@@ -11,10 +15,12 @@ record LoginCpuPlan(long game, long worker, long lend) {
     static LoginCpuPlan configured() {
         return new LoginCpuPlan(WindowsCpuAffinity.parse(System.getProperty("maple.gameCpuMask")),
                 WindowsCpuAffinity.parse(System.getProperty("maple.loginCpuMask")),
-                WindowsCpuAffinity.parse(System.getProperty("maple.loginLendMask")));
+                WindowsCpuAffinity.parse(System.getProperty("maple.loginLendMask")),
+                Boolean.getBoolean("maple.loginPerformance"));
     }
 
     LoginCpuPlan {
+        if (performance && worker == 0) throw new IllegalArgumentException();
         // 至少保留一颗认证核。未启用借用时沿用固定双分区。
         if (lend != 0 && ((lend & ~worker) != 0 || lend == worker)) throw new IllegalArgumentException();
         if ((game == 0) != (worker == 0) || (game & worker) != 0) throw new IllegalArgumentException();

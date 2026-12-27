@@ -24,6 +24,9 @@ class LoginCpuPlanTest {
         assertThrows(IllegalArgumentException.class, () -> new LoginCpuPlan(1, 2).install(false));
         assertThrows(IllegalArgumentException.class, () -> new LoginCpuPlan(1, 6, 8));
         assertThrows(IllegalArgumentException.class, () -> new LoginCpuPlan(1, 6, 6));
+        assertThrows(IllegalArgumentException.class, () -> new LoginCpuPlan(0, 0, 0, true));
+        assertFalse(new LoginCpuPlan(1, 6, 2).performance());
+        assertEquals(2, new LoginCpuPlan(1, 6, 2, true).requestedWorkers(0));
         assertEquals(7, new LoginCpuPlan(0, 0).requestedWorkers(7));
         var plan = new LoginCpuPlan(3, 60);
         assertEquals(4, plan.requestedWorkers(0));
