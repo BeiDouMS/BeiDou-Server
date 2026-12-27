@@ -10,10 +10,12 @@
 var status = -1;
 var offeredJob = -1;
 var pathfinderOffer = 0;
+var mercedesOffer = 0;
 
-// 古迹猎人当前只开放到四转。目录和旧档可能已有 V / HEXA，不能据此提前发放。
-function pathfinderAtLimit(jobid) {
-    return Number(jobid) === 332 || Number(cm.getJobId()) === 332;
+// 古迹猎人和双弩精灵当前只开放到四转。目录和旧档可能已有 V / HEXA，不能据此提前发放。
+function archerAtLimit(jobid) {
+    var current = Number(cm.getJobId());
+    return Number(jobid) === 332 || current === 332 || Number(jobid) === 2312 || current === 2312;
 }
 var choices = [];
 
@@ -26,7 +28,31 @@ function openGuide(npc) {
 function start() {
     status = -1;
     choices = [];
-    if (Number(cm.getJobId()) === 332) {
+    var current = Number(cm.getJobId());
+    mercedesOffer = 0;
+    if (current === 2002 || current === 2300 || (current >= 2310 && current <= 2312)) {
+        var messages = Java.type('org.gms.util.I18nUtil');
+        offeredJob = current;
+        if (current === 2312) {
+            status = 99;
+            cm.sendOk(messages.getMessage("Mercedes.advance.fourth"));
+            cm.dispose();
+            return;
+        }
+        var target = cm.getPlayer().nextMercedesJob();
+        var minimum = cm.getPlayer().nextMercedesLevel();
+        if (target <= 0 || cm.getPlayer().getLevel() < minimum) {
+            status = 99;
+            cm.sendOk(messages.getMessage("Mercedes.advance.level", String(minimum)));
+            cm.dispose();
+            return;
+        }
+        mercedesOffer = target;
+        cm.sendYesNo(messages.getMessage("Mercedes.advance.confirm", messages.getMessage("job.name." + target))
+            + (target == 2300 ? "\r\n" + messages.getMessage("Mercedes.advance.equipment") : ""));
+        return;
+    }
+    if (current === 332) {
         status = 99;
         pathfinderOffer = 0;
         cm.sendOk(Java.type('org.gms.util.I18nUtil').getMessage("Pathfinder.advance.fourth"));
@@ -62,9 +88,22 @@ function start() {
 }
 
 function action(mode, type, selection) {
-    if (pathfinderAtLimit(offeredJob)) {
+    if (archerAtLimit(offeredJob)) {
+        mercedesOffer = 0;
         status = 99;
         pathfinderOffer = 0;
+        cm.dispose();
+        return;
+    }
+    if (mercedesOffer > 0) {
+        var advance = mercedesOffer;
+        mercedesOffer = 0;
+        status = 99;
+        if (mode == 1 && type == 1 && Number(cm.getJobId()) === offeredJob) {
+            var completed = cm.getPlayer().advanceMercedes(advance);
+            var messages = Java.type('org.gms.util.I18nUtil');
+            cm.sendOk(messages.getMessage(completed ? "Mercedes.advance.success" : "Mercedes.advance.retry"));
+        }
         cm.dispose();
         return;
     }
@@ -416,7 +455,7 @@ var FIFTH_JOB_SKILLS = {
 };
 
 function grantFifthJobSkills(jobid) {
-    if (pathfinderAtLimit(jobid)) return 0;
+    if (archerAtLimit(jobid)) return 0;
     var list = FIFTH_JOB_SKILLS[jobid];
     if (!list) {
         return 0;
@@ -483,7 +522,7 @@ function hasFifthSkills(jobid) {
 }
 
 function grantSixthJobSkills(jobid) {
-    if (pathfinderAtLimit(jobid)) return 0;
+    if (archerAtLimit(jobid)) return 0;
     var list = SIXTH_JOB_SKILLS[jobid];
     if (!list) return 0;
     var SkillFactory = Java.type('org.gms.client.SkillFactory');
