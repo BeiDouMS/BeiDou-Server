@@ -479,9 +479,10 @@ class SplitCombatScratchTest {
                     }
                     if (++tick % 10 == 0 || tick == 1) {
                         // sec 沿用旧采样序号。与客户端、队列和存档的时间分段对齐时使用 elapsedMs。
-                        System.out.printf(Locale.ROOT, "GAME_PROGRESS sec=%d casts=%d queued=%d flushes=%d "
-                                        + "dbWritesPerSec=%d elapsedMs=%.3f %s%n",
-                                tick, handled, pending, flushed, rate, measured / 1e6, saveProgress.metrics());
+                        // 先排版再整行写出，避免并发存档日志插进 printf 的格式片段。
+                        System.out.println(String.format(Locale.ROOT, "GAME_PROGRESS sec=%d casts=%d queued=%d flushes=%d "
+                                        + "dbWritesPerSec=%d elapsedMs=%.3f %s",
+                                tick, handled, pending, flushed, rate, measured / 1e6, saveProgress.metrics()));
                     }
                 }
                 reportQueue(bucket, observations, pendingTotal, bucketPeak);
