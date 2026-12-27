@@ -9965,6 +9965,20 @@ public class Character extends AbstractCharacterObject {
         TimerManager.getInstance().schedule(() -> sendPacket(mapEffect.makeDestroyData()), duration);
     }
 
+    /** 先发送插入/移除，再按新槽位刷新已移位宠物的名牌和聊天气泡。 */
+    public void refreshShiftedPetGear(int firstSlot, boolean shiftedRight) {
+        Pet[] roster = getPets();
+        for (byte slot = (byte) firstSlot; slot < roster.length; slot++) {
+            Pet shifted = roster[slot];
+            if (shifted == null || !shifted.isSummoned()) continue;
+            byte previous = (byte) (shiftedRight ? slot - 1 : slot + 1);
+            if (hasPetNameTag(previous) == hasPetNameTag(slot)
+                    && hasPetChatballoon(previous) == hasPetChatballoon(slot)) continue;
+            // 改名包只含名牌位，完整外观包才能同时刷新气泡。
+            getMap().broadcastMessage(this, PacketCreator.showPet(this, shifted, false, false), true);
+        }
+    }
+
     public void unEquipAllPets() {
         // 每次收起都会压缩槽位，遍历快照避免跳过第二只。
         for (Pet pet : getPets()) {
@@ -9989,6 +10003,7 @@ public class Character extends AbstractCharacterObject {
         getMap().broadcastMessage(this, PacketCreator.showPet(this, pet, true, hunger), true);
 
         removePet(pet, shift_left);
+        if (shift_left) refreshShiftedPetGear(petIdx, false);
         commitExcludedItems();
 
         sendPacket(PacketCreator.petStatUpdate(this));
