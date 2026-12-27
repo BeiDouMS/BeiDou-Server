@@ -76,6 +76,21 @@ class MalaysiaTicketTest {
         assertEquals(ticket,p.peekSavedLocation("WORLDTOUR"));
     }
 
+    @Test void warpKeepsFallbackExitsButCannotIssueOrReplaceATicket() {
+        current = fields.get(PORT);
+        p.saveLocationOnWarp();
+        state(PORT,62000,-1);
+        assertEquals(PORT,p.peekSavedLocation("FREE_MARKET"));
+        current = fields.get(TOWN);
+        assertTrue(p.travelMalaysia(TOWN,SHUTTLE,4,0));
+        state(SHUTTLE,62000,-1);
+        current = fields.get(START);
+        assertTrue(p.travelMalaysia(START,TOWN,0,42000));
+        p.saveLocationOnWarp();
+        state(TOWN,20000,START);
+        assertEquals(PORT,p.peekSavedLocation("FREE_MARKET"));
+    }
+
     @Test void exactFourLegTripPreservesTicketAcrossPaidLocalTransfers() {
         assertTrue(p.travelMalaysia(START,TOWN,0,42000));
         state(TOWN,20000,START);

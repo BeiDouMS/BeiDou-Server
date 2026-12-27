@@ -8707,11 +8707,12 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void saveLocationOnWarp() {  // suggestion to remember the map before warp command thanks to Lei
-        Portal closest = map.findClosestPortal(getPosition());
+        Portal closest = getMap().findClosestPortal(getPosition());
         int curMapid = getMapId();
 
         for (int i = 0; i < savedLocations.length; i++) {
-            if (savedLocations[i] == null) {
+            // Commands record fallback exits, but only a completed trip issues a return ticket.
+            if (i != SavedLocationType.WORLDTOUR.ordinal() && savedLocations[i] == null) {
                 savedLocations[i] = new SavedLocation(curMapid, closest != null ? closest.getId() : 0);
             }
         }
