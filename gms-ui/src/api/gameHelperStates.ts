@@ -34,6 +34,8 @@ const legacy = [
 ];
 const pinned = [
   ['@artisan', '匠人街', 'Artisan street'],
+  ['boss', '首领大厅', 'Boss hall'],
+  ['event', '活动中心', 'Event center'],
   ['auction', '拍卖行', 'Auction'],
   ['vmatrix', 'V 矩阵', 'V Matrix'],
   ['dailycheckin', '每日签到', 'Daily check-in'],

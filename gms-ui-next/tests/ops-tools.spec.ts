@@ -392,6 +392,42 @@ test('sidebar stale revision refuses to publish and keeps the local draft',async
   await expect(page.getByText('草稿未发布')).toBeVisible()
   expect(calls('POST /sideMenu/v1/save')).toHaveLength(0)
 })
+test('sidebar publishes and reads back pinned boss and event settings without sidebar leaves', async ({ page }) => {
+  let revision = 7
+  const items = [{ id: 'daily', kind: 'folder', title: '每日', enabled: true, parentId: null, order: 1, iconKey: 'Daily' }]
+  let jsonText = JSON.stringify({ schemaVersion: 1, revision, items, features: [{ id: 'boss', enabled: false }], icons: [] })
+  const save = 'POST /sideMenu/v1/save'
+  const calls = await open(page, '/game/sideMenu', {
+    'GET /sideMenu/v1/get': () => ({ revision, jsonText }),
+    'GET /sideMenu/v1/feature/list': () => [], 'GET /sideMenu/v1/icon/list': () => [], 'GET /sideMenu/v1/npc-script/list': () => [],
+    'GET /sideMenu/v1/revision': () => ({ revision }),
+    [save]: data => {
+      jsonText = (data as { jsonText: string }).jsonText
+      return { revision: ++revision }
+    }
+  })
+  await page.getByText('游戏助手', { exact: true }).click()
+  const entry = (name: string) => page.locator('.op-tools .el-table__row').filter({ hasText: name })
+  await expect(entry('首领大厅')).toHaveCount(1)
+  await expect(entry('首领大厅')).toContainText('原功能已停用')
+  await expect(entry('活动中心')).toHaveCount(1)
+  await entry('首领大厅').getByText('灰显', { exact: true }).click()
+  await entry('首领大厅').locator('input[type=text]').fill('维护中')
+  await entry('活动中心').getByText('隐藏', { exact: true }).click()
+  await button(page, '保存并发布').click()
+  await accept(page)
+  await expect(page.locator('.op-tools').getByText('v8', { exact: true })).toBeVisible()
+  expect(calls(save)).toHaveLength(1)
+  expect(JSON.parse(jsonText)).toMatchObject({
+    items, features: [{ id: 'boss', enabled: false }],
+    helperStates: [{ id: 'boss', state: 'disabled', reason: '维护中' }, { id: 'event', state: 'hidden' }]
+  })
+  await button(page, '重新加载').click()
+  await expect.poll(() => calls('GET /sideMenu/v1/get').length).toBe(3)
+  await expect(entry('首领大厅').locator('input[type=text]')).toHaveValue('维护中')
+  await expect(entry('活动中心').getByRole('radio', { name: '隐藏' })).toBeChecked()
+})
+
 test('first sidebar publish checks the receipt and reads back the stored menu beyond seed v3',async ({page}) => {
   const key = 'POST /sideMenu/v1/save'
   const item = {id:'test',kind:'leaf',parentId:null,title:'Example',enabled:true,action:'Builtin',arg:'test',order:1,iconKey:'Daily'}
