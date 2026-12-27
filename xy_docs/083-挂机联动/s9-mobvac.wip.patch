@@ -1,0 +1,323 @@
+diff --git a/gms-server/src/main/java/org/gms/server/mobvac/MobVacManager.java b/gms-server/src/main/java/org/gms/server/mobvac/MobVacManager.java
+--- a/gms-server/src/main/java/org/gms/server/mobvac/MobVacManager.java
++++ b/gms-server/src/main/java/org/gms/server/mobvac/MobVacManager.java
+@@ -10,0 +11,2 @@
++import org.gms.server.hunt.HuntManager;
++import org.gms.server.hunt.HuntRules;
+@@ -25,0 +28,1 @@
++import java.util.concurrent.atomic.AtomicBoolean;
+@@ -60,0 +64,1 @@
++        HuntManager.init();
+@@ -68,0 +73,8 @@
++        try {
++            HuntManager.shutdown();
++        } finally {
++            clearSessions();
++        }
++    }
++
++    private static void clearSessions() {
+@@ -127,0 +140,15 @@
++        synchronized (map) {
++            if (!currentVisit(map, chr, c) || !chr.isAlive() || !HuntManager.allowManualUse(map)) {
++                c.sendPacket(PacketCreator.enableActions());
++                return;
++            }
++            toggle(c, chr, map);
++        }
++    }
++
++    private static boolean currentVisit(MapleMap map, Character chr, Client c) {
++        return c != null && chr.getMap() == map && map.getCharacterById(chr.getId()) == chr
++                && chr.getClient() == c && c.getPlayer() == chr;
++    }
++
++    private static void toggle(Client c, Character chr, MapleMap map) {
+@@ -153,1 +180,1 @@
+-            closeVac(map, "MANUAL_CLOSE", "PLAYER", chr.getName(),
++            closeVac(map, existing, "MANUAL_CLOSE", "PLAYER", chr.getName(),
+@@ -169,5 +196,1 @@
+-        int accId = c.getAccID();
+-        MobVacUserRule charRule = userRules.get(ruleKey(MobVacUserRule.TARGET_CHARACTER, chr.getId()));
+-        MobVacUserRule acctRule = userRules.get(ruleKey(MobVacUserRule.TARGET_ACCOUNT, accId));
+-        MobVacPolicyEngine.Decision decision = MobVacPolicyEngine.evaluate(
+-                cfg, charRule, acctRule, LocalDateTime.now(MobVacPolicyEngine.SERVER_ZONE));
++        MobVacPolicyEngine.Decision decision = permission(chr, cfg);
+@@ -217,0 +241,42 @@
++        activate(chr, map, cfg, decision, anchor, nowMs);
++        c.sendPacket(PacketCreator.enableActions());
++    }
++
++    public static MobVacPolicyEngine.Decision permission(Character chr, MobVacGlobalConfig cfg) {
++        MobVacUserRule charRule = userRules.get(ruleKey(MobVacUserRule.TARGET_CHARACTER, chr.getId()));
++        MobVacUserRule acctRule = userRules.get(ruleKey(MobVacUserRule.TARGET_ACCOUNT, chr.getClient().getAccID()));
++        return MobVacPolicyEngine.evaluate(cfg, charRule, acctRule, LocalDateTime.now(MobVacPolicyEngine.SERVER_ZONE));
++    }
++
++    public static boolean coolingDown(Character chr, MobVacGlobalConfig cfg, long nowMs) {
++        Long prev = lastToggleMs.get(chr.getId());
++        return prev != null && nowMs - prev < cfg.getToggleCooldownSec() * 1000L;
++    }
++
++    /** 只允许在原地图临界区内调用。不会把已有手动磁珠反向切换为关闭。 */
++    public static MobVacSession openForHunt(MapleMap map, Character chr) {
++        synchronized (map) {
++            long now = System.currentTimeMillis();
++            MobVacGlobalConfig cfg = globalConfig;
++            if (getSession(map) != null || chr.getMap() != map || !chr.isAlive()
++                    || chr.getItemQuantity(ItemId.MOB_VAC_ORB, false) <= 0 || coolingDown(chr, cfg, now)) return null;
++            MobVacPolicyEngine.Decision decision = permission(chr, cfg);
++            if (!decision.allowed() || !MobVacMapValidator.validateMap(map, cfg).allowed()) return null;
++            MobVacMapValidator.SafeAnchor anchor = MobVacMapValidator.computeSafeAnchor(map, chr, cfg);
++            if (anchor == null || map.getCharacters().size() != 1 || map.getCharacterById(chr.getId()) != chr
++                    || MobVacMapValidator.isTooCloseToPortal(map, chr.getPosition(), cfg.getPortalSafeRadius())
++                    || MobVacMapValidator.isTooCloseToPortal(map, new Point(anchor.x(), anchor.y()), cfg.getPortalSafeRadius())) {
++                return null;
++            }
++            return activate(chr, map, cfg, decision, anchor, now);
++        }
++    }
++
++    public static void releaseForHunt(MapleMap map, MobVacSession created) {
++        closeVac(map, created, "HUNT_RELEASE", "SYSTEM", created.getOwnerName(), null);
++    }
++
++    private static MobVacSession activate(Character chr, MapleMap map, MobVacGlobalConfig cfg,
++                                          MobVacPolicyEngine.Decision decision,
++                                          MobVacMapValidator.SafeAnchor anchor, long nowMs) {
++        int accId = chr.getClient().getAccID();
+@@ -249,2 +314,1 @@
+-            c.sendPacket(PacketCreator.enableActions());
+-            return;
++            return null;
+@@ -252,0 +317,11 @@
++        try {
++            publish(chr, map, newSession, anchor, decision, nowMs);
++            return newSession;
++        } catch (RuntimeException ex) {
++            closeVac(map, newSession, "OPEN_FAILED", "SYSTEM", chr.getName(), null);
++            throw ex;
++        }
++    }
++
++    private static void publish(Character chr, MapleMap map, MobVacSession newSession,
++                                MobVacMapValidator.SafeAnchor anchor, MobVacPolicyEngine.Decision decision, long nowMs) {
+@@ -272,2 +346,0 @@
+-
+-        c.sendPacket(PacketCreator.enableActions());
+@@ -297,5 +370,10 @@
+-        MobVacSession session = getSession(map);
+-        if (session != null) {
+-            chr.sendPacket(MobVacPackets.activeState(session, System.currentTimeMillis()));
+-        } else {
+-            chr.sendPacket(MobVacPackets.inactiveState(map.getId()));
++        Client c = chr.getClient();
++        synchronized (map) {
++            if (!currentVisit(map, chr, c)) return;
++            HuntManager.onEnter(map, chr);
++            MobVacSession session = getSession(map);
++            if (session != null) {
++                c.sendPacket(MobVacPackets.activeState(session, System.currentTimeMillis()));
++            } else {
++                c.sendPacket(MobVacPackets.inactiveState(map.getId()));
++            }
+@@ -310,4 +388,7 @@
+-        MobVacSession session = getSession(map);
+-        if (session != null && session.getOwnerCharId() == chr.getId()) {
+-            closeVac(map, "AUTO_CLOSE_LEAVE", "SYSTEM", chr.getName(),
+-                    I18nUtil.getMessage("MobVac.close.leave", chr.getName()));
++        synchronized (map) {
++            MobVacSession expected = ownedByVisit(map, chr);
++            HuntManager.onLeave(map, chr);
++            if (expected != null) {
++                closeVac(map, expected, "AUTO_CLOSE_LEAVE", "SYSTEM", chr.getName(),
++                        I18nUtil.getMessage("MobVac.close.leave", chr.getName()));
++            }
+@@ -319,8 +400,9 @@
+-        if (chr == null || chr.getMap() == null) {
+-            return;
+-        }
+-        MapleMap map = chr.getMap();
+-        MobVacSession session = getSession(map);
+-        if (session != null && session.getOwnerCharId() == chr.getId()) {
+-            closeVac(map, "AUTO_CLOSE_DEATH", "SYSTEM", chr.getName(),
+-                    I18nUtil.getMessage("MobVac.close.death", chr.getName()));
++        MapleMap map = chr == null ? null : chr.getMap();
++        if (map == null) return;
++        synchronized (map) {
++            MobVacSession expected = ownedByVisit(map, chr);
++            HuntManager.onDeath(map, chr);
++            if (expected != null) {
++                closeVac(map, expected, "AUTO_CLOSE_DEATH", "SYSTEM", chr.getName(),
++                        I18nUtil.getMessage("MobVac.close.death", chr.getName()));
++            }
+@@ -329,0 +412,8 @@
++    /** 离图回调发生在移出成员表之后，重登则可能已有相同 ID 的新角色对象。 */
++    private static MobVacSession ownedByVisit(MapleMap map, Character chr) {
++        MobVacSession expected = getSession(map);
++        if (expected == null) return null;
++        Character current = map.getCharacterById(chr.getId());
++        return HuntRules.ownsVisit(expected.getOwnerCharId(), chr.getId(), chr, current) ? expected : null;
++    }
++
+@@ -343,1 +433,1 @@
+-        if (map == null || mob == null || !globalConfig.isAbortOnEliteOrBoss()) {
++        if (map == null || mob == null) {
+@@ -348,0 +439,2 @@
++        HuntManager.onBoss(map);
++        if (!globalConfig.isAbortOnEliteOrBoss()) return;
+@@ -351,1 +443,1 @@
+-            closeVac(map, "AUTO_CLOSE_BOSS_OR_ELITE", "SYSTEM", "system",
++            closeVac(map, session, "AUTO_CLOSE_BOSS_OR_ELITE", "SYSTEM", "system",
+@@ -449,1 +540,0 @@
+-        MapleMap map = resolveMap(worldId, channelId, mapId);
+@@ -454,0 +546,7 @@
++        return forceClose(session, operator);
++    }
++
++    private static boolean forceClose(MobVacSession session, String operator) {
++        int channelId = session.getChannelId();
++        int mapId = session.getMapId();
++        MapleMap map = resolveMap(session.getWorldId(), channelId, mapId);
+@@ -456,1 +554,1 @@
+-            closeVac(map, "ADMIN_FORCE_CLOSE", "ADMIN", operator,
++            return closeVac(map, session, "ADMIN_FORCE_CLOSE", "ADMIN", operator,
+@@ -459,4 +557,1 @@
+-            MobVacSession removed = activeSessions.remove(key);
+-            if (removed != null) {
+-                removed.cancelExpireTask();
+-            }
++            if (!detach(session)) return false;
+@@ -484,1 +579,1 @@
+-            if (forceCloseMap(s.getWorldId(), s.getChannelId(), s.getMapId(), operator)) {
++            if (forceClose(s, operator)) {
+@@ -515,1 +610,1 @@
+-                    closeVac(map, "ADMIN_POLICY_REVOKE", "ADMIN", operator, msg);
++                    closeVac(map, session, "ADMIN_POLICY_REVOKE", "ADMIN", operator, msg);
+@@ -517,5 +612,1 @@
+-                    MobVacSession removed = activeSessions.remove(sessionKey(
+-                            session.getWorldId(), session.getChannelId(), session.getMapId()));
+-                    if (removed != null) {
+-                        removed.cancelExpireTask();
+-                    }
++                    detach(session);
+@@ -529,1 +620,1 @@
+-                    closeVac(map, "AUTO_CLOSE_EXPIRED", "SYSTEM", operator,
++                    closeVac(map, session, "AUTO_CLOSE_EXPIRED", "SYSTEM", operator,
+@@ -534,6 +625,11 @@
+-            if (newExpireMs != session.getExpireAtMs() || session.getGatherRadius() != cfg.getGatherRadius()) {
+-                session.setExpireAtMs(newExpireMs);
+-                session.setDurationMinutes(decision.durationMinutes());
+-                session.setPolicySource(decision.policySource());
+-                session.setGatherRadius(cfg.getGatherRadius());
+-                if (map != null) {
++            if (map == null) {
++                detach(session);
++                continue;
++            }
++            synchronized (map) {
++                if (getSession(map) != session) continue;
++                if (newExpireMs != session.getExpireAtMs() || session.getGatherRadius() != cfg.getGatherRadius()) {
++                    session.setExpireAtMs(newExpireMs);
++                    session.setDurationMinutes(decision.durationMinutes());
++                    session.setPolicySource(decision.policySource());
++                    session.setGatherRadius(cfg.getGatherRadius());
+@@ -573,2 +669,2 @@
+-            MobVacSession current = getSession(map);
+-            if (current == session) {
++            synchronized (map) {
++                if (getSession(map) != session || session.getExpireAtMs() != exp) return;
+@@ -576,1 +672,1 @@
+-                closeVac(map, eventType, "SYSTEM", session.getOwnerName(),
++                closeVac(map, session, eventType, "SYSTEM", session.getOwnerName(),
+@@ -583,10 +679,23 @@
+-    private static void closeVac(MapleMap map, String eventType, String actorType, String actorName, String notice) {
+-        String key = sessionKey(map.getWorld(), map.getChannel(), map.getId());
+-        MobVacSession removed = activeSessions.remove(key);
+-        if (removed == null) {
+-            return;
+-        }
+-        removed.cancelExpireTask();
+-        map.broadcastMessage(MobVacPackets.inactiveState(map.getId()));
+-        if (notice != null && !notice.isBlank()) {
+-            map.broadcastMessage(PacketCreator.serverNotice(6, notice));
++    /** 使用对象身份，避免过期定时器或异步回收误删同地图下一场。 */
++    private static boolean detach(MobVacSession expected) {
++        String key = sessionKey(expected.getWorldId(), expected.getChannelId(), expected.getMapId());
++        AtomicBoolean removed = new AtomicBoolean();
++        activeSessions.computeIfPresent(key, (k, current) -> {
++            if (current != expected) return current;
++            removed.set(true);
++            return null;
++        });
++        if (!removed.get()) return false;
++        expected.cancelExpireTask();
++        return true;
++    }
++
++    private static boolean closeVac(MapleMap map, MobVacSession removed, String eventType, String actorType,
++                                    String actorName, String notice) {
++        synchronized (map) {
++            if (getSession(map) != removed || !detach(removed)) return false;
++            HuntManager.onOrbClosed(map, removed);
++            map.broadcastMessage(MobVacPackets.inactiveState(map.getId()));
++            if (notice != null && !notice.isBlank()) {
++                map.broadcastMessage(PacketCreator.serverNotice(6, notice));
++            }
+@@ -610,0 +720,1 @@
++        return true;
+@@ -615,4 +724,0 @@
+-        long nowMs = System.currentTimeMillis();
+-        MobVacGlobalConfig cfg = globalConfig;
+-        long afkLimitMs = cfg.getAfkTimeoutMinutes() > 0 ? cfg.getAfkTimeoutMinutes() * 60_000L : 0L;
+-
+@@ -621,16 +727,2 @@
+-            if (map == null || map.getCharacterById(session.getOwnerCharId()) == null) {
+-                if (map != null) {
+-                    closeVac(map, "AUTO_CLOSE_LEAVE", "SYSTEM", session.getOwnerName(),
+-                            I18nUtil.getMessage("MobVac.close.leave", session.getOwnerName()));
+-                } else {
+-                    MobVacSession removed = activeSessions.remove(sessionKey(
+-                            session.getWorldId(), session.getChannelId(), session.getMapId()));
+-                    if (removed != null) {
+-                        removed.cancelExpireTask();
+-                    }
+-                }
+-                continue;
+-            }
+-            if (session.getExpireAtMs() > 0L && nowMs >= session.getExpireAtMs()) {
+-                closeVac(map, "AUTO_CLOSE_EXPIRED", "SYSTEM", session.getOwnerName(),
+-                        I18nUtil.getMessage("MobVac.close.expired"));
++            if (map == null) {
++                detach(session);
+@@ -639,3 +731,15 @@
+-            if (afkLimitMs > 0L && nowMs - session.getLastActivityAtMs() >= afkLimitMs) {
+-                closeVac(map, "AUTO_CLOSE_AFK", "SYSTEM", session.getOwnerName(),
+-                        I18nUtil.getMessage("MobVac.close.afk", session.getOwnerName(), cfg.getAfkTimeoutMinutes()));
++            synchronized (map) {
++                if (getSession(map) != session) continue;
++                long nowMs = System.currentTimeMillis();
++                long expiry = session.getExpireAtMs();
++                int idleMinutes = globalConfig.getAfkTimeoutMinutes();
++                if (map.getCharacterById(session.getOwnerCharId()) == null) {
++                    closeVac(map, session, "AUTO_CLOSE_LEAVE", "SYSTEM", session.getOwnerName(),
++                            I18nUtil.getMessage("MobVac.close.leave", session.getOwnerName()));
++                } else if (expiry > 0 && nowMs >= expiry) {
++                    closeVac(map, session, "AUTO_CLOSE_EXPIRED", "SYSTEM", session.getOwnerName(),
++                            I18nUtil.getMessage("MobVac.close.expired"));
++                } else if (idleMinutes > 0 && nowMs - session.getLastActivityAtMs() >= idleMinutes * 60_000L) {
++                    closeVac(map, session, "AUTO_CLOSE_AFK", "SYSTEM", session.getOwnerName(),
++                            I18nUtil.getMessage("MobVac.close.afk", session.getOwnerName(), idleMinutes));
++                }
+diff --git a/gms-server/src/main/java/org/gms/server/mobvac/MobVacMapValidator.java b/gms-server/src/main/java/org/gms/server/mobvac/MobVacMapValidator.java
+--- a/gms-server/src/main/java/org/gms/server/mobvac/MobVacMapValidator.java
++++ b/gms-server/src/main/java/org/gms/server/mobvac/MobVacMapValidator.java
+@@ -79,1 +79,1 @@
+-            int mobCapacity,
++            int fixedMobCapacity,
+@@ -94,1 +94,1 @@
+-                || fieldType != 0 || timeLimit > 0 || mobCapacity >= 0
++                || fieldType != 0 || timeLimit > 0 || fixedMobCapacity >= 0
+@@ -147,1 +147,1 @@
+-                map.getMobCapacity(),
++                map.getFixedMobCapacity(),
