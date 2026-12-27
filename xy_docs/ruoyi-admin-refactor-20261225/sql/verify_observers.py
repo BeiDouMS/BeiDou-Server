@@ -11,7 +11,31 @@ def require(condition, detail):
         raise ValueError(detail)
 
 
-def verify(prefix):
+def verify_placement(result, records):
+    """Check readbacks from the same three local JVMs, including the idle-worker handoff."""
+    require([r["phase"] for r in records] == ["LOGIN", "FIELD", "COMBAT", "END"], "CPU phases")
+    pids = {int(result[k]) for k in ("server", "client", "authPid")}
+    require(len(pids) == 3 and min(pids) > 0 and result["localAuth"] == "false", "separate JVMs")
+    require(int(result["authStarts"]) == 1 and int(result["authReplies"]) == int(result["approved"]),
+            "authentication process continuity")
+    require(0 < float(result["workerReadyMs"]) < math.inf, "worker startup sample")
+    plans = []
+    for row in records:
+        require(row["workerPid"] == result["authPid"], "worker changed")
+        selection = [int(row[k]) for k in ("gameMask", "authMask", "clientMask")]
+        require(all(-(1 << 63) <= mask < 1 << 63 and mask for mask in selection), "CPU mask width")
+        game, auth, client = [mask % (1 << 64) for mask in selection]
+        require(not ((game & auth) | (game & client) | (auth & client)), "overlapping CPU masks")
+        plans.append((game, auth, client))
+    first, field, battle, last = plans
+    require(first == field and battle == last, "unexpected placement change")
+    require((first[0] | first[1] | first[2]) == (battle[0] | battle[1] | battle[2]), "CPU set changed")
+    require(not ((first[0] & ~battle[0]) | (first[2] & ~battle[2])), "invalid handoff")
+    require(0 < int(result["peakWorkers"]) <= int(result["limit"]) <= first[1].bit_count(),
+            "worker allocation")
+
+
+def verify(prefix, *, require_placement=False):
     """prefix is the path before -result.csv, -broadcast.csv, etc."""
     def rows(kind):
         with Path(f"{prefix}-{kind}.csv").open(encoding="utf-8-sig", newline="") as source:
@@ -23,6 +47,8 @@ def verify(prefix):
         return items
 
     result, = rows("result")
+    if require_placement or "workerReadyMs" in result or Path(f"{prefix}-placement.csv").exists():
+        verify_placement(result, rows("placement"))
     players, rounds = 1000, 1861
     casts = players * rounds
     broadcasts = casts * (players - 1)
@@ -104,5 +130,8 @@ def verify(prefix):
 
 
 if __name__ == "__main__":
-    for path in sys.argv[1:] or [Path(__file__).with_name("observer")]:
-        verify(path)
+    strict = "--require-placement" in sys.argv[1:]
+    prefixes = [value for value in sys.argv[1:] if value != "--require-placement"]
+    require(not strict or prefixes, "Specify a CPU run prefix")
+    for path in prefixes or [Path(__file__).with_name("observer")]:
+        verify(path, require_placement=strict)
