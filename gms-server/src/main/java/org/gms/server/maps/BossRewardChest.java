@@ -30,7 +30,21 @@ final class BossRewardChest {
     }
 
     boolean matches(EventInstanceManager event, int id) {
-        if (event == null || (id != type.getFinalMob() && id != chest)) return false;
+        return (id == type.getFinalMob() || id == chest) && sameBattle(event);
+    }
+
+    // 这两个战场的换装怪沿用本体血量。提前击倒只让脚本恢复 1 HP 的本体。
+    boolean isIntermediate(EventInstanceManager event, int id) {
+        boolean form = switch (type) {
+            case PIERRE -> id == 8900101 || id == 8900102;
+            case CQ -> id >= 8920101 && id <= 8920103;
+            default -> false;
+        };
+        return form && sameBattle(event);
+    }
+
+    private boolean sameBattle(EventInstanceManager event) {
+        if (event == null) return false;
         var manager = event.getEm();
         return manager != null && type.battleScript().equals(manager.getName());
     }

@@ -11,11 +11,14 @@ import org.gms.server.life.Monster;
 import org.gms.server.life.MonsterDropEntry;
 import org.gms.server.life.MonsterGlobalDropEntry;
 import org.gms.service.BossDropPolicy;
+import org.gms.service.BossDropPolicy.Mode;
 import org.gms.service.BossDropPolicy.Rule;
 import org.gms.support.OfflineGameContext;
 import org.gms.util.PacketCreator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.awt.Point;
 import java.util.HashMap;
@@ -94,6 +97,96 @@ class BossLootDistributionTest {
         assertEquals(List.of(owner), BossLootDistribution.contributors(field, boss, owner));
         when(boss.getId()).thenReturn(8920102);
         assertEquals(Map.of(11, 100L), run.bossDropContributions(boss));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "PIERRE,105200211,8900100,2,8900103,SHARED",
+            "PIERRE,105200211,8900100,2,8900103,INDEPENDENT",
+            "PIERRE,105200211,8900100,2,8900103,MIXED",
+            "CQ,105200311,8920100,3,8920106,SHARED",
+            "CQ,105200311,8920100,3,8920106,INDEPENDENT",
+            "CQ,105200311,8920100,3,8920106,MIXED"
+    })
+    void scriptedFormsKeepContributionButOnlyBodyAndChestMayRoll(
+            ExpeditionType type, int mapId, int body, int forms, int reward, Mode mode) {
+        var event = mock(EventInstanceManager.class);
+        var manager = mock(EventManager.class);
+        var run = new Expedition(owner, type, false, 1, 6);
+        var chest = BossRewardChest.forMap(mapId);
+        var rule = new Rule(mode, Set.of(), Set.of());
+        when(field.getId()).thenReturn(mapId);
+        when(field.getMapPlayers()).thenReturn(Map.of(11, owner, 12, other));
+        when(field.getEventInstance()).thenReturn(event);
+        when(event.getEm()).thenReturn(manager);
+        when(manager.getName()).thenReturn(type.name() + "Battle");
+        when(event.getTimeLeft()).thenReturn(60_000L);
+        for (var player : List.of(owner, other)) {
+            when(player.getEventInstance()).thenReturn(event);
+            when(event.getPlayerById(player.getId())).thenReturn(player);
+        }
+        when(boss.getMap()).thenReturn(field);
+        when(boss.getId()).thenReturn(body);
+        when(boss.getObjectId()).thenReturn(20);
+        when(boss.getTakenDamageSnapshot()).thenReturn(Map.of(11, 1L));
+        when(event.bossDropContributions(boss)).thenAnswer(inv -> run.bossDropContributions(boss));
+        try (var policy = mockStatic(BossDropPolicy.class)) {
+            policy.when(() -> BossDropPolicy.resolve(body, mapId)).thenReturn(rule);
+            for (int i = 1; i <= forms; i++) {
+                var phase = mock(Monster.class);
+                when(phase.getMap()).thenReturn(field);
+                when(phase.getId()).thenReturn(body + i);
+                when(phase.getObjectId()).thenReturn(i);
+                when(phase.getTakenDamageSnapshot()).thenReturn(Map.of(12, 50L));
+                assertNull(BossLootDistribution.resolve(field, phase, other, chest));
+                run.recordPhase(event, phase, true);
+            }
+            policy.verifyNoInteractions();
+            assertEquals(Map.of(11, 1L, 12, 50L * forms), run.bossDropContributions(boss));
+            var kill = BossLootDistribution.resolve(field, boss, owner, chest);
+            assertEquals(rule, kill.rule());
+            assertEquals(mode == Mode.SHARED ? Set.of() : Set.of(owner, other), Set.copyOf(kill.players()));
+            when(event.isEventCleared()).thenReturn(true);
+            assertNull(BossLootDistribution.resolve(field, boss, owner, chest));
+            var box = mock(Monster.class);
+            when(box.getId()).thenReturn(reward);
+            var opened = BossLootDistribution.resolve(field, box, other, chest);
+            assertEquals(rule, opened.rule());
+            assertEquals(Set.copyOf(kill.players()), Set.copyOf(opened.players()));
+            assertNull(BossLootDistribution.resolve(field, box, other, chest));
+            var material = drop(4009495);
+            var hat = drop(type == ExpeditionType.PIERRE ? 1003715 : 1003717);
+            var plan = BossLootDistribution.plan(opened.rule(), mapId, reward, other, opened.players(),
+                    List.of(material, hat), List.of(), false, false);
+            assertEquals(switch (mode) {
+                case SHARED -> List.of(material, hat);
+                case INDEPENDENT -> List.of();
+                case MIXED -> List.of(hat);
+            }, plan.shared().local());
+            assertEquals(mode == Mode.SHARED ? 0 : 2, plan.personal().size());
+            for (var pool : plan.personal()) {
+                assertEquals(mode == Mode.MIXED ? List.of(material) : List.of(material, hat), pool.local());
+            }
+        }
+    }
+
+    @Test void scriptedFormsDoNotSuppressOtherBattlesOrOtherMonsters() {
+        var event = mock(EventInstanceManager.class);
+        var manager = mock(EventManager.class);
+        when(field.getEventInstance()).thenReturn(event);
+        when(event.getEm()).thenReturn(manager);
+        when(manager.getName()).thenReturn("OtherBattle");
+        when(boss.getId()).thenReturn(8900101);
+        var pierre = BossRewardChest.forMap(105200211);
+        assertNotNull(BossLootDistribution.resolve(field, boss, owner, pierre));
+        when(manager.getName()).thenReturn("PIERREBattle");
+        assertNotNull(BossLootDistribution.resolve(field, boss, owner, null));
+        assertNotNull(BossLootDistribution.resolve(field, boss, owner, BossRewardChest.forMap(105200311)));
+        when(boss.getId()).thenReturn(8920101);
+        assertNotNull(BossLootDistribution.resolve(field, boss, owner, pierre));
+        when(manager.getName()).thenReturn("BalrogBattle");
+        when(boss.getId()).thenReturn(8830001);
+        assertNotNull(BossLootDistribution.resolve(field, boss, owner, BossRewardChest.forMap(105100300)));
     }
 
     @Test void allFourRewardFormsInheritTheirClearedBattleAndNeverPayTheChestOpenerAlone() {

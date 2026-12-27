@@ -30,9 +30,11 @@ final class BossLootDistribution {
 
     record Allocation(Rule rule, List<Character> players) {}
 
-    /** null 表示战场重复回调或尚未通关的宝箱，不能退回共享路径。 */
+    /** null 表示中间形态、战场重复回调或尚未通关的宝箱，不能退回共享路径。 */
     static Allocation resolve(MapleMap field, Monster mob, Character owner, BossRewardChest chest) {
         EventInstanceManager event = field.getEventInstance();
+        // MapleMap 先结算掉落，再通知脚本记录换装伤害。此处不抽表，不抢占本体的通关快照。
+        if (chest != null && chest.isIntermediate(event, mob.getId())) return null;
         boolean linked = chest != null && chest.matches(event, mob.getId());
         if (linked && chest.isChest(mob.getId())) {
             var saved = chest.consume(event);
