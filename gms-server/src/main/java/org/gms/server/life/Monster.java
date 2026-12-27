@@ -1197,6 +1197,7 @@ public class Monster extends AbstractLoadedLife {
             client.sendPacket(PacketCreator.spawnFakeMonster(this, 0));
         } else {
             client.sendPacket(PacketCreator.spawnMonster(this, false));
+            sendCurrentStatuses(client);
         }
 
         if (hasBossHPBar()) {
@@ -1273,9 +1274,63 @@ public class Monster extends AbstractLoadedLife {
         }
     }
 
+    // Ordinary 083 SPAWN packets have a fixed 16-byte placeholder. Reuse
+    // normal APPLY packets only for the observer who has just entered range.
+    private void sendCurrentStatuses(Client client) {
+        statiLock.lock();
+        try {
+            if (stati.isEmpty()) return;
+            // One source can own multiple bits, some already superseded.
+            Map<MonsterStatusEffect, Map<MonsterStatus, Integer>> active = new java.util.LinkedHashMap<>();
+            stati.forEach((key, source) -> {
+                Integer value = source.getStati().get(key);
+                if (value != null) {
+                    active.computeIfAbsent(source, k -> new EnumMap<>(MonsterStatus.class)).put(key, value);
+                }
+            });
+            active.forEach((source, bits) -> {
+                MobSkill mobSkill = source.getMobSkill();
+                if (source.isMonsterSkill() ? mobSkill == null : source.getSkill() == null) return;
+                var current = new MonsterStatusEffect(bits, source.getSkill(), mobSkill, source.isMonsterSkill());
+                boolean reflect = bits.containsKey(MonsterStatus.WEAPON_REFLECT)
+                        || bits.containsKey(MonsterStatus.MAGIC_REFLECT);
+                // MobSkill.applyEffect sends a single X even for dual counters.
+                List<Integer> counters = reflect && mobSkill != null ? List.of(mobSkill.getX()) : null;
+                client.sendPacket(PacketCreator.applyMonsterStatus(getObjectId(), current, counters));
+            });
+        } finally {
+            statiLock.unlock();
+        }
+    }
+
+    private void expireStatus(MonsterStatusEffect source) {
+        var expired = new EnumMap<MonsterStatus, Integer>(MonsterStatus.class);
+        statiLock.lock();
+        try {
+            source.getStati().forEach((key, value) -> {
+                if (stati.remove(key, source)) expired.put(key, value);
+            });
+        } finally {
+            statiLock.unlock();
+        }
+        // Never hold the status lock while broadcasting into the map.
+        if (!expired.isEmpty() && isAlive()) {
+            broadcastMonsterStatusMessage(PacketCreator.cancelMonsterStatus(getObjectId(), expired));
+        }
+    }
+
     private int broadcastStatusEffect(final MonsterStatusEffect status) {
         int animationTime = status.getSkill().getAnimationTime();
         Packet packet = PacketCreator.applyMonsterStatus(getObjectId(), status, null);
+        statiLock.lock();
+        try {
+            for (MonsterStatus stat : status.getStati().keySet()) {
+                stati.put(stat, status);
+                alreadyBuffed.add(stat);
+            }
+        } finally {
+            statiLock.unlock();
+        }
         broadcastMonsterStatusMessage(packet);
 
         return animationTime;
@@ -1349,20 +1404,7 @@ public class Monster extends AbstractLoadedLife {
         }
 
         final Runnable cancelTask = () -> {
-            if (isAlive()) {
-                Packet packet = PacketCreator.cancelMonsterStatus(getObjectId(), status.getStati());
-                broadcastMonsterStatusMessage(packet);
-            }
-
-            statiLock.lock();
-            try {
-                for (MonsterStatus stat : status.getStati().keySet()) {
-                    stati.remove(stat);
-                }
-            } finally {
-                statiLock.unlock();
-            }
-
+            expireStatus(status);
             setVenomMulti(0);
         };
 
@@ -1431,53 +1473,31 @@ public class Monster extends AbstractLoadedLife {
             animationTime = broadcastStatusEffect(status);
         }
 
-        statiLock.lock();
-        try {
-            for (MonsterStatus stat : status.getStati().keySet()) {
-                stati.put(stat, status);
-                alreadyBuffed.add(stat);
-            }
-        } finally {
-            statiLock.unlock();
-        }
-
         MobStatusService service = (MobStatusService) map.getChannelServer().getServiceAccess(ChannelServices.MOB_STATUS);
         service.registerMobStatus(mapid, status, cancelTask, duration + animationTime - 100, overtimeAction, overtimeDelay);
         return true;
     }
 
     public final void dispelSkill(final MobSkill skill) {
-        List<MonsterStatus> toCancel = new ArrayList<>();
-        for (Entry<MonsterStatus, MonsterStatusEffect> effects : stati.entrySet()) {
-            MonsterStatusEffect mse = effects.getValue();
-            if (mse.getMobSkill() != null && mse.getMobSkill().getType() == skill.getType()) { //not checking for level.
-                toCancel.add(effects.getKey());
-            }
+        var cleared = new EnumMap<MonsterStatus, Integer>(MonsterStatus.class);
+        statiLock.lock();
+        try {
+            stati.entrySet().removeIf(entry -> {
+                var owner = entry.getValue().getMobSkill();
+                if (owner == null || owner.getType() != skill.getType()) return false;
+                cleared.put(entry.getKey(), 0);
+                return true;
+            });
+        } finally {
+            statiLock.unlock();
         }
-        for (MonsterStatus stat : toCancel) {
-            debuffMobStat(stat);
-        }
+        announceCleared(cleared);
     }
 
     public void applyMonsterBuff(final Map<MonsterStatus, Integer> stats, final int x, long duration, MobSkill skill, final List<Integer> reflection) {
-        final Runnable cancelTask = () -> {
-            if (isAlive()) {
-                Packet packet = PacketCreator.cancelMonsterStatus(getObjectId(), stats);
-                broadcastMonsterStatusMessage(packet);
-
-                statiLock.lock();
-                try {
-                    for (final MonsterStatus stat : stats.keySet()) {
-                        stati.remove(stat);
-                    }
-                } finally {
-                    statiLock.unlock();
-                }
-            }
-        };
         final MonsterStatusEffect effect = new MonsterStatusEffect(stats, null, skill, true);
+        final Runnable cancelTask = () -> expireStatus(effect);
         Packet packet = PacketCreator.applyMonsterStatus(getObjectId(), effect, reflection);
-        broadcastMonsterStatusMessage(packet);
 
         statiLock.lock();
         try {
@@ -1489,6 +1509,7 @@ public class Monster extends AbstractLoadedLife {
             statiLock.unlock();
         }
 
+        broadcastMonsterStatusMessage(packet);
         MobStatusService service = (MobStatusService) map.getChannelServer().getServiceAccess(ChannelServices.MOB_STATUS);
         service.registerMobStatus(map.getId(), effect, cancelTask, duration);
     }
@@ -1507,51 +1528,48 @@ public class Monster extends AbstractLoadedLife {
         aggroUpdateController();
     }
 
-    private void debuffMobStat(MonsterStatus stat) {
-        MonsterStatusEffect oldEffect;
-        statiLock.lock();
-        try {
-            oldEffect = stati.remove(stat);
-        } finally {
-            statiLock.unlock();
-        }
+    // Called under statiLock. CANCEL serializes only the keys, never the values.
+    private void debuffMobStat(MonsterStatus stat, Map<MonsterStatus, Integer> cleared) {
+        if (stati.remove(stat) != null) cleared.put(stat, 0);
+    }
 
-        if (oldEffect != null) {
-            Packet packet = PacketCreator.cancelMonsterStatus(getObjectId(), oldEffect.getStati());
-            broadcastMonsterStatusMessage(packet);
+    private void announceCleared(Map<MonsterStatus, Integer> cleared) {
+        if (!cleared.isEmpty()) {
+            broadcastMonsterStatusMessage(PacketCreator.cancelMonsterStatus(getObjectId(), cleared));
         }
     }
 
     public void debuffMob(int skillid) {
+        var cleared = new EnumMap<MonsterStatus, Integer>(MonsterStatus.class);
         MonsterStatus[] statups = {MonsterStatus.WEAPON_ATTACK_UP, MonsterStatus.WEAPON_DEFENSE_UP, MonsterStatus.MAGIC_ATTACK_UP, MonsterStatus.MAGIC_DEFENSE_UP};
         statiLock.lock();
         try {
             if (skillid == Hermit.SHADOW_MESO) {
-                debuffMobStat(statups[1]);
-                debuffMobStat(statups[3]);
+                debuffMobStat(statups[1], cleared);
+                debuffMobStat(statups[3], cleared);
             } else if (skillid == Priest.DISPEL) {
                 for (MonsterStatus ms : statups) {
-                    debuffMobStat(ms);
+                    debuffMobStat(ms, cleared);
                 }
             } else {    // is a crash skill
                 int i = (skillid == Crusader.ARMOR_CRASH ? 1 : (skillid == WhiteKnight.MAGIC_CRASH ? 2 : 0));
-                debuffMobStat(statups[i]);
+                debuffMobStat(statups[i], cleared);
 
                 if (GameConfig.getServerBoolean("use_anti_immunity_crash")) {
                     if (skillid == Crusader.ARMOR_CRASH) {
                         if (!isBuffed(MonsterStatus.WEAPON_REFLECT)) {
-                            debuffMobStat(MonsterStatus.WEAPON_IMMUNITY);
+                            debuffMobStat(MonsterStatus.WEAPON_IMMUNITY, cleared);
                         }
                         if (!isBuffed(MonsterStatus.MAGIC_REFLECT)) {
-                            debuffMobStat(MonsterStatus.MAGIC_IMMUNITY);
+                            debuffMobStat(MonsterStatus.MAGIC_IMMUNITY, cleared);
                         }
                     } else if (skillid == WhiteKnight.MAGIC_CRASH) {
                         if (!isBuffed(MonsterStatus.MAGIC_REFLECT)) {
-                            debuffMobStat(MonsterStatus.MAGIC_IMMUNITY);
+                            debuffMobStat(MonsterStatus.MAGIC_IMMUNITY, cleared);
                         }
                     } else {
                         if (!isBuffed(MonsterStatus.WEAPON_REFLECT)) {
-                            debuffMobStat(MonsterStatus.WEAPON_IMMUNITY);
+                            debuffMobStat(MonsterStatus.WEAPON_IMMUNITY, cleared);
                         }
                     }
                 }
@@ -1559,6 +1577,7 @@ public class Monster extends AbstractLoadedLife {
         } finally {
             statiLock.unlock();
         }
+        announceCleared(cleared);
     }
 
     public boolean isBuffed(MonsterStatus status) {
