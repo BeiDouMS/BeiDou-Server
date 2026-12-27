@@ -34,6 +34,7 @@ import org.gms.constants.id.ItemId;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
+import org.gms.server.FusionChaosScroll;
 import org.gms.server.ItemInformationProvider;
 import org.gms.util.PacketCreator;
 
@@ -93,6 +94,7 @@ public final class ScrollHandler extends AbstractPacketHandler {
         if (rate < 1 || rate > 100 || slots < 0) return false;
         if (ItemConstants.isCleanSlate(id)) return true; // 由 canUseCleanSlate 再检查损失槽
         if (slots == 0 || ItemConstants.isFlagModifier(id, flags)) return false;
+        if (FusionChaosScroll.is(id)) return FusionChaosScroll.applicable(id, equipId, flags, stats);
         if (id == ItemId.CHAOS_SCROll_60 || id == ItemId.LIAR_TREE_SAP || id == ItemId.MAPLE_SYRUP) return true;
         if (!ItemConstants.isChaosScroll(id) && !canScroll(id, equipId)) return false;
         if (ItemConstants.isModifierScroll(id)) return true;
@@ -102,6 +104,13 @@ public final class ScrollHandler extends AbstractPacketHandler {
                     "ACC", "EVA", "Speed", "Jump", "MHP", "MMP" -> true;
             default -> false;
         });
+    }
+
+    static boolean meetsRequirements(ItemInformationProvider info, int id, Equip target) {
+        List<Integer> req = info.getScrollReqs(id);
+        return FusionChaosScroll.is(id)
+                ? FusionChaosScroll.target(target, req, info.getEquipStats(target.getItemId()))
+                : req.isEmpty() || req.contains(target.getItemId());
     }
 
     static void consume(Inventory use, Item item, List<ModifyInventory> changes) {
@@ -154,19 +163,31 @@ public final class ScrollHandler extends AbstractPacketHandler {
                         BreakthroughScrollSupport.handle(c, scrollSlot, target, scroll);
                         return;
                     }
-
+                    // 2531000 防销毁、2532000 防扣槽。贴盾本身只扣原格的盾卷。
+                    if (ItemConstants.isShieldScroll(id)) {
+                        if (!ItemInformationProvider.applyShieldScroll(target, id)) {
+                            announceCannotScroll(c, false);
+                            return;
+                        }
+                        consume(use, scroll, changes);
+                        changes.add(new ModifyInventory(3, target));
+                        changes.add(new ModifyInventory(0, target));
+                        c.sendPacket(PacketCreator.modifyInventory(true, changes));
+                        chr.onEquipMutated(target);
+                        c.sendPacket(PacketCreator.getScrollEffect(chr.getId(), ScrollResult.SUCCESS, false, false));
+                        return;
+                    }
                     ItemInformationProvider ii = ItemInformationProvider.getInstance();
                     if (!ordinary(id) || !applicable(id, target.getItemId(), target.getUpgradeSlots(), target.getFlag(), ii.getEquipStats(id))
                             || (ItemConstants.isCleanSlate(id) && !ii.canUseCleanSlate(target))) {
                         announceCannotScroll(c, spirit);
                         return;
                     }
-                    List<Integer> requirements = ii.getScrollReqs(id);
-                    if (!requirements.isEmpty() && !requirements.contains(target.getItemId())) {
+                    if (!meetsRequirements(ii, id, target)) {
                         announceCannotScroll(c, spirit);
                         return;
                     }
-                    Protection plan = protection(use, id, request.white(), false, now);
+                    Protection plan = protection(use, id, request.white(), ItemConstants.hasWhiteScrollProtection(target.getFlag()), now);
                     if (plan == null) {
                         announceCannotScroll(c, spirit);
                         return;

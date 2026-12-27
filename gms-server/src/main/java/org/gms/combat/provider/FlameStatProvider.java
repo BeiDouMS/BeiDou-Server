@@ -23,7 +23,8 @@ import java.util.List;
  *   <li>固定值属性 nwatk/nmatk/nstr/ndex/nint/nluk/nhp/nmp/nwdef/nmdef/
  *       nacc/navoid/nhands/nspeed/njump —— 由装备基础属性层消费，非百分比乘区，
  *       CombatStatType 只有百分比键，本 Provider 不产出 Modifier；</li>
- *   <li>nallStat（全属性%）—— CombatStatType 无 ALL_STAT 对应键，跳过；</li>
+ *   <li>nallStat（全属性%）—— 由 Character.recalcEquipStats() 在装备基础属性层按
+ *       装备基础属性 + 火花固定值 + 星之力固定属性的百分比放大生效，不进百分比乘区；</li>
  *   <li>nignorePDR 在 197 语义为「无视防御率%」整数值，映射 IGNORE_PDR
  *       （MULTIPLICATIVE_IGNORE 叠加规则由 CombatStatResolver 处理）。</li>
  * </ul>
@@ -54,7 +55,7 @@ public final class FlameStatProvider implements CombatStatProvider {
             addIfPositive(out, CombatStatType.BOSS_DAM_R, f.getNbossDamage(), CombatStatSource.EQUIP, src + ":boss");
             addIfPositive(out, CombatStatType.IGNORE_PDR, f.getNignorePDR(), CombatStatSource.EQUIP, src + ":ignorePdr");
             addIfPositive(out, CombatStatType.DAM_R, f.getNtotalDamage(), CombatStatSource.EQUIP, src + ":total");
-            // nallStat 无对应键（见类注释）；其余固定值属性由装备基础属性层消费，不产 Modifier。
+            // nallStat 已在 Character.recalcEquipStats() 参与装备基础属性加成（见类注释）。
         }
         return out;
     }

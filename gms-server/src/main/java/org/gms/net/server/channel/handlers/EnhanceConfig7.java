@@ -36,25 +36,14 @@ public final class EnhanceConfig7 {
     // 族 14 — 石净化 stonePurify（5060023 混沌净化石 + 混沌箱 → 随机 1 件）
     // =========================================================================
 
-    /** 混沌净化石 itemId（C→S cashId，CONTRACT.md 族 14；客户端 UIItemInventory.cpp:883 同值）。社区/跨版本初值，非 CMS192 官方。 */
     public static final int PURIFY_STONE_ID = 5060023;
+    public static final int PURIFY_BOX_ID = 4170041;
 
-    /** 混沌箱 itemId（背包持有 ≥1 即可，消耗 1）。社区/跨版本初值，非 CMS192 官方。 */
-    public static final int PURIFY_BOX_ID = 5060022;
-
-    /**
-     * 石净化奖池（itemId, weight，权重为整数、越大越常见）。
-     * 社区/跨版本初值（TMS 活动奖池简化），非 CMS192 官方权重；全部可单点改。
-     */
+    // 192 / 282 未公布混沌箱权重。仅投放 XY083 已有的卷轴，按相对权重抽一件。
     public static final int[][] PURIFY_REWARDS = {
-            {5060001, 40}, // 稀有档示例：高级宝石/卷轴（isRare 档，UI 动画用）
-            {5060002, 30},
-            {2040001, 20}, // 普通卷轴档
-            {2000002, 10}, // 普通 HP 药水档（兜底）
+            {2040804, 45}, {2043001, 30}, {2049100, 20}, {2340000, 5}
     };
-
-    /** 奖池中“稀有档”itemId 集合（用于 sendEnhanceResult 动画语义，非数值判定）。社区/跨版本初值，非 CMS192 官方。 */
-    public static final int[] PURIFY_RARE_IDS = {5060001, 5060002};
+    public static final int[] PURIFY_RARE_IDS = {2049100, 2340000};
 
     // =========================================================================
     // 族 15 — 宝石炼金 jewelCraft（两枚同级宝石 → 按概率产高一级 / 失败返 1 原级）
@@ -174,12 +163,12 @@ public final class EnhanceConfig7 {
             5062003,
     };
 
-    /** 魂（可装配到武器的宝珠）itemId 列表；装魂时 option 数值取本表随机 id。s9 无 soul option 数值表 → 显式预留。社区/跨版本初值。 */
+    /** 魂（可装配到武器的宝珠）itemId 列表；与 SoulWeaponService.LEGACY_ORB_IDS 保持一致。 */
     // [2026-12-15] 5062103 让位给 192 一手 Cash.u8.txt:238「梦幻的神奇魔方」(9 周年魔方)，
     // 原魂占位 id 换为同段未占用 5062113；客户端 soul_cash 同步移除 5062103。
+    // [2026-12-23 第三批] 5062102 与黑魔方（PotentialCubeConfig.BLACK）ID 冲突，从魂池移除。
     public static final int[] SOUL_RESULT_IDS = {
             5062101, // 普通魂 30 天（示例 id，非 CMS192 官方）
-            5062102,
             5062113, // 原 5062103（魔方 id 冲突，2026-12-15 改）
     };
 

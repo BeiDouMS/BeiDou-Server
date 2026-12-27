@@ -35,12 +35,12 @@ package org.gms.net.server.channel.handlers;
 
 import org.gms.client.Character;
 import org.gms.client.Client;
+import org.gms.client.PotionJar;
 import org.gms.client.inventory.Equip;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.InventoryTransfer;
-import org.gms.client.inventory.ItemFactory;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.AbstractPacketHandler;
@@ -49,19 +49,17 @@ import org.gms.server.ItemInformationProvider;
 import org.gms.server.SoulRules;
 import org.gms.server.SoulWeaponService;
 import org.gms.server.StatEffect;
-import org.gms.util.DatabaseConnection;
 import org.gms.util.I18nUtil;
 import org.gms.util.PacketCreator;
-import org.gms.util.Pair;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -120,13 +118,13 @@ public final class EnhanceHandler extends AbstractPacketHandler {
     // 每个角色背包只保留最近一次已付款的候选，弱键避免角色退出后持有整个背包。
     record CubeKey(byte action, short equipSlot, short cashSlot, int cashId, short token) {}
     private record CubePreview(CubeKey key, Equip target, CubeState before, EquipSnapshot candidate) {}
-    private record CubeState(int p1, int p2, int p3, int a1, int a2, int a3, int grade, int additionalGrade,
+    record CubeState(int p1, int p2, int p3, int a1, int a2, int a3, int grade, int additionalGrade,
                              int optionLevel, int additionalLevel, int stars, int slots, int level, int hammers,
                              int spark, int soul, int flag, long expiration) {
         static CubeState of(Equip e) {
             return new CubeState(e.getPotential1(), e.getPotential2(), e.getPotential3(),
                     e.getBonusPotential1(), e.getBonusPotential2(), e.getBonusPotential3(),
-                    e.getPotState(), e.getAddState(), 0, 0,
+                    e.getPotState(), e.getAddState(), e.getPotOptionLevel(), e.getAddOptionLevel(),
                     e.getStarForce(), e.getUpgradeSlots(), e.getLevel(), e.getVicious(),
                     e.getSpark(), e.getSoul(), e.getFlag(), e.getExpiration());
         }
@@ -136,6 +134,10 @@ public final class EnhanceHandler extends AbstractPacketHandler {
     // 和 PREVIEW_CACHE 一样只在装备背包锁内读写，弱键的值不引用背包或角色。
     private static final Map<Inventory, java.util.ArrayDeque<CubeKey>> PAID_CUBES =
             Collections.synchronizedMap(new WeakHashMap<>());
+
+    /** 主/附加潜能合法魔方 action 白名单（严格隔离写入字段）。 */
+    private static final Set<Byte> MAIN_CUBE_ACTIONS = Set.of(
+            CUBE_RED, CUBE_BLACK, CUBE_PLATINUM, CUBE_MIRACLE, CUBE_HYPER, CUBE_HEXA, CUBE_10TH);
 
     /** 共享随机源（14..20 族的奖池/概率抽取；魔方族沿用其局部 Random，互不干扰）。 */
     private static final Random RANDOM = new Random();
@@ -157,27 +159,52 @@ public final class EnhanceHandler extends AbstractPacketHandler {
         final short equipSlot = p.readShort();
         final short matSlot = p.readShort();
         final byte mode = p.readByte();
+        CubeKey quoteKey = action == CubeBilling.ACTION ? new CubeKey(mode, equipSlot, cashSlot, cashId, matSlot) : null;
 
         if (!c.tryacquireClient()) {
             // 客户端并发锁未拿到：不处理，避免重复消耗。
             log.info("[Enhance] rejected: client busy, action={} player={}", action & 0xFF, chr.getName());
-            sendResult(c, action, RESULT_FAIL, equipSlot, emptySnapshot(), cashId);
+            if (SpecialItemUse.accepts(action)) SpecialItemUse.reject(c, action, matSlot);
+            else if (quoteKey != null) c.sendPacket(CubeBilling.packet(quoteKey, null));
+            else if (action == BlackFlameUse.ACTION) BlackFlameUse.reject(c, equipSlot, matSlot, mode);
+            else if (action != PotionJar.ACTION) sendResult(c, action, RESULT_FAIL, equipSlot, emptySnapshot(), cashId);
             c.enableActions();
             return;
         }
 
         try {
-            if (action == SOUL_COLLECTOR && (c.getPlayer() != chr || !chr.isAlive())) {
-                sendResult(c, action, RESULT_FAIL, equipSlot, emptySnapshot(), cashId);
+            // 独立药剂罐操作，不进入旧的 ITEM_POT 喝药、装备同步或逐瓶全背包持久化。
+            if (action == PotionJar.ACTION) {
+                chr.getPotionJar().request(chr, p, cashSlot, cashId, equipSlot, matSlot, mode);
                 return;
             }
+            if (c.getPlayer() != chr || !chr.isAlive()) {
+                if (SpecialItemUse.accepts(action)) SpecialItemUse.reject(c, action, matSlot);
+                else if (quoteKey != null) c.sendPacket(CubeBilling.packet(quoteKey, null));
+                else if (action == BlackFlameUse.ACTION) BlackFlameUse.reject(c, equipSlot, matSlot, mode);
+                else sendResult(c, action, RESULT_FAIL, equipSlot, emptySnapshot(), cashId);
+                return;
+            }
+            if (SpecialItemUse.accepts(action)) {
+                SpecialItemUse.handle(c, chr, p, action, cashSlot, cashId, equipSlot, matSlot, mode);
+                return;
+            }
+            if (quoteKey != null) {
+                if (p.available() == 0) CubeBilling.handle(c, chr, quoteKey);
+                else c.sendPacket(CubeBilling.packet(quoteKey, null));
+                return;
+            }
+            if (action == BlackFlameUse.ACTION) {
+                BlackFlameUse.handle(c, chr, cashSlot, cashId, equipSlot, matSlot, mode);
+                return;
+            }
+            // 必须先拦截，星之力会在自身分支直接扣费，协同卷轴旧实现会自动选取前两张。
             if (action == SOUL_COLLECTOR && (mode == 3 || mode == 4) && cashSlot == 0 && cashId == 0
                     && equipSlot == -11 && matSlot == 0 && p.available() == 0) {
                 if (mode == 4) chr.soulActive().use(chr);
                 SoulRequest.status(chr);
                 return;
             }
-            // 必须先拦截，星之力会在自身分支直接扣费，协同卷轴旧实现会自动选取前两张。
             if (!modeAllowed(action, mode)) {
                 sendResult(c, action, RESULT_FAIL, equipSlot, emptySnapshot(), cashId);
                 return;
@@ -209,40 +236,66 @@ public final class EnhanceHandler extends AbstractPacketHandler {
             // 预览值容器：mode=1 时用 preview 快照；mode=0/2 直接改 equip 后从 equip 读回。
             final EquipSnapshot snapshot = equip != null ? EquipSnapshot.of(equip) : new EquipSnapshot();
             byte result = RESULT_FAIL;
+            boolean stampMiss = false;
             boolean soulMiss = false;
 
             if (action >= CUBE_RED && action <= CUBE_10TH) {
-                // ---- 魔方族（1..9）----
+                // ---- 魔方族（1..9）：action 与 cashId 双重白名单校验 ----
                 CubeKey key = new CubeKey(action, equipSlot, cashSlot, cashId, matSlot);
-                result = applyCube(key, mode, equipInv, chr.getInventory(InventoryType.CASH), equip,
-                        snapshot, cost -> cost.notifyPlayer(chr));
-            } else if (action == POTENTIAL_STAMP || action == ADDITIONAL_STAMP) {
-                // ---- 潜能印章 / 附加印章（12/13）----
-                if (action == POTENTIAL_STAMP ? cashId >= 5061001 && cashId <= 5061004
-                        : cashId >= 5061101 && cashId <= 5061103)
-                    result = withMaterial(equipInv, equipSlot, equip, chr.getInventory(InventoryType.CASH),
-                        cashSlot, cashId,
-                        stamp -> applyStamp(action, equip, snapshot, mode),
-                        cost -> cost.notifyPlayer(chr));
-            } else if (starForceFamily) {
-                // ---- 21 星之力（197 ItemScrollHandler.java:600-709）：StarForceHandler 自带材料消耗 + 装备同步 ----
-                // matSlot = statMode（0普通/1抓星星/2防爆/3两者）；equipSlot 目标装备。
-                final org.gms.net.server.channel.handlers.StarForceHandler.Result sfResult =
-                        org.gms.net.server.channel.handlers.StarForceHandler.apply(c, equip, matSlot);
-                result = (sfResult == org.gms.net.server.channel.handlers.StarForceHandler.Result.SUCCESS)
-                        ? RESULT_SUCCESS : RESULT_FAIL;
-                // 星数已写入 equip，snapshot 读回最新值供回包（StarForceHandler 已 forceUpdateItem）。
-                if (equip != null) {
-                    snapshot.copyFrom(EquipSnapshot.of(equip));
+                if (p.available() == 0 && key.token() > 0) {
+                    result = applyCube(key, mode, equipInv, chr.getInventory(InventoryType.CASH), equip,
+                            snapshot, c, chr);
                 }
+            } else if (action == POTENTIAL_STAMP || action == ADDITIONAL_STAMP) {
+                if (HighVersionEnhanceItems.action(cashId) == action) {
+                    var info = ItemInformationProvider.getInstance();
+                    var stats = info.getEquipStats(cashId);
+                    int chance = stats == null ? 0 : stats.getOrDefault("success", 0);
+                    int req = SoulRules.weaponLevel(equip);
+                    byte[] outcome = {0};
+                    result = withMaterial(equipInv, equipSlot, equip, chr.getInventory(InventoryType.USE),
+                            cashSlot, cashId, stamp -> {
+                                outcome[0] = StampUse.apply(equip, cashId, chance, req,
+                                        StampUse.eligiblePool(equip, req, action == POTENTIAL_STAMP), new Random());
+                                // 已经判定的失败也支付一枚。拒绝的请求不扣道具。
+                                return outcome[0] == 0 ? RESULT_FAIL : RESULT_SUCCESS;
+                            }, cost -> cost.notifyPlayer(chr));
+                    stampMiss = result == RESULT_SUCCESS && outcome[0] == 2;
+                }
+            } else if (starForceFamily) {
+                StarForceHandler.Result sf = StarForceHandler.Result.INVALID;
+                equipInv.lockInventory();
+                try {
+                    if ((matSlot == 0 || matSlot == 2) && equipSlot > 0 && equipInv.getItem(equipSlot) == equip
+                            && equip.getPosition() == equipSlot && equip.getQuantity() == 1 && !expired(equip)
+                            && SoulRules.weaponLevel(equip) >= 0 && snapshot.starForce == equip.getStarForce()
+                            && (matSlot != 2 || StarForceConfig.canSafeguard(snapshot.starForce, snapshot.superior))) {
+                        snapshot.safeguard = matSlot == 2;
+                        sf = StarForceHandler.apply(c, equip, matSlot);
+                    }
+                } finally {
+                    equipInv.unlockInventory();
+                }
+                if (sf.protocolType() >= 0) {
+                    // 掉星、保星、破坏也已经扣费，均要保存并同步。
+                    chr.onEquipMutated(equip);
+                    chr.notifyStarForceBalance();
+                    chr.forceUpdateItem(equip);
+                    persistInventory(chr, action);
+                    result = sf == StarForceHandler.Result.FAIL_CURSE ? (byte) 2
+                            : sf == StarForceHandler.Result.SUCCESS ? RESULT_SUCCESS : RESULT_FAIL;
+                }
+                EquipSnapshot starOut = EquipSnapshot.of(equip);
+                starOut.safeguard = snapshot.safeguard;
+                starOut.attemptStar = snapshot.starForce;
+                sendResult(c, action, result, equipSlot, starOut, cashId);
+                return;
             } else if (flameFamily) {
                 // 火花有消耗栏、现金栏两种，按编号定位栏位，再校验并消耗原槽。
-                if (cashId == 5064501 || cashId == 5064502) {
+                if (FlameRollHandler.ALLOWED_FLAME_IDS.contains(cashId) && !FlameRollHandler.isChoiceFlame(cashId)) {
                     Inventory items = chr.getInventory(ItemConstants.getInventoryType(cashId));
-                    int limit = cashId == 5064502 ? 9 : 4;
-                    int cap = matSlot > 0 ? Math.min(limit, matSlot) : limit;
                     result = withMaterial(equipInv, equipSlot, equip, items, cashSlot, cashId,
-                            flame -> FlameRollHandler.roll(equip, cap) != null ? RESULT_SUCCESS : RESULT_FAIL,
+                            flame -> FlameRollHandler.roll(equip, cashId) != null ? RESULT_SUCCESS : RESULT_FAIL,
                             cost -> cost.notifyPlayer(chr));
                 }
             } else if (itemFamily) {
@@ -313,9 +366,9 @@ public final class EnhanceHandler extends AbstractPacketHandler {
 
             // 付费候选也需要保存材料扣减。此时装备尚未变动，不能发重建包改变客户端实例编号。
             if (result == RESULT_SUCCESS) {
-                if (!soulMiss && !preview && equip != null && !starForceFamily && (action <= ADDITIONAL_STAMP
+                if (!stampMiss && !soulMiss && !preview && equip != null && !starForceFamily && (action <= ADDITIONAL_STAMP
                         || action == SOUL_COLLECTOR || action == FLAME)) {
-                    chr.refreshCombatProfile();
+                    chr.onEquipMutated(equip);
                     chr.forceUpdateItem(equip);
                 }
                 persistInventory(chr, action);
@@ -331,6 +384,10 @@ public final class EnhanceHandler extends AbstractPacketHandler {
             if (soulMiss) {
                 result = RESULT_FAIL;
                 chr.message(I18nUtil.getMessage("soul.socket.miss"));
+            }
+            if (stampMiss) {
+                result = RESULT_FAIL;
+                chr.message("刻印失败，已消耗一枚印章，原潜能未变。");
             }
             sendResult(c, action, result, equipSlot, out, cashId);
             log.info("[Enhance] done action={} mode={} result={} player={} equipSlot={}",
@@ -687,29 +744,6 @@ public final class EnhanceHandler extends AbstractPacketHandler {
         return contains(EnhanceConfig7.MASTERPIECE_ALLOWED_PARTS, itemId / 10000);
     }
 
-    static String cubeTier(byte action, int cashId) {
-        if (cashId / 1_000_000 != 5) return null;
-        byte owner = switch (cashId) {
-            case 5062000, 5062002, 5062003, 5062006, 5062009, 5062010, 5062011,
-                    5062014, 5062015, 5062016, 5062017, 5062022, 5062023, 5062024, 5062100 -> CUBE_RED;
-            case 5062001, 5062013, 5062025, 5062026, 5062101, 5062102, 5062104,
-                    5062105, 5062108, 5062109, 5062110 -> CUBE_BLACK;
-            case 5062005, 5062008, 5062012, 5062018, 5062019, 5062020, 5062021 -> CUBE_ADDITIONAL;
-            case 5062103, 5062106, 5062107, 5062111, 5062112 -> CUBE_WHITE;
-            case 5062500, 5062501, 5062502, 5062503, 5062504 -> CUBE_MIRACLE;
-            default -> 0;
-        };
-        if (owner != action) return null;
-        return switch (action) {
-            case CUBE_RED -> "red";
-            case CUBE_BLACK -> "black";
-            case CUBE_ADDITIONAL -> "additional";
-            case CUBE_WHITE -> "white";
-            case CUBE_MIRACLE -> "miracle";
-            default -> null;
-        };
-    }
-
     static boolean soulMaterial(int id) {
         return id == 5062113 || (id >= 2590000 && id <= 2590018) || (id >= 2591000 && id <= 2591999);
     }
@@ -717,9 +751,9 @@ public final class EnhanceHandler extends AbstractPacketHandler {
     static boolean modeAllowed(byte action, byte mode) {
         return switch (action) {
             case CUBE_BLACK, CUBE_WHITE -> mode == MODE_PREVIEW || mode == MODE_APPLY_PREVIEW;
-            case CUBE_RED, CUBE_ADDITIONAL, CUBE_MIRACLE, POTENTIAL_STAMP, ADDITIONAL_STAMP,
-                    STONE_PURIFY, JEWEL_CRAFT, ITEM_POT, SOUL_COLLECTOR, STAR_FORCE, FLAME -> mode == MODE_EXECUTE;
-            // 16/17/19 待指定材料、真实产出与失败回滚同时就绪再开启。10/11 改走实物金锤 0x4F。
+            case CUBE_RED, CUBE_ADDITIONAL, POTENTIAL_STAMP, ADDITIONAL_STAMP,
+                    SOUL_COLLECTOR, STAR_FORCE, FLAME -> mode == MODE_EXECUTE;
+            // 14..19 待指定材料、真实产出与失败回滚同时就绪再开启。10/11 改走实物金锤 0x4F。
             default -> false;
         };
     }
@@ -730,6 +764,15 @@ public final class EnhanceHandler extends AbstractPacketHandler {
 
     static byte cubeRequest(CubeKey key, byte mode, Inventory equips, Inventory cash, Equip target,
                             EquipSnapshot snapshot, Runnable roll, Runnable write, Consumer<InventoryTransfer> notify) {
+        return tryCube(key, mode, equips, cash, target, snapshot, () -> {
+            roll.run();
+            return true;
+        }, write, notify);
+    }
+
+    private static byte tryCube(CubeKey key, byte mode, Inventory equips, Inventory cash, Equip target,
+                                EquipSnapshot snapshot, java.util.function.BooleanSupplier roll,
+                                Runnable write, Consumer<InventoryTransfer> notify) {
         if (!modeAllowed(key.action(), mode) || cubeTier(key.action(), key.cashId()) == null
                 || target == null || key.equipSlot() <= 0 || key.cashSlot() <= 0
                 || (mode != MODE_EXECUTE && key.token() <= 0)) return RESULT_FAIL;
@@ -741,7 +784,8 @@ public final class EnhanceHandler extends AbstractPacketHandler {
                 if (saved == null || !saved.key().equals(key)) return RESULT_FAIL;
                 PREVIEW_CACHE.remove(equips);
                 if (saved.target() != target || equips.getItem(key.equipSlot()) != target
-                        || target.getPosition() != key.equipSlot() || target.getQuantity() != 1
+                        || target.getPosition() != key.equipSlot() || target.getQuantity() != 1 || expired(target)
+                        || (target.getFlag() & ItemConstants.LOCK) != 0
                         || !saved.before().equals(CubeState.of(target))) return RESULT_FAIL;
                 snapshot.copyFrom(saved.candidate());
                 write.run();
@@ -753,7 +797,7 @@ public final class EnhanceHandler extends AbstractPacketHandler {
         return withMaterial(equips, key.equipSlot(), target, cash, key.cashSlot(), key.cashId(), cube -> {
             var paid = PAID_CUBES.get(equips);
             if (mode == MODE_PREVIEW && paid != null && paid.contains(key)) return RESULT_FAIL;
-            roll.run();
+            if (!roll.getAsBoolean()) return RESULT_FAIL;
             if (mode == MODE_EXECUTE) write.run();
             return RESULT_SUCCESS;
         }, () -> {
@@ -775,7 +819,7 @@ public final class EnhanceHandler extends AbstractPacketHandler {
     }
 
     // 装备栏先锁，材料背包由 InventoryTransfer.tryLock 校验原物与数量。在同一临界区生效，出锁后回包。
-    private static byte withMaterial(Inventory equips, short equipSlot, Equip target, Inventory items,
+    static byte withMaterial(Inventory equips, short equipSlot, Equip target, Inventory items,
                                      short slot, int id, Function<Item, Byte> apply, Runnable paid,
                                      Consumer<InventoryTransfer> notify) {
         if (target == null || equipSlot <= 0 || equipSlot > equips.getSlotLimit()
@@ -805,163 +849,96 @@ public final class EnhanceHandler extends AbstractPacketHandler {
     }
 
     // =========================================================================
-    // 魔方族（1..9）原有逻辑（保持不变）
+    // 魔方族（1..9）：严格隔离主/附加潜能 + 道具白名单 + BWiki 升阶规则
     // =========================================================================
 
+    static String cubeTier(byte action, int cashId) {
+        if (HighVersionEnhanceItems.action(cashId) != action) return null;
+        return switch (action) {
+            case CUBE_RED -> PotentialCubeConfig.RED;
+            case CUBE_BLACK -> PotentialCubeConfig.BLACK;
+            case CUBE_ADDITIONAL -> PotentialCubeConfig.ADDITIONAL;
+            case CUBE_WHITE -> PotentialCubeConfig.WHITE;
+            default -> null;
+        };
+    }
+
+    static boolean canReroll(Equip e, int id) {
+        if (e == null || (e.getFlag() & ItemConstants.LOCK) != 0) return false;
+        int action = HighVersionEnhanceItems.action(id);
+        if (action != CUBE_RED && action != CUBE_BLACK && action != CUBE_ADDITIONAL && action != CUBE_WHITE) return false;
+        boolean main = action == CUBE_RED || action == CUBE_BLACK;
+        int state = main ? e.getPotState() : e.getAddState();
+        if (state >= 17 && state <= 20) state -= 16;
+        int first = main ? e.getPotential1() : e.getBonusPotential1();
+        int second = main ? e.getPotential2() : e.getBonusPotential2();
+        int third = main ? e.getPotential3() : e.getBonusPotential3();
+        return state >= 1 && state <= HighVersionEnhanceItems.maxCubeRank(id)
+                && first > 0 && second >= 0 && third >= 0 && (third == 0 || second != 0);
+    }
+
     /**
-     * 魔方族（1..9）：按 CashOperationHandler 0x40 口径随机 1..50 写 5 条潜能行。
-     * 黑魔方(2)/白附加(5) 的 mode=1 预览不写装备，仅填 snapshot；mode=2 应用结果。
-     * 白金(3)/通用神奇(6) 的范围按装备等级把潜能拉满。
-     *
-     * @return 结果码（RESULT_SUCCESS / RESULT_FAIL）
+     * 魔方族（1..9）：校验 action 与 cashId 白名单，然后按主/附加严格隔离重洗。
+     * mode=1 预览不写装备、mode=2 应用预览缓存（校验 action 一致）、mode=0 即时重随机。
      */
     private byte applyCube(CubeKey key, byte mode, Inventory equipInv, Inventory cash, Equip equip,
-                           EquipSnapshot snapshot, Consumer<InventoryTransfer> notify) {
+                           EquipSnapshot snapshot, Client client, Character chr) {
         byte action = key.action();
         int cashId = key.cashId();
-        if (cubeTier(action, cashId) == null) return RESULT_FAIL;
-        final Random r = new Random();
-        return cubeRequest(key, mode, equipInv, cash, equip, snapshot,
-                () -> rollPotential(r, equip, snapshot, action, cashId),
-                () -> writeCube(equip, snapshot), notify);
-    }
-
-    private static void writeCube(Equip equip, EquipSnapshot snapshot) {
-        // 把最终数值写回 Equip（预览模式不会走到这里）。
-        equip.setPotential1(snapshot.potential1);
-        equip.setPotential2(snapshot.potential2);
-        equip.setPotential3(snapshot.potential3);
-        equip.setBonusPotential1(snapshot.bonusPotential1);
-        equip.setBonusPotential2(snapshot.bonusPotential2);
-        equip.setBonusPotential3(snapshot.bonusPotential3);
-        equip.setPotState(snapshot.potState);   // 2026-11-25 197 独立品级
-        equip.setAddState(snapshot.addState);
-    }
-
-    /**
-     * 按族别与装备等级生成 5 条潜能候选值。
-     * 2026-11-25 197 同步：候选 id 从 ItemOptionData（197 ItemOption.img 的 1..750 option id）
-     * 随机取，不再用旧的 1..50 占位 id；品级由 rollPotentialState 独立生成并写回 Equip。
-     * tier-up/逃逸概率来自 EnhanceConfig，仅决定「该行是否取高价值 option」。
-     */
-    private void rollPotential(Random r, Equip equip, EquipSnapshot snapshot, byte action, int cashId) {
-        final List<Integer> optionIds = org.gms.server.ItemOptionData.getInstance().getAllIds();
-        final boolean maxOut = (action == CUBE_PLATINUM || action == CUBE_MIRACLE);
-        if (maxOut) {
-            // 白金/惊人魔方：潜能拉满——取高价值 option id（301 爆击/306 攻击%/401 无视/601 BOSS），
-            // 数据来自 197 ItemOption.img；无数据时回退旧 POTENTIAL_MAX。
-            int[] high = {301, 306, 401, 601, 11};
-            snapshot.potential1 = pickOption(r, optionIds, high, 0);
-            snapshot.potential2 = pickOption(r, optionIds, high, 1);
-            snapshot.potential3 = pickOption(r, optionIds, high, 2);
-            snapshot.bonusPotential1 = pickOption(r, optionIds, high, 3);
-            snapshot.bonusPotential2 = pickOption(r, optionIds, high, 4);
-            // 品级拉满（SS=4 / 附加=20）——写入快照，由 applyCube 在非预览时落到 Equip。
-            snapshot.potState = 4;
-            snapshot.addState = 20;
-            return;
+        final String tier = cubeTier(action, cashId);
+        if (tier == null || !canReroll(equip, cashId)) {
+            log.warn("[Enhance] cube reject: cashId={} not allowed for action={} player={}",
+                    cashId, action & 0xFF, chr.getName());
+            return RESULT_FAIL;
         }
+        final boolean main = MAIN_CUBE_ACTIONS.contains(action);
+        CubeBilling.Receipt[] payment = new CubeBilling.Receipt[1];
+        // tryCube 的 mode2 只写已付的原候选，不再查报价、魔方、精髓或钱包。
+        byte result = tryCube(key, mode, equipInv, cash, equip, snapshot, () -> {
+            payment[0] = CubeBilling.session(client).pay(key, equip, cash.getItem(key.cashSlot()),
+                    SoulRules.weaponLevel(equip), chr.getInventory(InventoryType.ETC),
+                    () -> rollPotential(equip, snapshot, cashId, main), chr::trySpendForEnhancement);
+            return payment[0] != null;
+        }, () -> writeCube(equip, snapshot, main), cost -> cost.notifyPlayer(chr));
+        if (result == RESULT_SUCCESS && payment[0] != null) payment[0].notifyPlayer(chr);
+        return result;
+    }
 
-        final double[] tierUp = tierUpRates(action);
-        // 装备等级越高，逃逸概率档越高；用 equip level 近似（ItemInformationProvider 的
-        // equipLevelReq 需额外依赖，此处用装备自身 level 作轻量近似，避免额外查表）。
-        final double escapeRate = escapeRate(equip.getLevel());
-
-        snapshot.potential1 = rollLine(r, tierUp, escapeRate, optionIds);
-        snapshot.potential2 = rollLine(r, tierUp, escapeRate, optionIds);
-        snapshot.potential3 = rollLine(r, tierUp, escapeRate, optionIds);
-        // bonus 行用同一概率表（附加魔方走 ADDITIONAL 表）。
-        final double[] bonusTierUp = (action == CUBE_ADDITIONAL || action == CUBE_WHITE)
-                ? EnhanceConfig.CUBE_TIER_UP_ADDITIONAL : tierUp;
-        snapshot.bonusPotential1 = rollLine(r, bonusTierUp, escapeRate, optionIds);
-        snapshot.bonusPotential2 = rollLine(r, bonusTierUp, escapeRate, optionIds);
-        // 普通魔方品级：本端口径 potState=1..4（B/A/S/SS），addState=16+grade。
-        int grade;
-        if (EnhanceConfig.FULL_POTENTIAL_ROLL) {
-            // [2026-12-07] 197 完整逐档状态机（Equip.java:1313-1331 移植）：
-            // 按当前品级升/降一级，受 flag 的品级上限与"等级下降"影响，不再一次性跳到 SS。
-            int flag = PotentialRollConfig.defaultPotentialFlag(cashId);
-            int maxState = PotentialRollConfig.maxState(flag);
-            // 197 getChance(itemid, state-16)：按当前品级选对应档概率（千分比→本端0..1）。
-            int rank = Math.max(1, Math.min(3, snapshot.potState));
-            int ratePerMil = potentialRatePerMil(action, cashId, rank);
-            int roll = r.nextInt(1000);
-            int delta = (roll < ratePerMil) ? 1 : 0;
-            if (delta == 0 && (flag & PotentialRollConfig.F_DOWN) != 0
-                    && r.nextInt(1000) < ratePerMil + 200) {
-                delta = -1;  // 197 :1319-1321 等级下降
-            }
-            int next = snapshot.potState + delta;
-            if (next < 1 || next > maxState) next = snapshot.potState;  // 197 :1325 上限/下限钳制
-            grade = next;
+    private static void writeCube(Equip equip, EquipSnapshot snapshot, boolean main) {
+        // 严格隔离：普通魔方只写主潜能 3 槽 + potState + potOptionLevel；
+        // 附加魔方只写 bonus 3 槽 + addState + addOptionLevel。
+        if (main) {
+            equip.setPotential1(snapshot.potential1);
+            equip.setPotential2(snapshot.potential2);
+            equip.setPotential3(snapshot.potential3);
+            equip.setPotState(PotentialCubeConfig.normalizeState(snapshot.potState));
+            equip.setPotOptionLevel(snapshot.potOptionLevel);
         } else {
-            // 旧简化模型（回滚用）：max(tierUp) 一次性跳级。
-            final double upRate = Math.max(tierUp[0], Math.max(tierUp[1], tierUp[2]));
-            grade = r.nextDouble() < upRate ? 4 : (1 + r.nextInt(3));
-        }
-        snapshot.potState = grade;
-        snapshot.addState = 16 + grade;
-    }
-
-    /**
-     * 从 197 ItemOptionData 的 option id 池里挑一条：优先用给定高价值 id（若数据里有），
-     * 否则从全集随机。无数据（ItemOption.img 未加载）时回退旧 POTENTIAL_MAX，保证不崩。
-     */
-    private int pickOption(Random r, List<Integer> optionIds, int[] high, int idx) {
-        if (optionIds != null && !optionIds.isEmpty()) {
-            if (idx < high.length && optionIds.contains(high[idx])) return high[idx];
-            return optionIds.get(r.nextInt(optionIds.size()));
-        }
-        return high[idx < high.length ? idx : 0];
-    }
-
-    /** 生成单条潜能行：命中 tier-up/逃逸时给高价值 option，否则从 197 option 池随机。 */
-    private int rollLine(Random r, double[] tierUp, double escapeRate, List<Integer> optionIds) {
-        final double upRate = Math.max(tierUp[0], Math.max(tierUp[1], tierUp[2]));
-        final double chance = Math.max(upRate, escapeRate);
-        if (r.nextDouble() < chance) {
-            return pickOption(r, optionIds, new int[]{301, 306, 401, 601}, r.nextInt(4));
-        }
-        if (optionIds != null && !optionIds.isEmpty()) {
-            return optionIds.get(r.nextInt(optionIds.size()));
-        }
-        return r.nextInt(EnhanceConfig.POTENTIAL_RANDOM_BOUND) + 1;
-    }
-
-    /** [2026-12-07] 逐档 roll 的概率（千分比）：取当前品级对应档，与展示同源 EnhanceConfig。 */
-    private int potentialRatePerMil(byte action, int cashId, int rank) {
-        double[] tierUp = tierUpRates(action);
-        int idx = Math.max(0, Math.min(tierUp.length - 1, rank - 1));
-        return (int)Math.round(tierUp[idx] * 1000);
-    }
-
-    /** 按魔方族别选择 tier-up 概率表。 */
-    private double[] tierUpRates(byte action) {
-        switch (action) {
-            case CUBE_BLACK:
-                return EnhanceConfig.CUBE_TIER_UP_BLACK;
-            case CUBE_ADDITIONAL:
-            case CUBE_WHITE:
-                return EnhanceConfig.CUBE_TIER_UP_ADDITIONAL;
-            case CUBE_RED:
-            default:
-                // 通用神奇/超级/六角/10 周年按红魔方公示口径（192 实测不可取证，可单点改）。
-                return EnhanceConfig.CUBE_TIER_UP_RED;
+            equip.setBonusPotential1(snapshot.bonusPotential1);
+            equip.setBonusPotential2(snapshot.bonusPotential2);
+            equip.setBonusPotential3(snapshot.bonusPotential3);
+            equip.setAddState(PotentialCubeConfig.normalizeState(snapshot.addState));
+            equip.setAddOptionLevel(snapshot.addOptionLevel);
         }
     }
 
-    /** 按装备等级近似逃逸档：等级越高取更高档，全部来自 EnhanceConfig。 */
-    private double escapeRate(byte equipLevel) {
-        if (equipLevel >= EnhanceConfig.ESCAPE_TIER_LEGENDARY_LEVEL) {
-            return EnhanceConfig.ESCAPE_RATE_LEGENDARY;
+    static boolean rollPotential(Equip equip, EquipSnapshot snapshot, int cashId, boolean main) {
+        var roll = CubeUse.roll(equip, cashId, new Random());
+        if (roll == null) return false;
+        if (main) {
+            snapshot.potential1 = roll.first();
+            snapshot.potential2 = roll.second();
+            snapshot.potential3 = roll.third();
+            snapshot.potState = roll.rank();
+            snapshot.potOptionLevel = roll.level();
+        } else {
+            snapshot.bonusPotential1 = roll.first();
+            snapshot.bonusPotential2 = roll.second();
+            snapshot.bonusPotential3 = roll.third();
+            snapshot.addState = roll.rank();
+            snapshot.addOptionLevel = roll.level();
         }
-        if (equipLevel >= EnhanceConfig.ESCAPE_TIER_UNIQUE_LEVEL) {
-            return EnhanceConfig.ESCAPE_RATE_UNIQUE;
-        }
-        if (equipLevel >= EnhanceConfig.ESCAPE_TIER_EPIC_LEVEL) {
-            return EnhanceConfig.ESCAPE_RATE_EPIC;
-        }
-        return EnhanceConfig.ESCAPE_RATE_RARE;
+        return true;
     }
 
     /**
@@ -994,39 +971,6 @@ public final class EnhanceHandler extends AbstractPacketHandler {
         return RESULT_SUCCESS;
     }
 
-    /**
-     * 潜能印章 / 附加印章（12/13）：给 equip 增加一条潜能（若 <3 条写下一个空 potential 槽）。
-     * 附加印章写 bonus 行（<2 条），潜能印章写主 potential 行（<3 条）。
-     */
-    private byte applyStamp(byte action, Equip equip, EquipSnapshot snapshot, byte mode) {
-        if (action == POTENTIAL_STAMP) {
-            if (equip.getPotential1() == 0) {
-                if (mode != MODE_PREVIEW) equip.setPotential1(EnhanceConfig.POTENTIAL_MAX);
-                snapshot.potential1 = EnhanceConfig.POTENTIAL_MAX;
-            } else if (equip.getPotential2() == 0) {
-                if (mode != MODE_PREVIEW) equip.setPotential2(EnhanceConfig.POTENTIAL_MAX);
-                snapshot.potential2 = EnhanceConfig.POTENTIAL_MAX;
-            } else if (equip.getPotential3() == 0) {
-                if (mode != MODE_PREVIEW) equip.setPotential3(EnhanceConfig.POTENTIAL_MAX);
-                snapshot.potential3 = EnhanceConfig.POTENTIAL_MAX;
-            } else {
-                // 已满 3 条：无空槽可写，失败。
-                return RESULT_FAIL;
-            }
-        } else {
-            if (equip.getBonusPotential1() == 0) {
-                if (mode != MODE_PREVIEW) equip.setBonusPotential1(EnhanceConfig.POTENTIAL_MAX);
-                snapshot.bonusPotential1 = EnhanceConfig.POTENTIAL_MAX;
-            } else if (equip.getBonusPotential2() == 0) {
-                if (mode != MODE_PREVIEW) equip.setBonusPotential2(EnhanceConfig.POTENTIAL_MAX);
-                snapshot.bonusPotential2 = EnhanceConfig.POTENTIAL_MAX;
-            } else {
-                return RESULT_FAIL;
-            }
-        }
-        return RESULT_SUCCESS;
-    }
-
     // -------------------------------------------------------------------------
     // 公共：消耗 / 持久化 / 回包
     // -------------------------------------------------------------------------
@@ -1050,29 +994,14 @@ public final class EnhanceHandler extends AbstractPacketHandler {
         log.info("[Enhance] consumed cash item action={} itemId={} player={}", action & 0xFF, cashId, chr.getName());
     }
 
-    /**
-     * DB 全量回写（照抄 CashOperationHandler 0x40，行 103-118）：
-     * 遍历所有 InventoryType 收集全量物品，经 ItemFactory.INVENTORY.saveItems 重建，
-     * 保证只改一件装备不会删掉其它物品。14..20 无 equip 族同样走这里落库。
-     */
-    private void persistInventory(Character chr, byte action) {
-        try (Connection con = DatabaseConnection.getConnection()) {
-            List<Pair<Item, InventoryType>> itemsWithType = new ArrayList<>();
-            for (InventoryType invType : InventoryType.values()) {
-                Inventory inv = chr.getInventory(invType);
-                if (inv == null) {
-                    continue;
-                }
-                for (Item invItem : inv.list()) {
-                    itemsWithType.add(new Pair<>(invItem, invType));
-                }
+    // 所有背包锁都已释放。余额与装备通过角色的同一存档事务保存，不另借连接重复写全背包。
+    static void persistInventory(Character chr, byte action) {
+        try {
+            if (!chr.saveCharToDB(true, null)) {
+                log.error("[Enhance] save not confirmed action={} player={}", action & 0xFF, chr.getId());
             }
-            ItemFactory.INVENTORY.saveItems(itemsWithType, chr.getId(), con);
-            // 顺带把角色主体落库（与契约“改完 Equip 后同样持久化”一致；药罐回血也借此存档）。
-            chr.saveCharToDB();
-        } catch (Exception e) {
-            // 失败原因必须留 INFO/ERROR 级日志，便于线上排障。
-            log.error("[Enhance] persist failed action={} player={}", action & 0xFF, chr.getName(), e);
+        } catch (RuntimeException e) {
+            log.error("[Enhance] persist failed action={} player={}", action & 0xFF, chr.getId(), e);
         }
     }
 
@@ -1084,26 +1013,24 @@ public final class EnhanceHandler extends AbstractPacketHandler {
         int successRate = 0, cost = 0;
         byte bonus = 0;
         if (result == RESULT_SUCCESS) {
-            if (action >= CUBE_RED && action <= ADDITIONAL_STAMP) {
+            if (action == POTENTIAL_STAMP || action == ADDITIONAL_STAMP) {
+                animType = 1;
+                successRate = HighVersionEnhanceItems.stampSuccessPercent(cashId) * 10;
+            } else if (action >= CUBE_RED && action <= CUBE_10TH) {
                 animType = 1;  // 潜能升阶帧 UIWindow2Enh/Effect/GradeUp
-                // [2026-12-07 二次翻案] 展示概率必须与本端实际 roll 同源，才不误导玩家：
-                // 本端 roll 全链路(tierUpRates→rollPotential→rollLine)只认 EnhanceConfig，
-                // 197 CubeConfig 是 Java 默认值且被 cube.properties 覆盖，与本端 roll 脱节。
-                // 故改用 tierUpRates(action)（即 EnhanceConfig.CUBE_TIER_UP_*），按当前品级选档。
-                // 修 rank bug：本端 potState 已是 1..4(B/A/S/SS)，非197的17..20，直接 -1 索引。
-                double[] tierUp = tierUpRates(action);
-                int idx = Math.max(0, Math.min(tierUp.length - 1, s.potState - 1));
-                successRate = (int)Math.round(tierUp[idx] * 1000);  // 概率→0.1%单位：6%=60→显示6.0%
+                int state = MAIN_CUBE_ACTIONS.contains(action) ? s.potState : s.addState;
+                successRate = (CubeUse.per100k(cashId, PotentialCubeConfig.normalizeState(state)) + 50) / 100;
             } else if (action == STAR_FORCE) {
                 animType = 2;
-                // 成功率/消耗取服务端权威 StarForceConfig（与扣费同源，非客户端臆造）。
-                int stars = s.starForce;
-                successRate = org.gms.net.server.channel.handlers.StarForceConfig.baseRatePerMil(stars);
-                cost = org.gms.net.server.channel.handlers.StarForceConfig.starCost(s.reqLevel, stars);
+                int stars = s.attemptStar >= 0 ? s.attemptStar : s.starForce;
+                boolean superior = s.superior;
+                successRate = StarForceConfig.successRatePerMil(stars, superior);
+                cost = (int) Math.min(Integer.MAX_VALUE,
+                        StarForceConfig.mesoCost(s.reqLevel, stars, superior, s.safeguard));
             } else if (action >= 10 && action <= 11) {
                 animType = 3;  // 锤子类结果演出
             } else if (action == FLAME) {
-                animType = 6;  // 火焰/火花族：客户端播绽放帧（197/280烟花真像素不可得，替代素材）
+                animType = 6;  // 火焰/火花族：客户端播绽放帧（替代素材）
             }
         }
         c.sendPacket(PacketCreator.sendEnhanceResult(
@@ -1111,7 +1038,9 @@ public final class EnhanceHandler extends AbstractPacketHandler {
                 s.potential1, s.potential2, s.potential3,
                 s.bonusPotential1, s.bonusPotential2,
                 s.spark, s.soul, s.starForce, s.vicious, s.slots,
-                animType, successRate, cost, bonus));
+                animType, successRate, cost, bonus,
+                s.bonusPotential3, PotentialCubeConfig.normalizeState(s.potState),
+                PotentialCubeConfig.normalizeState(s.addState)));
     }
 
     /**
@@ -1120,9 +1049,12 @@ public final class EnhanceHandler extends AbstractPacketHandler {
      */
     static final class EquipSnapshot {
         int potential1, potential2, potential3, bonusPotential1, bonusPotential2, bonusPotential3;
+        int potOptionLevel, addOptionLevel;
         int spark, soul, starForce, vicious, slots;
-        int potState, addState;  // 2026-11-25 197 独立品级（预览不改 Equip，随快照走）
-        int reqLevel;            // [TMS282 2026-12-06] 装备需求等级(itemLevel)，供星力概率/消耗预览计算
+        int potState, addState;  // 统一品级 1..4（预览不改 Equip，随快照走）
+        int reqLevel;            // WZ info/reqLevel，供星力概率/消耗预览计算
+        boolean superior, safeguard;
+        int attemptStar = -1;
 
         static EquipSnapshot of(Equip e) {
             EquipSnapshot s = new EquipSnapshot();
@@ -1132,14 +1064,17 @@ public final class EnhanceHandler extends AbstractPacketHandler {
             s.bonusPotential1 = e.getBonusPotential1();
             s.bonusPotential2 = e.getBonusPotential2();
             s.bonusPotential3 = e.getBonusPotential3();
-            s.potState = e.getPotState();
-            s.addState = e.getAddState();
+            s.potOptionLevel = e.getPotOptionLevel();
+            s.addOptionLevel = e.getAddOptionLevel();
+            s.potState = PotentialCubeConfig.normalizeState(e.getPotState());
+            s.addState = PotentialCubeConfig.normalizeState(e.getAddState());
             s.spark = e.getSpark();
             s.soul = SoulRules.wire(e);
             s.starForce = e.getStarForce();
             s.vicious = e.getVicious();
             s.slots = e.getUpgradeSlots();
-            s.reqLevel = e.getItemLevel();
+            s.reqLevel = ItemInformationProvider.getInstance().getReqLevel(e.getItemId());
+            s.superior = ItemInformationProvider.getInstance().isSuperiorEquip(e.getItemId());
             return s;
         }
 
@@ -1167,8 +1102,13 @@ public final class EnhanceHandler extends AbstractPacketHandler {
             this.bonusPotential1 = o.bonusPotential1;
             this.bonusPotential2 = o.bonusPotential2;
             this.bonusPotential3 = o.bonusPotential3;
+            this.potOptionLevel = o.potOptionLevel;
+            this.addOptionLevel = o.addOptionLevel;
             this.potState = o.potState;
             this.addState = o.addState;
+            this.reqLevel = o.reqLevel;
+            this.superior = o.superior;
+            this.safeguard = o.safeguard;
             this.spark = o.spark;
             this.soul = o.soul;
             this.starForce = o.starForce;

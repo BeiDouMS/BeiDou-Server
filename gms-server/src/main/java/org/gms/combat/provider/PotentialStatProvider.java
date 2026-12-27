@@ -7,6 +7,7 @@ import org.gms.client.inventory.InventoryType;
 import org.gms.combat.stat.CombatStatModifier;
 import org.gms.combat.stat.CombatStatSource;
 import org.gms.combat.stat.CombatStatType;
+import org.gms.server.ItemInformationProvider;
 import org.gms.server.ItemOptionData;
 import org.gms.server.ItemOptionData.OptionLevel;
 import org.gms.server.ItemOptionData.OptionType;
@@ -48,8 +49,8 @@ import java.util.List;
  */
 public final class PotentialStatProvider implements CombatStatProvider {
 
-    /** 潜能槽定义：槽名用于 sourceId；调用方按序传入 Equip 的 5 个 id。 */
-    private static final String[] SLOTS = {"p1", "p2", "p3", "bp1", "bp2"};
+    /** 潜能槽定义：槽名用于 sourceId；主潜能 3 槽 + 附加潜能 3 槽。 */
+    private static final String[] SLOTS = {"p1", "p2", "p3", "bp1", "bp2", "bp3"};
 
     @Override
     public List<CombatStatModifier> provide(Character chr) {
@@ -61,12 +62,13 @@ public final class PotentialStatProvider implements CombatStatProvider {
             if (!(item instanceof Equip eq)) {
                 continue;
             }
-            // 主潜能 3 条 + 附加潜能 2 条；每条 id 独立查真实 option 数据。
-            appendLine(out, eq.getPotential1(), SLOTS[0], item, eq);
-            appendLine(out, eq.getPotential2(), SLOTS[1], item, eq);
-            appendLine(out, eq.getPotential3(), SLOTS[2], item, eq);
-            appendLine(out, eq.getBonusPotential1(), SLOTS[3], item, eq);
-            appendLine(out, eq.getBonusPotential2(), SLOTS[4], item, eq);
+            // 主潜能 3 条 + 附加潜能 3 条（第 6 槽 bonusPotential3）；每条 id 独立查真实 option 数据。
+            appendLine(out, eq.getPotential1(), SLOTS[0], item, eq, true);
+            appendLine(out, eq.getPotential2(), SLOTS[1], item, eq, true);
+            appendLine(out, eq.getPotential3(), SLOTS[2], item, eq, true);
+            appendLine(out, eq.getBonusPotential1(), SLOTS[3], item, eq, false);
+            appendLine(out, eq.getBonusPotential2(), SLOTS[4], item, eq, false);
+            appendLine(out, eq.getBonusPotential3(), SLOTS[5], item, eq, false);
         }
         return out;
     }
@@ -75,7 +77,8 @@ public final class PotentialStatProvider implements CombatStatProvider {
      * 单槽处理：查表 -> 选级 -> 映射 -> 产出 Modifier。
      * 无数据（id<=0 / 表缺失 / 属性无映射）时静默返回，不臆造数值。
      */
-    private static void appendLine(List<CombatStatModifier> out, int id, String line, Item item, Equip eq) {
+    private static void appendLine(List<CombatStatModifier> out, int id, String line, Item item,
+                                   Equip eq, boolean mainPotential) {
         if (id <= 0) {
             return;
         }
@@ -83,7 +86,7 @@ public final class PotentialStatProvider implements CombatStatProvider {
         if (levels == null || levels.isEmpty()) {
             return;
         }
-        int level = resolveLevel(levels, eq);
+        int level = resolveLevel(levels, eq, mainPotential);
         OptionLevel data = levels.get(level - 1);
         if (data == null) {
             return;
@@ -126,14 +129,16 @@ public final class PotentialStatProvider implements CombatStatProvider {
     }
 
     /**
-     * 潜能等级解析：当前固定取满级（levels.size()）。
-     *
-     * <p>不取 eq.getItemLevel()：那是装备升级等级，与 197 潜能 optionLevel 语义无关；
-     * 不取 0 或 1：低等级 option 大量为 0 值（如 000601 的 level1 incDAMr=0），无法体现潜能。
-     * 后续若同步 optionLevel 字段（需改协议/DB），在此改为读取该字段并 clamp 到 levels.size()。
+     * 潜能等级解析：优先使用 Equip 的 potOptionLevel / addOptionLevel 显式档位；
+     * 为 0 时按装备 reqLevel 计算 (reqLevel - 1) / 10 + 1，并钳制到 [1, levels.size()]。
+     * 不取 eq.getItemLevel()（那是装备升级等级，与潜能词条等级语义无关），消除 B~SS 恒取满级 Bug。
      */
-    private static int resolveLevel(List<OptionLevel> levels, Equip eq) {
-        // eq 参数保留给后续 optionLevel 扩展点；当前版本刻意不使用，避免误用 itemLevel。
-        return levels.size();
+    private static int resolveLevel(List<OptionLevel> levels, Equip eq, boolean mainPotential) {
+        int level = mainPotential ? eq.getPotOptionLevel() : eq.getAddOptionLevel();
+        if (level <= 0) {
+            int reqLevel = ItemInformationProvider.getInstance().getReqLevel(eq.getItemId());
+            level = Math.max(1, (reqLevel - 1) / 10 + 1);
+        }
+        return Math.max(1, Math.min(levels.size(), level));
     }
 }

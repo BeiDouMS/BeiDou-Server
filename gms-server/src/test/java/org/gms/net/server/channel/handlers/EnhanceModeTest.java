@@ -16,22 +16,22 @@ class EnhanceModeTest {
     private final Inventory equips = new Inventory(null, InventoryType.EQUIP, (short) 192);
     private final Inventory cash = new Inventory(null, InventoryType.CASH, (short) 24);
     private final Equip equip = new Equip(1302248, (short) 150);
-    private final Item cube = new Item(5062102, (short) 7, (short) 2);
+    private final Item cube = new Item(5062010, (short) 7, (short) 2);
 
     @Test
     void onlyBlackAndWhiteHavePreviewAndStarForceIsExecutionOnly() {
         for (int i = Byte.MIN_VALUE; i <= Byte.MAX_VALUE; i++) {
             byte mode = (byte) i;
-            for (byte disabled : new byte[]{3, 7, 8, 9, 10, 11, 16, 17, 19}) {
+            for (byte disabled : new byte[]{3, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19}) {
                 assertFalse(modeAllowed(disabled, mode));
             }
-            for (byte ordinary : new byte[]{12, 13, 14, 15, 18, 20, 22}) {
+            for (byte ordinary : new byte[]{12, 13, 20, 22}) {
                 assertEquals(mode == 0, modeAllowed(ordinary, mode));
             }
             assertEquals(mode == 0, modeAllowed((byte) 21, mode));
             for (byte action = 1; action <= 9; action++) {
                 boolean expected = switch (action) {
-                    case 1, 4, 6 -> mode == 0;
+                    case 1, 4 -> mode == 0;
                     case 2, 5 -> mode == 1 || mode == 2;
                     default -> false;
                 };
@@ -42,8 +42,9 @@ class EnhanceModeTest {
 
     @Test
     void eachCubeHasOneActionAndNeverDoublesAsASoul() {
-        int[][] pairs = {{5062000, 1}, {5062002, 1}, {5062003, 1}, {5062001, 2}, {5062101, 2},
-                {5062102, 2}, {5062005, 4}, {5062103, 5}, {5062503, 6}, {5062113, 0}, {10000, 0}};
+        int[][] pairs = {{5062000, 1}, {5062002, 1}, {5062009, 1}, {5062010, 2}, {5062090, 2},
+                {5062500, 4}, {5062501, 4}, {5062502, 4}, {5062503, 5}, {5062113, 0}, {10000, 0},
+                {5062001, 0}, {5062103, 0}, {5062102, 0}, {5062005, 0}, {2048300, 0}};
         for (int[] pair : pairs) {
             for (byte action = 1; action <= 9; action++) {
                 assertEquals(action == pair[1], cubeTier(action, pair[0]) != null);
@@ -56,6 +57,20 @@ class EnhanceModeTest {
         assertTrue(soulMaterial(2591000));
         assertTrue(soulMaterial(2591999));
         assertFalse(soulMaterial(2592000));
+    }
+
+    @Test
+    void cubesNeedTheirOwnRevealedLinesAndNeverDowngrade() {
+        assertFalse(canReroll(equip, 5062009));
+        equip.setPotState(20);
+        equip.setPotential1(10001);
+        assertFalse(canReroll(equip, 5062000));
+        assertTrue(canReroll(equip, 5062009));
+        assertFalse(canReroll(equip, 5062503));
+        equip.setAddState(1);
+        equip.setBonusPotential1(20001);
+        assertTrue(canReroll(equip, 5062503));
+        assertEquals(0, PotentialRollConfig.defaultPotentialFlag(5062503) & PotentialRollConfig.F_NO_UP);
     }
 
     private static CubeKey key(byte action, int id) {
@@ -78,7 +93,7 @@ class EnhanceModeTest {
     void lastCubePaysOnceAndApplyingStillWorksAfterMaterialDisappears() {
         equips.addItemFromDB(equip);
         for (byte action : new byte[]{2, 5}) {
-            int id = action == 2 ? 5062102 : 5062103;
+            int id = action == 2 ? 5062010 : 5062503;
             CubeKey key = key(action, id);
             equip.setPotential1(0);
             assertEquals(0, accept(key, equips, equip));
@@ -102,15 +117,15 @@ class EnhanceModeTest {
         assertEquals(1, pay(original));
         assertEquals(0, pay(original));
         assertEquals(1, cube.getQuantity());
-        assertEquals(0, accept(key((byte) 5, 5062103), equips, equip));
-        assertEquals(0, accept(key((byte) 2, 5062001), equips, equip));
-        assertEquals(0, accept(new CubeKey((byte) 2, (short) 150, (short) 8, 5062102, (short) 55), equips, equip));
-        assertEquals(0, accept(new CubeKey((byte) 2, (short) 150, (short) 7, 5062102, (short) 56), equips, equip));
-        assertEquals(0, accept(new CubeKey((byte) 2, (short) 151, (short) 7, 5062102, (short) 55), equips, equip));
+        assertEquals(0, accept(key((byte) 5, 5062503), equips, equip));
+        assertEquals(0, accept(key((byte) 2, 5062090), equips, equip));
+        assertEquals(0, accept(new CubeKey((byte) 2, (short) 150, (short) 8, 5062010, (short) 55), equips, equip));
+        assertEquals(0, accept(new CubeKey((byte) 2, (short) 150, (short) 7, 5062010, (short) 56), equips, equip));
+        assertEquals(0, accept(new CubeKey((byte) 2, (short) 151, (short) 7, 5062010, (short) 55), equips, equip));
         Inventory foreign = new Inventory(null, InventoryType.EQUIP, (short) 192);
         foreign.addItemFromDB(equip);
         assertEquals(0, accept(original, foreign, equip));
-        Item replacement = new Item(5062001, (short) 7, (short) 3);
+        Item replacement = new Item(5062090, (short) 7, (short) 3);
         cash.addItemFromDB(replacement);
         assertEquals(1, accept(original, equips, equip));
         assertEquals(3, replacement.getQuantity());
@@ -140,7 +155,7 @@ class EnhanceModeTest {
     @Test
     void delayedDuplicateAfterApplyCannotChargeOrReplaceNewCandidate() {
         equips.addItemFromDB(equip);
-        Item stack = new Item(5062102, (short) 7, (short) 4);
+        Item stack = new Item(5062010, (short) 7, (short) 4);
         cash.addItemFromDB(stack);
         CubeKey first = key((byte) 2, stack.getItemId());
         CubeKey next = new CubeKey((byte) 2, (short) 150, (short) 7, stack.getItemId(), (short) 56);
@@ -191,7 +206,7 @@ class EnhanceModeTest {
                 item -> (byte) 0, cost -> fail()));
         assertEquals(0, withMaterial(equips, (short) 150, equip, cash, (short) 6, cube.getItemId(),
                 item -> fail(), cost -> fail()));
-        assertEquals(0, withMaterial(equips, (short) 150, equip, cash, (short) 7, 5062103,
+        assertEquals(0, withMaterial(equips, (short) 150, equip, cash, (short) 7, 5062503,
                 item -> fail(), cost -> fail()));
         assertEquals(2, cube.getQuantity());
         assertEquals(1, withMaterial(equips, (short) 150, equip, cash, (short) 7, cube.getItemId(),

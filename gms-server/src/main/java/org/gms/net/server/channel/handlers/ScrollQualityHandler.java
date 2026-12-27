@@ -14,8 +14,9 @@
  * <pre>
  *   int mode                 // 0=查询卷轴列表 / 1=应用品质
  *   mode=0: int equipSlot    // 目标装备槽位（负=EQUIPPED，非负=EQUIP）；据此取 reqJob/isWeapon
- *   mode=1: int scrollIndex  // 列表下标（对应 LIST 回包里的 byte index，0 基）
- *           int equipSlot    // 目标装备槽位
+ *   mode=1: int entryIndex   // EnchantScrollEntry.getScrollList(...) 真实稳定下标
+ *           byte viewType    // 条目类型（4=还原 / 5=纯白），用于 0 槽位防错配
+ *           int  equipSlot   // 目标装备槽位
  * </pre>
  *
  * <p><b>回包布局（S→C，供客户端 lead 解析；严格按此顺序写）</b>：
@@ -23,7 +24,8 @@
  * SCROLL_QUALITY_LIST (SendOpcode 0x3795)：
  *   int   count
  *   ×count {
- *     byte   index        // 列表下标（0 基），应用时原样回填 scrollIndex
+ *     byte   entryIndex   // 稳定下标（EnchantScrollEntry.getScrollList 的 0 基下标，过滤后不重编号）
+ *     byte   viewType     // EnchantScrollEntry.getViewType()（4=还原 / 5=纯白）
  *     string name         // EnchantScrollEntry.getName()，如 "100%攻击(力量)卷轴"
  *     int    successRate  // 成功率百分数（197 getSucess()：100/70/30/15/5）
  *     int    need         // 咒语痕迹需求数量（197 getNeed()，未乘 getNeedRate，见简化清单）
@@ -45,8 +47,8 @@
  * 例如 攻击_力量_100(mask=5=物攻|力量, values={3,1}) → Watk+3、Str+1（不是 Str+3/Watk+1）。
  *
  * <p><b>诚实边界 / 简化清单（未做真机验证）</b>：
- * 1) 197 列表还有 viewType / 类型标记 / need*getNeedRate / 100%标志；本协议按任务书精简为上述 7 字段，
- *    viewType 未下发，客户端如需区分还原/纯白请按 name 或 mask==0 判断。
+ * 1) 197 列表还有类型标记 / need*getNeedRate / 100%标志；本协议仅下发 viewType 用于 0 槽位防错配，
+ *    其余字段按任务书精简（见上布局）。
  * 2) 197 getNeedRate(reqLevel) 未在 s9 移植，need 原样下发并原样扣材料。
  * 3) 197 还原卷轴走 ii.resetEquipStats()（s9 无此方法），本端用 ii.getEquipStats(itemId) 基础值覆盖同名属性近似。
  * 4) 197 reduceEnhance 会按 enchantMap 降多项属性 + setEnhance(-1)；s9 仅有 starForce，失败时仅 starForce-1（不低于0）。
@@ -62,7 +64,6 @@ import org.gms.client.inventory.Equip;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
-import org.gms.client.inventory.ModifyInventory;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.AbstractPacketHandler;
@@ -71,12 +72,11 @@ import org.gms.net.packet.InPacket;
 import org.gms.net.packet.OutPacket;
 import org.gms.net.packet.Packet;
 import org.gms.server.ItemInformationProvider;
-import org.gms.util.PacketCreator;
 import org.gms.util.Randomizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.Collections;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -87,14 +87,14 @@ public final class ScrollQualityHandler extends AbstractPacketHandler {
     private static final int MODE_LIST = 0;
     private static final int MODE_APPLY = 1;
 
-    private static final int CODE_OK = 0;
-    private static final int CODE_FAIL = 1;             // 概率未中（已降星）
-    private static final int CODE_NO_EQUIP = 2;
-    private static final int CODE_BAD_INDEX = 3;
-    private static final int CODE_NO_MATERIAL = 4;
-    private static final int CODE_NO_SLOTS = 5;
-    private static final int CODE_BAD_MODE = 6;
-    private static final int CODE_EXCEPTION = 7;
+    public static final int CODE_OK = 0;
+    public static final int CODE_FAIL = 1;             // 概率未中（已降星）
+    public static final int CODE_NO_EQUIP = 2;
+    public static final int CODE_BAD_INDEX = 3;
+    public static final int CODE_NO_MATERIAL = 4;
+    public static final int CODE_NO_SLOTS = 5;
+    public static final int CODE_BAD_MODE = 6;
+    public static final int CODE_EXCEPTION = 7;
 
     /** 来自197 ItemScrollHandler.java:769：咒语痕迹 itemId=4001832。 */
     private static final int ITEM_SPELL_TRACE = 4001832;
@@ -112,9 +112,9 @@ public final class ScrollQualityHandler extends AbstractPacketHandler {
             return;
         }
 
-        // 读序：mode → [mode=1 时 scrollIndex] → equipSlot。
+        // 读序：mode → [mode=1 时 entryIndex + viewType] → equipSlot。
         // 来自197 ItemScrollHandler.java:554-558 case 50：列表查询同样带一个 int slot（本端 equipSlot）。
-        // 契约歧义提示：任务书仅写“应用时 int scrollIndex + int equipSlot”；
+        // 契约歧义提示：任务书仅写“应用时 int entryIndex + byte viewType + int equipSlot”；
         // 本实现按 197 case 50 让 mode0 也带 equipSlot。若客户端 mode0 不带载荷，
         // 下行空列表（count=0）保证 UI 不挂起，联调时以 lead 的客户端发包为准调整此处读取。
         if (p.available() < 4) {
@@ -124,7 +124,8 @@ public final class ScrollQualityHandler extends AbstractPacketHandler {
             c.enableActions();
             return;
         }
-        final int scrollIndex = (mode == MODE_APPLY) ? p.readInt() : -1;
+        final int entryIndex = (mode == MODE_APPLY) ? p.readInt() : -1;
+        final byte viewType = (mode == MODE_APPLY) ? (p.available() > 0 ? p.readByte() : -1) : -1;
         if (mode == MODE_APPLY && p.available() < 4) {
             c.sendPacket(result(MODE_APPLY, CODE_NO_EQUIP, 0));
             c.enableActions();
@@ -145,7 +146,7 @@ public final class ScrollQualityHandler extends AbstractPacketHandler {
                 c.sendPacket(listPacket(equip));
                 return;
             }
-            apply(c, chr, equip, equipSlot, scrollIndex);
+            apply(c, chr, equip, equipSlot, entryIndex, viewType);
         } finally {
             c.releaseClient();
             // 客户端强化壳在收到明确回包前会锁背包；异常分支统一解锁。
@@ -153,28 +154,41 @@ public final class ScrollQualityHandler extends AbstractPacketHandler {
         }
     }
 
-    /** mode1：概率判定 + 按 mask 写属性 + 结果回包。 */
-    private static void apply(Client c, Character chr, Equip equip, int equipSlot, int scrollIndex) {
+    /**
+     * 校验客户端回填的 entryIndex / viewType 与当前装备槽位是否一致（apply 与单测共用）。
+     * 0 槽位过滤后列表不重编号，客户端回填的是 getScrollList 的真实稳定下标；
+     * viewType 必须与条目一致，且 slots==0 时只允许 viewType &gt;= 4（还原/纯白）通过。
+     */
+    public static int validateApplyEntry(Equip equip, int entryIndex, byte viewType) {
         if (equip == null) {
-            c.sendPacket(result(MODE_APPLY, CODE_NO_EQUIP, equipSlot));
-            return;
+            return CODE_NO_EQUIP;
         }
-
-        final int reqJob = reqJobOf(equip.getItemId());
-        final boolean isWeapon = ItemConstants.isWeapon(equip.getItemId());
-        final List<EnchantScrollEntry> list = EnchantScrollEntry.getScrollList(reqJob, isWeapon);
-        if (scrollIndex < 0 || scrollIndex >= list.size()) {
-            c.sendPacket(result(MODE_APPLY, CODE_BAD_INDEX, equipSlot));
-            return;
+        final List<EnchantScrollEntry> list = scrollList(equip);
+        if (entryIndex < 0 || entryIndex >= list.size()) {
+            return CODE_BAD_INDEX;
         }
-        final EnchantScrollEntry entry = list.get(scrollIndex);
-
-        // 来自197 getScrollList:200-202 + enchantScrollEquip:765：普通品质需有剩余次数。
-        // 还原(viewType4)/纯白(viewType5)不消耗 tuc，故不受此限制。
+        final EnchantScrollEntry entry = list.get(entryIndex);
+        if (viewType != entry.getViewType()) {
+            return CODE_BAD_INDEX;
+        }
         if (entry.getViewType() < 4 && equip.getUpgradeSlots() <= 0) {
-            c.sendPacket(result(MODE_APPLY, CODE_NO_SLOTS, equipSlot));
+            return CODE_NO_SLOTS;
+        }
+        // 纯白卷上限与 ItemInformationProvider.canUseCleanSlate 对齐，禁止超槽。
+        if (entry.getViewType() == 5 && !ItemInformationProvider.getInstance().canUseCleanSlate(equip)) {
+            return CODE_NO_SLOTS;
+        }
+        return CODE_OK;
+    }
+
+    /** mode1：概率判定 + 按 mask 写属性 + 结果回包。 */
+    private static void apply(Client c, Character chr, Equip equip, int equipSlot, int entryIndex, byte viewType) {
+        final int validation = validateApplyEntry(equip, entryIndex, viewType);
+        if (validation != CODE_OK) {
+            c.sendPacket(result(MODE_APPLY, validation, equipSlot));
             return;
         }
+        final EnchantScrollEntry entry = scrollList(equip).get(entryIndex);
         // 来自197 ItemScrollHandler.java:494 / :769：先校验咒语痕迹数量，再扣。
         final Inventory useInv = chr.getInventory(InventoryType.USE);
         if (useInv.countById(ITEM_SPELL_TRACE) < entry.getNeed()) {
@@ -190,18 +204,15 @@ public final class ScrollQualityHandler extends AbstractPacketHandler {
             InventoryManipulator.removeById(c, InventoryType.USE, ITEM_SPELL_TRACE,
                     entry.getNeed(), false, true);
 
-            // 来自197 :525 / StarForceHandler.java:270-276：ModifyInventory(1=GET_ITEM) + forceUpdateItem。
-            c.sendPacket(PacketCreator.modifyInventory(true,
-                    Collections.singletonList(new ModifyInventory(1, equip))));
-            chr.forceUpdateItem(equip);
-            chr.refreshCombatProfile();
+            // 公共装备变更即时刷新（穿戴属性 + Profile + 装备栏 + 战斗面板，不重复发 modifyInventory）。
+            chr.onEquipMutated(equip);
 
             log.info("[强化品质] player={} item={} index={} name={} rate={} success={} code={} star={}",
-                    chr.getName(), equip.getItemId(), scrollIndex, entry.getName(),
+                    chr.getName(), equip.getItemId(), entryIndex, entry.getName(),
                     entry.getSucess(), success, code, equip.getStarForce());
             c.sendPacket(result(MODE_APPLY, code, equipSlot));
         } catch (Exception e) {
-            log.error("[强化品质] 应用失败 player={} item={} index={}", chr.getName(), equip.getItemId(), scrollIndex, e);
+            log.error("[强化品质] 应用失败 player={} item={} index={}", chr.getName(), equip.getItemId(), entryIndex, e);
             c.sendPacket(result(MODE_APPLY, CODE_EXCEPTION, equipSlot));
         }
     }
@@ -210,7 +221,7 @@ public final class ScrollQualityHandler extends AbstractPacketHandler {
      * 来自197 ItemScrollHandler.java:713-766 的 s9 简化实现。
      * @return 0=成功 / 1=概率失败（已降星）
      */
-    private static int applyAttributes(Equip equip, EnchantScrollEntry entry, boolean success) {
+    public static int applyAttributes(Equip equip, EnchantScrollEntry entry, boolean success) {
         final int viewType = entry.getViewType();
         if (viewType == 4) {
             // 还原卷轴：197 mode==1 时 ii.resetEquipStats(equip)；s9 用 base stats 覆盖近似（见简化清单 3）。
@@ -220,13 +231,9 @@ public final class ScrollQualityHandler extends AbstractPacketHandler {
             return success ? CODE_OK : CODE_FAIL;
         }
         if (viewType == 5) {
-            // 纯白卷轴：197 :725-729 成功时 upgradeSlots+1（上限 tuc + vicious）。
-            if (success) {
-                Map<String, Integer> stats = ItemInformationProvider.getInstance().getEquipStats(equip.getItemId());
-                int cap = stats == null ? 0 : val(stats.get("tuc")) + equip.getVicious();
-                if (equip.getLevel() + equip.getUpgradeSlots() < cap) {
-                    equip.setUpgradeSlots((byte) (equip.getUpgradeSlots() + 1));
-                }
+            // 纯白卷轴：197 :725-729 成功时 upgradeSlots+1（上限 tuc + vicious，与 canUseCleanSlate 对齐）。
+            if (success && ItemInformationProvider.getInstance().canUseCleanSlate(equip)) {
+                equip.setUpgradeSlots((byte) (equip.getUpgradeSlots() + 1));
             }
             return success ? CODE_OK : CODE_FAIL;
         }
@@ -304,42 +311,53 @@ public final class ScrollQualityHandler extends AbstractPacketHandler {
     // 封包构造（字段布局见类注释，严格按契约顺序写）
     // ========================================================================
 
-    /** SCROLL_QUALITY_LIST：int count + ×{byte index, string name, int successRate, int need, int mask, int valuesCount, int[] values}。 */
-    private static Packet listPacket(Equip equip) {
-        OutPacket out = OutPacket.create(SendOpcode.SCROLL_QUALITY_LIST);
+    /** 列表条目：真实稳定下标 + viewType + 展示数据（0 槽位过滤不重编号）。 */
+    public record ScrollListEntry(int entryIndex, byte viewType, String name,
+                                  int successRate, int need, int mask, int[] values) {
+    }
+
+    /** 按装备职业/武器分支与剩余槽位生成列表数据；过滤后 entryIndex 保持 getScrollList 的真实下标。 */
+    public static List<ScrollListEntry> scrollListEntries(Equip equip) {
+        List<ScrollListEntry> entries = new ArrayList<>();
         if (equip == null) {
-            out.writeInt(0);
-            return out;
+            return entries;
         }
+        final List<EnchantScrollEntry> list = scrollList(equip);
+        final boolean noSlots = equip.getUpgradeSlots() <= 0;
+        for (int entryIndex = 0; entryIndex < list.size(); entryIndex++) {
+            EnchantScrollEntry e = list.get(entryIndex);
+            if (noSlots && e.getViewType() < 4) {
+                continue;
+            }
+            entries.add(new ScrollListEntry(entryIndex, (byte) e.getViewType(), e.getName(),
+                    e.getSucess(), e.getNeed(), e.getMask(), e.getValues()));
+        }
+        return entries;
+    }
+
+    private static List<EnchantScrollEntry> scrollList(Equip equip) {
         final int reqJob = reqJobOf(equip.getItemId());
         final boolean isWeapon = ItemConstants.isWeapon(equip.getItemId());
-        final List<EnchantScrollEntry> list = EnchantScrollEntry.getScrollList(reqJob, isWeapon);
-        // 来自197 EnchantHandler.java:200-202：无剩余次数则清空（还原/纯白仍保留）。
-        final boolean noSlots = equip.getUpgradeSlots() <= 0;
-        int count = 0;
-        for (EnchantScrollEntry e : list) {
-            if (noSlots && e.getViewType() < 4) {
-                continue;
-            }
-            count++;
-        }
-        out.writeInt(count);
-        int index = 0;
-        for (EnchantScrollEntry e : list) {
-            if (noSlots && e.getViewType() < 4) {
-                continue;
-            }
-            out.writeByte((byte) index);
-            out.writeString(e.getName());
-            out.writeInt(e.getSucess());
-            out.writeInt(e.getNeed());
-            out.writeInt(e.getMask());
-            int[] values = e.getValues();
+        return EnchantScrollEntry.getScrollList(reqJob, isWeapon);
+    }
+
+    /** SCROLL_QUALITY_LIST：int count + ×{byte entryIndex, byte viewType, string name, int successRate, int need, int mask, int valuesCount, int[] values}。 */
+    private static Packet listPacket(Equip equip) {
+        OutPacket out = OutPacket.create(SendOpcode.SCROLL_QUALITY_LIST);
+        final List<ScrollListEntry> entries = scrollListEntries(equip);
+        out.writeInt(entries.size());
+        for (ScrollListEntry e : entries) {
+            out.writeByte((byte) e.entryIndex());
+            out.writeByte(e.viewType());
+            out.writeString(e.name());
+            out.writeInt(e.successRate());
+            out.writeInt(e.need());
+            out.writeInt(e.mask());
+            int[] values = e.values();
             out.writeInt(values.length);
             for (int v : values) {
                 out.writeInt(v);
             }
-            index++;
         }
         return out;
     }

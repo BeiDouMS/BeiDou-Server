@@ -59,10 +59,7 @@ public final class PotentialRollConfig {
             case 10000: case 5062500: case 5062501: case 5062502: case 5062503:
                 flag |= F_ADD; break;
         }
-        // 奇异潜能变化魔方：附加+无法提升（197 用 is奇异潜能变化魔方，此处按已知号段近似）
-        if (itemid >= 5062500 && itemid <= 5062599) {
-            flag |= F_ADD | F_NO_UP;
-        }
+        // 197 的奇异潜能变化魔方属于 273 系列。50625xx 是附加魔方，允许升阶。
         return flag;
     }
 
