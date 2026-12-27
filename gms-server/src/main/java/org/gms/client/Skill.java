@@ -27,6 +27,8 @@ import org.gms.server.life.Element;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 
 public class Skill {
     private final int id;
@@ -50,8 +52,26 @@ public class Skill {
         return id;
     }
 
-    public StatEffect getEffect(int level) {
+    // Swap the full published scheme once. Already running casts keep their old effect.
+    private static volatile Map<Integer, Map<Integer, StatEffect>> published = Map.of();
+
+    public static void publishEffects(Map<Integer, Map<Integer, StatEffect>> effects) {
+        var copy = new HashMap<Integer, Map<Integer, StatEffect>>();
+        effects.forEach((skillId, levels) -> copy.put(skillId, Map.copyOf(levels)));
+        published = Map.copyOf(copy);
+    }
+
+    public StatEffect getBaseEffect(int level) {
         return effects.get(level - 1);
+    }
+
+    public StatEffect getEffect(int level) {
+        var levels = published.get(id);
+        if (levels != null) {
+            var override = levels.get(level);
+            if (override != null) return override;
+        }
+        return getBaseEffect(level);
     }
 
     public int getMaxLevel() {

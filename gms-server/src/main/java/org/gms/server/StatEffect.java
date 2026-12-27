@@ -131,7 +131,7 @@ import java.util.Map;
  * @author Frz
  * @author Ronan
  */
-public class StatEffect {
+public class StatEffect implements Cloneable {
     private short watk, matk, wdef, mdef, acc, avoid, speed, jump;
     private short hp, mp;
     private double hpR, mpR;
@@ -142,6 +142,10 @@ public class StatEffect {
     private int duration, target, barrier, mob;
     private boolean overTime, repeatEffect;
     private int sourceid,expbuff;
+    // Indices of the skill-specific part of the buff list, excluding general gear stats.
+    private int attackBuffStart = -1;
+    private int derivedBegin = -1;
+    private int derivedEnd;
     private int moveTo;
     private int cp, nuffSkill;
     // 初始化为空表：VSkill loadVSkillEffectFromCommon(:248) 等路径用 new StatEffect()
@@ -364,6 +368,7 @@ public class StatEffect {
                 ret.speed = (short) DataTool.parseEval("indieSpeed", common, level, ret.speed);
                 ret.jump = (short) DataTool.parseEval("indieJump", common, level, ret.jump);
             }
+            ret.attackBuffStart = ret.statups.size();
             addBuffStatPairToListIfNotZero(ret.statups, BuffStat.WATK, (int) ret.watk);
             addBuffStatPairToListIfNotZero(ret.statups, BuffStat.WDEF, (int) ret.wdef);
             addBuffStatPairToListIfNotZero(ret.statups, BuffStat.MATK, (int) ret.matk);
@@ -603,6 +608,7 @@ public class StatEffect {
                 }
             }
 
+            ret.attackBuffStart = statups.size();
             addBuffStatPairToListIfNotZero(statups, BuffStat.WATK, (int) ret.watk);
             addBuffStatPairToListIfNotZero(statups, BuffStat.WDEF, (int) ret.wdef);
             addBuffStatPairToListIfNotZero(statups, BuffStat.MATK, (int) ret.matk);
@@ -644,6 +650,32 @@ public class StatEffect {
         ret.moveTo = DataTool.getInt("moveTo", source, -1);
         Map<MonsterStatus, Integer> monsterStatus = new EnumMap<>(MonsterStatus.class);
         if (skill) {
+            ret.derivedBegin = statups.size();
+            deriveSkillStats(ret, statups, monsterStatus, true);
+            ret.derivedEnd = statups.size();
+        }
+        if (ret.isMorph()) {
+            statups.add(new Pair<>(BuffStat.MORPH, ret.getMorph()));
+        }
+        if (ret.ghost > 0 && !skill) {
+            statups.add(new Pair<>(BuffStat.GHOST_MORPH, ret.ghost));
+        }
+        ret.monsterStatus = monsterStatus;
+        statups.trimToSize();
+        ret.statups = statups;
+        // [技改字段真实性] 统一收集 WZ level 节点里真实存在的字段名，供技改快照只写真值。
+        collectRawFields(ret, source);
+        return ret;
+    }
+
+    // Both factory creation and scheme preparation must build the same packed buffs,
+    // monster debuffs and recovery ratios. Existing casts keep their original lists.
+    private static void deriveSkillStats(StatEffect ret, List<Pair<BuffStat, Integer>> statups,
+                                         Map<MonsterStatus, Integer> monsterStatus, boolean initialLoad) {
+        int sourceid = ret.sourceid;
+        int x = ret.x;
+        int iprop = (int) Math.round(ret.prop * 100.0);
+        if (ret.skill) {
             switch (sourceid) {
                 // BEGINNER
                 case Beginner.RECOVERY:
@@ -961,7 +993,7 @@ public class StatEffect {
                 case Aran.COMBO_TEMPEST:
                 case Evan.ICE_BREATH:
                     monsterStatus.put(MonsterStatus.FREEZE, 1);
-                    ret.duration *= 2; // freezing skills are a little strange
+                    if (initialLoad) ret.duration *= 2; // Published time is already the final duration.
                     break;
                 case FPWizard.SLOW:
                 case ILWizard.SLOW:
@@ -1014,18 +1046,6 @@ public class StatEffect {
                     break;
             }
         }
-        if (ret.isMorph()) {
-            statups.add(new Pair<>(BuffStat.MORPH, ret.getMorph()));
-        }
-        if (ret.ghost > 0 && !skill) {
-            statups.add(new Pair<>(BuffStat.GHOST_MORPH, ret.ghost));
-        }
-        ret.monsterStatus = monsterStatus;
-        statups.trimToSize();
-        ret.statups = statups;
-        // [技改字段真实性] 统一收集 WZ level 节点里真实存在的字段名，供技改快照只写真值。
-        collectRawFields(ret, source);
-        return ret;
     }
 
     /** 收集 Data 直接子节点名到 StatEffect.rawFields（WZ 真实存在的字段；缺省值字段不收录）。 */
@@ -2320,6 +2340,55 @@ public class StatEffect {
 
     public Map<MonsterStatus, Integer> getMonsterStati() {
         return monsterStatus;
+    }
+
+    /** Prepare a private effect for new casts. Never write to a WZ template or a running buff. */
+    public StatEffect withSchemeFields(Map<String, Object> fields) {
+        try {
+            StatEffect copy = (StatEffect) super.clone();
+            copy.applySchemeFields(fields);
+            if ((sourceid == 5321012 || sourceid == 23001000) && fields.containsKey("bulletCount")
+                    && !fields.containsKey("attackCount") && !rawFields.contains("attackCount")) {
+                copy.attackCount = copy.bulletCount;
+            }
+            if (statups != null) {
+                if (derivedBegin >= 0 && (fields.containsKey("x") || fields.containsKey("y")
+                        || fields.containsKey("time"))) {
+                    copy.statups = new ArrayList<>(statups.subList(0, derivedBegin));
+                    copy.monsterStatus = new EnumMap<>(MonsterStatus.class);
+                    deriveSkillStats(copy, copy.statups, copy.monsterStatus, false);
+                    copy.derivedEnd = copy.statups.size();
+                    copy.statups.addAll(statups.subList(derivedEnd, statups.size()));
+                } else {
+                    copy.statups = new ArrayList<>(statups);
+                }
+                if (attackBuffStart >= 0 && (fields.containsKey("watk") || fields.containsKey("matk"))) {
+                    copy.rebuildAttackBuffs(this);
+                }
+            }
+            return copy;
+        } catch (CloneNotSupportedException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    // Rebuild only the generic attack/defense prefix. Zero values have no buff slot.
+    private void rebuildAttackBuffs(StatEffect previous) {
+        int end = attackBuffStart + (previous.watk != 0 ? 1 : 0) + (previous.wdef != 0 ? 1 : 0)
+                + (previous.matk != 0 ? 1 : 0);
+        var prefix = new ArrayList<Pair<BuffStat, Integer>>(3);
+        addBuffStatPairToListIfNotZero(prefix, BuffStat.WATK, (int) watk);
+        addBuffStatPairToListIfNotZero(prefix, BuffStat.WDEF, (int) wdef);
+        addBuffStatPairToListIfNotZero(prefix, BuffStat.MATK, (int) matk);
+        statups.subList(attackBuffStart, end).clear();
+        statups.addAll(attackBuffStart, prefix);
+        if (derivedBegin >= 0) {
+            int change = attackBuffStart + prefix.size() - end;
+            derivedBegin += change;
+            derivedEnd += change;
+        } else if (!CannoneerSkillUse.summon(sourceid)) {
+            overTime = !statups.isEmpty();
+        }
     }
 
     /**
