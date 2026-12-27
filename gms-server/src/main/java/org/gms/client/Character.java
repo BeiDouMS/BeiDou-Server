@@ -7099,6 +7099,12 @@ public class Character extends AbstractCharacterObject {
     }
 
     public synchronized void levelUp(boolean takeexp) {
+        levelUp(takeexp, Runnable::run);
+    }
+
+    /** Only notifications to other players may wait for a receipt. Character changes must be saved first. */
+    public synchronized void levelUp(boolean takeexp, java.util.function.Consumer<Runnable> afterCommit) {
+        java.util.Objects.requireNonNull(afterCommit);
         Skill improvingMaxHP = null;
         Skill improvingMaxMP = null;
         int improvingMaxHPLevel = 0;
@@ -7215,12 +7221,14 @@ public class Character extends AbstractCharacterObject {
             int maxClassLevel = getMaxClassLevel();
             if (level == maxClassLevel) {
                 if (!this.isGM()) {
-                    if (GameConfig.getServerBoolean("playernpc_auto_deploy")) {
-                        ThreadManager.getInstance().newTask(() -> PlayerNPC.spawnPlayerNPC(GameConstants.getHallOfFameMapid(job), Character.this));
-                    }
+                    afterCommit.accept(() -> {
+                        if (GameConfig.getServerBoolean("playernpc_auto_deploy")) {
+                            ThreadManager.getInstance().newTask(() -> PlayerNPC.spawnPlayerNPC(GameConstants.getHallOfFameMapid(job), Character.this));
+                        }
 
-                    final String names = (getMedalText() + name);
-                    getWorldServer().broadcastPacket(PacketCreator.serverNotice(6, String.format(ServerConstants.LEVEL_200, names, maxClassLevel, names)));
+                        final String names = (getMedalText() + name);
+                        getWorldServer().broadcastPacket(PacketCreator.serverNotice(6, String.format(ServerConstants.LEVEL_200, names, maxClassLevel, names)));
+                    });
                 }
             }
 
@@ -7253,13 +7261,15 @@ public class Character extends AbstractCharacterObject {
             effLock.unlock();
         }
 
-        getMap().broadcastMessage(this, PacketCreator.showForeignEffect(getId(), 0), false);
-        setMPC(new PartyCharacter(this));
-        silentPartyUpdate();
+        afterCommit.accept(() -> {
+            getMap().broadcastMessage(this, PacketCreator.showForeignEffect(getId(), 0), false);
+            setMPC(new PartyCharacter(this));
+            silentPartyUpdate();
 
-        if (this.guildId > 0) {
-            getGuild().broadcast(PacketCreator.levelUpMessage(2, level, name), this.getId());
-        }
+            if (this.guildId > 0) {
+                getGuild().broadcast(PacketCreator.levelUpMessage(2, level, name), this.getId());
+            }
+        });
 
         if (level % 20 == 0) {
             if (GameConfig.getServerBoolean("use_add_slots_by_level")) {
@@ -7291,19 +7301,21 @@ public class Character extends AbstractCharacterObject {
             });
         }
 
-        guildUpdate();
+        afterCommit.accept(() -> {
+            guildUpdate();
 
-        FamilyEntry familyEntry = getFamilyEntry();
-        if (familyEntry != null) {
-            familyEntry.giveReputationToSenior(GameConfig.getServerInt("family_rep_per_level_up"), true);
-            FamilyEntry senior = familyEntry.getSenior();
-            if (senior != null) { //only send the message to direct senior
-                Character seniorChr = senior.getChr();
-                if (seniorChr != null) {
-                    seniorChr.sendPacket(PacketCreator.levelUpMessage(1, level, getName()));
+            FamilyEntry familyEntry = getFamilyEntry();
+            if (familyEntry != null) {
+                familyEntry.giveReputationToSenior(GameConfig.getServerInt("family_rep_per_level_up"), true);
+                FamilyEntry senior = familyEntry.getSenior();
+                if (senior != null) { //only send the message to direct senior
+                    Character seniorChr = senior.getChr();
+                    if (seniorChr != null) {
+                        seniorChr.sendPacket(PacketCreator.levelUpMessage(1, level, getName()));
+                    }
                 }
             }
-        }
+        });
 
         updateMobExpRate();
     }
