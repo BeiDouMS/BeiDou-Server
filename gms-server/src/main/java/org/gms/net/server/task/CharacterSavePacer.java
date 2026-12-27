@@ -10,7 +10,7 @@ import java.util.function.BooleanSupplier;
 
 /**
  * 后台存档共用的放行时钟。完整保存占用较长间隔，等待数据库时还受并行额度限制。
- * 每次以实际放行时间为起点，停顿和空闲均不积攒额度。交易和退出存档不经过本类。
+ * 仅连续普通增量允许折抵本次迟醒，停顿和空闲均不积攒额度。交易和退出存档不经过本类。
  */
 public final class CharacterSavePacer {
     // JDBC 在途超过四个间隔时允许重叠，避免慢事务挡住所有后继。
@@ -20,10 +20,22 @@ public final class CharacterSavePacer {
     private static final double WINDOW_SHARE = 0.93;
     private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
     private static final int DELTA_PERIOD = 4;
+    private static final long MAX_CORRECTION = TimeUnit.MILLISECONDS.toNanos(12);
+    private static final long MIN_DELTA = TimeUnit.MILLISECONDS.toNanos(24);
     private static final long ADMISSION_RESERVE = TimeUnit.MILLISECONDS.toNanos(8);
     // 非队首由交接信号唤醒，超时只用于发现外部取消。队首短睡眠后重读单调时钟。
     private static final long POLL = TimeUnit.MILLISECONDS.toNanos(500);
     private static final long HEAD_POLL = TimeUnit.MILLISECONDS.toNanos(30);
+
+    interface Clock {
+        long now();
+        void sleep(long nanos) throws InterruptedException;
+    }
+
+    private static final Clock SYSTEM = new Clock() {
+        @Override public long now() { return System.nanoTime(); }
+        @Override public void sleep(long nanos) throws InterruptedException { TimeUnit.NANOSECONDS.sleep(nanos); }
+    };
 
     // 排队顺序由 waiting 决定，不在同一把锁上再排一次公平队列。
     private final ReentrantLock lock = new ReentrantLock();
@@ -32,6 +44,9 @@ public final class CharacterSavePacer {
     private final long warmupGap;
     private final long deltaGap;
     private final long alternateGap;
+    private final Clock clock;
+    private final boolean correctDeltas;
+    private boolean previousDelta;
     private int deltaPhase;
     private long next;
     private boolean started;
@@ -45,18 +60,25 @@ public final class CharacterSavePacer {
      * 15.625ms 时钟刻度，均值 35.15625ms，避免重写错峰拖长整轮普通存档。
      */
     public CharacterSavePacer() {
-        this(SECOND / 8, 5 * SECOND / 64, SECOND / 32, 3 * SECOND / 64);
+        this(SYSTEM);
+    }
+
+    CharacterSavePacer(Clock clock) {
+        this(SECOND / 8, 5 * SECOND / 64, SECOND / 32, 3 * SECOND / 64, clock, true);
     }
 
     private CharacterSavePacer(long fullGap, long deltaGap) {
-        this(fullGap, deltaGap, deltaGap, deltaGap);
+        this(fullGap, deltaGap, deltaGap, deltaGap, SYSTEM, false);
     }
 
-    private CharacterSavePacer(long fullGap, long warmupGap, long deltaGap, long alternateGap) {
+    private CharacterSavePacer(long fullGap, long warmupGap, long deltaGap, long alternateGap,
+                               Clock clock, boolean correctDeltas) {
         this.fullGap = fullGap;
         this.warmupGap = warmupGap;
         this.deltaGap = deltaGap;
         this.alternateGap = alternateGap;
+        this.clock = clock;
+        this.correctDeltas = correctDeltas;
     }
 
     public static CharacterSavePacer perSecond(int full, int incremental) {
@@ -117,6 +139,8 @@ public final class CharacterSavePacer {
     /** 取消信号须为无阻塞查询。返回 null 表示放行之前已取消，不占用名额或改变节奏。 */
     public Slot acquire(boolean full, boolean warmup, BooleanSupplier cancelled) throws InterruptedException {
         var slot = new Slot(full);
+        boolean delta = !full && !warmup;
+        boolean waited = false;
         lock.lockInterruptibly();
         try {
             waiting.addLast(slot);
@@ -125,31 +149,42 @@ public final class CharacterSavePacer {
                 if (Thread.interrupted()) throw new InterruptedException();
                 // 仅下一位能执行的任务等待精确截止时间。其他等待者只需定期检查取消。
                 if (eligible() != slot) {
+                    waited = false;
                     slot.turn.awaitNanos(POLL);
                     continue;
                 }
-                long now = System.nanoTime();
+                long now = clock.now();
                 long remaining = started ? next - now : 0;
                 if (remaining <= 0) {
                     active++;
                     if (full) activeFull++;
                     slot.admitted = now;
-                    next = now + gapNanos(full, warmup, deltaPhase);
-                    if (!full && !warmup) deltaPhase = (deltaPhase + 1) % DELTA_PERIOD;
+                    long gap = gapNanos(full, warmup, deltaPhase);
+                    if (correctDeltas && delta && previousDelta && waited) {
+                        // 只折抵本次实等截止后的迟醒。连续 29 段名义间隔至少 1015.625ms，
+                        // 除首项外，每次折抵都由上一段的超时支付，故至少仍有 1003.625ms。
+                        gap -= Math.min(-remaining, Math.min(MAX_CORRECTION, gap - MIN_DELTA));
+                    }
+                    next = now + gap;
+                    previousDelta = delta;
+                    if (delta) deltaPhase = (deltaPhase + 1) % DELTA_PERIOD;
                     started = true;
                     return slot;
                 }
                 slot.timing = true;
+                long deadline = next;
                 try {
                     // 不在条件队列里做精确定时。重负载下长等待结束后重新排队会放大调度误差。
                     // 释放锁让关闭、取消和归还可以继续。醒来后必须重新核对资格和截止时间。
                     lock.unlock();
                     try {
                         // 计时只负责取消轮询，不必按每次准入的预算余量反复唤醒。
-                        TimeUnit.NANOSECONDS.sleep(Math.min(remaining, HEAD_POLL));
+                        clock.sleep(Math.min(remaining, HEAD_POLL));
                     } finally {
                         lock.lock();
                     }
+                    // 等待时更早的全量任务可能先获得空位，不能折抵别人的准入延迟。
+                    waited = next == deadline;
                 } finally {
                     slot.timing = false;
                 }
