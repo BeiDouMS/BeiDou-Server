@@ -168,6 +168,16 @@ def run_surefire(cmd, module, env, children, budget):
                 path.unlink(missing_ok=True)
 
 
+def verify_placement(suite, masks):
+    """Reject stale compiled fixtures, a missing phase or an unverified handoff."""
+    text = "\n".join(node.text or "" for node in suite.iter("system-out"))
+    records = re.findall(r"CPU_PLACEMENT phase=(\w+) gameMask=(-?\d+) authMask=(-?\d+) clientMask=(-?\d+) workerPid=(\d+)", text)
+    require([r[0] for r in records] == ["LOGIN", "FIELD", "COMBAT", "END"], "Missing CPU placement")
+    require(len({r[4] for r in records}) == 1 and int(records[0][4]) > 0, "Unexpected authentication PID")
+    for row, bits in zip(records, [masks[:3], masks[:3], masks[3:], masks[3:]]):
+        require([int(v) % (1 << 64) for v in row[1:4]] == [int(v, 16) for v in bits], "Unexpected CPU mask")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mysql-home", type=Path, required=True)
@@ -183,12 +193,24 @@ def main():
     parser.add_argument("--server-cpus", type=int, help="server JVM processor budget (use 10 to repeat the previous budget)")
     parser.add_argument("--precise-dispatch", action="store_true",
                         help="dedicate up to one load-client CPU to 1 ms dispatch slots")
+    parser.add_argument("--cpu-masks", nargs=6, metavar=("GAME", "AUTH", "CLIENT", "GAME2", "AUTH2", "CLIENT2"),
+                        help="Windows x64 hex affinity masks for login then battle, without 0x")
+    workload.add_argument("--trial", action="store_true", help="one short full-login profile, 31 rounds")
     args = parser.parse_args()
+    placement = []
+    if args.cpu_masks:
+        require(args.bundle and not args.compare and not args.compare_login, "Use local standalone login runs")
+        require(all(re.fullmatch("[0-9a-fA-F]{1,16}", mask) and int(mask, 16) for mask in args.cpu_masks),
+                "Expected six nonzero hexadecimal processor masks")
+        names = ("gameCpuMask", "loginCpuMask", "clientCpuMask", "battleGameMask", "battleAuthMask", "battleClientMask")
+        placement = [f"-Dmaple.{name}={mask}" for name, mask in zip(names, args.cpu_masks)]
     available = getattr(os, "process_cpu_count", os.cpu_count)() or 1
     budget = args.server_cpus if args.server_cpus is not None else server_budget(available, bool(args.bundle))
     require(1 <= budget <= available, "server-cpus must fit the available logical processors")
     # The independent verifier has its own bounded CPU workers during the login burst.
     auth_budget = max(1, min(20, available - min(4, max(1, available // 4))))
+    if placement:
+        auth_budget = min(20, int(args.cpu_masks[1], 16).bit_count())
     require(not args.compare_login or args.bundle is not None, "Login comparison requires a local load client")
     require(os.name == "nt", "This launcher checks process ownership on Windows")
     mvn = shutil.which("mvn.cmd")
@@ -205,7 +227,7 @@ def main():
                 "Expected a trusted SSH alias for an authenticated run")
         client = "-Dmaple.clientSsh=" + args.ssh_alias
     active, rounds, passes, slow = (8, 8, 2, 0) if args.smoke else (
-        (1000, 31, 3, 5) if args.compare or args.compare_login else (1000, 1861, 31, 5))
+        (1000, 31, 3, 5) if args.trial or args.compare or args.compare_login else (1000, 1861, 31, 5))
     profiles = [(skip, False, auth_budget) for skip in ([True, False] if args.compare else [False])]
     if args.compare_login:
         # Compare the same worker count first, then measure the extra CPU budget separately.
@@ -223,18 +245,20 @@ def main():
                "-Dmaple.preciseDispatch=" + str(args.precise_dispatch).lower(),
                "-Dmaple.skipPreparation=" + str(skip).lower(), "-Dmaple.login=" + str(not args.compare).lower(),
                f"-Dmaple.active={active}", f"-Dmaple.rounds={rounds}", f"-Dmaple.passes={passes}",
-               f"-Dmaple.slow={slow}"]
+               f"-Dmaple.slow={slow}", *placement]
         if args.compare_login:
             cmd.append(f"-Dmaple.loginVerificationThreads={cpus}")
         with scratch(args.mysql_home) as (env, children):
             suite = run_surefire(cmd, module, env, children, budget)
             props = {node.get("name"): node.get("value") for node in suite.findall("./properties/property")}
             for option in cmd:
-                if option.startswith(("-Dmaple.active=", "-Dmaple.rounds=", "-Dmaple.passes=", "-Dmaple.login=",
+                if option in placement or option.startswith(("-Dmaple.active=", "-Dmaple.rounds=", "-Dmaple.passes=", "-Dmaple.login=",
                                       "-Dmaple.skipPreparation=", "-Dmaple.slow=", "-Dmaple.preciseDispatch=",
                                       "-Dmaple.loginWorkerCpus=", "-Dmaple.loginInProcess=", "-Dmaple.loginVerificationThreads=")):
                     key, value = option[2:].split("=", 1)
                     require(props.get(key) == value, f"Unexpected test configuration for {key}")
+            if placement:
+                verify_placement(suite, args.cpu_masks)
             require(suite.get("tests") == "1" and all(suite.get(k) == "0" for k in ("failures", "errors", "skipped")),
                     "Missing successful joint test")
 

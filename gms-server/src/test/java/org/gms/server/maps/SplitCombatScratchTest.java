@@ -84,12 +84,14 @@ class SplitCombatScratchTest {
     private final long[] saves = new long[PLAYERS * PASSES], completed = new long[saves.length];
     private final AtomicLong first = new AtomicLong(Long.MAX_VALUE), last = new AtomicLong();
     private final CountDownLatch ready = new CountDownLatch(1), received = new CountDownLatch(1);
+    private SplitCpuPlan cpu;
     private long start, peakWrites, peakPending;
     private volatile boolean stopping, battling;
 
     @Test @Timeout(value = 60, unit = TimeUnit.MINUTES)
     void sustainedEncryptedCasts() throws Exception {
         assertNull(ServerManager.getApplicationContext());
+        cpu = SplitCpuPlan.prepare(LOGIN);
         var scene = new MapleMapBroadcastFixture(PLAYERS + SLOW);
         var ds = MapleMapNetworkCombatTest.scratchDataSource();
         String schema = "bd_wire_" + UUID.randomUUID().toString().replace("-", "");
@@ -226,6 +228,7 @@ class SplitCombatScratchTest {
             var processor = ctor.newInstance();
             processor.registerHandler(RecvOpcode.MAGIC_ATTACK, new MagicDamageHandler());
             child = client(port, loginPort, skills);
+            if (cpu != null) cpu.beforeLogin(child);
             try (var commands = new PrintWriter(child.outputWriter(), true)) {
                 if (LOGIN) commands.println("FIXTURE_BURST " + loginPort + " " + port + " " + password);
                 var timeout = System.nanoTime() + TimeUnit.SECONDS.toNanos(LOGIN ? 900 : 150);
@@ -278,8 +281,10 @@ class SplitCombatScratchTest {
                 }
                 if (LOGIN) System.out.printf("FIELD_WIRE frames=%d flushes=%d peakOut=%d%n",
                         fieldFrames, fieldFlushes, fieldPeak);
+                if (cpu != null) cpu.beforeCombat(child, PLAYERS);
                 battling = true;
                 drive(commands, scene, extra, db, pool, loops);
+                if (cpu != null) cpu.afterCombat(child);
                 skills.verifyServerEnd(PLAYERS, ROUNDS);
                 MapleMapSustainedCombatTest.verifySaved(db, true, PASSES);
                 extra.verify(db, PASSES);
