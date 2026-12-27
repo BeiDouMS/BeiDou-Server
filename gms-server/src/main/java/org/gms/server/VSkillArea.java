@@ -131,8 +131,10 @@ abstract class VSkillArea extends VSkillTimeline {
             end = Math.max(end, now() + seconds * 1000L + 250);
             if (split && end > seekUntil) after((int) Math.max(0, seekUntil - now()), this::retireSearch);
         }
+        // 毒雾新星的 6 阶段专属主动引爆。持续伤害照常结算，仅切换表现事件。
+        int phase = rule == NOVA ? 7 : 6;
         series(1000, 1000, seconds, i -> {
-            if (present(mob)) strike(6, new Point(mob.getPosition()), percent, 1, 1, m -> m == mob);
+            if (present(mob)) strike(phase, new Point(mob.getPosition()), percent, 1, 1, m -> m == mob);
         });
     }
 
@@ -155,8 +157,12 @@ abstract class VSkillArea extends VSkillTimeline {
     final void ignite() {
         if (fixed || now() - start < 1000 || now() - start > 2500) return;
         fixed = true;
-        series(0, 90, 3, i -> strike(6, anchor, 675 + 27 * level, 12, 12,
-                m -> visited.contains(m.getObjectId()) && anchor.distanceSq(m.getPosition()) <= 700L * 700));
+        series(0, 90, 3, i -> {
+            boolean hit = strike(6, anchor, 675 + 27 * level, 12, 12,
+                    m -> visited.contains(m.getObjectId()) && anchor.distanceSq(m.getPosition()) <= 700L * 700);
+            // 即使首跳没有实扣目标，已引爆的毒云也必须从两端消失。
+            if (i == 0 && !hit) send(6, anchor, List.of());
+        });
     }
 
     final void lightningWall() {

@@ -1868,6 +1868,56 @@ class VSkillCastTest {
     }
 
     @Test
+    void novaPoisonTicksKeepTheirDamageWithoutTriggeringIgnite() {
+        var rule = VSkillRule.NOVA;
+        equipRule(rule);
+        when(mob.getPosition()).thenReturn(new Point(13, -149));
+        castRule(rule);
+        advance(1119);
+        assertEquals(1, events(rule, 1).size());
+        assertTrue(events(rule, 7).isEmpty());
+        long beforeTick = hp.get();
+        advance(1120);
+        assertTrue(hp.get() < beforeTick);
+        assertEquals(1, events(rule, 7).size());
+        assertEquals(mob.getPosition(), pointAt(events(rule, 7).getFirst(), 23));
+        assertTrue(events(rule, 6).isEmpty());
+
+        VSkillCast.ownerAttacked(owner, 2121003, Map.of(789, 1));
+        VSkillCast.ownerAttacked(owner, 2121003, Map.of(789, 1));
+        advance(1320);
+        assertEquals(3, events(rule, 6).size());
+        assertTrue(events(rule, 6).stream().allMatch(p -> p.get(22) == 1));
+        long afterIgnite = hp.get();
+        advance(11000);
+        assertTrue(hp.get() < afterIgnite);
+        assertEquals(10, events(rule, 7).size());
+        assertEquals(3, events(rule, 6).size());
+        verify(field, times(14)).hitMonster(eq(owner), eq(mob), anyLong());
+        // 一次接触、三次引爆各十二段，另有十次单段持续伤害。
+        verify(field, times(58)).broadcastMessage(any(Packet.class));
+    }
+
+    @Test
+    void novaEmptyIgniteClearsCloudsOnceWithoutApplyingExtraDamage() {
+        var rule = VSkillRule.NOVA;
+        equipRule(rule);
+        when(mob.getPosition()).thenReturn(new Point(13, -149));
+        castRule(rule);
+        advance(1000);
+        when(mob.getPosition()).thenReturn(new Point(1200, 21));
+        VSkillCast.ownerAttacked(owner, 2121003, Map.of(789, 1));
+        advance(1190);
+        assertEquals(1, events(rule, 6).size());
+        assertEquals(0, events(rule, 6).getFirst().get(22));
+        assertEquals(1, events(rule, 7).size());
+        verify(field, times(2)).hitMonster(eq(owner), eq(mob), anyLong());
+        VSkillCast.leave(owner);
+        advance(12500);
+        assertEquals(1, events(rule, 7).size());
+    }
+
+    @Test
     void fireballsCanBeCastAgainDuringPriorBurnAndMapLeaveClearsBoth() {
         equipRule(VSkillRule.PUNISHER);
         when(field.getMonsters()).thenAnswer(call -> time.get() < 19700 ? List.of() : List.of(mob));
