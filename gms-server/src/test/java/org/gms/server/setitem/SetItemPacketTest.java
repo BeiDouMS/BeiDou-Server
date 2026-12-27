@@ -36,7 +36,7 @@ class SetItemPacketTest {
 
     @Test
     void everyEnabledDefinitionArrivesOnceWithActualRankAndNoStaleGear() throws IOException {
-        var catalog = SetCatalog.read(List.of());
+        var catalog = SetCatalog.read(List.of(), id -> true);
         var view = new SetWearing(catalog, Map.of(812, Map.of(5002198, 5002198)), Map.of(114, 1802771));
         var packets = SetItemManager.snapshot(view);
         Map<Integer, Map<String, Integer>> rows = new HashMap<>();
@@ -65,6 +65,12 @@ class SetItemPacketTest {
             assertFalse(in.hasRemaining());
         }
         assertEquals(catalog.definitions().keySet(), rows.keySet());
+        assertEquals(9, rows.get(920).get("3:WATK"));
+        assertEquals(3, rows.get(1023).get("1:MAGIC"));
+        assertFalse(rows.get(1023).containsKey("2:MAGIC"));
+        assertFalse(rows.get(1111).containsKey("1:WATK"));
+        assertEquals(3, rows.get(1127).get("0:COMPLETE"));
+        assertEquals(1, rows.get(1135).get("0:GROUP:5002887"));
         var current = rows.get(812);
         assertEquals(1, current.get("0:COUNT"));
         assertEquals(1, current.get("0:EXACT"));

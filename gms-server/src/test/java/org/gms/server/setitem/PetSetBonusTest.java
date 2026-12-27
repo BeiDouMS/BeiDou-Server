@@ -82,6 +82,28 @@ class PetSetBonusTest {
     }
 
     @Test
+    void expandedLunarFourChooseThreeAndAlternativesUseRealSummonedParts() throws IOException {
+        var catalog = SetCatalog.read(List.of(), id -> true);
+        var first = pet(5002528, 1);
+        var second = pet(5002529, 2);
+        var third = pet(5002530, 3);
+        assertEquals(5, capture(catalog, first).total().pad);
+        assertEquals(7, capture(catalog, second, first).total().mad);
+        assertEquals(9, capture(catalog, first, third, second).total().pad);
+        when(cash.findByCashId(1).getExpiration()).thenReturn(1L);
+        assertEquals(7, capture(catalog, first, third, second).total().pad);
+
+        assertEquals(18, capture(catalog, pet(5002831, 4), pet(5002829, 5), pet(5002830, 6)).total().pad);
+        var a = pet(5002884, 7);
+        var substitute = pet(5002887, 8);
+        var b = pet(5002888, 9);
+        var c = pet(5002886, 10);
+        assertEquals(10, capture(catalog, a, substitute, b).total().pad);
+        assertEquals(18, capture(catalog, substitute, b, c).total().mad);
+        assertEquals(0, capture(catalog, pet(5002846, 11)).total().pad);
+    }
+
+    @Test
     void oldEquipRowsUseOneCreditPerPartAndMergeUnlockedTiersOnce() throws IOException {
         var row = row(57, 3, "1072619,1072629,1112682,1112689,1132013,1132136");
         row.setTiersJson("""

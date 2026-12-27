@@ -15,10 +15,15 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.IntPredicate;
 
 /** 两张索引整体发布。DB 记录（包括停用）始终优先，原生模板仅补空缺。 */
 record SetCatalog(Map<Integer, Integer> items, Map<Integer, SetDefinition> definitions) {
     static SetCatalog read(List<SetItemDO> rows) throws IOException {
+        return read(rows, id -> false);
+    }
+
+    static SetCatalog read(List<SetItemDO> rows, IntPredicate installedPet) throws IOException {
         Map<Integer, Integer> items = new HashMap<>();
         Map<Integer, SetDefinition> defs = new TreeMap<>();
         Set<Integer> reserved = new HashSet<>();
@@ -34,7 +39,14 @@ record SetCatalog(Map<Integer, Integer> items, Map<Integer, SetDefinition> defin
                 def.parts.keySet().retainAll(def.itemIds);
             }
         }
-        try (var stream = SetCatalog.class.getResourceAsStream("/setitem282/pets.tsv");
+        readPets("pets.tsv", id -> true, items, defs, reserved);
+        readPets("pet-expansion.tsv", installedPet, items, defs, reserved);
+        return new SetCatalog(Map.copyOf(items), Collections.unmodifiableMap(defs));
+    }
+
+    private static void readPets(String file, IntPredicate installedPet, Map<Integer, Integer> items,
+                                 Map<Integer, SetDefinition> defs, Set<Integer> reserved) throws IOException {
+        try (var stream = SetCatalog.class.getResourceAsStream("/setitem282/" + file);
              var in = new BufferedReader(new InputStreamReader(Objects.requireNonNull(stream), StandardCharsets.UTF_8))) {
             for (String line; (line = in.readLine()) != null;) {
                 if (line.isBlank() || line.startsWith("#")) continue;
@@ -42,13 +54,14 @@ record SetCatalog(Map<Integer, Integer> items, Map<Integer, SetDefinition> defin
                 // 仅为成员完全不同的旧服 102 留出兼容编号。停用、改组、同物品或新编号被占都不覆盖。
                 if (def.setId == 102 && separateLegacy102(defs.get(102))) def.setId = 2820102;
                 if (defs.containsKey(def.setId) || !Collections.disjoint(def.itemIds, reserved)) continue;
+                // 整组模板齐备后才展示。部分部署时不留下无法召唤或缺名称的候选成员。
+                if (!def.itemIds.stream().allMatch(installedPet::test)) continue;
                 defs.put(def.setId, def);
                 for (int id : def.itemIds) {
                     if (items.putIfAbsent(id, def.setId) != null) throw new IllegalArgumentException(line);
                 }
             }
         }
-        return new SetCatalog(Map.copyOf(items), Collections.unmodifiableMap(defs));
     }
 
     private static SetDefinition fromDatabase(SetItemDO row) {
@@ -117,11 +130,13 @@ record SetCatalog(Map<Integer, Integer> items, Map<Integer, SetDefinition> defin
         int possible = def.completeCount;
         if (columns.length >= 6) def.completeCount = Integer.parseInt(columns[5]);
         String[] skills = columns[3].split(",", -1);
-        // 512 仅有两档，743 第三档数值缺失。把已知总值转成累积差值，第三只不会让已知加成消失。
+        // 仅当后续档位缺失或互相矛盾时保留最后一个已知值。未知档记录来源技能，不猜测加成。
         boolean keep = columns.length == 7 && "keep".equals(columns[6]);
+        int known = skills.length;
+        while (known > 0 && skills[known - 1].endsWith(":?")) known--;
         if (def.completeCount < 1 || def.completeCount > 4 || skills.length > def.completeCount
                 || skills.length > 3 || (columns.length == 7 && !keep)
-                || keep != (Math.min(possible, 3) > skills.length)) throw new IllegalArgumentException(line);
+                || keep != (Math.min(possible, 3) > known)) throw new IllegalArgumentException(line);
         def.exactTier = !keep;
         int previous = 0;
         for (int i = 0; i < skills.length; i++) {
@@ -131,6 +146,7 @@ record SetCatalog(Map<Integer, Integer> items, Map<Integer, SetDefinition> defin
             if (source.length != 2) throw new IllegalArgumentException(line);
             int skillId = Integer.parseInt(source[0]);
             if (skillId <= 0) throw new IllegalArgumentException(line);
+            if (i >= known) continue;
             int total = Integer.parseInt(source[1]);
             tier.pad = tier.mad = keep ? total - previous : total;
             previous = total;

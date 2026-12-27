@@ -7,6 +7,7 @@ import org.gms.client.inventory.Pet;
 import org.gms.net.packet.Packet;
 import org.gms.dao.mapper.SetItemMapper;
 import org.gms.manager.ServerManager;
+import org.gms.server.ItemInformationProvider;
 import org.gms.net.server.Server;
 import org.gms.net.server.world.World;
 import org.gms.util.PacketCreator;
@@ -34,7 +35,8 @@ public final class SetItemManager {
     /** 启动/热更全量加载：读 DB → 构建两张不可变映射 → 原子替换。 */
     public static synchronized void reload() {
         try {
-            catalog = SetCatalog.read(EquipmentSetCorrections.resolve(mapper().selectAll()));
+            catalog = SetCatalog.read(EquipmentSetCorrections.resolve(mapper().selectAll()),
+                    ItemInformationProvider.getInstance()::itemExists);
             loaded = true;
             log.info("[SetItem] loaded {} sets / {} item mappings",
                     catalog.definitions().size(), catalog.items().size());

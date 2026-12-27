@@ -45,6 +45,60 @@ class PetSetCatalogTest {
     }
 
     @Test
+    void expandedSetsHaveOneOwnerPerTemplateAndOnlyVerifiedRanks() throws IOException {
+        var base = SetCatalog.read(List.of());
+        var all = SetCatalog.read(List.of(), id -> true);
+        int groups = 0, members = 0, known = 0;
+        Set<Integer> lunar = new HashSet<>();
+        for (var d : all.definitions().values()) {
+            if (base.definitions().containsKey(d.setId)) continue;
+            ++groups;
+            members += d.itemIds.size();
+            if (d.lunarGroup > 0) assertTrue(lunar.add(d.lunarGroup));
+            for (int pet : d.itemIds) {
+                assertFalse(base.items().containsKey(pet));
+                assertEquals(d.setId, all.items().get(pet));
+            }
+            assertFalse(d.setName.isBlank());
+            assertEquals(3, d.requiredParts());
+            if (d.setId == 1111) {
+                assertTrue(d.tiers.isEmpty());
+                assertNull(SetItemManager.bonusFor(d, 3));
+                continue;
+            }
+            boolean limited = Set.of(1023, 1027, 1029, 1039, 1042, 1051).contains(d.setId);
+            assertEquals(!limited, d.exactTier);
+            assertEquals(limited || d.setId == 1078 ? 1 : 3, d.tiers.size());
+            known += d.tiers.size();
+            for (int count = 1; count <= Math.min(d.itemIds.size(), 3); count++) {
+                var b = SetItemManager.bonusFor(d, count);
+                assertEquals(limited ? 3 : d.tiers.get(count).pad, b.pad);
+                assertEquals(b.pad, b.mad);
+                assertTrue(b.skillLevels.isEmpty() && b.skillMods.isEmpty());
+            }
+        }
+        assertEquals(87, groups);
+        assertEquals(263, members);
+        assertEquals(244, known);
+        assertEquals(15, lunar.size());
+        for (int i = 17; i <= 31; ++i) assertTrue(lunar.contains(i));
+        assertEquals(5, SetItemManager.bonusFor(all.definitions().get(1078), 1).pad);
+        assertEquals(5, SetItemManager.bonusFor(all.definitions().get(973), 3).pad);
+    }
+
+    @Test
+    void incompleteInstallAndOperatorReservationsSkipTheWholeGroup() throws IOException {
+        var disabled = SetItemDO.builder().setId(920).enabled(0).build();
+        var occupied = SetItemDO.builder().setId(90002).itemIds("5002828").enabled(0).build();
+        var catalog = SetCatalog.read(List.of(disabled, occupied), id -> id != 5002889);
+        assertFalse(catalog.definitions().get(920).enabled);
+        assertFalse(catalog.definitions().containsKey(1127));
+        assertFalse(catalog.definitions().containsKey(1135));
+        for (int id : List.of(5002528, 5002831, 5002884)) assertFalse(catalog.items().containsKey(id));
+        assertTrue(catalog.definitions().containsKey(921));
+    }
+
+    @Test
     void literalOperator102SurvivesAndOnlyKnownLegacyRowsCanUseTheCompatibilityId() throws IOException {
         var legacy = SetItemDO.builder().setId(102).enabled(1).completeCount(3)
                 .itemIds("5000236,5000234,5000235").build();
