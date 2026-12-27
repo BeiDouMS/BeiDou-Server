@@ -7,5 +7,6 @@ import org.gms.dao.model.StoreRow;
 
 @Mapper
 public interface GameHelperDataMapper {
+    List<StoreRow> equippedItems(@Param("ids") List<Integer> ids);
     List<StoreRow> marketItems(@Param("itemId") int itemId);
 }

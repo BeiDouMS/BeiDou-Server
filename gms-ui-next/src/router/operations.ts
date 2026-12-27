@@ -23,6 +23,7 @@ export const groupedPaths: Record<string, string> = {
   '/game/weather': '/world/weather',
   '/game/weatherElement': '/world/weatherElement',
   '/game/elemental': '/world/elemental',
+  '/game/mobVac': '/world/mobVac',
   '/game/cashShop': '/shops/cashShop',
   '/game/npcShop': '/shops/npcShop',
   '/game/windowCashShop': '/shops/windowCashShop',
@@ -39,6 +40,7 @@ export const groupedPaths: Record<string, string> = {
   '/client/path': '/client/path',
   '/client/windowCashShopSync': '/client/windowCashShopSync',
   '/client/skillScheme': '/client/skillScheme',
+  '/client/launcher': '/client/launcher',
   '/game/sideMenu': '/client/sideMenu'
 }
 export const operationPages = [
@@ -62,6 +64,8 @@ export const operationPages = [
     actions: ['list', 'edit', 'remove', 'publish'], name: 'MapleOpsWeatherelement', component: () => import('@maple/views/ops/world/weatherelement.vue') },
   { slug: 'elemental', path: '/game/elemental', group: 'world' as const, zh: '元素系统热配置', en: 'Element settings',
     actions: ['list', 'edit'], name: 'MapleOpsElemental', component: () => import('@maple/views/ops/world/elemental.vue') },
+  { slug: 'mobvac', path: '/game/mobVac', group: 'world' as const, zh: '吸怪管理', en: 'Mob vac',
+    actions: ['list', 'edit', 'remove', 'publish'], name: 'MapleOpsMobvac', component: () => import('@maple/views/ops/world/mobvac.vue') },
   { slug: 'cashshop', path: '/game/cashShop', group: 'shops' as const, zh: '商城', en: 'Cash shop',
     actions: ['list', 'publish'], name: 'MapleOpsCashshop', component: () => import('@maple/views/ops/trade/cashshop.vue') },
   { slug: 'npcshop', path: '/game/npcShop', group: 'shops' as const, zh: 'NPC商店', en: 'NPC shops',
@@ -96,4 +100,6 @@ export const operationPages = [
     actions: ['list', 'edit', 'publish'], name: 'MapleOpsSkillscheme', component: () => import('@maple/views/ops/tools/skillscheme.vue') },
   { slug: 'sidemenu', path: '/game/sideMenu', group: 'resources' as const, zh: '侧栏菜单', en: 'Sidebar menu',
     actions: ['list', 'publish'], name: 'MapleOpsSidemenu', component: () => import('@maple/views/ops/tools/sidemenu.vue') },
+  { slug: 'launcher', path: '/client/launcher', group: 'resources' as const, zh: '启动器与热更新', en: 'Launcher & patches',
+    actions: ['list', 'edit', 'remove', 'publish'], name: 'MapleOpsLauncher', component: () => import('@maple/views/ops/tools/launcher.vue') },
 ]

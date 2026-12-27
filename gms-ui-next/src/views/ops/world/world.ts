@@ -3,7 +3,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useOperation } from '@maple/utils/operation'
 import './world.css'
 
-export type Slug = 'autoban' | 'wildboss' | 'expeditionboss' | 'weather' | 'weatherelement' | 'elemental' | 'witchforest' | 'breakthroughstone' | 'dailycheckinconfig' | 'dailygiftconfig'
+export type Slug = 'autoban' | 'wildboss' | 'expeditionboss' | 'weather' | 'weatherelement' | 'elemental' | 'mobvac' | 'witchforest' | 'breakthroughstone' | 'dailycheckinconfig' | 'dailygiftconfig'
 export type Action = 'edit' | 'remove' | 'publish'
 export type Row = Record<string, unknown>
 export type Option = { value: string | number; label: string }

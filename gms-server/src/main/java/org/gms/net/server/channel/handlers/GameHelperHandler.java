@@ -25,7 +25,9 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 游戏助手 排行/市场 C→S handler（2026-12-18）。
@@ -44,7 +46,7 @@ import java.util.List;
  */
 public final class GameHelperHandler extends AbstractPacketHandler {
     private static final Logger log = LoggerFactory.getLogger(GameHelperHandler.class);
-    private static final int PAGE_SIZE = 20;
+    private static final int PAGE_SIZE = 100;
     private static final int MAX_ROWS = 200;
 
     private static CharacterService characterService() {
@@ -77,18 +79,14 @@ public final class GameHelperHandler extends AbstractPacketHandler {
                 int from = Math.max(0, page * PAGE_SIZE);
                 int to = Math.min(pool.size(), from + PAGE_SIZE);
 
+                List<CharactersDO> pageRows = pool.subList(from, to);
+                Map<Integer, List<Integer>> equipMap = loadEquippedItems(pageRows);
+
                 OutPacket out = OutPacket.create(SendOpcode.GAME_RANK_LIST);
                 out.writeShort(page);
                 out.writeShort(to - from);
                 for (int i = from; i < to; i++) {
-                    CharactersDO ch = pool.get(i);
-                    out.writeInt(i + 1);                                  // rank
-                    out.writeInt(Optional_int(ch.getId()));               // charId（null 防御）
-                    out.writeString(ch.getName() == null ? "" : ch.getName()); // name
-                    out.writeInt(ch.getJob() == null ? 0 : ch.getJob());  // job
-                    out.writeInt(Optional_int(ch.getLevel()));            // level（null 防御）
-                    out.writeInt(Optional_int(ch.getFame()));             // popularity
-                    out.writeShort(ch.getWorld() == null ? 0 : ch.getWorld()); // mapId 位（世界号占位）
+                    writeRankRow(out, i + 1, pool.get(i), equipMap);
                 }
                 c.sendPacket(out);
                 break;
@@ -112,24 +110,20 @@ public final class GameHelperHandler extends AbstractPacketHandler {
                 boolean byFame = p.readByte() != 0;
                 String keyword = p.readString();
                 List<CharactersDO> pool = loadRankPool(world, byFame);
-                int count = 0;
-                for (CharactersDO ch : pool)
-                    if (ch.getName() != null && ch.getName().toLowerCase().contains(keyword.toLowerCase())) count++;
-                OutPacket out = OutPacket.create(SendOpcode.GAME_RANK_LIST);
-                out.writeShort((short) 0);
-                out.writeShort((short) Math.min(count, PAGE_SIZE));
-                int written = 0;
-                for (int i = 0; i < pool.size() && written < PAGE_SIZE; i++) {
+                List<CharactersDO> matched = new ArrayList<>();
+                List<Integer> matchedRanks = new ArrayList<>();
+                for (int i = 0; i < pool.size() && matched.size() < PAGE_SIZE; i++) {
                     CharactersDO ch = pool.get(i);
                     if (ch.getName() == null || !ch.getName().toLowerCase().contains(keyword.toLowerCase())) continue;
-                    out.writeInt(i + 1);
-                    out.writeInt(Optional_int(ch.getId()));
-                    out.writeString(ch.getName());
-                    out.writeInt(ch.getJob() == null ? 0 : ch.getJob());
-                    out.writeInt(Optional_int(ch.getLevel()));
-                    out.writeInt(Optional_int(ch.getFame()));
-                    out.writeShort(ch.getWorld() == null ? 0 : ch.getWorld());
-                    written++;
+                    matched.add(ch);
+                    matchedRanks.add(i + 1);
+                }
+                Map<Integer, List<Integer>> equipMap = loadEquippedItems(matched);
+                OutPacket out = OutPacket.create(SendOpcode.GAME_RANK_LIST);
+                out.writeShort((short) 0);
+                out.writeShort((short) matched.size());
+                for (int i = 0; i < matched.size(); i++) {
+                    writeRankRow(out, matchedRanks.get(i), matched.get(i), equipMap);
                 }
                 c.sendPacket(out);
                 break;
@@ -156,6 +150,48 @@ public final class GameHelperHandler extends AbstractPacketHandler {
 
     private static int Optional_int(Integer v) { return v == null ? 0 : v; }
 
+    private void writeRankRow(OutPacket out, int rank, CharactersDO ch, Map<Integer, List<Integer>> equipMap) {
+        int cid = Optional_int(ch.getId());
+        out.writeInt(rank);
+        out.writeInt(cid);
+        out.writeString(ch.getName() == null ? "" : ch.getName());
+        out.writeInt(ch.getJob() == null ? 0 : ch.getJob());
+        out.writeInt(Optional_int(ch.getLevel()));
+        out.writeInt(Optional_int(ch.getFame()));
+        out.writeShort(ch.getWorld() == null ? 0 : ch.getWorld());
+        // 外观字段：gender + skin + face + hair + 穿戴装备列表（供排行右侧渲染真实角色形象）
+        out.writeByte((byte) Optional_int(ch.getGender()));
+        out.writeByte((byte) Optional_int(ch.getSkincolor()));
+        out.writeInt(Optional_int(ch.getFace()));
+        out.writeInt(Optional_int(ch.getHair()));
+        List<Integer> eqs = equipMap.getOrDefault(cid, List.of());
+        int n = Math.min(20, eqs.size());
+        out.writeByte((byte) n);
+        for (int i = 0; i < n; i++) {
+            out.writeInt(eqs.get(i));
+        }
+    }
+
+    private Map<Integer, List<Integer>> loadEquippedItems(List<CharactersDO> chars) {
+        Map<Integer, List<Integer>> map = new HashMap<>();
+        if (chars == null || chars.isEmpty()) return map;
+        List<Integer> ids = new ArrayList<>();
+        for (CharactersDO ch : chars) if (ch.getId() != null) ids.add(ch.getId());
+        if (ids.isEmpty()) return map;
+        try (var store = GameHelperDataService.open()) {
+            {
+                for (StoreRow rs : store.equippedItems(ids)) {
+                    int cid = rs.getInt("characterid");
+                    int iid = rs.getInt("itemid");
+                    if (iid > 0) map.computeIfAbsent(cid, k -> new ArrayList<>()).add(iid);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[GameHelper] loadEquippedItems failed: {}", e.getMessage());
+        }
+        return map;
+    }
+
     // ── 市场 ─────────────────────────────────────────────────────────────────
     private void handleMarket(InPacket p, Client c, Character self) {
         int mode = p.readInt();
@@ -171,10 +207,11 @@ public final class GameHelperHandler extends AbstractPacketHandler {
                 out.writeShort((short) Math.min(found.size(), MAX_ROWS));
                 for (int i = 0; i < found.size() && i < MAX_ROWS; i++) {
                     Found f = found.get(i);
+                    long[] trade = org.gms.service.MarketTradeLogService.stats(f.itemId);
                     out.writeInt(f.itemId);
                     out.writeString(f.name);
                     out.writeLong(f.price);
-                    out.writeLong(f.price); // avg7d：暂无成交流水，回退为当前价
+                    out.writeLong(trade[0]); // avg7d：真实七日成交均价（无成交为0）
                     out.writeInt(f.stock);
                     out.writeShort((short) f.channel);
                     out.writeInt(f.mapId);
@@ -199,6 +236,11 @@ public final class GameHelperHandler extends AbstractPacketHandler {
                 out.writeInt(pick == null ? 0 : pick.mapId);
                 out.writeString(pick == null ? "" : pick.mapName);
                 out.writeString(pick == null ? "" : pick.owner);
+                // 追加扩展字段（向后兼容）：是否雇佣商店 + 每组件数 + 七日成交件数 + 店名
+                out.writeByte((byte) (pick != null && pick.isHired ? 1 : 0));
+                out.writeInt(pick == null ? 1 : Math.max(1, pick.bundleSize));
+                out.writeInt((int) Math.min(Integer.MAX_VALUE, trade[1]));
+                out.writeString(pick == null ? "" : pick.shopName);
                 c.sendPacket(out);
                 break;
             }
@@ -208,7 +250,8 @@ public final class GameHelperHandler extends AbstractPacketHandler {
     }
 
     private record Found(int itemId, String name, long price, int stock, int channel,
-                         int mapId, String mapName, int ownerId, String owner) {}
+                         int mapId, String mapName, int ownerId, String owner,
+                         boolean isHired, int bundleSize, String shopName) {}
 
     private List<Found> searchMarket(World world, int itemId, String keyword) {
         List<Found> out = new ArrayList<>();
@@ -225,7 +268,8 @@ public final class GameHelperHandler extends AbstractPacketHandler {
                             if (!keyword.isEmpty() && !name.toLowerCase().contains(keyword.toLowerCase())
                                     && !String.valueOf(iid).equals(keyword)) continue;
                             out.add(new Found(iid, name, rs.getLong("price"), 1, 1,
-                                    0, "雇佣商店", 0, "摊位" + rs.getInt("shopid")));
+                                    910000001, "自由市场<1>洞", 0, "摊主" + rs.getInt("shopid"),
+                                    true, 1, "雇佣商店 #" + rs.getInt("shopid")));
                         }
                     }
                 }
@@ -242,20 +286,26 @@ public final class GameHelperHandler extends AbstractPacketHandler {
                 if (!keyword.isEmpty() && !name.toLowerCase().contains(keyword.toLowerCase())
                         && !String.valueOf(iid).equals(keyword)) continue;
                 int channel = -1, mapId = 0, ownerId = 0;
-                String mapName = "", owner = "";
+                String mapName = "", owner = "", shopName = "";
+                boolean isHired = false;
                 if (shop instanceof HiredMerchant hm) {
+                    isHired = true;
                     channel = hm.getChannel(); ownerId = hm.getOwnerId(); owner = hm.getOwner();
+                    shopName = hm.getDescription() == null ? "" : hm.getDescription();
                     if (hm.getMap() != null) { mapId = hm.getMap().getId(); mapName = hm.getMap().getMapName(); }
                 } else if (shop instanceof PlayerShop ps) {
                     // PlayerShop.getOwner() 返回 Character；无 getOwnerId()/getMap()，
                     // 用 getMapId()（数字）与 owner 角色对象取信息。
+                    isHired = false;
                     channel = ps.getChannel();
                     mapId = ps.getMapId();
+                    shopName = ps.getDescription() == null ? "" : ps.getDescription();
                     Character ownerChr = ps.getOwner();
                     if (ownerChr != null) { owner = ownerChr.getName(); ownerId = ownerChr.getId(); }
                 }
+                int bundleSize = Math.max(1, (int) item.getQuantity());
                 out.add(new Found(iid, name, psi.getPrice(), psi.getBundles(), channel,
-                        mapId, mapName, ownerId, owner));
+                        mapId, mapName, ownerId, owner, isHired, bundleSize, shopName));
             }
         } catch (Exception e) {
             log.warn("[GameHelper] market search failed", e);

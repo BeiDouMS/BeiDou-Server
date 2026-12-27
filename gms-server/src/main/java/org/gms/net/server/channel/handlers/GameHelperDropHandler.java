@@ -15,6 +15,7 @@ import org.gms.service.MobMapCountService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -51,17 +52,23 @@ public final class GameHelperDropHandler extends AbstractPacketHandler {
 
     private void send(Client c, int mobId) {
         int minQty = 0, maxQty = 0, chance = 0;
+        List<DropDataDO> itemDrops = new ArrayList<>();
         try {
             DropDataDO probe = new DropDataDO();
             probe.setDropperid(mobId);
-            probe.setItemid(0);   // itemid=0 = 金币掉落
             QueryWrapper qw = QueryWrapper.create(probe);
             List<DropDataDO> rows = dropDataMapper.selectListByQuery(qw);
-            if (rows != null && !rows.isEmpty()) {
-                DropDataDO row = rows.get(0);
-                minQty = row.getMinimumQuantity() == null ? 0 : row.getMinimumQuantity();
-                maxQty = row.getMaximumQuantity() == null ? 0 : row.getMaximumQuantity();
-                chance = row.getChance() == null ? 0 : row.getChance();
+            if (rows != null) {
+                for (DropDataDO row : rows) {
+                    int iid = row.getItemid() == null ? 0 : row.getItemid();
+                    if (iid == 0) {
+                        minQty = row.getMinimumQuantity() == null ? 0 : row.getMinimumQuantity();
+                        maxQty = row.getMaximumQuantity() == null ? 0 : row.getMaximumQuantity();
+                        chance = row.getChance() == null ? 0 : row.getChance();
+                    } else if (iid > 0) {
+                        itemDrops.add(row);
+                    }
+                }
             }
         } catch (Exception e) {
             log.warn("[GameHelperDrop] query drop_data failed mobId={}: {}", mobId, e.getMessage());
@@ -77,7 +84,7 @@ public final class GameHelperDropHandler extends AbstractPacketHandler {
         out.writeInt(chance);                                  // 万分比，客户端 /10000 显示百分比
         out.writeInt(Math.round(dropRate * 100));              // 倍率×100：1.0→100, 100.0→10000
         out.writeInt(Math.round(mesoRate * 100));
-        // 追加：出没地区各地图刷怪数量（客户端据此显示 ×N）。
+        // 追加1：出没地区各地图刷怪数量（客户端据此显示 ×N）。
         Map<Integer, Integer> mapCounts = org.gms.service.MobMapCountService.countsFor(mobId);
         int remainingMaps = Math.min(300, mapCounts.size());
         out.writeShort((short) remainingMaps);
@@ -85,6 +92,16 @@ public final class GameHelperDropHandler extends AbstractPacketHandler {
             if (remainingMaps-- == 0) break;
             out.writeInt(en.getKey());
             out.writeInt(en.getValue());
+        }
+        // 追加2：该怪物所有道具掉落的真实服务端基础爆率与数量范围（来自 drop_data 表）
+        int itemCount = Math.min(200, itemDrops.size());
+        out.writeShort((short) itemCount);
+        for (int i = 0; i < itemCount; i++) {
+            DropDataDO row = itemDrops.get(i);
+            out.writeInt(row.getItemid() == null ? 0 : row.getItemid());
+            out.writeInt(row.getMinimumQuantity() == null ? 1 : row.getMinimumQuantity());
+            out.writeInt(row.getMaximumQuantity() == null ? 1 : row.getMaximumQuantity());
+            out.writeInt(row.getChance() == null ? 0 : row.getChance());
         }
         c.sendPacket(out);
     }

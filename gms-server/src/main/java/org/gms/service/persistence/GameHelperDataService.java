@@ -24,6 +24,10 @@ public class GameHelperDataService extends MapperService<GameHelperDataMapper> {
         return new GameHelperDataService(DatabaseConnection.getConnection(), true);
     }
 
+    public List<StoreRow> equippedItems(List<Integer> ids) throws SQLException {
+        return mapped(m -> m.equippedItems(ids));
+    }
+
     public List<StoreRow> marketItems(int itemId) throws SQLException {
         return mapped(m -> m.marketItems(itemId));
     }
