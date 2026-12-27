@@ -1,207 +1,1556 @@
-<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<?xml version='1.0' encoding='utf-8'?>
 <imgdir name="effect.img">
   <imgdir name="quest">
     <imgdir name="gate">
       <imgdir name="0">
         <canvas name="0" width="1" height="1">
-          <vector name="origin" x="0" y="0"/>
+          <vector name="origin" x="0" y="0" />
         </canvas>
       </imgdir>
       <imgdir name="1">
         <canvas name="0" width="146" height="154">
-          <vector name="origin" x="73" y="77"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="1000"/>
-          <int name="a0" value="0"/>
-          <int name="a1" value="128"/>
+          <vector name="origin" x="73" y="77" />
+          <int name="z" value="0" />
+          <int name="delay" value="1000" />
+          <int name="a0" value="0" />
+          <int name="a1" value="128" />
         </canvas>
         <canvas name="1" width="143" height="156">
-          <vector name="origin" x="71" y="78"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="150"/>
-          <int name="a0" value="128"/>
-          <int name="a1" value="255"/>
+          <vector name="origin" x="71" y="78" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <int name="a0" value="128" />
+          <int name="a1" value="255" />
         </canvas>
         <canvas name="2" width="143" height="158">
-          <vector name="origin" x="71" y="79"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="150"/>
+          <vector name="origin" x="71" y="79" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
         </canvas>
         <canvas name="3" width="144" height="158">
-          <vector name="origin" x="72" y="79"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="150"/>
+          <vector name="origin" x="72" y="79" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
         </canvas>
         <canvas name="4" width="141" height="153">
-          <vector name="origin" x="70" y="76"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="150"/>
+          <vector name="origin" x="70" y="76" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
         </canvas>
         <canvas name="5" width="142" height="158">
-          <vector name="origin" x="71" y="79"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="150"/>
+          <vector name="origin" x="71" y="79" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
         </canvas>
         <canvas name="6" width="146" height="154">
-          <vector name="origin" x="73" y="77"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="150"/>
+          <vector name="origin" x="73" y="77" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
         </canvas>
         <canvas name="7" width="143" height="156">
-          <vector name="origin" x="71" y="78"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="150"/>
+          <vector name="origin" x="71" y="78" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
         </canvas>
-        <int name="repeat" value="2"/>
+        <int name="repeat" value="2" />
       </imgdir>
       <imgdir name="2">
         <canvas name="0" width="218" height="216">
-          <vector name="origin" x="109" y="108"/>
-          <int name="z" value="0"/>
+          <vector name="origin" x="109" y="108" />
+          <int name="z" value="0" />
         </canvas>
       </imgdir>
       <imgdir name="3">
         <canvas name="0" width="234" height="216">
-          <vector name="origin" x="117" y="108"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="1000"/>
-          <int name="a0" value="0"/>
-          <int name="a1" value="128"/>
+          <vector name="origin" x="117" y="108" />
+          <int name="z" value="0" />
+          <int name="delay" value="1000" />
+          <int name="a0" value="0" />
+          <int name="a1" value="128" />
         </canvas>
         <canvas name="1" width="236" height="216">
-          <vector name="origin" x="119" y="108"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="150"/>
-          <int name="a0" value="128"/>
-          <int name="a1" value="255"/>
+          <vector name="origin" x="119" y="108" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <int name="a0" value="128" />
+          <int name="a1" value="255" />
         </canvas>
         <canvas name="2" width="235" height="216">
-          <vector name="origin" x="118" y="108"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="150"/>
+          <vector name="origin" x="118" y="108" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
         </canvas>
         <canvas name="3" width="234" height="216">
-          <vector name="origin" x="117" y="108"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="150"/>
+          <vector name="origin" x="117" y="108" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
         </canvas>
         <canvas name="4" width="236" height="216">
-          <vector name="origin" x="119" y="108"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="150"/>
+          <vector name="origin" x="119" y="108" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
         </canvas>
         <canvas name="5" width="235" height="216">
-          <vector name="origin" x="118" y="108"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="150"/>
+          <vector name="origin" x="118" y="108" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
         </canvas>
         <canvas name="6" width="234" height="216">
-          <vector name="origin" x="117" y="108"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="150"/>
+          <vector name="origin" x="117" y="108" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
         </canvas>
         <canvas name="7" width="236" height="216">
-          <vector name="origin" x="119" y="108"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="150"/>
+          <vector name="origin" x="119" y="108" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
         </canvas>
-        <int name="repeat" value="2"/>
+        <int name="repeat" value="2" />
       </imgdir>
       <imgdir name="4">
         <canvas name="0" width="90" height="96">
-          <vector name="origin" x="45" y="48"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="120"/>
+          <vector name="origin" x="45" y="48" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
         </canvas>
         <canvas name="1" width="42" height="98">
-          <vector name="origin" x="21" y="49"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="120"/>
+          <vector name="origin" x="21" y="49" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
         </canvas>
         <canvas name="2" width="92" height="98">
-          <vector name="origin" x="46" y="49"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="120"/>
+          <vector name="origin" x="46" y="49" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
         </canvas>
         <canvas name="3" width="100" height="100">
-          <vector name="origin" x="50" y="50"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="120"/>
+          <vector name="origin" x="50" y="50" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
         </canvas>
         <canvas name="4" width="94" height="100">
-          <vector name="origin" x="47" y="50"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="120"/>
+          <vector name="origin" x="47" y="50" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
         </canvas>
         <canvas name="5" width="44" height="100">
-          <vector name="origin" x="22" y="50"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="120"/>
+          <vector name="origin" x="22" y="50" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
         </canvas>
         <canvas name="6" width="94" height="100">
-          <vector name="origin" x="47" y="50"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="120"/>
+          <vector name="origin" x="47" y="50" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
         </canvas>
         <canvas name="7" width="100" height="100">
-          <vector name="origin" x="50" y="50"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="120"/>
+          <vector name="origin" x="50" y="50" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
         </canvas>
         <canvas name="8" width="94" height="100">
-          <vector name="origin" x="47" y="50"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="120"/>
+          <vector name="origin" x="47" y="50" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
         </canvas>
         <canvas name="9" width="94" height="100">
-          <vector name="origin" x="47" y="50"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="120"/>
+          <vector name="origin" x="47" y="50" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
         </canvas>
         <canvas name="10" width="94" height="100">
-          <vector name="origin" x="47" y="50"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="120"/>
+          <vector name="origin" x="47" y="50" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
         </canvas>
         <canvas name="11" width="94" height="100">
-          <vector name="origin" x="47" y="50"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="120"/>
+          <vector name="origin" x="47" y="50" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
         </canvas>
         <canvas name="12" width="94" height="100">
-          <vector name="origin" x="47" y="50"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="120"/>
+          <vector name="origin" x="47" y="50" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
         </canvas>
         <canvas name="13" width="94" height="100">
-          <vector name="origin" x="47" y="50"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="120"/>
+          <vector name="origin" x="47" y="50" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
         </canvas>
         <canvas name="14" width="94" height="100">
-          <vector name="origin" x="47" y="50"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="120"/>
+          <vector name="origin" x="47" y="50" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
         </canvas>
         <canvas name="15" width="94" height="100">
-          <vector name="origin" x="47" y="50"/>
-          <int name="z" value="0"/>
-          <int name="delay" value="120"/>
+          <vector name="origin" x="47" y="50" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
         </canvas>
-        <int name="repeat" value="8"/>
+        <int name="repeat" value="8" />
       </imgdir>
       <imgdir name="5">
         <canvas name="0" width="50" height="46">
-          <vector name="origin" x="25" y="23"/>
-          <int name="z" value="0"/>
-          <int name="a0" value="0"/>
+          <vector name="origin" x="25" y="23" />
+          <int name="z" value="0" />
+          <int name="a0" value="0" />
         </canvas>
         <canvas name="1" width="50" height="46">
-          <vector name="origin" x="25" y="23"/>
-          <int name="z" value="0"/>
-          <int name="a0" value="255"/>
+          <vector name="origin" x="25" y="23" />
+          <int name="z" value="0" />
+          <int name="a0" value="255" />
         </canvas>
-        <int name="repeat" value="1"/>
+        <int name="repeat" value="1" />
+      </imgdir>
+      <imgdir name="6">
+        <canvas format="1" height="223" name="0" scale="0" width="182">
+          <vector name="origin" x="93" y="112" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="72fec2e5a8ad3a12a727f44b7f4ce837b08646eb02e540aa8f2d93213a4c4ab6" />
+        </canvas>
+        <canvas format="1" height="223" name="1" scale="0" width="182">
+          <vector name="origin" x="93" y="112" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="2ff87f3e7c7b642431cb9fae4f506cca0ae2514145be9244cf28559f389f5cee" />
+        </canvas>
+        <canvas format="1" height="223" name="2" scale="0" width="182">
+          <vector name="origin" x="93" y="112" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="ae0526c8fc1deec3dea71ba81a635a0eddbbcc4ef28719b1d5441054485172ea" />
+        </canvas>
+        <canvas format="1" height="223" name="3" scale="0" width="182">
+          <vector name="origin" x="93" y="112" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="2422c16e2c4d5bad6cd53075670901f8c8ee8724bd95726d9d8bf5aaba921900" />
+        </canvas>
+        <canvas format="1" height="223" name="4" scale="0" width="182">
+          <vector name="origin" x="93" y="112" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="d5c687e9641ef1059bf24f868b1f40ef76b99329f6c6509b6c3a05a7b1019e84" />
+        </canvas>
+        <canvas format="1" height="223" name="5" scale="0" width="182">
+          <vector name="origin" x="93" y="112" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="ff9aa7d7c69cb551127b8c7a261ffb58b07c37c5106a4ec8930b9eac342675d3" />
+        </canvas>
+        <canvas format="1" height="223" name="6" scale="0" width="182">
+          <vector name="origin" x="93" y="112" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="899969993ed94f839f436e665edf674039a3f359b223579f73d854cd6b00c7bf" />
+        </canvas>
+        <canvas format="1" height="223" name="7" scale="0" width="182">
+          <vector name="origin" x="93" y="112" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="9e77cc16c225700e40a676bc9f1bb725cc5dbf694e5f3a91dd33f11024644215" />
+        </canvas>
+        <canvas format="1" height="223" name="8" scale="0" width="182">
+          <vector name="origin" x="93" y="112" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="697c16093e569a05b0dc7cb4cddd47b726551c6acccc0e7c56ce4cf31ade0f26" />
+        </canvas>
+        <canvas format="1" height="223" name="9" scale="0" width="182">
+          <vector name="origin" x="93" y="112" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="5c383886bf609329d17eee20023f09163edd46fca05de14e9459971acd904a3b" />
+        </canvas>
+        <int name="repeat" value="9" />
+      </imgdir>
+      <imgdir name="7">
+        <canvas format="1" height="182" name="0" scale="0" width="87">
+          <vector name="origin" x="43" y="173" />
+          <int name="z" value="0" />
+          <string name="_hash" value="89d44083fbeb658c1b13a2634a17a35e13325b2450d54124701984086188bcf7" />
+          <string name="_outlink" value="Map/MapHelper.img/portal/editor/pg" />
+        </canvas>
+        <canvas format="1" height="182" name="1" scale="0" width="85">
+          <vector name="origin" x="43" y="173" />
+          <int name="z" value="0" />
+          <string name="_hash" value="9ae71a7bc39197b678266362f089f3c7d69583431eebd35fefa09559886b8b9c" />
+          <string name="_outlink" value="Map/Obj/insideRI.img/inside0/portal/0/1" />
+        </canvas>
+        <canvas format="1" height="201" name="2" scale="0" width="87">
+          <vector name="origin" x="44" y="193" />
+          <int name="z" value="0" />
+          <string name="_hash" value="4a13bad3017b870deff5d674bc163741e888195298eac6ca6811318cbbeb9c27" />
+          <string name="_outlink" value="Map/Obj/insideRI.img/inside0/portal/0/2" />
+        </canvas>
+        <canvas format="1" height="201" name="3" scale="0" width="88">
+          <vector name="origin" x="43" y="193" />
+          <int name="z" value="0" />
+          <string name="_hash" value="8b774ac8b1a6d219f06f90171aaaf8195ce96757910e8a58e179c41a286d4fea" />
+          <string name="_outlink" value="Map/Obj/insideRI.img/inside0/portal/0/3" />
+        </canvas>
+        <canvas format="1" height="217" name="4" scale="0" width="87">
+          <vector name="origin" x="42" y="209" />
+          <int name="z" value="0" />
+          <string name="_hash" value="1adced142c29a075f6585fe485b933fea9abf8f95737f95ea696027de8b18fc0" />
+          <string name="_outlink" value="Map/Obj/insideRI.img/inside0/portal/0/4" />
+        </canvas>
+        <canvas format="1" height="217" name="5" scale="0" width="86">
+          <vector name="origin" x="42" y="209" />
+          <int name="z" value="0" />
+          <string name="_hash" value="58f90c41ca5b2d090bcbff09d813e36ea43c60d764d8d16634969d30250aa09d" />
+          <string name="_outlink" value="Map/Obj/insideRI.img/inside0/portal/0/5" />
+        </canvas>
+        <canvas format="1" height="256" name="6" scale="0" width="85">
+          <vector name="origin" x="41" y="248" />
+          <int name="z" value="0" />
+          <string name="_hash" value="cc7c18cd83c9e41d6edc3a44412c599adad80b811bdaa3ae64d31d3811c05593" />
+          <string name="_outlink" value="Map/Obj/insideRI.img/inside0/portal/0/6" />
+        </canvas>
+        <canvas format="1" height="255" name="7" scale="0" width="84">
+          <vector name="origin" x="42" y="246" />
+          <int name="z" value="0" />
+          <string name="_hash" value="d0ac3983225775f9c51d4079f70151eb28fabad9be927eb655aa2500b989db81" />
+          <string name="_outlink" value="Map/Obj/insideRI.img/inside0/portal/0/7" />
+        </canvas>
+      </imgdir>
+      <imgdir name="8">
+        <canvas format="1" height="176" name="0" scale="0" width="129">
+          <vector name="origin" x="66" y="157" />
+          <int name="z" value="0" />
+          <string name="_hash" value="6d6d895d6159210a4bce41aeaccab40cc8ea3136255a45fd06fc0c63d274f939" />
+        </canvas>
+        <canvas format="1" height="174" name="1" scale="0" width="128">
+          <vector name="origin" x="65" y="156" />
+          <int name="z" value="0" />
+          <string name="_hash" value="ad11fcf17fd24260702560e325fa3d72eb279c31473595a78158d7f9dd5dadab" />
+        </canvas>
+        <canvas format="1" height="176" name="2" scale="0" width="122">
+          <vector name="origin" x="61" y="157" />
+          <int name="z" value="0" />
+          <string name="_hash" value="84e18e117cc5f4b6f2e3ab9f498e4d31cea0336c23836482a8e94da8d582b9fa" />
+        </canvas>
+        <canvas format="1" height="176" name="3" scale="0" width="120">
+          <vector name="origin" x="60" y="157" />
+          <int name="z" value="0" />
+          <string name="_hash" value="13bf1d81ff11cbce20553f8af467a06c49ab82fb595697efdae8d709f8c3263a" />
+        </canvas>
+        <canvas format="1" height="177" name="4" scale="0" width="120">
+          <vector name="origin" x="61" y="158" />
+          <int name="z" value="0" />
+          <string name="_hash" value="3baeacf6081e934461945fe2bb747f68a40dc508d95adcfa49dc775549f774b4" />
+        </canvas>
+        <canvas format="1" height="178" name="5" scale="0" width="124">
+          <vector name="origin" x="62" y="159" />
+          <int name="z" value="0" />
+          <string name="_hash" value="f5097905890e32d44a28bca11aff265ce03d2fa9f2edada0ee9918a4fe3330ef" />
+        </canvas>
+        <canvas format="1" height="178" name="6" scale="0" width="129">
+          <vector name="origin" x="66" y="158" />
+          <int name="z" value="0" />
+          <string name="_hash" value="92024bbc93b474e02b1738d22a6582e3818d09c3b2d68caa569f6208dbfd6fa8" />
+        </canvas>
+        <canvas format="1" height="174" name="7" scale="0" width="128">
+          <vector name="origin" x="65" y="157" />
+          <int name="z" value="0" />
+          <string name="_hash" value="cdae320c72fc91868ebfe28fdb3bb6623af76686ed43e9476ab7220c41b5206e" />
+        </canvas>
+        <canvas format="1" height="174" name="8" scale="0" width="122">
+          <vector name="origin" x="61" y="156" />
+          <int name="z" value="0" />
+          <string name="_hash" value="83bdceb7af760388630c99c003929bba87b6ab179dcef9037757d967d0ee5f54" />
+        </canvas>
+        <canvas format="1" height="170" name="9" scale="0" width="120">
+          <vector name="origin" x="60" y="153" />
+          <int name="z" value="0" />
+          <string name="_hash" value="808ba82c43584d7653922e26e5c870a26854247c0f74ceeef9c311c525360783" />
+        </canvas>
+        <canvas format="1" height="172" name="10" scale="0" width="120">
+          <vector name="origin" x="61" y="155" />
+          <int name="z" value="0" />
+          <string name="_hash" value="c10332a1c51f931afc662bb9ac3b942835164c0dc9576472c39d69bf7e4cb782" />
+        </canvas>
+        <canvas format="1" height="174" name="11" scale="0" width="124">
+          <vector name="origin" x="62" y="157" />
+          <int name="z" value="0" />
+          <string name="_hash" value="e3b01a97c6762e938c716ac5b95dfd9c35dcfe52adb29f621895d2550066de7f" />
+        </canvas>
+        <int name="repeat" value="1" />
+      </imgdir>
+    </imgdir>
+    <imgdir name="key">
+      <imgdir name="0">
+        <canvas format="1" height="54" name="0" scale="0" width="54">
+          <vector name="origin" x="25" y="50" />
+          <int name="z" value="0" />
+          <string name="_hash" value="9190f9deca86672c5f24d0239501e497160059eb77f3cd715bad376dee412787" />
+        </canvas>
+        <canvas format="1" height="52" name="1" scale="0" width="52">
+          <vector name="origin" x="24" y="49" />
+          <int name="z" value="0" />
+          <string name="_hash" value="d8ed1f9097a1d140ae1620d89c2cfe193d8a9cecc9a7b3b3907a30f72ac44b87" />
+        </canvas>
+        <canvas format="1" height="50" name="2" scale="0" width="50">
+          <vector name="origin" x="23" y="48" />
+          <int name="z" value="0" />
+          <string name="_hash" value="6dbeba32b38af84ad1955e939a3834664751f9bda11538bfb96f35c919209820" />
+        </canvas>
+        <canvas format="1" height="55" name="3" scale="0" width="56">
+          <vector name="origin" x="26" y="49" />
+          <int name="z" value="0" />
+          <string name="_hash" value="081da52c14fc6fd497516f85b7881a2139f38e6980bda4faea6a621a82e54cd5" />
+        </canvas>
+        <canvas format="1" height="54" name="4" scale="0" width="54">
+          <vector name="origin" x="25" y="48" />
+          <int name="z" value="0" />
+          <string name="_hash" value="bf08c44aaa2dddf430d5a2d38612f8f8476548b3aa3dca18b22660766c037d79" />
+        </canvas>
+        <canvas format="1" height="55" name="5" scale="0" width="56">
+          <vector name="origin" x="26" y="50" />
+          <int name="z" value="0" />
+          <string name="_hash" value="b53bcf3c78398c62e6bc6c71d74dfa8b47c87795a1e9c4985ffcb3410cff39fb" />
+        </canvas>
+      </imgdir>
+      <imgdir name="1">
+        <canvas format="1" height="62" name="0" scale="0" width="57">
+          <vector name="origin" x="26" y="59" />
+          <int name="z" value="0" />
+          <string name="_hash" value="9434a88205ede2695e06876f607eae6c6293b206007bc9eb73cbfafe3ee27e7a" />
+        </canvas>
+        <canvas format="1" height="61" name="1" scale="0" width="56">
+          <vector name="origin" x="25" y="59" />
+          <int name="z" value="0" />
+          <string name="_hash" value="55dfdd44d3f39646fd71ff23dccff56376d4ba027a1660a0f7bdf3aea038a6fe" />
+        </canvas>
+        <canvas format="1" height="60" name="2" scale="0" width="55">
+          <vector name="origin" x="24" y="59" />
+          <int name="z" value="0" />
+          <string name="_hash" value="728955c2a5e10bef650268cb627dd0c9363058659916efd5997ae7bf72774f39" />
+        </canvas>
+        <canvas format="1" height="64" name="3" scale="0" width="58">
+          <vector name="origin" x="27" y="59" />
+          <int name="z" value="0" />
+          <string name="_hash" value="c89259af40682ecaadb1330f8c434fa351670eccbaf7b09aeb992b211e5966ad" />
+        </canvas>
+        <canvas format="1" height="64" name="4" scale="0" width="57">
+          <vector name="origin" x="26" y="59" />
+          <int name="z" value="0" />
+          <string name="_hash" value="67fa353b85848411316fcc96f6933289d3a8ea142eae10fe58d26e9134c25aa1" />
+        </canvas>
+        <canvas format="1" height="63" name="5" scale="0" width="58">
+          <vector name="origin" x="27" y="59" />
+          <int name="z" value="0" />
+          <string name="_hash" value="ac8d3b89a80d2b22749ed5f3e00fdc4a4502e8f23824e8744c8e792f6086dc31" />
+        </canvas>
+      </imgdir>
+      <imgdir name="2">
+        <canvas format="1" height="61" name="0" scale="0" width="139">
+          <vector name="origin" x="55" y="60" />
+          <int name="z" value="0" />
+          <string name="_hash" value="63c891c841f0edc9b7f6f6501aaa91991ce2fca45f3601fecf584a7a05c3bbf4" />
+        </canvas>
+        <canvas format="1" height="60" name="1" scale="0" width="138">
+          <vector name="origin" x="54" y="60" />
+          <int name="z" value="0" />
+          <string name="_hash" value="02e8af236832dee42bc36ddcfbaa4e1a8ebd2b51e659d161b5f64d2ab0bd0336" />
+        </canvas>
+        <canvas format="1" height="59" name="2" scale="0" width="137">
+          <vector name="origin" x="53" y="60" />
+          <int name="z" value="0" />
+          <string name="_hash" value="e8a6e1278cbf9c7a9f775cf7749fb6622a2b584180fda36104170f52a3e0bb45" />
+        </canvas>
+        <canvas format="1" height="63" name="3" scale="0" width="140">
+          <vector name="origin" x="56" y="60" />
+          <int name="z" value="0" />
+          <string name="_hash" value="78271bf0897b9b73b9b27f5dd5237da20c360ca0fae4b80c88cf8e9f0b13c0c8" />
+        </canvas>
+        <canvas format="1" height="63" name="4" scale="0" width="139">
+          <vector name="origin" x="55" y="60" />
+          <int name="z" value="0" />
+          <string name="_hash" value="afd66d8af5bea96cc39b8e296844c8df8fe50716a0e55886a374d758b270ffda" />
+        </canvas>
+        <canvas format="1" height="62" name="5" scale="0" width="140">
+          <vector name="origin" x="56" y="60" />
+          <int name="z" value="0" />
+          <string name="_hash" value="901bdaba06e2a5db4f33696c6389b4fec11d1e25483c80bd7060ef77e1d7b442" />
+        </canvas>
+      </imgdir>
+      <imgdir name="3">
+        <canvas format="1" height="54" name="0" scale="0" width="54">
+          <vector name="origin" x="25" y="54" />
+          <int name="z" value="0" />
+          <string name="_hash" value="68ca1ad594da393df970554ecb1ace928c9bffe10634f371f92c5e09d33c9be5" />
+        </canvas>
+        <canvas format="1" height="52" name="1" scale="0" width="52">
+          <vector name="origin" x="24" y="53" />
+          <int name="z" value="0" />
+          <string name="_hash" value="7b1126673d18e47ea9f86af4020076b5f44f6f64f97f7d6fd09dff4df36a1ed7" />
+        </canvas>
+        <canvas format="1" height="50" name="2" scale="0" width="50">
+          <vector name="origin" x="23" y="52" />
+          <int name="z" value="0" />
+          <string name="_hash" value="64cfd4fad7737bc7002c9f823346766f0dc8a540a98dfec603d4d3247ef5e2ea" />
+        </canvas>
+        <canvas format="1" height="55" name="3" scale="0" width="56">
+          <vector name="origin" x="26" y="53" />
+          <int name="z" value="0" />
+          <string name="_hash" value="4ea3997870ddb9c83dddef2413c62218bb633716a1e038ebf257114072865bf6" />
+        </canvas>
+        <canvas format="1" height="54" name="4" scale="0" width="54">
+          <vector name="origin" x="25" y="52" />
+          <int name="z" value="0" />
+          <string name="_hash" value="56a9f72ad8d8aa77b747936e569d748c6321108cadc3119429a37026e70733b7" />
+        </canvas>
+        <canvas format="1" height="55" name="5" scale="0" width="56">
+          <vector name="origin" x="26" y="54" />
+          <int name="z" value="0" />
+          <string name="_hash" value="b395226257b6b73dc9f81beb734662b2fafdb8fa306ccd4957a6b222ddc887bc" />
+        </canvas>
+      </imgdir>
+      <imgdir name="4">
+        <canvas format="1" height="75" name="0" scale="0" width="63">
+          <vector name="origin" x="26" y="82" />
+          <int name="z" value="0" />
+          <string name="_hash" value="fc43d92bafa39974cf539a207a4bfb75a7de6eb73551108fda2d0b07302b8e9f" />
+        </canvas>
+        <canvas format="1" height="73" name="1" scale="0" width="61">
+          <vector name="origin" x="25" y="81" />
+          <int name="z" value="0" />
+          <string name="_hash" value="5af846c889e54f97466fd5b628ad91a35f57f2380c5c8a5a8c1d0f42685bc069" />
+        </canvas>
+        <canvas format="1" height="71" name="2" scale="0" width="58">
+          <vector name="origin" x="23" y="80" />
+          <int name="z" value="0" />
+          <string name="_hash" value="a2d6f5b3b6501ce7cb0cd1872ac84c66af66e2944bb1a5169f1d91407bf54761" />
+        </canvas>
+        <canvas format="1" height="74" name="3" scale="0" width="65">
+          <vector name="origin" x="27" y="81" />
+          <int name="z" value="0" />
+          <string name="_hash" value="f54657609af2c2939176708757f13d0eea61343054dd56c794e7388025b99ce6" />
+        </canvas>
+        <canvas format="1" height="74" name="4" scale="0" width="65">
+          <vector name="origin" x="27" y="81" />
+          <int name="z" value="0" />
+          <string name="_hash" value="8d84f0243df6d781465a9d2bed478625711dae761e52ffc7652843ce1ae69402" />
+        </canvas>
+        <canvas format="1" height="77" name="5" scale="0" width="64">
+          <vector name="origin" x="26" y="83" />
+          <int name="z" value="0" />
+          <string name="_hash" value="6ba7d09f9c2e5cf73b46881931efb11054e45e24ca09efba2c1ea064b55e05c8" />
+        </canvas>
+      </imgdir>
+      <imgdir name="5">
+        <canvas format="1" height="39" name="0" scale="0" width="62">
+          <vector name="origin" x="29" y="37" />
+          <int name="z" value="0" />
+          <string name="_hash" value="d2c409fb10151b7e5830a09bd282065c0ef9a9024c5a1295f0ecb16c7363ebde" />
+        </canvas>
+        <canvas format="1" height="38" name="1" scale="0" width="61">
+          <vector name="origin" x="28" y="37" />
+          <int name="z" value="0" />
+          <string name="_hash" value="5fbe92e9ab27a219f5229eb16e23cb9beee3592be4346dd1ab4355b28d14d8d5" />
+        </canvas>
+        <canvas format="1" height="36" name="2" scale="0" width="59">
+          <vector name="origin" x="27" y="36" />
+          <int name="z" value="0" />
+          <string name="_hash" value="972552e0d603b780aa274bb798bfa0e341ecac3c21a9739cd0a70377700dde72" />
+        </canvas>
+        <canvas format="1" height="43" name="3" scale="0" width="65">
+          <vector name="origin" x="30" y="39" />
+          <int name="z" value="0" />
+          <string name="_hash" value="f3950fc30f80fc0bbd02c55b16f73b6c4d5d72013971c5c2ea5ac457755293f2" />
+        </canvas>
+        <canvas format="1" height="41" name="4" scale="0" width="64">
+          <vector name="origin" x="30" y="38" />
+          <int name="z" value="0" />
+          <string name="_hash" value="63a0c202dc8376ea8d7e46519874b9486f5bbfa196843927d714702f5f509bc6" />
+        </canvas>
+        <canvas format="1" height="41" name="5" scale="0" width="63">
+          <vector name="origin" x="29" y="38" />
+          <int name="z" value="0" />
+          <string name="_hash" value="71e9e00751071732446bb3a3c40b876443c14dbe0169f710615ea73d928ad3d4" />
+        </canvas>
+      </imgdir>
+      <imgdir name="6">
+        <canvas format="1" height="54" name="0" scale="0" width="54">
+          <vector name="origin" x="18" y="34" />
+          <int name="z" value="0" />
+          <string name="_hash" value="5855c0feb74a72c4a99cf478194660c69d98abc1aa9a96aeef74f21ac4dcdd7d" />
+        </canvas>
+        <canvas format="1" height="52" name="1" scale="0" width="52">
+          <vector name="origin" x="17" y="33" />
+          <int name="z" value="0" />
+          <string name="_hash" value="94e7bb8106ceb842794663fbf69de08c34d4190571f1ee01803ab5cb37fefa99" />
+        </canvas>
+        <canvas format="1" height="50" name="2" scale="0" width="50">
+          <vector name="origin" x="16" y="32" />
+          <int name="z" value="0" />
+          <string name="_hash" value="44f47909d904a33f3499569abc2b61f9c933658bdb3c376fb52585b796f54da5" />
+        </canvas>
+        <canvas format="1" height="55" name="3" scale="0" width="56">
+          <vector name="origin" x="19" y="33" />
+          <int name="z" value="0" />
+          <string name="_hash" value="b6a369098b47e74c6c1a9d3f8d666b392166e3bd9bebe2d91195d1d77a59ac93" />
+        </canvas>
+        <canvas format="1" height="54" name="4" scale="0" width="54">
+          <vector name="origin" x="18" y="32" />
+          <int name="z" value="0" />
+          <string name="_hash" value="c9194254e5eace96ea8c4dec17efafaef70be373a9eaff56e4683baf847d22d6" />
+        </canvas>
+        <canvas format="1" height="55" name="5" scale="0" width="56">
+          <vector name="origin" x="19" y="34" />
+          <int name="z" value="0" />
+          <string name="_hash" value="21b55fed943f7f06c25dc14327656d1955e9f2c66192218d737ef02527a37a6f" />
+        </canvas>
+      </imgdir>
+      <imgdir name="7">
+        <canvas format="1" height="48" name="0" scale="0" width="69">
+          <vector name="origin" x="29" y="19" />
+          <int name="z" value="0" />
+          <string name="_hash" value="96b32648db2bcf4df824820adc3007d3344c1900a3b568239df5173f30a68049" />
+        </canvas>
+        <canvas format="1" height="46" name="1" scale="0" width="67">
+          <vector name="origin" x="28" y="18" />
+          <int name="z" value="0" />
+          <string name="_hash" value="23b23758a90d1ba3e96ca2086b98f37d5b6d1b0f764d1e7ee0bf61121614a69e" />
+        </canvas>
+        <canvas format="1" height="42" name="2" scale="0" width="64">
+          <vector name="origin" x="27" y="16" />
+          <int name="z" value="0" />
+          <string name="_hash" value="eded57f1474d6de8c3ff3017abc0f2687f337d928c807193ab2a8f572c671ad2" />
+        </canvas>
+        <canvas format="1" height="51" name="3" scale="0" width="73">
+          <vector name="origin" x="31" y="20" />
+          <int name="z" value="0" />
+          <string name="_hash" value="fec3b120bab5262c91e435b517808d0e0df376e5ed0624440f681b4bbc649bc7" />
+        </canvas>
+        <canvas format="1" height="50" name="4" scale="0" width="71">
+          <vector name="origin" x="30" y="20" />
+          <int name="z" value="0" />
+          <string name="_hash" value="81ab51d9d8483bedd3ebe373865f3d0c7e6604a5a9f693dec46eaf06751724c4" />
+        </canvas>
+        <canvas format="1" height="48" name="5" scale="0" width="70">
+          <vector name="origin" x="30" y="19" />
+          <int name="z" value="0" />
+          <string name="_hash" value="be754031d0839981571e63ac7e7657fc49a11e82bfaa1c51449107a6279f24b4" />
+        </canvas>
+      </imgdir>
+      <imgdir name="8">
+        <canvas format="1" height="51" name="0" scale="0" width="69">
+          <vector name="origin" x="46" y="20" />
+          <int name="z" value="0" />
+          <string name="_hash" value="222ef0734460db670e93776127a18dbe11cb3fdcb262fdb5152864885728cb81" />
+        </canvas>
+        <canvas format="1" height="49" name="1" scale="0" width="67">
+          <vector name="origin" x="45" y="19" />
+          <int name="z" value="0" />
+          <string name="_hash" value="8c7bc700a7d60cb907c4e53ed6ed53bed07d58528510ff6be67b4d93a6a0b460" />
+        </canvas>
+        <canvas format="1" height="45" name="2" scale="0" width="64">
+          <vector name="origin" x="43" y="17" />
+          <int name="z" value="0" />
+          <string name="_hash" value="edc1705ea756be6028e76d42b76f4a383ca322839d23daddaa26fb0c58710a1b" />
+        </canvas>
+        <canvas format="1" height="54" name="3" scale="0" width="72">
+          <vector name="origin" x="48" y="21" />
+          <int name="z" value="0" />
+          <string name="_hash" value="386c4fe07823adbaaec6d53ab937c9d0498155abe7ec7b4a7238e4aa4d835daf" />
+        </canvas>
+        <canvas format="1" height="53" name="4" scale="0" width="71">
+          <vector name="origin" x="47" y="21" />
+          <int name="z" value="0" />
+          <string name="_hash" value="3255cb2409e6b51704dfc44fd520b52310e76177189e36dbd83cba3774623d11" />
+        </canvas>
+        <canvas format="1" height="51" name="5" scale="0" width="69">
+          <vector name="origin" x="46" y="20" />
+          <int name="z" value="0" />
+          <string name="_hash" value="cf784ebe788dc3c809c78d3d73cb19242807d094eb7823cbbc9ef57cea55457a" />
+        </canvas>
+      </imgdir>
+      <imgdir name="9">
+        <canvas format="1" height="54" name="0" scale="0" width="54">
+          <vector name="origin" x="27" y="25" />
+          <int name="z" value="0" />
+          <string name="_hash" value="c42ac529d7750f2fe4879ab1f5cf10f405efd5e5590a7e219fd41d783aed437d" />
+        </canvas>
+        <canvas format="1" height="52" name="1" scale="0" width="52">
+          <vector name="origin" x="26" y="24" />
+          <int name="z" value="0" />
+          <string name="_hash" value="2f09a39d7a7f2755c8028bbb4d05418f7726f0d8a2b75528530741ee4ad33a44" />
+        </canvas>
+        <canvas format="1" height="50" name="2" scale="0" width="50">
+          <vector name="origin" x="25" y="23" />
+          <int name="z" value="0" />
+          <string name="_hash" value="29267887769e49f010047d6885117341d1944afd3053935c4e28af2871e62ec7" />
+        </canvas>
+        <canvas format="1" height="55" name="3" scale="0" width="56">
+          <vector name="origin" x="28" y="24" />
+          <int name="z" value="0" />
+          <string name="_hash" value="dc46ceec703eaee5be4b9415c6ab897dc878d6e68aac7c9c036955f8b2922993" />
+        </canvas>
+        <canvas format="1" height="54" name="4" scale="0" width="54">
+          <vector name="origin" x="27" y="23" />
+          <int name="z" value="0" />
+          <string name="_hash" value="c4a03f130bc82a73bf051f362fae628133b9044762e779a6e0391ea662b2e3cc" />
+        </canvas>
+        <canvas format="1" height="55" name="5" scale="0" width="56">
+          <vector name="origin" x="28" y="25" />
+          <int name="z" value="0" />
+          <string name="_hash" value="347a127d82a412ddabbda636db5bfbeb0f1dd406a8a2a3ad9fa7e80284e46249" />
+        </canvas>
+      </imgdir>
+      <imgdir name="10">
+        <canvas format="1" height="54" name="0" scale="0" width="54">
+          <vector name="origin" x="25" y="50" />
+          <int name="z" value="0" />
+          <string name="_hash" value="b11faaa4bd8616f9e04f168a6e24363bed907656737c6a1e9744f9c4cba9fa34" />
+        </canvas>
+        <canvas format="1" height="52" name="1" scale="0" width="52">
+          <vector name="origin" x="24" y="49" />
+          <int name="z" value="0" />
+          <string name="_hash" value="e4f356b3a8028c0b11a1b4551f47429625e217a873a903dbc5f0aa7a18db19f7" />
+        </canvas>
+        <canvas format="1" height="50" name="2" scale="0" width="50">
+          <vector name="origin" x="23" y="48" />
+          <int name="z" value="0" />
+          <string name="_hash" value="d14c195b90be2fd8f9a3de10cb00e97888f2a8631be36b0d31a330865c022052" />
+        </canvas>
+        <canvas format="1" height="55" name="3" scale="0" width="56">
+          <vector name="origin" x="26" y="49" />
+          <int name="z" value="0" />
+          <string name="_hash" value="37afe1351e6cabaf721276a56143f5b4dd0d18f761065b646d12e86c5f81a49d" />
+        </canvas>
+        <canvas format="1" height="54" name="4" scale="0" width="54">
+          <vector name="origin" x="25" y="48" />
+          <int name="z" value="0" />
+          <string name="_hash" value="8d2f238ae57ba940ef1b70ee934d2c5cb1d022f3e61e845158f62f21d55d2fac" />
+        </canvas>
+        <canvas format="1" height="55" name="5" scale="0" width="56">
+          <vector name="origin" x="26" y="50" />
+          <int name="z" value="0" />
+          <string name="_hash" value="dba53a39ac656bfa83d50311d5b69fcb6cc60ed6a5784a2622d46e988f30bc47" />
+        </canvas>
+      </imgdir>
+    </imgdir>
+    <imgdir name="guide">
+      <imgdir name="0">
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="35" y="52" />
+          <int name="z" value="0" />
+          <int name="delay" value="1000" />
+          <int name="a0" value="0" />
+          <int name="a1" value="128" />
+          <string name="_hash" value="5c094aeb58ba38a716258c661ac280bcf3161ae0a7bac029d24336abeb495f04" />
+          <string name="_outlink" value="Map/MapHelper.img/objectEffect/production/0" />
+        </canvas>
+        <canvas format="1" height="1" name="1" scale="0" width="1">
+          <vector name="origin" x="35" y="53" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <int name="a0" value="128" />
+          <int name="a1" value="255" />
+          <string name="_hash" value="0cdd8988304151fd7bb42ef8ad2488e549ef4fb9d4e868d1102d1869353cd5e0" />
+          <string name="_outlink" value="Map/MapHelper.img/objectEffect/production/1" />
+        </canvas>
+        <canvas format="1" height="1" name="2" scale="0" width="1">
+          <vector name="origin" x="35" y="63" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="5396d51a2ebab0877f545eab70c458ca76d92c08164fb884ec1a569ff51503d5" />
+          <string name="_outlink" value="Map/MapHelper.img/objectEffect/production/2" />
+        </canvas>
+        <canvas format="1" height="1" name="3" scale="0" width="1">
+          <vector name="origin" x="35" y="61" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="532efb7099fd963708b1781510a8cda6c7c179bcbcf42341ca013a49f51c27c5" />
+          <string name="_outlink" value="Map/MapHelper.img/objectEffect/production/3" />
+        </canvas>
+        <canvas format="1" height="1" name="4" scale="0" width="1">
+          <vector name="origin" x="35" y="62" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="94e921dbdcb5065f6a8ed0673fecb64bb0d3c8878907904a57d0f5bac6a5e0fa" />
+          <string name="_outlink" value="Map/MapHelper.img/objectEffect/production/4" />
+        </canvas>
+        <canvas format="1" height="1" name="5" scale="0" width="1">
+          <vector name="origin" x="35" y="52" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_outlink" value="Map/MapHelper.img/objectEffect/production/0" />
+        </canvas>
+        <canvas format="1" height="1" name="6" scale="0" width="1">
+          <vector name="origin" x="35" y="53" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_outlink" value="Map/MapHelper.img/objectEffect/production/1" />
+        </canvas>
+        <canvas format="1" height="1" name="7" scale="0" width="1">
+          <vector name="origin" x="35" y="63" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_outlink" value="Map/MapHelper.img/objectEffect/production/2" />
+        </canvas>
+        <canvas format="1" height="1" name="8" scale="0" width="1">
+          <vector name="origin" x="35" y="61" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_outlink" value="Map/MapHelper.img/objectEffect/production/3" />
+        </canvas>
+        <canvas format="1" height="1" name="9" scale="0" width="1">
+          <vector name="origin" x="35" y="62" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_outlink" value="Map/MapHelper.img/objectEffect/production/4" />
+        </canvas>
+        <int name="repeat" value="2" />
+      </imgdir>
+    </imgdir>
+    <imgdir name="cherryBlossom">
+      <imgdir name="0">
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="0" y="0" />
+          <int name="z" value="0" />
+          <int name="delay" value="1000" />
+        </canvas>
+        <canvas format="1" height="13" name="1" scale="0" width="180">
+          <vector name="origin" x="90" y="6" />
+          <int name="z" value="0" />
+          <int name="delay" value="300" />
+          <string name="_hash" value="6220cf95dbb24a78e3d2f60529d5a8e4aceaba1aff739e0ae0bcd5c5c5f13309" />
+        </canvas>
+        <int name="repeat" value="1" />
+      </imgdir>
+      <imgdir name="1">
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="0" y="0" />
+          <int name="z" value="0" />
+          <int name="delay" value="1000" />
+        </canvas>
+        <canvas format="1" height="13" name="1" scale="0" width="270">
+          <vector name="origin" x="135" y="6" />
+          <int name="z" value="0" />
+          <int name="delay" value="300" />
+          <string name="_hash" value="0b6fb9f54c13b472fbcba4fbad9f623892182d6691a4955735f44e088af7e7b1" />
+        </canvas>
+        <int name="repeat" value="1" />
+      </imgdir>
+      <imgdir name="2">
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="0" y="0" />
+          <int name="z" value="0" />
+          <int name="delay" value="1000" />
+        </canvas>
+        <canvas format="1" height="11" name="1" scale="0" width="360">
+          <vector name="origin" x="180" y="5" />
+          <int name="z" value="0" />
+          <int name="delay" value="300" />
+          <string name="_hash" value="b45d064805e9495083b42eec73322ace46a53c5b3f5249ffe9f1f3e4554fb810" />
+        </canvas>
+        <int name="repeat" value="1" />
+      </imgdir>
+      <imgdir name="3">
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="0" y="0" />
+          <int name="z" value="0" />
+          <int name="delay" value="1000" />
+        </canvas>
+        <canvas format="1" height="11" name="1" scale="0" width="540">
+          <vector name="origin" x="270" y="5" />
+          <int name="z" value="0" />
+          <int name="delay" value="300" />
+          <string name="_hash" value="ff9aa100e2dcc8fc7ac021cf0cb79f205705fd17e7f686df9c164145b77bdd55" />
+        </canvas>
+        <int name="repeat" value="1" />
+      </imgdir>
+      <imgdir name="4">
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="0" y="0" />
+          <int name="z" value="0" />
+          <int name="delay" value="1000" />
+        </canvas>
+        <canvas format="1" height="13" name="1" scale="0" width="720">
+          <vector name="origin" x="360" y="6" />
+          <int name="z" value="0" />
+          <int name="delay" value="300" />
+          <string name="_hash" value="9e738c49840026e418a04055d25c2478ed161f3422b8f787fc5cba5aba5e9639" />
+        </canvas>
+        <int name="repeat" value="1" />
+      </imgdir>
+      <imgdir name="5">
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="0" y="0" />
+          <int name="z" value="0" />
+          <int name="delay" value="1000" />
+        </canvas>
+        <canvas format="1" height="13" name="1" scale="0" width="90">
+          <vector name="origin" x="45" y="6" />
+          <int name="z" value="0" />
+          <int name="delay" value="300" />
+          <string name="_hash" value="25d4cc7226bffa91b19d51fc7686017825127b754fe7d6030dfff99489c32d61" />
+        </canvas>
+        <int name="repeat" value="1" />
+      </imgdir>
+      <imgdir name="6">
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="0" y="0" />
+          <int name="z" value="0" />
+          <int name="delay" value="1000" />
+        </canvas>
+        <canvas format="1" height="18" name="1" scale="0" width="131">
+          <vector name="origin" x="65" y="9" />
+          <int name="z" value="0" />
+          <int name="delay" value="300" />
+          <string name="_hash" value="4fb38666c893325fdc499d5ea2668d03b607e371edd9d24a0adbf8f6197a1eb9" />
+        </canvas>
+        <int name="repeat" value="1" />
+      </imgdir>
+      <imgdir name="7">
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="0" y="0" />
+          <int name="z" value="0" />
+          <int name="delay" value="1000" />
+        </canvas>
+        <canvas format="1" height="14" name="1" scale="0" width="109">
+          <vector name="origin" x="54" y="7" />
+          <int name="z" value="0" />
+          <int name="delay" value="300" />
+          <string name="_hash" value="f06478bb40ba7e8e3339a4b9e19be188b989a962179e7b3677e0fcb39aaa5764" />
+        </canvas>
+        <int name="repeat" value="1" />
+      </imgdir>
+      <imgdir name="8">
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="0" y="0" />
+          <int name="z" value="0" />
+          <int name="delay" value="1000" />
+        </canvas>
+        <canvas format="1" height="18" name="1" scale="0" width="111">
+          <vector name="origin" x="55" y="9" />
+          <int name="z" value="0" />
+          <int name="delay" value="300" />
+          <string name="_hash" value="dbd061c95faed569beed8f836feec44dfe6b2102c8a7c193a930fef1d673d409" />
+        </canvas>
+        <int name="repeat" value="1" />
+      </imgdir>
+      <imgdir name="9">
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="0" y="0" />
+          <int name="z" value="0" />
+          <int name="delay" value="1000" />
+        </canvas>
+        <canvas format="1" height="72" name="1" scale="0" width="90">
+          <vector name="origin" x="45" y="36" />
+          <int name="z" value="0" />
+          <int name="delay" value="300" />
+          <string name="_hash" value="af8033fd62988bcdcdef5859b9747fdb9ad25fbd15ed300b8be82fcf3aac54cd" />
+        </canvas>
+        <int name="repeat" value="1" />
+      </imgdir>
+      <imgdir name="10">
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="0" y="0" />
+          <int name="z" value="0" />
+          <int name="delay" value="1000" />
+        </canvas>
+        <canvas format="1" height="72" name="1" scale="0" width="90">
+          <vector name="origin" x="45" y="36" />
+          <int name="z" value="0" />
+          <int name="delay" value="300" />
+          <string name="_hash" value="4a7663a7065045313c2099494088547a9949e5d249970c4b971e6307c741da2d" />
+        </canvas>
+        <int name="repeat" value="1" />
+      </imgdir>
+      <imgdir name="11">
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="0" y="0" />
+          <int name="z" value="0" />
+          <int name="delay" value="1000" />
+        </canvas>
+        <canvas format="1" height="17" name="1" scale="0" width="132">
+          <vector name="origin" x="66" y="8" />
+          <int name="z" value="0" />
+          <int name="delay" value="300" />
+          <string name="_hash" value="39f5bf3c5351e3fcf838eb6ed34ed3c98a2da213f8219ea6f58936b7a5901837" />
+        </canvas>
+        <int name="repeat" value="1" />
+      </imgdir>
+    </imgdir>
+  </imgdir>
+  <imgdir name="rhythmGame">
+    <imgdir name="laser">
+      <imgdir name="red">
+        <int name="repeat" value="-2" />
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="1" y="87" />
+        </canvas>
+        <canvas format="1" height="409" name="1" scale="0" width="472">
+          <vector name="origin" x="683" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="a4b80bf99140cdc10d7d89cf38fe6b1cef96bdf008a43435af242652c378e480" />
+        </canvas>
+        <canvas format="1" height="401" name="2" scale="0" width="814">
+          <vector name="origin" x="683" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="1e25292e977d4cfc4b894141c7e3f13f29d7aa5c5e46ae37d000638401768ffc" />
+        </canvas>
+        <canvas format="1" height="409" name="3" scale="0" width="658">
+          <vector name="origin" x="683" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="98fb6dd9d4d39176c98ec88adedba5f6a3bb00963754d50cb47d52a02e19920b" />
+        </canvas>
+        <canvas format="1" height="401" name="4" scale="0" width="662">
+          <vector name="origin" x="683" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="5942d27a75e9fb09d2b2c08357b91e09f4ebe9df47d27f66292ffb5075af9650" />
+        </canvas>
+        <canvas format="1" height="354" name="5" scale="0" width="665">
+          <vector name="origin" x="683" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="3099f0c51f918875fdac4cc4617875eb7573b59fcfbab7e77e8837e4b05a0661" />
+        </canvas>
+        <canvas format="1" height="331" name="6" scale="0" width="668">
+          <vector name="origin" x="683" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="75e16257c66120b5d1b1d1d83420bd2adf3b00ebdc889ee8239f1b52f9150ae2" />
+        </canvas>
+        <canvas format="1" height="319" name="7" scale="0" width="671">
+          <vector name="origin" x="683" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="2f759a8cba96a3c64bda4d841b336563deeee8bcab0114cb664e1edc8dfd00a0" />
+        </canvas>
+        <canvas format="1" height="309" name="8" scale="0" width="669">
+          <vector name="origin" x="683" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="22f511624b3586614cca1e89d5d3fd9ae5c4b375cf7689157516860ad8cdb720" />
+        </canvas>
+      </imgdir>
+      <imgdir name="blue">
+        <int name="repeat" value="-2" />
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="1" y="87" />
+        </canvas>
+        <canvas format="1" height="756" name="1" scale="0" width="559">
+          <vector name="origin" x="664" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="8d607845df882e96789876b2ac64036224abf4a5f1f004e8199b718cc1f3b000" />
+        </canvas>
+        <canvas format="1" height="750" name="2" scale="0" width="788">
+          <vector name="origin" x="664" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="8bb87f40e8297043cc4bb658bdec3ad6185f3097008ba17486d9351b45e4751d" />
+        </canvas>
+        <canvas format="1" height="756" name="3" scale="0" width="666">
+          <vector name="origin" x="664" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="048ab2424d81d831a3273670a5d54f5dc37b1a9d10b06bdd8883e37a0cca790d" />
+        </canvas>
+        <canvas format="1" height="750" name="4" scale="0" width="788">
+          <vector name="origin" x="664" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="b751e9eed2f2a2fa86f288d750c4dee930d47bbd5bd185113bd0e1dbb24e2b53" />
+        </canvas>
+        <canvas format="1" height="707" name="5" scale="0" width="673">
+          <vector name="origin" x="664" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="d0d4ad1f6fade069d911bfa4c8e7dab8f70343f27b0fd3231fbbe63a730a1e97" />
+        </canvas>
+        <canvas format="1" height="685" name="6" scale="0" width="676">
+          <vector name="origin" x="664" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="c23cad734d597fd9278234fdfa569fb39cb1bcda8308c37f4ef4a9eabf04e2a8" />
+        </canvas>
+        <canvas format="1" height="673" name="7" scale="0" width="679">
+          <vector name="origin" x="664" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="0289e9f4eb6152c56a5b2c4a29ed3fb4518bcc33658a5d6b94a3bce90c70581b" />
+        </canvas>
+        <canvas format="1" height="665" name="8" scale="0" width="677">
+          <vector name="origin" x="664" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="2d8ce1bed62667a2631a2f59e46396c316487ee9c49fdd24c3d519153faf88e6" />
+        </canvas>
+      </imgdir>
+      <imgdir name="green">
+        <int name="repeat" value="-2" />
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="1" y="87" />
+        </canvas>
+        <canvas format="1" height="756" name="1" scale="0" width="757">
+          <vector name="origin" x="664" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="3bed7c6144cdbfc6c22b3c7c2d31f649bf452e0d0117468277d9789b15f01a4e" />
+        </canvas>
+        <canvas format="1" height="756" name="2" scale="0" width="750">
+          <vector name="origin" x="664" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="bf828c336320ff49a01140c2267605495d00febb7953a3189d173fa3dce44a03" />
+        </canvas>
+        <canvas format="1" height="756" name="3" scale="0" width="757">
+          <vector name="origin" x="664" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="9071b55143099807e25e982f016aea3c5d785228b9bfd5672fe61320de2aa8cb" />
+        </canvas>
+        <canvas format="1" height="756" name="4" scale="0" width="750">
+          <vector name="origin" x="664" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="45f2c89f1869fd57e4f424ad0b71c73960084b5d17c398d494adfc4c65b2864b" />
+        </canvas>
+        <canvas format="1" height="756" name="5" scale="0" width="733">
+          <vector name="origin" x="664" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="93b6b02699b7043ca3171ba4c0197a92ee366d89606fc831f799bb634719c76d" />
+        </canvas>
+        <canvas format="1" height="756" name="6" scale="0" width="736">
+          <vector name="origin" x="664" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="f5a514270b7709cf1ed9b09910ebe75caac80ba241e17cb98b452a1928f8f75b" />
+        </canvas>
+        <canvas format="1" height="756" name="7" scale="0" width="739">
+          <vector name="origin" x="664" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="3bbcdb19a7eda5d34c584e6a0d410c762a6d8c5677f49b7e67cfa44f0bc550da" />
+        </canvas>
+        <canvas format="1" height="756" name="8" scale="0" width="737">
+          <vector name="origin" x="664" y="272" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="7282710a082367f2dc6fc55b8f84cdd9ae21bb4da1daf23e1db1fa50defb2c61" />
+        </canvas>
+      </imgdir>
+      <imgdir name="yellow">
+        <int name="repeat" value="-2" />
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="1" y="87" />
+        </canvas>
+        <canvas format="1" height="458" name="1" scale="0" width="528">
+          <vector name="origin" x="-101" y="-26" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="c4cc128e5f7f948bfcb36184ce24a577e769167c92f3edbb7b16020924f0dd16" />
+        </canvas>
+        <canvas format="1" height="647" name="2" scale="0" width="756">
+          <vector name="origin" x="128" y="169" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="2a05677005ee449e9aa22a21fecad87d0ce7c78cafa45a5942de96c24cec61cb" />
+        </canvas>
+        <canvas format="1" height="594" name="3" scale="0" width="643">
+          <vector name="origin" x="14" y="110" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="98f3a3998b7bcb49f2235d62ba88c3bfc2119e6d4207431c659e45efbc49630e" />
+        </canvas>
+        <canvas format="1" height="647" name="4" scale="0" width="756">
+          <vector name="origin" x="128" y="169" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="637d775e8c05b895b27e2545d57e77419a42f19021074d6c7ce370baea53adbd" />
+        </canvas>
+        <canvas format="1" height="559" name="5" scale="0" width="630">
+          <vector name="origin" x="30" y="124" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="9449b6028be386a228236c6d163d63cb23c9751ba38e3553849d9d503d66fd53" />
+        </canvas>
+        <canvas format="1" height="521" name="6" scale="0" width="611">
+          <vector name="origin" x="25" y="108" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="addff3999d15099f02237b6b5f37f664b5aa8b51565c05f9eef4e3041f93381f" />
+        </canvas>
+        <canvas format="1" height="515" name="7" scale="0" width="598">
+          <vector name="origin" x="18" y="114" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="8f090f97d36286a1e06ec4f442e7835d8785a8e420901d546bbf7d0473d6e6c3" />
+        </canvas>
+        <canvas format="1" height="506" name="8" scale="0" width="596">
+          <vector name="origin" x="19" y="113" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="ee0866742e531a4b46b0ea138f7680701702bda4d08e19cc66ca222372b6dc88" />
+        </canvas>
+      </imgdir>
+      <imgdir name="pink">
+        <int name="repeat" value="-2" />
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="1" y="87" />
+        </canvas>
+        <canvas format="1" height="231" name="1" scale="0" width="466">
+          <vector name="origin" x="-217" y="92" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="4af5c39013f7a60b16ccf338ca7b0019a1c081609afa619b8600e920a8ba4a78" />
+        </canvas>
+        <canvas format="1" height="255" name="2" scale="0" width="652">
+          <vector name="origin" x="-31" y="125" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="8512fd861c6d7d0508b0803d1860f5f6ccdc3247e45a537404f98b29e3e50424" />
+        </canvas>
+        <canvas format="1" height="288" name="3" scale="0" width="676">
+          <vector name="origin" x="-7" y="149" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="a7591380961b9c500c2b68ed9bb408cae587662eab1f5c00923d63c5e00652e7" />
+        </canvas>
+        <canvas format="1" height="284" name="4" scale="0" width="682">
+          <vector name="origin" x="-1" y="154" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="6966a2c837c0a41ccaf9800c1e6682c57947288d8b3a081705762f2dca3e9439" />
+        </canvas>
+        <canvas format="1" height="246" name="5" scale="0" width="692">
+          <vector name="origin" x="9" y="163" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="e3a4b28593723fed4ce6e97e23ca26eca79123b334c812c9fb04ef225b129634" />
+        </canvas>
+        <canvas format="1" height="207" name="6" scale="0" width="687">
+          <vector name="origin" x="4" y="147" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="87145d36d430a0e9f7138052b7a5b36409474d9c85718598f86d05e83277a6b7" />
+        </canvas>
+        <canvas format="1" height="200" name="7" scale="0" width="680">
+          <vector name="origin" x="-3" y="153" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="fe4071dc75eee3d1a8a1e2d1470cbffe62e5f33f0d43d4105193a7564151b619" />
+        </canvas>
+        <canvas format="1" height="189" name="8" scale="0" width="681">
+          <vector name="origin" x="-2" y="152" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="809ec615770f4b2402aeb47de5f04edd77c9f2c686cce29a49e8ab4554f2112f" />
+        </canvas>
+      </imgdir>
+    </imgdir>
+    <imgdir name="Rocket">
+      <imgdir name="0">
+        <int name="repeat" value="-2" />
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="1" y="87" />
+        </canvas>
+        <canvas format="1" height="768" name="1" scale="0" width="1366">
+          <vector name="origin" x="683" y="284" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="61314e41148b1b1f5ffe5aeeec96b3c7b8cca0be84d4b24de95c5e20c5ebad65" />
+        </canvas>
+        <canvas format="1" height="746" name="2" scale="0" width="1366">
+          <vector name="origin" x="683" y="284" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="d84bdb3d49008b2cff9a8b14ed5ddd22fb24ff623dad2456d485c5541cab8dd0" />
+        </canvas>
+        <canvas format="1" height="623" name="3" scale="0" width="1341">
+          <vector name="origin" x="668" y="284" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="a17cb3391b9d610012061f575dc928d1ced203053c6475ae05486ba68fbf7497" />
+        </canvas>
+        <canvas format="1" height="595" name="4" scale="0" width="1261">
+          <vector name="origin" x="628" y="270" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="4b439beb456e0e8c5a33d52fb4c91587200fa0b25182d10d59afaf5e63a56c2c" />
+        </canvas>
+        <canvas format="1" height="489" name="5" scale="0" width="1366">
+          <vector name="origin" x="683" y="217" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="dcb37ce5572854652d99832f254fbeffb0bee0d5c6487499642167fb41621682" />
+        </canvas>
+        <canvas format="1" height="623" name="6" scale="0" width="1366">
+          <vector name="origin" x="683" y="284" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="94952cc872449ec20f8e261bdd94958a119d0b011cfc23ce1e70aa4b2149793c" />
+        </canvas>
+        <canvas format="1" height="623" name="7" scale="0" width="1366">
+          <vector name="origin" x="683" y="284" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="9d0e2d3e88210bb67929ba198f3214fe95ec2493f86cd3c11c8dcd13806d4786" />
+        </canvas>
+        <canvas format="1" height="482" name="8" scale="0" width="1366">
+          <vector name="origin" x="683" y="267" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="e6c5659b5bcb2e50da4b83ce46cfd605199c9a93a9ebf1c978467d208662bf76" />
+        </canvas>
+        <canvas format="1" height="478" name="9" scale="0" width="1141">
+          <vector name="origin" x="568" y="278" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="6ca4551c82b460a07cdd25853472b7eefae9dff24260b238ef56b28bd271a911" />
+        </canvas>
+        <canvas format="1" height="456" name="10" scale="0" width="867">
+          <vector name="origin" x="431" y="281" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="9d44fea7e03687872d3137b1caaac4c0102d211ee3cc6ca3aaac60429d3ff4a4" />
+        </canvas>
+        <canvas format="1" height="450" name="11" scale="0" width="751">
+          <vector name="origin" x="373" y="282" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="f4df0daaea0e77e50facf566cca8a7663891280d8c7eb8b627d545a977c7ab0c" />
+        </canvas>
+        <canvas format="1" height="454" name="12" scale="0" width="645">
+          <vector name="origin" x="319" y="284" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="1e738d45dd6d06a6ddc972cddbd9b57f84fcedf509823ced4eac39ddd68cfd78" />
+        </canvas>
+        <canvas format="1" height="329" name="13" scale="0" width="585">
+          <vector name="origin" x="287" y="181" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="795498b4cc562545e14bdcf0de7e29ae78e36c980c307b53ae48daa952e13d9a" />
+        </canvas>
+        <canvas format="1" height="356" name="14" scale="0" width="568">
+          <vector name="origin" x="279" y="215" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="39323c5b7bae8fc631bb87fb167b6f6c162ab8a02ad8ca3a2c82692a99748f37" />
+        </canvas>
+        <canvas format="1" height="352" name="15" scale="0" width="537">
+          <vector name="origin" x="262" y="226" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="49c375f28feb5938713701b71700b0da6ef7fcc6331a9e85c6722e5d095348bc" />
+        </canvas>
+        <canvas format="1" height="364" name="16" scale="0" width="537">
+          <vector name="origin" x="262" y="237" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="f1c399a08812a5acbc87b7bb67c4ec9b3f34eaa458543b9e5e6d6acee9857fdd" />
+        </canvas>
+        <canvas format="1" height="359" name="17" scale="0" width="492">
+          <vector name="origin" x="248" y="238" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="2090ed4df2581ae559347b39edf955e77651f16773714390d321db77cddd245b" />
+        </canvas>
+        <canvas format="1" height="297" name="18" scale="0" width="281">
+          <vector name="origin" x="134" y="239" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="07e6f34a3fe78e3912293ae5a3fc5d0eac96ebc9fd58cc193d9c287cf8dfa40d" />
+        </canvas>
+        <canvas format="1" height="301" name="19" scale="0" width="219">
+          <vector name="origin" x="115" y="241" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="d94d037c7c2f669db8011e5fe77a8e392838a9ae7c325282a4a04bf199e86c92" />
+        </canvas>
+      </imgdir>
+    </imgdir>
+    <imgdir name="specialLaser">
+      <imgdir name="0">
+        <int name="repeat" value="-2" />
+        <canvas format="1" height="1" name="0" scale="0" width="1">
+          <vector name="origin" x="1" y="87" />
+        </canvas>
+        <canvas format="1" height="496" name="1" scale="0" width="1134">
+          <vector name="origin" x="578" y="12" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="8a66e8e929381f036df5af4f6a3e628ec413c14897e94e18cebcc009ddfcc8c2" />
+        </canvas>
+        <canvas format="1" height="768" name="2" scale="0" width="1132">
+          <vector name="origin" x="577" y="284" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="1a56b7df82d727ca260f33211e9f2fb6450ba1d01894bba7022d95e549a6ddf0" />
+        </canvas>
+        <canvas format="1" height="768" name="3" scale="0" width="1134">
+          <vector name="origin" x="578" y="284" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="8fd35c54d698466da86fb681faa81ef64e70df13ac255c7ce964cbba9b2d2c63" />
+        </canvas>
+        <canvas format="1" height="768" name="4" scale="0" width="1132">
+          <vector name="origin" x="577" y="284" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="ea0197f85d4d5e14b060ab7a556790f66289de2c1be913942f5eeb2e982f52bb" />
+        </canvas>
+        <canvas format="1" height="768" name="5" scale="0" width="1075">
+          <vector name="origin" x="549" y="284" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="45b80cde80e14be5047b2cff501da91aea8612df0b5eb1e81f8b89278a29201c" />
+        </canvas>
+        <canvas format="1" height="768" name="6" scale="0" width="1046">
+          <vector name="origin" x="535" y="284" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="790dc1f95a01025836f800e6b669cbeae6beadbb0c1813c937fbf7afcf93e48f" />
+        </canvas>
+        <canvas format="1" height="768" name="7" scale="0" width="1035">
+          <vector name="origin" x="530" y="284" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="5618150be07de0cd4469ac2ecad96fb2b6c57a0256b2dc85a469318440204ee7" />
+        </canvas>
+        <canvas format="1" height="768" name="8" scale="0" width="1028">
+          <vector name="origin" x="526" y="284" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="565d42161b97c90e0971fade82f74d5767139cfa4ba906c5f4603d240667e73a" />
+        </canvas>
+        <canvas format="1" height="348" name="9" scale="0" width="348">
+          <vector name="origin" x="192" y="204" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="60c53d3fb46858755ad6afff0bee1b22daa264e941c024a53e78b7f6e7dda570" />
+        </canvas>
+        <canvas format="1" height="308" name="10" scale="0" width="316">
+          <vector name="origin" x="176" y="184" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="caf175dc60475f91dc8db8e75eded89db250fbceccb096c6530ea387ca5026a7" />
+        </canvas>
+        <canvas format="1" height="291" name="11" scale="0" width="256">
+          <vector name="origin" x="168" y="176" />
+          <int name="z" value="0" />
+          <int name="delay" value="120" />
+          <string name="_hash" value="5a4a388658e3e2bc6958a95e000b7f643ba5a3d3875fc43a7b0cec0d2794d60d" />
+        </canvas>
+      </imgdir>
+    </imgdir>
+    <imgdir name="mesoTeam">
+      <imgdir name="0">
+        <canvas format="1" height="177" name="0" scale="0" width="380">
+          <vector name="origin" x="189" y="166" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <imgdir name="foothold">
+            <extended name="0">
+              <vector name="0" x="-175" y="-18" />
+            </extended>
+          </imgdir>
+          <string name="_hash" value="587c13e312b75430569e9e3eb0d870f1662df291dead765c118f41b6fb7c93b4" />
+        </canvas>
+        <canvas format="1" height="177" name="1" scale="0" width="368">
+          <vector name="origin" x="183" y="166" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="e925302dcde988dded211c4ff426424010857de2cc5f3398312eb7b925a06d16" />
+        </canvas>
+        <canvas format="1" height="177" name="2" scale="0" width="380">
+          <vector name="origin" x="189" y="166" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="b9640099d337476b6658bf6ac326367440e9b81b313503f6b1aed844f3f0fdcb" />
+        </canvas>
+        <canvas format="1" height="177" name="3" scale="0" width="368">
+          <vector name="origin" x="183" y="166" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="4a64a9ad4ca05bd883e8619f4a31c377ed0aee8131e7824b53f8316f96e09bc0" />
+        </canvas>
+        <canvas format="1" height="177" name="4" scale="0" width="380">
+          <vector name="origin" x="189" y="166" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="6e63984de38c0c0d0c8664fb110d39b91077a081990eaaced851be293ddc2e97" />
+        </canvas>
+        <canvas format="1" height="177" name="5" scale="0" width="368">
+          <vector name="origin" x="183" y="166" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="da303cd96e39933f6392ed1764dc9d9cb662509bf55d5c1e44e14ea2b04e37a3" />
+        </canvas>
+        <canvas format="1" height="177" name="6" scale="0" width="380">
+          <vector name="origin" x="189" y="166" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="b66299daec6fe90643e176cb962eaf765c1b71f9853e3cc98b26cc2afc4205d4" />
+        </canvas>
+        <canvas format="1" height="177" name="7" scale="0" width="368">
+          <vector name="origin" x="183" y="166" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="89fb69829c68ed8b399976ca4ab570307b12f0711d843585015674715b652ff7" />
+        </canvas>
+        <canvas format="1" height="177" name="8" scale="0" width="380">
+          <vector name="origin" x="189" y="166" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="3fb1f3b901415b21d904f055ccc30faae8f5d83545a94102afd49b134249b45e" />
+        </canvas>
+        <canvas format="1" height="177" name="9" scale="0" width="368">
+          <vector name="origin" x="183" y="166" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="5c0ad6af3dcbb8c55cbf5a4d41abc5a8fb6473a54b72da4dd262a91d54d5e43b" />
+        </canvas>
+        <canvas format="1" height="177" name="10" scale="0" width="380">
+          <vector name="origin" x="189" y="166" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="63e79a7ad069296a0d71005e644c900de8f0ec0e1ed76c17a803b9055db5c446" />
+        </canvas>
+        <canvas format="1" height="177" name="11" scale="0" width="368">
+          <vector name="origin" x="183" y="166" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="582a8848a5628b527fba503ad9afcf078625bb8489f0fc399b6f53795daa2c8c" />
+        </canvas>
+        <canvas format="1" height="1" name="12" scale="0" width="1">
+          <vector name="origin" x="189" y="166" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_inlink" value="rhythmGame/mesoTeam/0/10" />
+        </canvas>
+        <canvas format="1" height="1" name="13" scale="0" width="1">
+          <vector name="origin" x="183" y="166" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_inlink" value="rhythmGame/mesoTeam/0/11" />
+        </canvas>
+        <canvas format="1" height="177" name="14" scale="0" width="380">
+          <vector name="origin" x="189" y="166" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_hash" value="a14125aef25d2be03dcd77dc008ab325275a60ed1d52c24765c39e2daf0c8976" />
+        </canvas>
+        <canvas format="1" height="1" name="15" scale="0" width="1">
+          <vector name="origin" x="183" y="166" />
+          <int name="z" value="0" />
+          <int name="delay" value="150" />
+          <string name="_inlink" value="rhythmGame/mesoTeam/0/1" />
+        </canvas>
       </imgdir>
     </imgdir>
   </imgdir>

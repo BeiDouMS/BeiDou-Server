@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<imgdir indent="2" media="NONE" name="blackTileFly.img">
+  <imgdir name="info"/>
+  <imgdir name="bsc">
+    <canvas format="1" height="60" name="0" scale="0" width="90">
+      <vector name="origin" x="0" y="0"/>
+      <int name="z" value="0"/>
+      <string name="_hash" value="24fc881f4c0458c929b48f9cecd837e17e57a36f581bbc4335f71ebf48576029"/>
+    </canvas>
+  </imgdir>
+  <imgdir name="enH0">
+    <canvas format="1" height="3" name="0" scale="0" width="90">
+      <vector name="origin" x="0" y="3"/>
+      <imgdir name="map"/>
+      <int name="z" value="-3"/>
+      <extended name="foothold">
+        <vector name="foothold" x="0" y="-3"/>
+      </extended>
+      <string name="_hash" value="4ba787bd3f8d9976bd6bf95a1223953bf8cfa99217e5f4e563da06ade4e0992e"/>
+    </canvas>
+  </imgdir>
+  <imgdir name="enH1">
+    <canvas format="1" height="3" name="0" scale="0" width="90">
+      <vector name="origin" x="0" y="0"/>
+      <int name="z" value="-3"/>
+      <extended name="foothold">
+        <vector name="foothold" x="90" y="3"/>
+      </extended>
+      <string name="_inlink" value="enH0/0"/>
+    </canvas>
+  </imgdir>
+  <imgdir name="enV0">
+    <canvas format="1" height="60" name="0" scale="0" width="3">
+      <vector name="origin" x="3" y="0"/>
+      <int name="z" value="-2"/>
+      <extended name="foothold">
+        <vector name="foothold" x="-3" y="60"/>
+      </extended>
+      <string name="_hash" value="32f62f9bb5a43e2e2722d3484fd07babeaea03531a7aec2510c856347dc8100f"/>
+    </canvas>
+  </imgdir>
+  <imgdir name="enV1">
+    <canvas format="1" height="60" name="0" scale="0" width="3">
+      <vector name="origin" x="0" y="0"/>
+      <int name="z" value="-2"/>
+      <extended name="foothold">
+        <vector name="foothold" x="3" y="0"/>
+      </extended>
+      <string name="_inlink" value="enV0/0"/>
+    </canvas>
+  </imgdir>
+  <imgdir name="edU">
+    <canvas format="1" height="3" name="0" scale="0" width="6">
+      <vector name="origin" x="3" y="3"/>
+      <int name="z" value="-4"/>
+      <extended name="foothold">
+        <vector name="foothold" x="-3" y="0"/>
+      </extended>
+    </canvas>
+  </imgdir>
+  <imgdir name="edD">
+    <canvas format="1" height="3" name="0" scale="0" width="6">
+      <vector name="origin" x="3" y="0"/>
+      <int name="z" value="-4"/>
+      <extended name="foothold">
+        <vector name="foothold" x="3" y="0"/>
+      </extended>
+    </canvas>
+  </imgdir>
+  <imgdir name="slLU">
+    <canvas format="1" height="63" name="0" scale="0" width="90">
+      <vector name="origin" x="90" y="63"/>
+      <int name="z" value="-3"/>
+      <extended name="foothold">
+        <vector name="foothold" x="0" y="-63"/>
+      </extended>
+      <string name="_hash" value="d80879b397963e6bc946a3eadbd7615577074653c76eae97db63e3c833f1506f"/>
+    </canvas>
+  </imgdir>
+  <imgdir name="slRU">
+    <canvas format="1" height="63" name="0" scale="0" width="90">
+      <vector name="origin" x="0" y="63"/>
+      <int name="z" value="-3"/>
+      <extended name="foothold">
+        <vector name="foothold" x="93" y="-3"/>
+      </extended>
+      <string name="_inlink" value="slLU/0"/>
+    </canvas>
+  </imgdir>
+  <imgdir name="slLD">
+    <canvas format="1" height="63" name="0" scale="0" width="90">
+      <vector name="origin" x="90" y="0"/>
+      <int name="z" value="-3"/>
+      <extended name="foothold">
+        <vector name="foothold" x="-3" y="63"/>
+      </extended>
+      <string name="_inlink" value="slLU/0"/>
+    </canvas>
+  </imgdir>
+  <imgdir name="slRD">
+    <canvas format="1" height="63" name="0" scale="0" width="90">
+      <vector name="origin" x="0" y="0"/>
+      <int name="z" value="-3"/>
+      <extended name="foothold">
+        <vector name="foothold" x="93" y="3"/>
+      </extended>
+      <string name="_inlink" value="slLU/0"/>
+    </canvas>
+  </imgdir>
+</imgdir>
