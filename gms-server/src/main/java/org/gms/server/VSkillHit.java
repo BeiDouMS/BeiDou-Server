@@ -44,6 +44,8 @@ final class VSkillHit {
     private java.util.Set<Integer> lastBombardment = java.util.Set.of();
     private boolean struckBoss;
     private int killedNormal;
+    // 每次雷球有独立的 VSkillHit。按成功触电次数累计，漏击和周围电流均不计次。
+    private int jupiterShocks;
     private final List<Monster> infected = new ArrayList<>();
     private Monster poisonTarget;
 
@@ -183,6 +185,10 @@ final class VSkillHit {
         }
         var landed = new LinkedHashMap<Integer, Integer>();
         var points = new ArrayList<Point>();
+        int skillId = special ? impact.id() : effect.getSourceId();
+        boolean shock = skillId == FrostStacks.JUPITER && mobCount == 1;
+        var frost = FrostStacks.attack(owner, skillId, special ? impact.element() : attribute.toElement(),
+                magic, targets.size() == 1, skillId != FrostStacks.JUPITER || shock && (jupiterShocks + 1) % 5 == 0);
         long total = 0;
         for (int i = 0; i < targets.size(); i++) {
             Monster mob = targets.get(i);
@@ -213,37 +219,44 @@ final class VSkillHit {
             var main = ElementalDamageResolver.resolve(snapshot, attribute, charge, 0,
                     code -> mob.getElementalEffectiveness(code.toElement()), config);
             amount *= main.getMainMult();
-            int crit = (special ? impact.crit() : pattern.crit()) + (profile == null ? 0 : profile.critRate);
-            long damage = 0;
-            int criticalBits = 0;
+            Point point;
+            MonsterHit mainHit;
             long[] values = new long[lines];
-            for (int line = 0; line < lines; line++) {
-                boolean critical = crit >= 100 || (crit > 0 && Randomizer.nextInt(100) < crit);
-                if (originRound >= 0 && critical) criticalBits |= 1 << line;
-                long raw = Math.round(critical ? amount * DamageCalculator.critMultiplier(profile) : amount);
-                values[line] = Math.min(cap, DamageLinesConfig.clampDamage(Math.max(1L, raw)));
-                damage = Math.min(Long.MAX_VALUE - damage, values[line]) + damage;
+            try (var ice = frost.target(mob, map)) {
+                amount *= ice.finalMultiplier();
+                int crit = (special ? impact.crit() : pattern.crit()) + (profile == null ? 0 : profile.critRate);
+                long damage = 0;
+                int criticalBits = 0;
+                for (int line = 0; line < lines; line++) {
+                    boolean critical = crit >= 100 || (crit > 0 && Randomizer.nextInt(100) < crit);
+                    if (originRound >= 0 && critical) criticalBits |= 1 << line;
+                    long raw = Math.round(critical ? amount * (DamageCalculator.critMultiplier(profile) + ice.extraCrit()) : amount);
+                    values[line] = Math.min(cap, DamageLinesConfig.clampDamage(Math.max(1L, raw)));
+                    damage = Math.min(Long.MAX_VALUE - damage, values[line]) + damage;
+                }
+                point = new Point(mob.getPosition());
+                if (!valid.getAsBoolean() || !mob.isAlive()) continue;
+                final int criticalMask = criticalBits;
+                mainHit = map.hitMonsterWithFeedback(owner, mob, damage, applied -> {
+                    if (originRound >= 0) {
+                        if (applied > 0) map.broadcastMessage(HeroOrigin.feedback(oid, owner.getDamageSkin(), owner.getId(),
+                                main.getMainElemCode(), main.getMainTag(), originRound, values, applied, criticalMask));
+                        return;
+                    }
+                    // 保持分段顺序和皮肤，末段只显示剩余实扣，抢杀失败不冒数字。
+                    long remaining = applied;
+                    for (long line : values) {
+                        long shown = Math.min(line, remaining);
+                        if (shown <= 0) break;
+                        map.broadcastMessage(PacketCreator.skillHit(oid, shown, owner.getDamageSkin(), owner.getId(),
+                                main.getMainElemCode(), main.getMainTag()));
+                        remaining -= shown;
+                    }
+                });
+                if (mainHit.damage() == 0) continue;
+                if (shock) jupiterShocks++;
+                if (!mainHit.killed() && valid.getAsBoolean()) ice.landed();
             }
-            Point point = new Point(mob.getPosition());
-            if (!valid.getAsBoolean() || !mob.isAlive()) continue;
-            final int criticalMask = criticalBits;
-            MonsterHit mainHit = map.hitMonsterWithFeedback(owner, mob, damage, applied -> {
-                if (originRound >= 0) {
-                    if (applied > 0) map.broadcastMessage(HeroOrigin.feedback(oid, owner.getDamageSkin(), owner.getId(),
-                            main.getMainElemCode(), main.getMainTag(), originRound, values, applied, criticalMask));
-                    return;
-                }
-                // 保持分段顺序和皮肤，末段只显示剩余实扣，抢杀失败不冒数字。
-                long remaining = applied;
-                for (long line : values) {
-                    long shown = Math.min(line, remaining);
-                    if (shown <= 0) break;
-                    map.broadcastMessage(PacketCreator.skillHit(oid, shown, owner.getDamageSkin(), owner.getId(),
-                            main.getMainElemCode(), main.getMainTag()));
-                    remaining -= shown;
-                }
-            });
-            if (mainHit.damage() == 0) continue;
             boolean killed = mainHit.killed();
             total += Math.min(mainHit.damage(), Long.MAX_VALUE - total);
             if (!valid.getAsBoolean()) break;
@@ -281,6 +294,7 @@ final class VSkillHit {
             owner.dptOnDamage(special ? impact.id() : effect.getSourceId(), total);
             VCoreEvents.attack(owner, landed);
             if (pattern == VSkillPattern.RAPID && end) VSkillExpansion.rapidFinish(owner, landed);
+            else if (pattern == VSkillPattern.RAPID) VSkillExpansion.rapidThrow(owner, landed);
             if (pattern == VSkillPattern.SONIC || pattern == VSkillPattern.SOUL || pattern == VSkillPattern.FIXED_SOUL) {
                 VSkillExpansion.linked(owner, pattern.id, landed);
             }

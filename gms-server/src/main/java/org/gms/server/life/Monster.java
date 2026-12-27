@@ -40,6 +40,7 @@ import org.gms.constants.skills.Crusader;
 import org.gms.constants.skills.FPMage;
 import org.gms.constants.skills.Hermit;
 import org.gms.constants.skills.ILMage;
+import org.gms.constants.skills.ILWizard;
 import org.gms.constants.skills.NightLord;
 import org.gms.constants.skills.NightWalker;
 import org.gms.constants.skills.Priest;
@@ -1334,6 +1335,50 @@ public class Monster extends AbstractLoadedLife {
         broadcastMonsterStatusMessage(packet);
 
         return animationTime;
+    }
+
+    /** 冰层只持有自己的单个 SPEED 位。其他技能替换后，旧冰层不得再覆盖或撤销该减速。 */
+    public boolean replaceFrostSlow(MonsterStatusEffect previous, MonsterStatusEffect next, long duration,
+                                    Runnable onExpiry) {
+        if (!isAlive() || map == null || map.getMonsterByOid(getObjectId()) != this) return false;
+        if (next != null && (duration <= 0 || onExpiry == null || next.getSkill() == null
+                || next.getSkill().getId() != ILWizard.COLD_BEAM || next.getStati().size() != 1
+                || next.getStati().getOrDefault(MonsterStatus.SPEED, 0) >= 0)) return false;
+        if (previous != null && (previous.getSkill() == null
+                || previous.getSkill().getId() != ILWizard.COLD_BEAM || previous.getStati().size() != 1)) return false;
+        Channel channel = map.getChannelServer();
+        if (channel == null) return false;
+        var service = (MobStatusService) channel.getServiceAccess(ChannelServices.MOB_STATUS);
+        if (service == null) return false;
+        MonsterStatusEffect current;
+        statiLock.lock();
+        try {
+            current = stati.get(MonsterStatus.SPEED);
+            if (current != previous || current != null && !current.getStati().containsKey(MonsterStatus.SPEED)) return false;
+            if (next == null) {
+                if (current == null) return false;
+                stati.remove(MonsterStatus.SPEED);
+            } else {
+                stati.put(MonsterStatus.SPEED, next);
+                if (!alreadyBuffed.contains(MonsterStatus.SPEED)) alreadyBuffed.add(MonsterStatus.SPEED);
+            }
+        } finally {
+            statiLock.unlock();
+        }
+        // 替换后的迟到计时器也要以对象身份匹配，不能清除新减速或触发通用中毒清理。
+        if (current != null) service.interruptMobStatus(map.getId(), current);
+        if (next == null) {
+            broadcastMonsterStatusMessage(PacketCreator.cancelMonsterStatus(getObjectId(), current.getStati()));
+        } else {
+            service.registerMobStatus(map.getId(), next, () -> {
+                // 既有 applyStatus 在状态锁内移除 SPEED 并同步打断旧任务。此时不能反向获取冰层锁。
+                if (next.getStati().containsKey(MonsterStatus.SPEED) && getStati(MonsterStatus.SPEED) == next) {
+                    onExpiry.run();
+                }
+            }, duration);
+            broadcastMonsterStatusMessage(PacketCreator.applyMonsterStatus(getObjectId(), next, null));
+        }
+        return true;
     }
 
     public boolean applyStatus(Character from, final MonsterStatusEffect status, boolean poison, long duration) {

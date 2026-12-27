@@ -24,6 +24,7 @@ package org.gms.net.server.channel.handlers;
 import java.util.LinkedHashMap;
 import org.gms.service.VCoreEvents;
 import org.gms.server.VSkillAuras;
+import org.gms.server.FrostStacks;
 import org.gms.combat.element.ElementalSettledDamage;
 import org.gms.client.BuffStat;
 import org.gms.client.CannoneerSkillUse;
@@ -226,6 +227,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         Skill theSkill = null;
         StatEffect attackEffect = null;
         final int job = player.getJob().getId();
+        FrostStacks.Hit ice = FrostStacks.Hit.NONE;
         try {
             if (player.isBanned()) {
                 return;
@@ -320,6 +322,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             boolean fixed = attackEffect != null && attackEffect.getFixDamage() > 0;
             Element nativeElement = attack.skill == Cleric.HEAL ? Element.HOLY
                     : theSkill == null ? Element.NEUTRAL : theSkill.getElement();
+            var frost = FrostStacks.attack(player, attack.skill, nativeElement, attack.magic);
             LinkedHashMap<Integer, Integer> positiveLines = new LinkedHashMap<>();
             List<PendingVHit> delayed = new ArrayList<>();
             Monster distanceHackWorstMonster = null;
@@ -498,6 +501,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
 
                     // 只有能实际获得加成的行才查询一次光环。圣属性标记由此查询消费。
                     double assist = 0;
+                    ice = ordinary ? frost.target(monster, map) : FrostStacks.Hit.NONE;
                     long cap = ordinary ? Math.max(0L, Math.min(DamageLinesConfig.getCap(), player.computeEffectiveDamageCap())) : 0;
                     List<Long> auraLines = null;
                     for (Long eachd : onedList) {
@@ -519,7 +523,12 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                         long real = Math.abs(eachd);
                         if (ordinary && real > 1 && real < cap) {
                             if (assist == 0) assist = VSkillAuras.multiplier(player, monster, nativeElement, attack.magic, attack.skill);
-                            long gain = auraGain(real, assist, cap);
+                            double multiplier = assist * ice.finalMultiplier();
+                            if (eachd < 0 && ice.extraCrit() > 0) {
+                                // 普通攻击的负数段已含客户端暴击。用既有暴伤区间中点还原，只加冰层差值。
+                                multiplier *= 1 + ice.extraCrit() / DamageCalculator.critMultiplier(player.getCombatStatProfile());
+                            }
+                            long gain = auraGain(real, multiplier, cap);
                             if (gain > 0) {
                                 if (auraLines == null) auraLines = new ArrayList<>();
                                 auraLines.add(gain);
@@ -756,6 +765,8 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                         map.broadcastMessage(PacketCreator.damageMonster(oned, totDamageToOneMonster, player.getDamageSkin()));
                     }
                     long dealt = settle(player, map, monster, totDamageToOneMonster);
+                    if (dealt > 0 && landedLines > 0) ice.landed();
+                    else ice.close();
                     if (dealt <= 0) continue;
                     dptAttackDamage += dealt;
                     if (player.isBattleStatsActive()) player.addBattleStatsAggroDamage(dealt);
@@ -857,6 +868,8 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             notifyHits(player, map, attack.skill, positiveLines);
         } catch (Exception e) {
             e.printStackTrace();
+        } finally {
+            ice.close();
         }
     }
 
