@@ -70,6 +70,12 @@
     </dependencyManagement>
 
     <dependencies>
+        <!-- 可选的 Windows x64 进程亲和性，未设置时不加载本机库。 -->
+        <dependency>
+            <groupId>net.java.dev.jna</groupId>
+            <artifactId>jna</artifactId>
+            <version>5.18.1</version>
+        </dependency>
         <!-- springboot -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

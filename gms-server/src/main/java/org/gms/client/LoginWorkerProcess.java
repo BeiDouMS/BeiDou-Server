@@ -1,5 +1,7 @@
 package org.gms.client;
 
+import org.gms.util.WindowsCpuAffinity;
+
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -31,7 +33,14 @@ final class LoginWorkerProcess implements AutoCloseable {
     private boolean closed;
     private long lastAttempt;
 
+    private final long mask;
+
     LoginWorkerProcess(int workers) {
+        this(workers, 0);
+    }
+
+    LoginWorkerProcess(int workers, long mask) {
+        this.mask = mask;
         if (workers < 1 || workers > LoginWorker.MAX_WORKERS) throw new IllegalArgumentException();
         this.workers = workers;
         slots = new Semaphore(workers);
@@ -73,9 +82,27 @@ final class LoginWorkerProcess implements AutoCloseable {
         long now = System.nanoTime();
         if (lastAttempt != 0 && now - lastAttempt < TimeUnit.SECONDS.toNanos(2)) throw new IOException();
         lastAttempt = now;
-        current = new Session(builder(workers).start());
+        Process child = builder(workers).start();
+        try {
+            // 进程启动和重启都必须在发送首个请求前绑定并读回。
+            if (mask != 0) WindowsCpuAffinity.bind(child.toHandle(), mask);
+            current = new Session(child);
+        } catch (RuntimeException | Error failure) {
+            child.destroyForcibly();
+            try {
+                if (!child.waitFor(5, TimeUnit.SECONDS)) failure.addSuppressed(new IOException());
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                failure.addSuppressed(interrupted);
+            }
+            throw failure;
+        }
         starts.incrementAndGet();
         return current;
+    }
+
+    void prepare() throws Exception {
+        acquire().ready.get(15, TimeUnit.SECONDS);
     }
 
     Reply check(String password, String encoded, long remaining) throws Exception {

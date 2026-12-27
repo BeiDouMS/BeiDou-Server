@@ -23,14 +23,29 @@ import java.util.concurrent.locks.ReentrantLock;
 public final class LoginVerification {
     // 可显式选择原进程内模式用于回滚。运行中服务失效绝不在游戏线程回退执行。
     private static final boolean ISOLATED = !Boolean.getBoolean("maple.loginInProcess");
+    private static final LoginCpuPlan CPU_PLAN = LoginCpuPlan.configured();
     private static final int PROCESSORS = Runtime.getRuntime().availableProcessors();
     private static final int THREADS = budget(ISOLATED, PROCESSORS,
-            Integer.getInteger("maple.loginWorkerCpus", 0), Integer.getInteger("maple.loginVerificationThreads", 0));
-    private static final LoginWorkerProcess SERVICE = ISOLATED ? new LoginWorkerProcess(THREADS) : null;
+            CPU_PLAN.requestedWorkers(Integer.getInteger("maple.loginWorkerCpus", 0)),
+            Integer.getInteger("maple.loginVerificationThreads", 0));
+    private static final LoginWorkerProcess SERVICE = ISOLATED ? new LoginWorkerProcess(THREADS, CPU_PLAN.worker()) : null;
 
     static {
+        CPU_PLAN.install(ISOLATED);
         if (SERVICE != null) Runtime.getRuntime().addShutdownHook(
                 Thread.ofPlatform().name("083-auth-stop").unstarted(SERVICE::close));
+    }
+
+    /** 显式划分 CPU 时在开放监听前检查子进程就绪，不让首批登录承担进程启动。 */
+    public static void prepareIsolated() {
+        if (CPU_PLAN.worker() == 0) return;
+        try {
+            SERVICE.prepare();
+        } catch (Exception failure) {
+            SERVICE.close();
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            throw new IllegalStateException(failure);
+        }
     }
 
     static int budget(boolean isolated, int processors, int dedicated, int requested) {

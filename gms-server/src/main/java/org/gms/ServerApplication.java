@@ -1,5 +1,6 @@
 package org.gms;
 
+import org.gms.client.LoginVerification;
 import org.gms.dao.model.StoreRow;
 import org.gms.service.persistence.ServerApplicationDataService;
 
@@ -23,6 +24,9 @@ import java.util.LinkedHashMap;
 @Slf4j
 public class ServerApplication {
     public static void main(String[] args) {
+        if (System.getProperty("maple.gameCpuMask") != null || System.getProperty("maple.loginCpuMask") != null) {
+            LoginVerification.prepareIsolated();
+        }
         try {
             initDb(args);
         } catch (Exception e) {
