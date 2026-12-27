@@ -37,7 +37,17 @@ public class CharsetConstants {
     }
 
     private static Language loadServiceLanguage() {
-        ServiceProperty serviceProperty = ServerManager.getApplicationContext().getBean(ServiceProperty.class);
+        // 无 Spring 上下文或空上下文（纯公式单测/离线工具）时回退中文，不影响启动态语言配置。
+        org.springframework.context.ApplicationContext ctx = ServerManager.getApplicationContext();
+        if (ctx == null) {
+            return Language.LANGUAGE_CN;
+        }
+        ServiceProperty serviceProperty;
+        try {
+            serviceProperty = ctx.getBean(ServiceProperty.class);
+        } catch (org.springframework.beans.factory.NoSuchBeanDefinitionException e) {
+            return Language.LANGUAGE_CN;
+        }
         String language = serviceProperty.getLanguage();
         if (language.equals("zh-CN")) {
             return Language.LANGUAGE_CN;

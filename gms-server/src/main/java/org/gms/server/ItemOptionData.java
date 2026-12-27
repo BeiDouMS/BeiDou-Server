@@ -61,6 +61,10 @@ public final class ItemOptionData {
     private final Map<Integer, List<OptionLevel>> options = new HashMap<>();
     /** optionId -> 中文文案模板（如「爆击率：+#incCr%」）。 */
     private final Map<Integer, String> strings = new HashMap<>();
+    /** optionId -> info/optionType（10=武器/副手/徽章，11/20/51/55 等=防具/饰品）；缺失记 -1。 */
+    private final Map<Integer, Integer> optionTypes = new HashMap<>();
+    /** optionId -> info/reqLevel（词条需求等级；缺失记 0）。 */
+    private final Map<Integer, Integer> reqLevels = new HashMap<>();
     /** 懒加载完成标记；加载失败也标记为已尝试，避免每次调用都重复解析 2MB XML。 */
     private volatile boolean loaded = false;
 
@@ -108,6 +112,8 @@ public final class ItemOptionData {
                 // 自然走「无数据回退空」的诚实边界，不影响服务端启动与战斗流程。
                 options.clear();
                 strings.clear();
+                optionTypes.clear();
+                reqLevels.clear();
                 log.warn("[ItemOptionData] 解析 ItemOption.img 失败，潜能数据降级为空表（不影响启动）", e);
             }
         }
@@ -130,6 +136,8 @@ public final class ItemOptionData {
             if (text != null) {
                 strings.put(optionId, text);
             }
+            optionTypes.put(optionId, DataTool.getInt(OptionType.optionType.getXmlName(), infoNode, -1));
+            reqLevels.put(optionId, DataTool.getInt(OptionType.reqLevel.getXmlName(), infoNode, 0));
         }
 
         Data levelNode = optionNode.getChildByPath(LEVEL_NODE);
@@ -207,6 +215,18 @@ public final class ItemOptionData {
     public List<Integer> getAllIds() {
         ensureLoaded();
         return Collections.unmodifiableList(new ArrayList<>(options.keySet()));
+    }
+
+    /** 取 option 的 info/optionType（部位类别；缺失返回 -1）。 */
+    public int getOptionType(int optionId) {
+        ensureLoaded();
+        return optionTypes.getOrDefault(optionId, -1);
+    }
+
+    /** 取 option 的 info/reqLevel（词条需求等级；缺失返回 0）。 */
+    public int getReqLevel(int optionId) {
+        ensureLoaded();
+        return reqLevels.getOrDefault(optionId, 0);
     }
 
     /**

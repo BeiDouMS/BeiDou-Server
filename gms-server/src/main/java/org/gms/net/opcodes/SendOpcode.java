@@ -386,6 +386,7 @@ public enum SendOpcode implements Opcode {
     // 2026-11-23 192 原生 28 天每日礼物（slot2 私有协议，S→C 偶数位）：
     // respType=0 配置快照 / respType=1 领奖结果；与 C→S 0x3721 配对。
     DAILY_GIFT_SNAPSHOT(0x3722), // 每日礼物快照/领奖结果（服务端→客户端）
+    EXPED_DEATH_COUNT(0x3727), // 远征队共享死亡次数，int32：-1 隐藏，0 仍可继续
     // 2026-11-21 192 魔女森林 / 突破石移植（S→C）。
     WITCH_FOREST_SNAPSHOT(0x371A), // 魔女森林状态/抽奖结果快照
     BREAKTHROUGH_STONE_SNAPSHOT(0x371C), // 突破石状态/使用结果快照
@@ -418,7 +419,10 @@ public enum SendOpcode implements Opcode {
     DAMAGE_SKIN_INVENTORY(0x3747), // int active + short + ×int skinId
     DAMAGE_SKIN_RESULT(0x3748),    // byte op + byte ok + int skinId + int mesos
     DAMAGE_SKIN_BROADCAST(0x3749), // int cid + int skinId
-    WEATHER_EFFECT_SYNC(0x374A),  // 地图天气状态，含暴雪步速标志
+    // 2026-12-23 天气系统 3.0：行为/物理/全职业战斗倍率与 HUD 实时摘要同步包（见 WeatherEffectPackets）
+    WEATHER_EFFECT_SYNC(0x374A),
+    WEATHER_LIGHTNING(0x37B0),   // int mapId + int seq + byte kind + short x,y + int damage
+    // 2026-12-24 元素属性伤害系统：0x374B~0x374F 与 RecvOpcode 0x374C/0x374F 双向复用
     ELEMENT_STATE_SYNC(0x374B),     // byte activeElem, byte unlockedMask, byte equippedMask, byte resonanceCount, int cdRemainMs, ...
     ELEMENT_REMOTE_VISUAL(0x374D),  // int charId, byte activeElem, byte resonanceTier, byte triggerBurst
     ELEMENT_EQUIP_SYNC(0x374E),     // byte mode, short count, ×{byte invType, short slot, ...}
@@ -431,7 +435,7 @@ public enum SendOpcode implements Opcode {
     //   0x373D WEATHER_SYNC / 0x373F LAMP_PREVIEW / 0x3741 WEATHER_INTENSITY
     //   0x3742 WEATHER_ELEMENT / 0x3743 SIDE_MENU_SYNC / 0x3745 SKILL_STAT_OVERRIDE
     //   0x3746..0x3749 DAMAGE_SKIN_*
-    //   0x374A WEATHER_EFFECT_SYNC / 0x374B / 0x374D..0x374F ELEMENT_*
+    //   0x3744 / 0x374A..0x374F 保留（recv twin / 未占用）
     //   本拍卖段：0x3750 = 模式消息回包 / 0x3751 = 列表快照 /
     //             0x3752 = 出售窗口 / 0x3753 = 完成窗口 / 0x3754 = 购买反馈
     // 与 RecvOpcode.AUCTION_ACTION(0x3751) 异表同值不冲突（方向不同）。
@@ -453,8 +457,9 @@ public enum SendOpcode implements Opcode {
     MESO_MARKET_ORDERS(0x3765), // 我的订单：int count + ×{long id,int buy,long price,long count,long tradeCount,long pendingMeso,long pendingPoints,string state}
     // V 核心（197 TMS280 移植，S→C，私有段 0x3771 起；与 RecvOpcode.VCORE_ACTION 0x3770 配对）。
     // 字段布局见 VCoreHandler 顶部注释（VCORE_LIST / VCORE_RESULT）。
-    VCORE_LIST(0x3771),   // int count + ×{int vcoreid, byte slot, byte level, int skill1/2/3, int index}
+    VCORE_LIST(0x3771),   // int count + ×22B{vcoreid/slot/level/skill1/2/3/index} + int fragments + int availableMatrixPoints
     VCORE_RESULT(0x3772), // int action + int code + int vcoreid
+    RUNE_STATE(0x3774), // 282 野外符文，固定 41 字节载荷
     // 神秘/奥术之力（197 TMS280 移植，S→C，私有段 0x3781；与 RecvOpcode.FORCE_ACTION 0x3780 配对）。
     // 布局：int arcaneForce + int authenticForce + int arcaneLevel + int authenticLevel，见 ForceHandler 顶部注释。
     FORCE_INFO(0x3781), // 神秘/奥术之力信息回包
@@ -502,6 +507,8 @@ public enum SendOpcode implements Opcode {
     PET_PICKUP_RULES(0x37AA),    // version + count + itemId, kind, flags, radius, maxDy
     GAME_NOTICE_DETAIL(0x37A7),  // int id + string title + string content
     GAME_QUEST_INFO(0x37A8),     // int questId + int startNpc + int endNpc + byte canStart + byte canComplete
+    // 2026-12-26 聚灵磁珠（地图吸怪状态同步，S→C）：byte active + int mapId + int ownerCid + short x,y,fh,radius + int remainSec + string ownerName
+    MOB_VAC_STATE(0x37A9),
     HUNT_ASSIST(0x37AC),        // 在线挂机 v1，本人准入回执及撤销
     ;
     private int code = -2;

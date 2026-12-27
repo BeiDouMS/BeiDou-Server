@@ -61,8 +61,10 @@ public final class EquipCompatibility {
         return MOUNT_BM.computeIfAbsent(saddleId, id -> {
             long bm = 0;
             try {
-                Data rootTamingMob = DataProviderFactory.getDataProvider(WZFiles.CHARACTER).getData("TamingMob");
-                Data node = (rootTamingMob != null) ? rootTamingMob.getChildByPath(imgName(id) + ".img") : null;
+                // 2026-12-23 修复：XMLWZFile.getData(path) 按 path+".xml" 解析文件，
+                // 原 getData("TamingMob") 对目录恒返回 null 导致坐骑/鞍位图全 0、永远穿不上。
+                Data node = DataProviderFactory.getDataProvider(WZFiles.CHARACTER)
+                        .getData("TamingMob/" + imgName(id) + ".img");
                 if (node != null) {
                     for (Data child : node.getChildren()) {
                         int mobId = parseId(child.getName());
@@ -81,8 +83,8 @@ public final class EquipCompatibility {
         return STICK_BM.computeIfAbsent(stickerId, id -> {
             int bm = 0;
             try {
-                Data weaponRoot = DataProviderFactory.getDataProvider(WZFiles.CHARACTER).getData("Weapon");
-                Data node = (weaponRoot != null) ? weaponRoot.getChildByPath(imgName(id) + ".img") : null;
+                Data node = DataProviderFactory.getDataProvider(WZFiles.CHARACTER)
+                        .getData("Weapon/" + imgName(id) + ".img");
                 if (node != null) {
                     for (Data child : node.getChildren()) {
                         int wt = parseId(child.getName());
@@ -127,9 +129,10 @@ public final class EquipCompatibility {
         return ((mountBitmap(saddleId) >> (candidateTamedMobId % 100)) & 1L) != 0;
     }
 
-    /** 副手/武器兼容（对齐 IsAbleToStickWithWeapon@0x46d39c）：宿主副手170xxxx + 待验证武器1xxxxxx + 位图命中。 */
+    /** 副手/武器兼容（对齐 IsAbleToStickWithWeapon@0x46d39c）：宿主现金武器贴170xxxx + 待验证武器1xxxxxx + 位图命中。 */
     public static boolean isStickCompatible(int stickerId, int candidateWeaponId) {
-        if (stickerId / 100000 != 17) return false;
+        // 2026-12-23 修复：必须限定 170xxxx（原 /100000 == 17 误伤 1712xxx/1713xxx 神秘/真实徽章）。
+        if (stickerId / 10000 != 170) return false;
         int wt = getWeaponType(candidateWeaponId);
         int bit = weaponBitIndex(wt);
         if (bit == 0) return false;

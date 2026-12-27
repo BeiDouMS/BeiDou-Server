@@ -85,6 +85,11 @@ public class Shop {
         c.sendPacket(PacketCreator.getNPCShop(c, getNpcId(), items, c.getPlayer().getRepurchaseItems()));
     }
 
+    private boolean deliverPurchase(Client c, int itemId, short quantity) {
+        return c.getPlayer().getPotionJar().autoFill(c.getPlayer(), itemId, quantity, false)
+                || InventoryManipulator.addById(c, itemId, quantity, "", -1);
+    }
+
     public void buy(Client c, short slot, int itemId, short quantity) {
         // 原生回购分支：position = items.size() + index（NATIVE-REPURCHASE-PLAN.md 锁定的 wire 规范），
         // slot >= items.size() 即为回购项，与 197 MapleShop.java:121 同构。
@@ -136,7 +141,7 @@ public class Shop {
                 if (pet) {
                     int petId = Pet.createPet(itemId);
                     if (petId <= 0 || !InventoryManipulator.addById(c, itemId, delivered, "", petId)) return false;
-                } else if (!InventoryManipulator.addById(c, itemId, delivered, "", -1)) {
+                } else if (!deliverPurchase(c, itemId, delivered)) {
                     return false;
                 }
                 if (pitch) {

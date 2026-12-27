@@ -49,6 +49,7 @@ public class Item implements Comparable<Item> {
     private short flag;
     private long expiration = -1;
     private String giftFrom = "";
+    private long inventoryItemId = 0;
 
     public Item(int id, short position, short quantity) {
         this.id = id;
@@ -143,6 +144,7 @@ public class Item implements Comparable<Item> {
         ret.flag = flag;
         ret.owner = owner;
         ret.expiration = expiration;
+        ret.inventoryItemId = inventoryItemId;
         ret.itemLog = new LinkedList<>(itemLog);
         return ret;
     }
@@ -234,6 +236,14 @@ public class Item implements Comparable<Item> {
 
     public long getExpiration() {
         return expiration;
+    }
+
+    public long getInventoryItemId() {
+        return inventoryItemId;
+    }
+
+    public void setInventoryItemId(long inventoryItemId) {
+        this.inventoryItemId = inventoryItemId;
     }
 
     public void setExpiration(long expire) {

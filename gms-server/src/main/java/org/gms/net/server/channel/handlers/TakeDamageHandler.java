@@ -21,6 +21,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 package org.gms.net.server.channel.handlers;
 
+import org.gms.service.VCoreSpecial;
 import org.gms.client.BuffStat;
 import org.gms.client.Character;
 import org.gms.client.Client;
@@ -74,6 +75,8 @@ public final class TakeDamageHandler extends AbstractPacketHandler {
         byte damagefrom = p.readByte();
         p.readByte(); //Element
         int damage = p.readInt();
+        // Resolve immunity before item loss, MP burn, ailments, banishment and reflection.
+        if (VCoreSpecial.invulnerable(chr)) return;
         int oid = 0, monsteridfrom = 0, pgmr = 0, direction = 0;
         int pos_x = 0, pos_y = 0, fake = 0;
         boolean is_pgmr = false, is_pg = true, is_deadly = false;
@@ -226,12 +229,18 @@ public final class TakeDamageHandler extends AbstractPacketHandler {
             fake = 4020002 + (chr.getJob().getId() / 10 - 40) * 100000;
         }
 
-        // 2026-11-23 天气×元素：怪物攻击伤害按"怪物自身元素"缩放。
+        // 2026-11-23 / 2026-12-23 天气系统 3.0：怪物攻击伤害按"怪物自身元素 × 天气/昼夜受击倍率"缩放。
         // 只改这里的 damage 一处，后续防御减伤(:280)、扣血(:309)、广播包(:313)同源一致。
-        // 门禁：室外可见天空 + 怪物有推导出的自身元素（抗性 IMMUNE/STRONG）。
-        if (damage > 0 && attacker != null && WeatherMapVisibility.hasVisibleSky(chr.getMapId())) {
-            double m = WeatherElementDamage.monsterOutMultiplier(
+        if (damage > 0 && attacker != null && WeatherMapVisibility.hasVisibleSky(chr.getMapId())
+                && (chr.getMap() == null || !chr.getMap().isTown())) {
+            double elemMul = WeatherElementDamage.monsterOutMultiplier(
                     attacker, chr.getMapId(), true);
+            double envMul = WeatherElementDamage.playerDamageTakenMultiplier(
+                    chr.getMapId(), true);
+            double m = Math.max(0.65, Math.min(1.50, elemMul * envMul));
+            if (attacker.isBoss() && m != 1.0) {
+                m = 1.0 + (m - 1.0) * 0.5;
+            }
             if (m != 1.0) {
                 long scaled = Math.round(damage * m);
                 damage = (int) Math.max(1, Math.min(scaled, Integer.MAX_VALUE));
@@ -406,6 +415,7 @@ public final class TakeDamageHandler extends AbstractPacketHandler {
         // fake 为 int（0=真实伤害，非 0=假伤害），不可用逻辑非 !fake。
         if (fake == 0 && damage > 0) {
             chr.addBattleStatsHitTaken();
+            if (chr.isAlive() && !chr.isHidden() && attacker != null) VCoreSpecial.hit(chr);
         }
         if (!chr.isHidden()) {
             map.broadcastMessage(chr, PacketCreator.damagePlayer(damagefrom, monsteridfrom, chr.getId(), damage, fake, direction, is_pgmr, pgmr, is_pg, oid, pos_x, pos_y), false);

@@ -187,3 +187,15 @@ witchforest	list	GET	/witchConfig/v1/reward/list	/game/witchForest
 witchforest	publish	POST	/witchConfig/v1/reload	/game/witchForest
 witchforest	remove	DELETE	/witchConfig/v1/config/delete/{id}	/game/witchForest
 witchforest	remove	DELETE	/witchConfig/v1/reward/delete/{id}	/game/witchForest
+mobvac	edit	POST	/mobVac/v1/global	/game/mobVac
+mobvac	edit	POST	/mobVac/v1/rules/save	/game/mobVac
+mobvac	list	GET	/mobVac/v1/global	/game/mobVac
+mobvac	list	GET	/mobVac/v1/rules	/game/mobVac
+mobvac	list	GET	/mobVac/v1/sessions	/game/mobVac
+mobvac	list	GET	/mobVac/v1/summary	/game/mobVac
+mobvac	list	GET	/mobVac/v1/targets/search	/game/mobVac
+mobvac	list	POST	/mobVac/v1/audit/list	/game/mobVac
+mobvac	list	POST	/mobVac/v1/detect/list	/game/mobVac
+mobvac	publish	POST	/mobVac/v1/sessions/close	/game/mobVac
+mobvac	publish	POST	/mobVac/v1/sessions/closeAll	/game/mobVac
+mobvac	remove	DELETE	/mobVac/v1/rules/{id}	/game/mobVac

@@ -21,6 +21,8 @@
 */
 package org.gms.net.server.channel.handlers;
 
+import org.gms.service.VCoreEvents;
+import org.gms.service.VCoreSpecial;
 import org.gms.client.CannoneerSkillUse;
 import org.gms.client.CannoneerSlumber;
 import org.gms.client.Character;
@@ -48,7 +50,6 @@ import org.gms.server.BlessedHammer;
 import org.gms.server.VSkillCast;
 import org.gms.server.StatEffect;
 import org.gms.server.life.Monster;
-import org.gms.service.VCoreEvents;
 import org.gms.util.I18nUtil;
 import org.gms.util.PacketCreator;
 
@@ -201,6 +202,7 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
                 if (skill.getId() % 10000000 != 1005) {
                     if (skill.getEffect(skillLevel).applyTo(chr, pos)) {
                         if (skillid == 14001005) VSkillCast.batMode(chr);
+                        VCoreSpecial.skill(chr);
                     }
                 } else {
                     skill.getEffect(skillLevel).applyEchoOfHero(chr);
@@ -210,7 +212,7 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
                     try {
                         if (chr.canDoor()) {
                             chr.cancelMagicDoor();
-                            skill.getEffect(skillLevel).applyTo(chr, pos);
+                            if (skill.getEffect(skillLevel).applyTo(chr, pos)) VCoreSpecial.skill(chr);
                         } else {
                             chr.message("Please wait 5 seconds before casting Mystic Door again.");
                         }

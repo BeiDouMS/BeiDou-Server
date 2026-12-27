@@ -30,10 +30,14 @@ public final class CombatProfileService {
         register(new FlameStatProvider());
         // 2026-12-23 高版本强化第三批：灵魂宝珠百分比词条生效
         register(new SoulStatProvider());
+        // 2026-12-23 高版本强化第三批：V 矩阵强化核心终伤 / 无视防御
+        register(new VCoreStatProvider());
         register(new CarryItemStatProvider());
         register(new TalentStatProvider());
         register(new CannoneerStatProvider());
         register(new BuffStatProvider());
+        // 2026-12-24 元素属性伤害系统：9 件共鸣的属性层加成（属强/穿透/追伤由独立结算器处理）
+        register(new ElementalCombatProvider());
     }
 
     private CombatProfileService() {}

@@ -1,12 +1,17 @@
 package org.gms.server;
 
+import org.gms.client.Client;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ItemFactory;
 import org.gms.service.ItemContainerVersion;
+import org.gms.client.inventory.ModifyInventory;
 import org.gms.constants.inventory.ItemConstants;
+import org.gms.net.packet.Packet;
+import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 import org.gms.util.DatabaseConnection;
+import org.gms.util.I18nUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -14,12 +19,18 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.IntUnaryOperator;
 
 /**
  * Storage Bag (收纳背包) — 2026-11-30 低风险实现 + 2026-12-01 P0 并发修复 & 独立槽位上限。
@@ -65,10 +76,10 @@ public final class StorageBag {
 
     /**
      * 2026-12-04：从扩展背包取出并穿戴的装备，卸下时自动归还原槽。
-     * key = System.identityHashCode(item)（同一 Item 对象 WITHDRAW→equip→unequip 全程同一引用），
-     * value = 来源(charId, kind, slot)。内存态：服务端重启后映射丢失，属已知边界。
+     * Item/Equip 以引用判等；弱键随原件释放，不用可能撞号的 identityHashCode 代替对象。
+     * 同一会话的原件才可自动回袋，重登录后没有来源记录时沿用普通卸装。
      */
-    private static final ConcurrentHashMap<Integer, UnequipReturn> UNEQUIP_RETURN = new ConcurrentHashMap<>();
+    private static final Map<Item, UnequipReturn> UNEQUIP_RETURN = Collections.synchronizedMap(new WeakHashMap<>());
 
     private static final class UnequipReturn {
         final int charId; final int kind; final int slot;
@@ -77,7 +88,7 @@ public final class StorageBag {
 
     /** WITHDRAW 成功后记录来源（供 unequip 归还）。 */
     public static void recordUnequipReturn(Item item, int charId, int kind, int slot) {
-        if (item != null) UNEQUIP_RETURN.put(System.identityHashCode(item), new UnequipReturn(charId, kind, slot));
+        if (item != null) UNEQUIP_RETURN.put(item, new UnequipReturn(charId, kind, slot));
     }
 
     /**
@@ -85,30 +96,45 @@ public final class StorageBag {
      * @return true=已归还（调用方须跳过角色背包落位）；false=无来源/归还失败（走原 EQUIP 落位）
      */
     public static boolean returnToBagOnUnequip(Item item, int charId) {
+        return returnToBagOnUnequip(item, charId, null);
+    }
+
+    public static boolean returnToBagOnUnequip(Item item, int charId, Client client) {
         if (item == null) return false;
-        UnequipReturn ref = UNEQUIP_RETURN.remove(System.identityHashCode(item));
+        UnequipReturn ref = UNEQUIP_RETURN.remove(item);
         if (ref == null || ref.charId != charId) return false;
+        boolean committed = false;
+        Lock lock = lockFor(charId, ref.kind);
+        lock.lock();
         try {
             StorageBag bag = load(charId, ref.kind);
-            Lock l = lockFor(charId, ref.kind); l.lock();
+            // restore 会改写 position，须先把原来的负穿戴槽封入 REMOVE。
+            short equippedSlot = item.getPosition();
+            ModifyInventory remove = client == null ? null : new ModifyInventory(3, item);
+            if (!bag.restore(ref.slot, item)) return false;
             try {
-                short equippedSlot = item.getPosition();
-                if (!bag.restore(ref.slot, item)) return false;
-                try {
-                    bag.save();
-                } catch (RuntimeException failure) {
+                Packet snapshot = client == null ? null : PacketCreator.bagWindowSnapshot(
+                        ref.kind, bag.getSlotLimit(), bag.getItems(), bag.isAtLimit());
+                bag.save();
+                committed = true;
+                // 在同一收纳锁内发送，与其它存取快照保持顺序。落库后通知失败也不能二次落入角色背包。
+                if (client != null) {
+                    client.sendPacket(PacketCreator.modifyInventory(true, List.of(remove)));
+                    client.sendPacket(snapshot);
+                }
+                return true;
+            } finally {
+                if (!committed) {
                     bag.takeOut(item.getPosition());
                     ItemFactory.INVENTORY.receive(item, charId);
                     item.setPosition(equippedSlot);
-                    throw failure;
                 }
             }
-            finally { l.unlock(); }
-            log.info("[StorageBag] unequip returned char={} kind={} slot={} item={}", charId, ref.kind, ref.slot, item.getItemId());
-            return true;
         } catch (Exception e) {
             log.error("[StorageBag] unequip return failed char={} kind={} slot={}", charId, ref.kind, ref.slot, e);
-            return false;
+            return committed;
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -178,38 +204,22 @@ public final class StorageBag {
         final int key = characterId * KINDS + kind;
         // computeIfAbsent 保证并发下也只有一个实例被创建（原子）。
         StorageBag bag = CACHE.computeIfAbsent(key, k -> new StorageBag(characterId, kind));
-        bag.slotLimit = StorageBagSlotDAO.loadSlotLimit(characterId, kind);
-        try (Connection con = DatabaseConnection.getConnection()) {
-            // 复用 ItemFactory：type=FACTORY.value，id=characterid（account=false）。
-            // 数据一致性：先 load 到临时 list，全部成功后整体替换内存，
-            // 避免 loadItems 中途异常把共享实例清空（旧数据是调用方回滚的唯一依据）。
-            List<Item> loaded = new ArrayList<>();
-            var loadedVersion = new ItemContainerVersion();
-            for (Pair<Item, InventoryType> p : bag.factory.loadItems(con, characterId, false, loadedVersion)) {
-                Item it = p.getLeft();
-                // 2026-12-04 P0：历史脏数据 quantity=0（V1.0.17 DEFAULT 0 + 入库未赋值），
-                // 快照下发0→客户端上轮"隐藏0"做成-1不显示数量。非装备补1。
-                // 装备 quantity 原生也应为1（仅 UI 不显示数量），一并归一化。
-                if (it != null && it.getQuantity() <= 0) it.setQuantity((short) 1);
-                loaded.add(it);
-            }
-            // 2026-12-05 稀疏化（SPARSE-STORAGE-PLAN §5.2 脏数据防御）：
-            // 按 DB position 直接放 slot，不重新编号——老数据 0..n 紧凑 → 天然视为前 n 槽占用；
-            // 新空洞数据 0/5/10 → 原样采纳。越界/负数/重复 position 顺延到 [0,bound) 最小空槽，
-            // 绝不丢件（bound=max(slotLimit,loaded.size()) 保证空槽数足以容纳全部道具）。
+        int limit = StorageBagSlotDAO.loadSlotLimit(characterId, kind);
+        try {
+            // ItemFactory 自行取得读取连接。所有记录核验成功后才允许替换缓存和进入写入流程。
             TreeMap<Integer, Item> rebuilt = new TreeMap<>();
-            final int bound = Math.max(bag.slotLimit, loaded.size());
-            for (Item it : loaded) {
-                int pos = it.getPosition();
-                // 脏数据判定上界=slotLimit（不变量③）；合法 slot 内的老数据原样采纳。
-                if (pos < 0 || pos >= bag.slotLimit || rebuilt.containsKey(pos)) {
-                    int free = firstFreeSlot(rebuilt, bag.slotLimit);
-                    if (free < 0) free = firstFreeSlot(rebuilt, bound); // 件数超上限：保件兜底
-                    pos = (free >= 0) ? free : rebuilt.size();
+            Set<Integer> petIds = new HashSet<>();
+            var loadedVersion = new ItemContainerVersion();
+            for (Pair<Item, InventoryType> p : bag.factory.loadItems(characterId, false, loadedVersion)) {
+                Item it = p.getLeft();
+                int pos = it == null ? -1 : it.getPosition();
+                if (p.getRight() != kindToInventoryType(kind) || rebuilt.containsKey(pos)) {
+                    throw bag.invalidRecord(pos);
                 }
-                it.setPosition((short) pos);
+                bag.validateRecord(it, pos, limit, petIds);
                 rebuilt.put(pos, it);
             }
+            bag.slotLimit = limit;
             bag.slots.clear();
             bag.slots.putAll(rebuilt);
             bag.storeVersion = loadedVersion;
@@ -220,7 +230,26 @@ public final class StorageBag {
         return bag;
     }
 
-    /** [0, bound) 内最小空槽；无空槽返回 -1。供 load 脏数据顺延与 store 分配共用。 */
+    private IllegalStateException invalidRecord(int pos) {
+        return new IllegalStateException(I18nUtil.getExceptionMessage("StorageBag.invalidRecord", characterId, kind, pos));
+    }
+
+    private void validateRecord(Item item, int pos, int limit, Set<Integer> petIds) {
+        if (item == null || pos < 0 || pos >= limit || item.getPosition() != pos || item.getQuantity() <= 0
+                || item.getInventoryType() != kindToInventoryType(kind)
+                || (item.getInventoryType() == InventoryType.EQUIP && item.getQuantity() != 1)) {
+            throw invalidRecord(pos);
+        }
+        // 宠物二次查询失败时 Item 构造器将 petId 置为 -1，禁止再把它当普通现金道具写回。
+        if (ItemConstants.isPet(item.getItemId()) || item.getPetId() >= 0) {
+            if (item.getPetId() < 0 || item.getPet() == null || item.getQuantity() != 1
+                    || item.getPet().getUniqueId() != item.getPetId() || !petIds.add(item.getPetId())) {
+                throw invalidRecord(pos);
+            }
+        }
+    }
+
+    /** [0, bound) 内最小空槽；无空槽返回 -1。 */
     private static int firstFreeSlot(TreeMap<Integer, Item> slots, int bound) {
         for (int i = 0; i < bound; ++i) {
             if (!slots.containsKey(i)) return i;
@@ -233,11 +262,10 @@ public final class StorageBag {
         var expected = storeVersion.snapshot();
         try (Connection con = DatabaseConnection.getConnection()) {
             List<Pair<Item, InventoryType>> rows = new ArrayList<>();
-            // 2026-12-05 稀疏化（S3）：按 slot 升序（TreeMap）遍历；保存前把 item.position
-            // 与 map key 强制对齐（不变量①），DB position 原样落库，无 DDL/迁移。
+            Set<Integer> petIds = new HashSet<>();
             for (Map.Entry<Integer, Item> e : slots.entrySet()) {
                 Item item = e.getValue();
-                item.setPosition((short) (int) e.getKey());
+                validateRecord(item, e.getKey(), slotLimit, petIds);
                 rows.add(new Pair<>(item, item.getInventoryType()));
             }
             factory.saveItems(rows, characterId, con, expected, null);
@@ -277,14 +305,11 @@ public final class StorageBag {
      * slotMax<=0（老调用点未传）保持旧行为，零回归。
      */
     public boolean store(Item item, int slotMax) {
-        if (item == null) return false;
-        if (item.getQuantity() <= 0) item.setQuantity((short) 1);
-        // ② 同类未满栈合并（复用与 merge() 一致的可堆叠判定口径）。
-        if (slotMax > 0 && canStackWith(item)) {
+        if (item == null || item.getQuantity() <= 0) return false;
+        if (slotMax > 0) {
             for (Map.Entry<Integer, Item> e : slots.entrySet()) {
                 Item existing = e.getValue();
-                if (existing.getItemId() == item.getItemId()
-                        && existing.getQuantity() + item.getQuantity() <= slotMax) {
+                if (canMergeWhole(existing, item, slotMax)) {
                     existing.setQuantity((short) (existing.getQuantity() + item.getQuantity()));
                     return true; // 合并成功，item 不重复入袋
                 }
@@ -299,10 +324,23 @@ public final class StorageBag {
         return true;
     }
 
-    /** 可堆叠判定：非装备、非 rechargeable（飞镖/子弹），与 merge() :388 同口径。 */
-    private static boolean canStackWith(Item item) {
-        return !(item instanceof org.gms.client.inventory.Equip)
-                && !ItemConstants.isRechargeable(item.getItemId());
+    private record StackKey(int itemId, short flag, long expiration, String owner, String giftFrom) {}
+
+    /** 序列号、宠物、装备、现金、可充填道具和带独立记录的物品不得堆叠。 */
+    private static StackKey stackKey(Item item) {
+        if (item.getClass() != Item.class || item.getInventoryType() == InventoryType.EQUIP
+                || item.getInventoryType() == InventoryType.CASH || item.getPetId() >= 0
+                || ItemConstants.isPet(item.getItemId()) || ItemConstants.isRechargeable(item.getItemId())
+                || item.getSN() != 0 || !item.getItemLog().isEmpty()) return null;
+        return new StackKey(item.getItemId(), item.getFlag(), item.getExpiration(), item.getOwner(), item.getGiftFrom());
+    }
+
+    public static boolean canMergeWhole(Item existing, Item incoming, int max) {
+        if (max <= 0 || max > Short.MAX_VALUE || existing == incoming
+                || existing.getQuantity() <= 0 || incoming.getQuantity() <= 0
+                || existing.getQuantity() + incoming.getQuantity() > max) return false;
+        StackKey key = stackKey(existing);
+        return key != null && key.equals(stackKey(incoming));
     }
 
     /**
@@ -326,13 +364,10 @@ public final class StorageBag {
         if (item == null || slot < 0 || slot >= slotLimit) {
             return false;
         }
-        if (item.getQuantity() <= 0) item.setQuantity((short) 1);
+        if (item.getQuantity() <= 0) return false;
         Item existing = slots.get(slot);
         if (existing != null) {
-            // ② 同类未满栈合并：非装备/非rechargeable/同itemId/合并后<=slotMax。
-            if (slotMax > 0 && canStackWith(item)
-                    && existing.getItemId() == item.getItemId()
-                    && existing.getQuantity() + item.getQuantity() <= slotMax) {
+            if (canMergeWhole(existing, item, slotMax)) {
                 existing.setQuantity((short) (existing.getQuantity() + item.getQuantity()));
                 return true; // 合并成功，item 不重复入袋
             }
@@ -435,28 +470,51 @@ public final class StorageBag {
         return true;
     }
 
-    /**
-     * 2026-12-05 同类堆叠合并（MERGE，D3=A 留洞）：重复 itemId 数量累加到首个，
-     * 被合并的槽从 slots 移除后留空（不紧凑化、不重排其它槽 position）。调用方须已持有共享锁。
-     */
-    public void merge() {
-        java.util.Map<Integer, Item> first = new java.util.HashMap<>();
-        java.util.List<Item> toRemove = new java.util.ArrayList<>();
-        // 按 slot 升序（ TreeMap.values()）遍历，"首个"=最小 slot 的同 id 道具，与旧语义一致。
-        for (Item item : slots.values()) {
-            Item prev = first.get(item.getItemId());
-            if (prev != null && item.getQuantity() > 0) {
-                // 只在可堆叠（非装备）时合并。
-                if (!(item instanceof org.gms.client.inventory.Equip)) {
-                    prev.setQuantity((short) Math.min(Short.MAX_VALUE, prev.getQuantity() + item.getQuantity()));
-                    toRemove.add(item);
-                    continue;
-                }
+    /** 先规划同属性栈，按格号填满前一栈，余量留原格。上限不明或历史超量时整次拒绝。 */
+    public boolean mergeAndSave(IntUnaryOperator slotMax) {
+        Map<StackKey, Integer> open = new HashMap<>();
+        Map<Integer, Integer> counts = new HashMap<>();
+        boolean changed = false;
+        for (Map.Entry<Integer, Item> entry : slots.entrySet()) {
+            Item item = entry.getValue();
+            StackKey key = stackKey(item);
+            if (key == null) continue;
+            int max = slotMax.applyAsInt(item.getItemId());
+            int left = item.getQuantity();
+            if (max <= 0 || max > Short.MAX_VALUE || left <= 0 || left > max) return false;
+            Integer first = open.get(key);
+            if (first != null) {
+                int filled = counts.get(first);
+                int transfer = Math.min(left, max - filled);
+                counts.put(first, filled + transfer);
+                left -= transfer;
+                if (filled + transfer == max) open.remove(key);
+                changed = true;
             }
-            first.put(item.getItemId(), item);
+            counts.put(entry.getKey(), left);
+            if (left > 0 && left < max) open.put(key, entry.getKey());
         }
-        for (Item item : toRemove) {
-            slots.remove((int) item.getPosition()); // 被合并槽留洞
+        if (!changed) return true;
+
+        Map<Integer, Item> before = new TreeMap<>(slots);
+        Map<Integer, Short> quantities = new HashMap<>();
+        boolean committed = false;
+        try {
+            for (Map.Entry<Integer, Integer> entry : counts.entrySet()) {
+                int slot = entry.getKey();
+                Item item = slots.get(slot);
+                quantities.put(slot, item.getQuantity());
+                if (entry.getValue() == 0) slots.remove(slot);
+                else item.setQuantity(entry.getValue().shortValue());
+            }
+            save();
+            committed = true;
+            return true;
+        } finally {
+            if (!committed) {
+                slots.putAll(before);
+                quantities.forEach((slot, count) -> slots.get(slot).setQuantity(count));
+            }
         }
     }
 

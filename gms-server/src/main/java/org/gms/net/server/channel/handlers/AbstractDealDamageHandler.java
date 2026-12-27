@@ -48,6 +48,7 @@ import org.gms.combat.element.ElementalDamageResult;
 import org.gms.combat.element.ElementalEnchantService;
 import org.gms.combat.element.ElementalSnapshot;
 import org.gms.combat.stat.CombatStatProfile;
+import org.gms.service.VCoreService;
 import org.gms.client.status.MonsterStatusEffect;
 import org.gms.config.GameConfig;
 import org.gms.config.DamageLinesConfig;
@@ -82,6 +83,8 @@ import org.gms.server.maps.MapItem;
 import org.gms.server.maps.MapObject;
 import org.gms.server.maps.MapObjectType;
 import org.gms.server.maps.MapleMap;
+import org.gms.server.mobvac.MobVacAntiCheatEngine;
+import org.gms.server.mobvac.MobVacManager;
 import org.gms.util.PacketCreator;
 import org.gms.util.Randomizer;
 import org.slf4j.Logger;
@@ -369,11 +372,15 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                 }
             }
             attack.freezeSealedTargets(map);
+            MobVacManager.touchActivity(player);
             for (Integer oned : attack.allDamage.keySet()) {
                 if (attack.sealedAtCast(oned)) continue;
                 final Monster monster = map.getMonsterByOid(oned);
                 if (monster != null && monster.isSealedBalrogBody()) continue;
                 if (monster != null) {
+                    if (!MobVacAntiCheatEngine.inspectAttackDistance(player, map, monster, attack.skill)) {
+                        continue;
+                    }
                     double distanceToDetect = 200000.0;
 
                     if (attack.ranged) {
@@ -487,7 +494,21 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                                 skillElement, player.getMapId(), visibleSky, WeatherElementDamage.SCOPE_SKILL);
                         final double monsterMul = WeatherElementDamage.monsterInMultiplier(
                                 monster, player.getMapId(), visibleSky);
-                        final double combined = Math.max(0.5, Math.min(2.0, skillMul * monsterMul));
+                        // 天气系统 3.0：物理/全职业通用增减伤 + 远程顺逆风修正（无属性职业同样参与）
+                        final boolean isRanged = this instanceof RangedAttackHandler;
+                        final int facingDir = player.isFacingLeft() ? -1 : 1;
+                        final double physMul = (skillElement == Element.NEUTRAL || skillElement == Element.PHYSICAL)
+                                ? WeatherElementDamage.physicalAttackMultiplier(
+                                        player.getMapId(), visibleSky, isRanged, facingDir)
+                                : 1.0;
+                        double combined = Math.max(0.5, Math.min(2.0, skillMul * monsterMul * physMul));
+                        // 天气系统 3.5：安全区免疫负面削弱；Boss 伤害修正减半（对齐参考图生效规则）
+                        if (player.getMap() != null && player.getMap().isTown() && combined < 1.0) {
+                            combined = 1.0;
+                        }
+                        if (monster.isBoss() && combined != 1.0) {
+                            combined = 1.0 + (combined - 1.0) * 0.5;
+                        }
                         if (combined != 1.0) {
                             final java.util.List<Long> scaled = new java.util.ArrayList<>(onedList.size());
                             for (Long v : onedList) {
@@ -1424,6 +1445,10 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             final double profileDamageMul = combatProfile.damagePercentMultiplier(monster == null ? null : monster.getStats());
             final double profileFinalMul = combatProfile.finalDamageMultiplier;
             final double profileCritMul = canCrit ? DamageCalculator.maxCritMultiplier(combatProfile) : 1.0;
+            // 2026-12-23 V 矩阵强化核心：终伤已由 VCoreStatProvider 计入 profileFinalMul，
+            // 此处只补 profile 未折算为伤害倍率的无视防御（≥40 级 +20%），避免终伤重复放大上限。
+            final double vcoreBoostMul = 1.0
+                    + VCoreService.getBoostIgnorePdr(chr.getId(), ret.skill) / 100.0;
 
             for (int j = 0; j < ret.numDamage; j++) {
                 Long parsedLine = readDamageLine(p);
@@ -1460,7 +1485,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                 double elementalMul = elementalAntiCheatMultiplier(
                         chr, ret.skill, elemCheckSkill == null ? null : elemCheckSkill.getElement(), monster);
                 double buffered = hitDmgMax * profileAttackMul * profileDamageMul * profileFinalMul
-                        * elementalMul;
+                        * vcoreBoostMul * elementalMul;
                 long maxWithCrit = (long) Math.ceil(buffered * profileCritMul);
 
                 // 防篡改：两种伤害行模式都做幅度校验，maxWithCrit 已含 Profile 乘区（防误封）。

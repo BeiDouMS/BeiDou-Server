@@ -23,6 +23,7 @@
 */
 package org.gms.client.command.commands.gm2;
 
+import lombok.extern.slf4j.Slf4j;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.command.Command;
@@ -36,6 +37,7 @@ import org.gms.util.I18nUtil;
 
 import static java.util.concurrent.TimeUnit.DAYS;
 
+@Slf4j
 public class ItemCommand extends Command {
     {
         setDescription(I18nUtil.getMessage("ItemCommand.message1"));
@@ -52,6 +54,10 @@ public class ItemCommand extends Command {
 
         int itemId = Integer.parseInt(params[0]);
         ItemInformationProvider ii = ItemInformationProvider.getInstance();
+        // [DIAG-ITEM] 诊断 !item 发放链路：确认每个门禁的判定结果（2026-12-17）
+        log.info("[DIAG-ITEM] cmd itemId={} name={} exists={} invType={}", itemId,
+                ii.getName(itemId), ii.itemExists(itemId),
+                ItemConstants.getInventoryType(itemId));
 
         if (ii.getName(itemId) == null) {
             player.yellowMessage(I18nUtil.getMessage("ItemCommand.message3", params[0]));

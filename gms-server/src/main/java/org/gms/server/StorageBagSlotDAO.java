@@ -3,6 +3,7 @@ package org.gms.server;
 import org.gms.dao.model.StoreRow;
 import org.gms.service.persistence.StorageBagSlotDataService;
 
+import org.gms.util.I18nUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,8 +16,7 @@ import java.sql.SQLException;
  * 与主背包 slotLimit 彻底解耦。数据落在独立表 {@code storage_bag_slot}
  * （迁移 SQL：resources/db/extensions/storage_bag_slot.sql，头部已标注「已授权 DML」）。
  *
- * 降级策略（对齐 daily_gift_state / HexaDAO 范式）：表缺失或无行时返回默认值 5 并 WARN，
- * 不抛异常、不阻塞角色加载；运维执行迁移 SQL 后自动开始持久化。
+ * 仅成功查询且无记录时采用默认值。读取失败或容量异常必须终止操作，防止覆盖已有容量。
  *
  * 本类只生成/读写 SQL，不执行 DDL/DML 建表 —— 建表由运维手动执行迁移脚本完成。
  */
@@ -26,32 +26,30 @@ public final class StorageBagSlotDAO {
     /** 默认独立槽位上限：一排 5 格（2026-12-01 用户决策）。 */
     public static final int DEFAULT_SLOT_LIMIT = 5;
 
-    /** 表缺失只警告一次，避免每次操作刷屏。 */
-    private static volatile boolean schemaWarned = false;
-
     private StorageBagSlotDAO() {
     }
 
     /**
      * 读取指定角色 + 标签的独立槽位上限。
      *
-     * @return 库内 slotLimit（>0）；无行 / 表缺失 / 异常时返回 {@link #DEFAULT_SLOT_LIMIT}
+     * @return 库内 slotLimit（>0）；无行时返回 {@link #DEFAULT_SLOT_LIMIT}
+     * @throws IllegalStateException 查询失败、重复行或非法容量
      */
     public static int loadSlotLimit(int characterId, int kind) {
         try (var store = StorageBagSlotDataService.open()) {
             {
-                StoreRow rs = StoreRow.first(store.loadSlotLimitSelectStorageBagSlot(characterId, kind));
-                if (rs != null) {
-                    int limit = rs.getInt("slotLimit");
-                    if (limit > 0) {
-                        return limit;
-                    }
+                var matching = store.loadSlotLimitSelectStorageBagSlot(characterId, kind);
+                StoreRow rs = StoreRow.first(matching);
+                if (rs == null) return DEFAULT_SLOT_LIMIT;
+                int limit = rs.getInt("slotLimit");
+                if (limit <= 0 || limit > Short.MAX_VALUE || matching.size() > 1) {
+                    throw new IllegalStateException(I18nUtil.getExceptionMessage("StorageBagSlotDAO.invalidLimit", characterId, kind));
                 }
+                return limit;
             }
         } catch (SQLException e) {
-            warnSchemaOnce("load", e);
+            throw new IllegalStateException(I18nUtil.getExceptionMessage("StorageBagSlotDAO.invalidLimit", characterId, kind), e);
         }
-        return DEFAULT_SLOT_LIMIT;
     }
 
     /**
@@ -67,22 +65,11 @@ public final class StorageBagSlotDAO {
                         characterId, kind, slotLimit);
                 return true;
             }
-            log.warn("[StorageBag] slot limit persist affected 0 rows char={} kind={} slotLimit={}",
-                    characterId, kind, slotLimit);
+            log.warn(I18nUtil.getLogMessage("StorageBagSlotDAO.writeFailed", characterId, kind, slotLimit));
             return false;
         } catch (SQLException e) {
-            warnSchemaOnce("save", e);
+            log.warn(I18nUtil.getLogMessage("StorageBagSlotDAO.writeFailed", characterId, kind, slotLimit), e);
             return false;
-        }
-    }
-
-    /** 表缺失/结构不匹配时只 WARN 一次，附上原始异常便于运维定位。 */
-    private static void warnSchemaOnce(String op, SQLException e) {
-        if (!schemaWarned) {
-            schemaWarned = true;
-            log.warn("[StorageBag] storage_bag_slot {} failed — 迁移脚本未执行或表结构不匹配，"
-                    + "当前降级使用默认 slotLimit={}。请运维执行 resources/db/extensions/storage_bag_slot.sql",
-                    op, DEFAULT_SLOT_LIMIT, e);
         }
     }
 }

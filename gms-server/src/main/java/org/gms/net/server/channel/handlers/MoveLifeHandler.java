@@ -36,6 +36,10 @@ import org.gms.server.life.MonsterInformationProvider;
 import org.gms.server.maps.MapObject;
 import org.gms.server.maps.MapObjectType;
 import org.gms.server.maps.MapleMap;
+import org.gms.server.mobvac.MobVacAntiCheatEngine;
+import org.gms.server.mobvac.MobVacManager;
+import org.gms.server.mobvac.MobVacPackets;
+import org.gms.server.maps.AbstractAnimatedMapObject;
 import org.gms.util.PacketCreator;
 import org.gms.exception.EmptyMovementException;
 
@@ -155,9 +159,18 @@ public final class MoveLifeHandler extends AbstractMovementPacketHandler {
 
         try {
             int movementDataStart = p.getPosition();
-            updatePosition(p, monster, -2);  // Thanks Doodle & ZERO傑洛 for noticing sponge-based bosses moving out of stage in case of no-offset applied
+            var reported = new ReportedPose(serverStartPos, monster.getStance());
+            updatePosition(p, reported, -2);
             long movementDataLength = p.getPosition() - movementDataStart; //how many bytes were read by updatePosition
             p.seek(movementDataStart);
+
+            // 2026-12-26 反第三方吸怪检测：校验非合法吸怪态下异常大位移/多怪汇聚，支持拒绝伪造坐标并拉回原位。
+            MobVacAntiCheatEngine.MoveInspectResult inspect = MobVacAntiCheatEngine.inspectMoveLife(
+                    player, map, monster, serverStartPos, reported.getPosition(), isSkill);
+            if (inspect.shouldRollback()) {
+                c.sendPacket(PacketCreator.spawnMonster(monster, false));
+                return;
+            }
 
             if (GameConfig.getServerBoolean("use_debug_show_life_move")) {
                 log.info("{} rawAct: {}, opt: {}, skillId: {}, skillLv: {}, allowSkill: {}, mobMp: {}",
@@ -165,9 +178,20 @@ public final class MoveLifeHandler extends AbstractMovementPacketHandler {
                         useSkillLevel, nextMovementCouldBeSkill, mobMp);
             }
 
-            map.broadcastMessage(player, PacketCreator.moveMonster(objectid, nextMovementCouldBeSkill, rawActivity, useSkillId, useSkillLevel, pOption, startPos, p, movementDataLength), serverStartPos);
-            //updatePosition(res, monster, -2); //does this need to be done after the packet is broadcast?
-            map.moveMonster(monster, monster.getPosition());
+            synchronized (map) {
+                // A move from the previous spot can still be in flight when an owner relocates.
+                if (map.getMonsterByOid(objectid) == monster && monster.isAlive()) {
+                    monster.setStance(reported.getStance());
+                    if (MobVacManager.pinMovement(map, monster)) {
+                        map.broadcastMessage(player, MobVacPackets.stationary(monster, nextMovementCouldBeSkill,
+                                rawActivity, useSkillId, useSkillLevel, pOption), monster.getPosition());
+                    } else {
+                        map.broadcastMessage(player, PacketCreator.moveMonster(objectid, nextMovementCouldBeSkill,
+                                rawActivity, useSkillId, useSkillLevel, pOption, startPos, p, movementDataLength), serverStartPos);
+                        map.moveMonster(monster, reported.getPosition());
+                    }
+                }
+            }
         } catch (EmptyMovementException e) {
         }
 
@@ -176,6 +200,18 @@ public final class MoveLifeHandler extends AbstractMovementPacketHandler {
                 chr.changeMapBanish(monster.getBanish().getMap(), monster.getBanish().getPortal(), monster.getBanish().getMsg());
             }
         }
+    }
+
+    /** Decode into a temporary pose so collision and damage never see an uncommitted endpoint. */
+    private static final class ReportedPose extends AbstractAnimatedMapObject {
+        ReportedPose(Point position, int stance) {
+            setPosition(position);
+            setStance(stance);
+        }
+
+        @Override public MapObjectType getType() { return MapObjectType.MONSTER; }
+        @Override public void sendSpawnData(Client client) { throw new UnsupportedOperationException(); }
+        @Override public void sendDestroyData(Client client) { throw new UnsupportedOperationException(); }
     }
 
     private static boolean inRangeInclusive(Byte pVal, Integer pMin, Integer pMax) {

@@ -88,14 +88,19 @@ public class Equip extends Item {
     // 与客户端 ItemParser.add_equip 尾部 5 字节严格对齐：short + short + byte。
     @Getter
     private short spark, soul;
+    // 2026-12-23 高版本强化重构第三批：灵魂武器 3 列（V1.11.84__soul_weapon_columns.sql）：
+    // soulEnchanter=灵魂卷轴解锁标记(0=未解锁，>0=所用卷ID)；soulOption=灵魂宝珠词条ID(1..N)；
+    // soulSkill=由宝珠决定的灵魂技能ID(0=无)。默认 0 零回归。
+    @Getter
+    private int soulEnchanter, soulOption, soulSkill;
     // 2026-11-25 197 TMS280 火花移植：20 维属性容器（与 spark 词条 id 并存，不删除 spark 以保兼容）。
     // 默认 new NirvanaFlame()：未 roll 过时为零值容器，避免 null 判断扩散。
     @Getter
     private NirvanaFlame nirvanaFlame = new NirvanaFlame();
     @Getter
     private byte starForce;
-    @Getter
-    private int soulEnchanter, soulOption, soulSkill;
+    // 2026-12-21 高版本强化重构第一批：星之力连续降星计数 / 破坏痕迹 + 主/附加潜能词条等级档位。
+    // 与 V1.11.83__enhance_starforce_potential_meta.sql 四列一一对应，默认 0 零回归。
     @Getter
     private byte sfBonusStreak, sfTrace, potOptionLevel, addOptionLevel;
     // 197 TMS280 武器级突破上限（方案 C 混合，2026-11-25）：对齐 197 Equip.java:68-71。
@@ -167,6 +172,8 @@ public class Equip extends Item {
         ret.jump = jump;
         ret.flag = flag;
         ret.vicious = vicious;
+        ret.ringid = ringid;
+        ret.anvilItemId = anvilItemId;
         ret.upgradeSlots = upgradeSlots;
         ret.itemLevel = itemLevel;
         ret.itemExp = itemExp;
@@ -182,12 +189,12 @@ public class Equip extends Item {
         ret.addState = addState;
         ret.spark = spark;
         ret.soul = soul;
-        // 197 火花容器用 copy 构造复制，避免 copy() 后与原装备共享同一容器实例。
-        ret.nirvanaFlame = new NirvanaFlame(nirvanaFlame);
-        ret.starForce = starForce;
         ret.soulEnchanter = soulEnchanter;
         ret.soulOption = soulOption;
         ret.soulSkill = soulSkill;
+        // 197 火花容器用 copy 构造复制，避免 copy() 后与原装备共享同一容器实例。
+        ret.nirvanaFlame = new NirvanaFlame(nirvanaFlame);
+        ret.starForce = starForce;
         ret.sfBonusStreak = sfBonusStreak;
         ret.sfTrace = sfTrace;
         ret.potOptionLevel = potOptionLevel;
@@ -214,6 +221,7 @@ public class Equip extends Item {
 
     // 面交展示的是报价时的装备。仍在同一格，也可能已洗潜能、升级或改造。
     boolean sameTradeStats(Equip e) {
+        if (!FlameTrade.transferable(this)) return false;
         return upgradeSlots == e.upgradeSlots && level == e.level && itemLevel == e.itemLevel
                 && str == e.str && dex == e.dex && _int == e._int && luk == e.luk && hp == e.hp && mp == e.mp
                 && watk == e.watk && matk == e.matk && wdef == e.wdef && mdef == e.mdef && acc == e.acc
@@ -388,11 +396,6 @@ public class Equip extends Item {
         this.itemExp = src.itemExp;                 // 197 itemEXP
         this.vicious = src.vicious;                 // 197 vicioushammer
         this.starForce = src.starForce;             // 197 enhance（星数）
-        this.soulEnchanter = src.soulEnchanter;
-        this.soulOption = src.soulOption;
-        this.soulSkill = src.soulSkill;
-        this.potOptionLevel = src.potOptionLevel;
-        this.addOptionLevel = src.addOptionLevel;
         // 197 durability/addvicioushammer/platinumHammer/charmExp/pvpDamage/incSkill：s9 无对应字段，跳过。
 
         // ---- 197 Equip.java:359-362：武器突破值（s9 无 addLimitInfo） ----
@@ -403,9 +406,11 @@ public class Equip extends Item {
         // ---- 197 Equip.java:363-372：增强维度 → s9 由 nirvanaFlame 承载 ----
         this.nirvanaFlame = new NirvanaFlame(src.nirvanaFlame); // 197 :373，copy 构造，不共享引用
 
-        // ---- 197 Equip.java:374-376：soul 族 → s9 仅单个 short soul ----
+        // ---- 197 Equip.java:374-376：soul 族（含第三批灵魂武器 3 列） ----
         this.soul = src.soul;
-        // 197 :374-376 soulname/soulenchanter/soulpotential + soulSkill：s9 无对应字段，跳过。
+        this.soulEnchanter = src.soulEnchanter;
+        this.soulOption = src.soulOption;
+        this.soulSkill = src.soulSkill;
         // 197 :377-381 sealedLevel/sealedExp/socket1..3：s9 无对应字段，跳过。
         // 197 :382 equipAddFlag：s9 无对应字段，跳过。
 
@@ -423,6 +428,8 @@ public class Equip extends Item {
         this.bonusPotential3 = src.bonusPotential3;
         this.potState = src.potState;
         this.addState = src.addState;
+        this.potOptionLevel = src.potOptionLevel;
+        this.addOptionLevel = src.addOptionLevel;
     }
 
     public void setStr(short str) {
@@ -1004,8 +1011,9 @@ public class Equip extends Item {
         this.ringid = id;
     }
 
+    // 197 的 SS 词条编号可达 42xxx。包内仍为 16 位，向业务层和 INT 列交付正整数。
     public int getPotential1() {
-        return potential1;
+        return Short.toUnsignedInt(potential1);
     }
 
     public void setPotential1(int v) {
@@ -1013,7 +1021,7 @@ public class Equip extends Item {
     }
 
     public int getPotential2() {
-        return potential2;
+        return Short.toUnsignedInt(potential2);
     }
 
     public void setPotential2(int v) {
@@ -1021,7 +1029,7 @@ public class Equip extends Item {
     }
 
     public int getPotential3() {
-        return potential3;
+        return Short.toUnsignedInt(potential3);
     }
 
     public void setPotential3(int v) {
@@ -1029,7 +1037,7 @@ public class Equip extends Item {
     }
 
     public int getBonusPotential1() {
-        return bonusPotential1;
+        return Short.toUnsignedInt(bonusPotential1);
     }
 
     public void setBonusPotential1(int v) {
@@ -1037,7 +1045,7 @@ public class Equip extends Item {
     }
 
     public int getBonusPotential2() {
-        return bonusPotential2;
+        return Short.toUnsignedInt(bonusPotential2);
     }
 
     public void setBonusPotential2(int v) {
@@ -1046,7 +1054,7 @@ public class Equip extends Item {
 
     /** 第 6 槽（附加潜能 3）：197 六槽模型，2026-11-25 D2 三端同步新增。 */
     public int getBonusPotential3() {
-        return bonusPotential3;
+        return Short.toUnsignedInt(bonusPotential3);
     }
 
     public void setBonusPotential3(int v) {
@@ -1074,11 +1082,22 @@ public class Equip extends Item {
         this.soul = (short) v;
     }
 
+    /** V1.11.84 灵魂武器 3 列 setter（getter 由字段 @Getter 生成）。 */
+    public void setSoulEnchanter(int v) { this.soulEnchanter = v; }
+    public void setSoulOption(int v) { this.soulOption = v; }
+    public void setSoulSkill(int v) { this.soulSkill = v; }
+
     public void setAnvilItemId(int v) { this.anvilItemId = v; }
 
     public void setStarForce(int v) {
         this.starForce = (byte) v;
     }
+
+    /** V1.11.83 星之力/潜能元数据 setter（getter 由字段 @Getter 生成）。 */
+    public void setSfBonusStreak(int v) { this.sfBonusStreak = (byte) v; }
+    public void setSfTrace(int v) { this.sfTrace = (byte) v; }
+    public void setPotOptionLevel(int v) { this.potOptionLevel = (byte) v; }
+    public void setAddOptionLevel(int v) { this.addOptionLevel = (byte) v; }
 
     // 197 TMS280 武器突破值 setter（getter 由字段 @Getter 生成）。脚本/掉落/DB 装载统一走这里。
     public void setLimitBreak(long v) { this.limitBreak = v; }
@@ -1215,11 +1234,4 @@ public class Equip extends Item {
         wear = yes;
     }
 
-    public void setSoulEnchanter(int v) { this.soulEnchanter = v; }
-    public void setSoulOption(int v) { this.soulOption = v; }
-    public void setSoulSkill(int v) { this.soulSkill = v; }
-    public void setSfBonusStreak(int v) { this.sfBonusStreak = (byte) v; }
-    public void setSfTrace(int v) { this.sfTrace = (byte) v; }
-    public void setPotOptionLevel(int v) { this.potOptionLevel = (byte) v; }
-    public void setAddOptionLevel(int v) { this.addOptionLevel = (byte) v; }
 }

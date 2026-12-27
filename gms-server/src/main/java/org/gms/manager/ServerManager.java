@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.gms.ServerApplication;
 import org.gms.constants.net.ServerConstants;
 import org.gms.net.server.Server;
+import org.gms.server.mobvac.MobVacManager;
 import org.gms.util.I18nUtil;
 import org.springdoc.core.properties.SpringDocConfigProperties;
 import org.springdoc.core.properties.SwaggerUiConfigProperties;
@@ -25,8 +26,12 @@ import java.net.InetAddress;
 @Slf4j
 public class ServerManager implements ApplicationContextAware, ApplicationRunner, DisposableBean {
     @Getter
-
     private static ApplicationContext applicationContext;
+
+    /** 无 Spring 上下文（离线单测/工具）时注入最小 ApplicationContext，供 Character 等静态 bean 取用降级。 */
+    public static void setApplicationContextForOffline(ApplicationContext ctx) {
+        applicationContext = ctx;
+    }
 
     @Override
     public void setApplicationContext(@NonNull ApplicationContext applicationContext) throws BeansException {
@@ -73,6 +78,9 @@ public class ServerManager implements ApplicationContextAware, ApplicationRunner
         org.gms.server.daily.DailyCheckinConfigManager.reload();
         org.gms.server.daily.DailyGiftConfigManager.reload();
 
+        // 2026-12-26 聚灵磁珠（地图吸怪）：启动加载全局配置/个人规则并注册周期巡检。
+        MobVacManager.init();
+
         SpringDocConfigProperties springDocConfigProperties = applicationContext.getBean(SpringDocConfigProperties.class);
         SwaggerUiConfigProperties swaggerUiConfigProperties = applicationContext.getBean(SwaggerUiConfigProperties.class);
         Environment environment = applicationContext.getBean(Environment.class);
@@ -90,6 +98,11 @@ public class ServerManager implements ApplicationContextAware, ApplicationRunner
 
     @Override
     public void destroy() throws Exception {
+        try {
+            MobVacManager.shutdown();
+        } catch (Exception e) {
+            log.warn("[MobVac] shutdown failed", e);
+        }
         try {
             org.gms.server.wildboss.WildBossManager wildBossManager =
                     applicationContext.getBean(org.gms.server.wildboss.WildBossManager.class);

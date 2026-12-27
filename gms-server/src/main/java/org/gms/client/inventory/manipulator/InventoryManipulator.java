@@ -23,8 +23,10 @@ package org.gms.client.inventory.manipulator;
 
 import org.gms.client.BuffStat;
 import org.gms.client.Character;
+import org.gms.client.Ring;
 import org.gms.client.Client;
 import org.gms.client.inventory.Equip;
+import org.gms.client.inventory.FlameTrade;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
@@ -260,7 +262,7 @@ public class InventoryManipulator {
                 // ① 指定空槽不叠加：不做任何同类合并。审计 FOUR-ISSUES §① 坐实
                 // addFromDropInternal:220 item.setPosition(eItem.getPosition()) 会把落位改写
                 // 到已有栈——指定槽路径必须整体落目标槽，否则用户点名的空槽拿不到道具。
-                Item nItem = new Item(itemid, (short) 0, quantity, item.getPetId());
+                Item nItem = new Item(itemid, targetInvSlot, quantity, item.getPetId());
                 nItem.setExpiration(item.getExpiration());
                 nItem.setOwner(item.getOwner());
                 nItem.setFlag(item.getFlag());
@@ -640,6 +642,21 @@ public class InventoryManipulator {
         }
     }
 
+    // 收纳中的关系戒指不在角色登录装备列表内。移动前验证配对记录确实属于本角色。
+    private static Ring resolveRing(Character chr, Equip item) {
+        int id = item.getRingId();
+        if (id < 0) return null;
+        Ring known = chr.getRingById(id);
+        if (known != null) return known.getItemId() == item.getItemId() ? known : null;
+        Ring ring = Ring.loadFromDb(id);
+        if (ring == null || ring.getItemId() != item.getItemId() || ring.getPartnerRingId() == id) return null;
+        Ring partner = Ring.loadFromDb(ring.getPartnerRingId());
+        if (partner == null || partner.getPartnerRingId() != id || partner.getPartnerChrId() != chr.getId()
+                || partner.getItemId() != ring.getItemId()) return null;
+        chr.addPlayerRing(ring);
+        return ring;
+    }
+
     /*
     穿上装备判断
      */
@@ -651,6 +668,10 @@ public class InventoryManipulator {
         Inventory eqpdInv = chr.getInventory(InventoryType.EQUIPPED);
 
         Equip source = (Equip) eqpInv.getItem(src);
+        if (source == null) {
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
         if (source != null && !org.gms.client.inventory.AndroidPair.permits(chr, source.getItemId(), dst)) {
             c.sendPacket(PacketCreator.enableActions());
             chr.dropMessage(1, I18nUtil.getMessage("AndroidHeart.grade"));
@@ -670,11 +691,18 @@ public class InventoryManipulator {
             );
             return;
         }
-        if (source == null || !ii.canWearEquipment(chr, source, dst)) {
+        if (!ii.canWearEquipment(chr, source, dst)) {
             c.sendPacket(PacketCreator.enableActions());
             return;
         } else if ((ItemId.isExplorerMount(source.getItemId()) && chr.isCygnus()) ||
                 ((ItemId.isCygnusMount(source.getItemId())) && !chr.isCygnus())) {// Adventurer taming equipment    //冒险家驯服设备
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
+        Ring sourceRing = resolveRing(chr, source);
+        if (source.getRingId() >= 0 && sourceRing == null) {
+            c.sendPacket(PacketCreator.showItemUnavailable());
+            c.sendPacket(PacketCreator.enableActions());
             return;
         }
         boolean itemChanged = false;
@@ -748,9 +776,13 @@ public class InventoryManipulator {
         }
 
         //1112413, 1112414, 1112405 (Lilin's Ring)
-        source = (Equip) eqpInv.getItem(src);
+        if (eqpInv.getItem(src) != source) {
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
         // 先完成绑定与回包快照，避免准备失败时原格和目标格已经移除。
         final List<ModifyInventory> mods = new ArrayList<>();
+        if (FlameTrade.bindOnEquip(source)) itemChanged = true;
         if (itemChanged) {
             mods.add(new ModifyInventory(3, source));
             mods.add(new ModifyInventory(0, source.copy()));//to prevent crashes
@@ -774,9 +806,7 @@ public class InventoryManipulator {
 
         eqpdInv.lockInventory();
         try {
-            if (source.getRingId() > -1) {
-                chr.getRingById(source.getRingId()).equip();
-            }
+            if (sourceRing != null) sourceRing.equip();
             chr.equippedItem(source);
             eqpdInv.addItemFromDB(source);
         } finally {
@@ -795,6 +825,13 @@ public class InventoryManipulator {
         c.sendPacket(PacketCreator.modifyInventory(true, mods));
         syncPetGear(chr, dst);
         chr.equipChanged();
+        // 2026-12-24 元素属性伤害系统：穿戴装备后重算共鸣与解锁掩码并同步 0x374E/0x374B
+        try {
+            var elementalService = org.gms.combat.element.ElementalEnchantService.getInstance();
+            if (elementalService != null) elementalService.onEquipChanged(chr);
+        } catch (Exception ignored) {
+            // 元素同步失败不影响换装主流程
+        }
         chr.refreshAndroidHeartState();
         org.gms.reincarnation.ReincarnationSupport.onEquipped(chr, source.getItemId());
     }
@@ -853,6 +890,12 @@ public class InventoryManipulator {
             c.sendPacket(PacketCreator.enableActions());
             return;
         }
+        Ring sourceRing = resolveRing(chr, source);
+        if (source.getRingId() >= 0 && sourceRing == null) {
+            c.sendPacket(PacketCreator.showItemUnavailable());
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
         // 2026-11-26 一次性全修：客户端背包视图与服务端库存不一致时，
         // 客户端 find_free_slot 报的 dest 在服务端可能已被占用（实测角色1：
         // 客户端认为 101/102 空，服务端 1..104 全满）。旧守卫
@@ -876,9 +919,11 @@ public class InventoryManipulator {
 
         eqpdInv.lockInventory();
         try {
-            if (source.getRingId() > -1) {
-                chr.getRingById(source.getRingId()).unequip();
+            if (eqpdInv.getItem(src) != source) {
+                c.sendPacket(PacketCreator.enableActions());
+                return;
             }
+            if (sourceRing != null) sourceRing.unequip();
             chr.unequippedItem(source);
             eqpdInv.removeSlot(src);
         } finally {
@@ -888,17 +933,8 @@ public class InventoryManipulator {
         if (target != null) {
             eqpInv.removeSlot(dst);
         }
-        // 2026-12-04：从扩展背包取出并穿戴的装备，卸下时自动归还原槽。
-        // 命中来源映射时不落角色背包 EQUIP，直接归还扩展背包；清空客户端 EQUIP 视图。
-        boolean returnedToBag = false;
-        if (StorageBag.returnToBagOnUnequip(source, chr.getId())) {
-            c.sendPacket(PacketCreator.modifyInventory(false, Collections.singletonList(new ModifyInventory(1, source))));
-            returnedToBag = true;
-            if (target != null) {
-                target.setPosition(src);
-                eqpdInv.addItemFromDB(target);
-            }
-        }
+        // 收纳格号从 0 开始。回袋成功的通知是原穿戴槽删除和袋快照，不能再发背包 MOVE。
+        boolean returnedToBag = target == null && src < 0 && StorageBag.returnToBagOnUnequip(source, chr.getId(), c);
         if (!returnedToBag) {
             source.setPosition(dst);
             eqpInv.addItemFromDB(source);
@@ -908,9 +944,18 @@ public class InventoryManipulator {
             }
         }
 
-        c.sendPacket(PacketCreator.modifyInventory(true, Collections.singletonList(new ModifyInventory(2, source, src))));
+        if (!returnedToBag) {
+            c.sendPacket(PacketCreator.modifyInventory(true, Collections.singletonList(new ModifyInventory(2, source, src))));
+        }
         syncPetGear(chr, src);
         chr.equipChanged();
+        // 2026-12-24 元素属性伤害系统：卸下装备后重算共鸣与解锁掩码并同步 0x374E/0x374B
+        try {
+            var elementalService = org.gms.combat.element.ElementalEnchantService.getInstance();
+            if (elementalService != null) elementalService.onEquipChanged(chr);
+        } catch (Exception ignored) {
+            // 元素同步失败不影响换装主流程
+        }
         chr.refreshAndroidHeartState();
         org.gms.reincarnation.ReincarnationSupport.onUnequipped(chr, source.getItemId());
     }
@@ -953,6 +998,11 @@ public class InventoryManipulator {
         }
 
         if (chr.getTrade() != null || chr.getMiniGame() != null || source == null) { //Only check needed would prob be merchants (to see if the player is in one)
+            return;
+        }
+        if (source instanceof Equip equip && !FlameTrade.mayDrop(equip)) {
+            chr.dropMessage(1, "绑定或已使用剪刀的火焰装备不能丢弃。剪刀许可请通过交易使用。");
+            c.enableActions();
             return;
         }
         int itemId = source.getItemId();

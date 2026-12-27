@@ -131,7 +131,7 @@ public enum ItemFactory {
             int bundles = this == MERCHANT ? row.getBundles() : 1;
             if (bundles <= 0) continue;
             int petId = row.getPetId() == null ? -1 : row.getPetId();
-            short position = this == MERCHANT ? (byte) row.getPosition() : (byte) row.getPosition();
+            short position = this == MERCHANT ? (byte) row.getPosition() : (short) row.getPosition();
             Item item = new Item(row.getItemId(), position, (short) (bundles * row.getQuantity()), petId);
             if (this == STORAGE && petId > 0 && item.getPetId() != petId) {
                 throw new SQLException("Incomplete pet record in " + name());
@@ -282,6 +282,15 @@ public enum ItemFactory {
         row.setNignorePDR(f.getNignorePDR());
         row.setNtotalDamage(f.getNtotalDamage());
         row.setNallStat(f.getNallStat());
+
+        row.setSfBonusStreak(equip.getSfBonusStreak());
+        row.setSfTrace(equip.getSfTrace());
+        row.setPotOptionLevel(equip.getPotOptionLevel());
+        row.setAddOptionLevel(equip.getAddOptionLevel());
+
+        row.setSoulEnchanter(equip.getSoulEnchanter());
+        row.setSoulOption(equip.getSoulOption());
+        row.setSoulSkill(equip.getSoulSkill());
         return row;
     }
 
@@ -322,7 +331,16 @@ public enum ItemFactory {
         // ⑦ 095 强化三件套：从 inventoryequipment 新增列装载（缺列时 DB 已 ALTER 补上）。
         equip.setSpark(row.getSpark());
         equip.setSoul(row.getSoul());
+        // V1.11.84：灵魂武器 3 列（DEFAULT 0 兼容老装备）。
+        equip.setSoulEnchanter(row.getSoulEnchanter());
+        equip.setSoulOption(row.getSoulOption());
+        equip.setSoulSkill(row.getSoulSkill());
         equip.setStarForce(row.getStarForce());
+        // V1.11.83：星之力/潜能元数据 4 列（DEFAULT 0 兼容老装备）。
+        equip.setSfBonusStreak(row.getSfBonusStreak());
+        equip.setSfTrace(row.getSfTrace());
+        equip.setPotOptionLevel(row.getPotOptionLevel());
+        equip.setAddOptionLevel(row.getAddOptionLevel());
         equip.setAnvilItemId(row.getAnvilItemId());
         equip.restoreAndroidAppearance(row.getAndroidAppearance());
         // 197 武器突破值：V1.11.30 三列（DEFAULT 0，旧装备读出 0 即无突破属性）。
@@ -362,6 +380,7 @@ public enum ItemFactory {
         equip.setGiftFrom(row.getGiftFrom());
         equip.setRingId(row.getRingId());
         equip.restoreEquipmentKey(row);
+        equip.setInventoryItemId(row.getInventoryItemId());
 
         return equip;
     }

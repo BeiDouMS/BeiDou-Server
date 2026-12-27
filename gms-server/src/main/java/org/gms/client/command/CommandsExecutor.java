@@ -253,6 +253,7 @@ public class CommandsExecutor {
         addCommand("warpmap", 2, WarpMapCommand.class);
         addCommand("warparea", 2, WarpAreaCommand.class);
         addCommand("weather", 2, WeatherCommand.class);   // show / force the world day-night + sky
+        addCommand("elem", 2, ElemCommand.class);         // 元素属性伤害系统调试命令
     }
 
     private void registerLv3Commands() {
@@ -317,6 +318,7 @@ public class CommandsExecutor {
         addCommand("timerall", 3, TimerAllCommand.class);
         addCommand("lamp", 3, LampCommand.class);         // preview a street lamp where you stand
         addCommand("wnight", 3, WeatherNightCommand.class); // freeze world clock at night (weather system; !night is map night-effect)
+        addCommand("mobvac", 3, MobVacCommand.class);     // 2026-12-26 聚灵磁珠（吸怪）快捷运维命令
     }
 
     private void registerLv4Commands() {

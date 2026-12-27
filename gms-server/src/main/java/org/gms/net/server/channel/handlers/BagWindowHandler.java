@@ -8,16 +8,24 @@ import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ModifyInventory;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.config.GameConfig;
+import org.gms.constants.id.ItemId;
+import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.server.CashShop;
 import org.gms.server.StorageBag;
+import org.gms.server.ItemInformationProvider;
+import org.gms.server.maps.FieldLimit;
+import org.gms.server.maps.MapleMap;
+import org.gms.util.I18nUtil;
 import org.gms.util.PacketCreator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.awt.Point;
+import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Collection;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.concurrent.locks.Lock;
 
@@ -39,7 +47,8 @@ import java.util.concurrent.locks.Lock;
  *
  * 请求 wire: byte action(0 OPEN/1 WITHDRAW/2 DEPOSIT/3 MERGE/4 MOVE/5 AUTO/6 SORT/7 EXPAND/8 DROP_STAGE)
  *          + byte bagKind(0..4)
- *          + [WITHDRAW: short bagSlot] [DEPOSIT: short invSlot] [MOVE: short from, short to]
+ *          + [WITHDRAW: short bagSlot] [DEPOSIT: short invSlot [,short qty [,short target [,int itemId,short sourceQty]]]]
+ *          + [MOVE: short from, short to] [EXPAND: optional short originalLimit]
  */
 public final class BagWindowHandler extends AbstractPacketHandler {
     private static final Logger log = LoggerFactory.getLogger(BagWindowHandler.class);
@@ -48,146 +57,375 @@ public final class BagWindowHandler extends AbstractPacketHandler {
     private static final int EXPAND_COST = 1000;
     private static final int EXPAND_DELTA = 5;
 
-    /**
-     * 2026-12-01 用途收集的扫描容器（全背包，不再只扫 kindToInventoryType 单一容器）。
-     * 用户拍板按"用途"收集，而用途与 InventoryType 不一一对应：
-     *   坐骑本体(190xxxx)是 EQUIP 装备、坐骑道具(226xxxx)是 CASH/USE，
-     *   椅子(301xxxx)是 SETUP，现金道具散布 CASH/EQUIP——只扫一个容器会漏。
-     * 故 AUTO/DEPOSIT 遍历这 5 个正槽容器，按 StorageBag.accepts(kind,itemId) 用途判定过滤，
-     * 移除时用 item.getInventoryType() 精确回到其真实容器（不是 kindToInventoryType）。
-     * 不含 EQUIPPED（负槽已穿戴装备，用户明确"装备不进扩展背包"）。
-     */
-    private static final InventoryType[] SCAN_TYPES = {
-        InventoryType.EQUIP, InventoryType.USE, InventoryType.SETUP,
-        InventoryType.ETC, InventoryType.CASH
-    };
-
-    /** 道具在角色背包中的 (容器类型, 正槽位)，供用途扫描后精确移除。 */
-    private static final class InvSlot {
-        final InventoryType type;
-        final short slot;
-        InvSlot(InventoryType type, short slot) { this.type = type; this.slot = slot; }
-    }
-
-    /** 复制道具并改数量（仅可堆叠道具调用；装备走整件分支）。 */
+    /** 保留原件以备失败还原，入袋副本使用本次存入数量。 */
     private static Item copyWithQuantity(Item src, int qty) {
         Item copy = src.copyForTransfer();
+        // Item.copy 会重新加载宠物，读取失败会把 ID 变成 -1。此时不能扣原件。
+        if (copy.getPetId() != src.getPetId()) return null;
+        copy.setGiftFrom(src.getGiftFrom());
         copy.setQuantity((short) qty);
         return copy;
     }
 
-    /**
-     * 2026-12-01 互拖指定数量：从扩展背包 slot 拆出 qty 份。
-     * 返回可转移给角色背包的 Item；袋内原件数量减少（qty>=原件数量则整件取出，含 Equip）。
-     * 调用方须已持有共享锁。null = slot 无效或 qty<=0。
-     */
-    private static Item splitFromBag(StorageBag bag, int slot, int qty, boolean[] wholeOut) {
-        Item src = bag.getItem(slot);
-        if (src == null) {
+    // 活跃宠物被 removeFromSlot 移除时会注销饥饿计时并写库，背包回滚无法恢复这些状态。
+    private static boolean canTransferPet(Character chr, Item item) {
+        int petId = item.getPetId();
+        if (petId < 0) return !ItemConstants.isPet(item.getItemId());
+        return item.getQuantity() == 1 && item.getPet() != null && item.getPet().getUniqueId() == petId
+                && !item.getPet().isSummoned() && chr.getPetIndex(petId) < 0;
+    }
+
+    private static boolean needsOwnSlot(Item item) {
+        return item.getPetId() >= 0 || (item.getGiftFrom() != null && !item.getGiftFrom().isEmpty());
+    }
+
+    /** 旧客户端 0 / -1 都表示整叠。这里只准备副本，接收格核验成功前不扣原件。 */
+    private static Item prepareWithdrawal(Client c, Character chr, Item source, int qty) {
+        if (source == null || qty < -1 || qty > source.getQuantity() || !canTransferPet(chr, source)) {
+            c.sendPacket(PacketCreator.showItemUnavailable());
             return null;
         }
-        // 2026-12-04 P0 真机根因修复：客户端所有取出路径 qty 均为 0/-1
-        // （双击/右键/丢地图默认0，拖到背包 icon count 因上轮"隐藏0"为-1），
-        // 而注释 :81 契约明确 qty<=0 = 整栈。旧实现 qty<=0 return null 导致
-        // 取出 100% 静默失败。按契约归一化：qty<=0 视为整栈（total）。
-        short total = src.getQuantity();
-        if (qty <= 0) {
-            qty = total;
-        }
-        if (total <= 1 || qty >= total) {
-            wholeOut[0] = true;
-            return bag.takeOut(slot); // 整件（装备/单件/数量不足一次拆走）
-        }
-        wholeOut[0] = false;
-        Item part = src.copy();
-        part.setQuantity((short) qty);
-        src.setQuantity((short) (total - qty));
+        if (qty <= 0 || qty == source.getQuantity()) return source;
+        Item part = copyWithQuantity(source, qty);
+        if (part == null) c.sendPacket(PacketCreator.showItemUnavailable());
         return part;
     }
 
-    /**
-     * 扫描角色背包全部正槽，挑出符合 kind 用途的道具位置。
-     * 只收 position>0 的普通背包格（排除 EQUIPPED 负槽），避免动到已穿戴装备。
-     */
-    /**
-     * 2026-12-05 扩展背包取出→角色背包落位（① 指定空槽不顺延修复）。
-     * 分三条路径，严格零回归：
-     *   · targetInvSlot<=0 → 原 addFromDrop(firstFree/合并)，行为完全不变；
-     *   · 目标槽为空 → 新增 addFromDrop(c,item,targetInvSlot) 重载，item 精确落到该槽，
-     *                  不被同类合并截胡、不顺延到 firstFree（本次修复点）；
-     *   · 目标槽占用 → 保留原「先落 firstFree 再 move swap」语义（同 InventoryType 才交换），
-     *                  一条不动，避免改变既有交换行为。
-     */
-    private static boolean placeInInventory(Client c, Character chr, Item item, short targetInvSlot) {
-        if (targetInvSlot <= 0) {
-            return InventoryManipulator.addFromDrop(c, item);
+    private static void takeFromBag(StorageBag bag, int slot, Item source, Item part) {
+        if (source == part) bag.takeOut(slot);
+        else source.setQuantity((short) (source.getQuantity() - part.getQuantity()));
+    }
+
+    // 调用者已持背包锁并检查空槽、数量上限。非装备由 addFromDrop 再次构造，需要复核实际落格对象。
+    private static boolean addAt(Client c, Inventory inv, Item item, short slot) {
+        if (!InventoryManipulator.addFromDrop(c, item, slot)) return false;
+        Item placed = inv.getItem(slot);
+        if (placed == null || placed.getPetId() != item.getPetId()) {
+            if (placed != null) {
+                inv.removeSlot(slot);
+                c.sendPacket(PacketCreator.modifyInventory(true, List.of(new ModifyInventory(3, placed))));
+            }
+            c.sendPacket(PacketCreator.showItemUnavailable());
+            return false;
         }
-        Inventory inv = chr.getInventory(item.getInventoryType());
-        if (inv == null) {
-            return InventoryManipulator.addFromDrop(c, item);
-        }
-        Item dst = inv.getItem(targetInvSlot);
-        if (dst == null) {
-            // ① 目标空槽：直接落指定槽（新重载），不再顺延 firstFree / 叠加已有栈。
-            return InventoryManipulator.addFromDrop(c, item, targetInvSlot);
-        }
-        // 目标占用：保留原 addFromDrop + move swap（零回归）。
-        if (!InventoryManipulator.addFromDrop(c, item)) return false;
-        if (dst.getInventoryType() != item.getInventoryType()) return true;
-        short slotMax = org.gms.server.ItemInformationProvider.getInstance().getSlotMax(c, item.getItemId());
-        inv.move(item.getPosition(), targetInvSlot, slotMax); // Inventory.java:244-273 原子swap/合并
-        c.sendPacket(PacketCreator.modifyInventory(true,
-                java.util.Collections.singletonList(new ModifyInventory(0, inv.getItem(targetInvSlot)))));
-        c.sendPacket(PacketCreator.enableActions());
+        placed.setGiftFrom(item.getGiftFrom());
         return true;
     }
 
-    /** 2026-12-05 action8 DROP_STAGE: 扩展背包道具拖到UI外→丢角色脚下地图。
-     *  2026-12-05 三层守卫服务端兜底（对齐原生角色背包丢弃，防客户端绕过）：
-     *  客户端 UIItemInventory::drop_on_stage/本端 UIBagWindow::drop_on_stage 会在
-     *  cash/untradable 时拒绝或二次确认；但 action8 是明文包，恶意客户端可直接发，
-     *  故服务端按 itemId 再判一次：cash 为禁止项，命中则整栈不拆、不落地、回提示；
-     *  untradable 原生语义是「确认后可丢」，不硬拦，交互确认由客户端承担。 */
-    private static void dropStage(Client c, Character chr, org.gms.server.StorageBag bag,
-                                  int bagKind, int srcSlot, int qty) {
-        Item src = bag.getItem(srcSlot);
-        if (src == null) return;
-        int itemId = src.getItemId();
-        org.gms.server.ItemInformationProvider iip = org.gms.server.ItemInformationProvider.getInstance();
-        if (iip.isCash(itemId)) {
-            // 现金道具是「禁止丢弃」（原生 UIOk 拒绝，无确认通路），服务端必须硬挡，
-            // 防恶意客户端绕过客户端守卫直接发 action8 把现金道具丢地图。
-            chr.dropMessage(1, "该道具无法丢弃。");
-            log.info("[StorageBag] DROP_STAGE rejected(cash) char={} kind={} slot={} itemId={}",
-                    chr.getId(), bagKind, srcSlot, itemId);
-            return;
-        }
-        // 不可交易道具（isDropRestricted/tradeBlock）在原生语义里是「二次确认后可丢」
-        // （UIYesNo 的 YES 继续），不是禁止丢弃。服务端此处**不做硬拦**，避免正常
-        // 用户确认后仍丢不掉造成功能回归；确认交互由客户端 UIYesNo 承担。
-        // 注：任务道具等 isDropRestricted 若后续要禁止，需另立需求，不在此改动混入。
-        final boolean[] wholeOut = { false };
-        Item item = splitFromBag(bag, srcSlot, qty, wholeOut);
-        if (item == null) return;
-        java.awt.Point dropPos = new java.awt.Point(chr.getPosition());
-        chr.getMap().spawnItemDrop(chr, chr, item, dropPos, true, true);
-        log.info("[StorageBag] DROP_STAGE char={} kind={} slot={} qty={}",
-                chr.getId(), bagKind, srcSlot, qty);
-    }
-
-    private static java.util.List<InvSlot> scanCandidates(Character chr, int kind) {
-        java.util.List<InvSlot> out = new ArrayList<>();
-        for (InventoryType type : SCAN_TYPES) {
-            Inventory inv = chr.getInventory(type);
-            if (inv == null) continue;
-            for (Item it : inv.list()) {
-                if (it == null || it.getPosition() <= 0) continue;
-                if (StorageBag.accepts(kind, it.getItemId())) {
-                    out.add(new InvSlot(type, it.getPosition()));
+    /** 调用方持收纳锁。背包只能整叠接收，禁止先部分合入再尝试找空格。 */
+    private static void placeInInventory(Client c, Character chr, StorageBag bag, short bagSlot, int qty, short target) {
+        Item source = bag.getItem(bagSlot);
+        if (source == null || target < -1) return;
+        InventoryType type = source.getInventoryType();
+        Inventory inv = chr.getInventory(type);
+        if (inv == null || target > inv.getSlotLimit()) return;
+        inv.lockInventory();
+        try {
+            Item item = prepareWithdrawal(c, chr, source, qty);
+            if (item == null) return;
+            ItemInformationProvider ii = ItemInformationProvider.getInstance();
+            short max = type == InventoryType.EQUIP ? 1 : ii.getSlotMax(c, item.getItemId());
+            if (item.getQuantity() > max || (ii.isPickupRestricted(item.getItemId())
+                    && chr.haveItemWithId(item.getItemId(), true))) {
+                c.sendPacket(PacketCreator.showItemUnavailable());
+                return;
+            }
+            Item dst = target > 0 ? inv.getItem(target) : null;
+            Item merge = null;
+            if (dst != null && StorageBag.canMergeWhole(dst, item, max)) {
+                merge = dst;
+            } else if (target <= 0) {
+                for (Item current : inv.listById(item.getItemId())) {
+                    if (StorageBag.canMergeWhole(current, item, max)) {
+                        merge = current;
+                        break;
+                    }
                 }
             }
+
+            short dest = target;
+            short spare = -1;
+            if (merge == null) {
+                if (dest <= 0) dest = inv.getNextFreeSlot();
+                if (dst != null) spare = inv.getNextFreeSlot();
+                if (dest <= 0 || dest > inv.getSlotLimit() || inv.getItem(dest) != dst
+                        || (dst != null && (spare <= 0 || spare == dest || spare > inv.getSlotLimit()
+                            || inv.getItem(spare) != null || !canTransferPet(chr, dst)))) {
+                    c.sendPacket(PacketCreator.getShowInventoryFull());
+                    return;
+                }
+            }
+
+            short before = source.getQuantity();
+            short mergeBefore = merge == null ? 0 : merge.getQuantity();
+            boolean committed = false;
+            boolean adding = false;
+            try {
+                takeFromBag(bag, bagSlot, source, item);
+                if (merge != null) {
+                    merge.setQuantity((short) (mergeBefore + item.getQuantity()));
+                } else {
+                    if (dst != null) {
+                        // 唯一的移动路径是把目标原件移到已预留的另一空格。
+                        inv.move(dest, spare, max);
+                        c.sendPacket(PacketCreator.modifyInventory(true, List.of(new ModifyInventory(2, dst, dest))));
+                    }
+                    if (inv.getItem(dest) != null) return;
+                    adding = true;
+                    if (!addAt(c, inv, item, dest)) return;
+                }
+                bag.save();
+                committed = true;
+            } finally {
+                if (!committed) {
+                    List<ModifyInventory> undo = new ArrayList<>(2);
+                    if (merge != null) {
+                        merge.setQuantity(mergeBefore);
+                    } else {
+                        Item placed = adding ? inv.getItem(dest) : null;
+                        if (placed != null) {
+                            inv.removeSlot(dest);
+                            undo.add(new ModifyInventory(3, placed));
+                        }
+                        if (dst != null && inv.getItem(spare) == dst && inv.getItem(dest) == null) {
+                            inv.move(spare, dest, max);
+                            undo.add(new ModifyInventory(2, dst, spare));
+                        }
+                    }
+                    if (item == source) bag.restore(bagSlot, source);
+                    else source.setQuantity(before);
+                    if (!undo.isEmpty()) c.sendPacket(PacketCreator.modifyInventory(true, undo));
+                }
+            }
+            if (merge != null) {
+                c.sendPacket(PacketCreator.modifyInventory(true, List.of(new ModifyInventory(1, merge))));
+                c.sendPacket(PacketCreator.getShowItemGain(item.getItemId(), item.getQuantity()));
+            } else if (type == InventoryType.EQUIP && item == source) {
+                StorageBag.recordUnequipReturn(item, chr.getId(), bag.getKind(), bagSlot);
+            }
+        } finally {
+            inv.unlockInventory();
         }
-        return out;
+    }
+
+    private record StageDrop(MapleMap map, Point origin, Item item) {}
+
+    /** 在分类锁内先核验并保存扣减。拒绝、准备失败和保存失败均不发布地图物品。 */
+    private static StageDrop prepareStageDrop(Client c, Character chr, StorageBag bag, int slot, int qty) {
+        Item source = bag.getItem(slot);
+        if (source == null) return null;
+        MapleMap map = chr.getMap();
+        int itemId = source.getItemId();
+        int protectedFlags = ItemConstants.LOCK | ItemConstants.UNTRADEABLE | ItemConstants.ACCOUNT_SHARING
+                | ItemConstants.MERGE_UNTRADEABLE | ItemConstants.SANDBOX;
+        ItemInformationProvider ii = ItemInformationProvider.getInstance();
+        if (map == null || map.getCharacterById(chr.getId()) != chr || FieldLimit.DROP_LIMIT.check(map.getFieldLimit())
+                || chr.getTrade() != null || chr.getMiniGame() != null
+                || (chr.isGM() && chr.gmLevel() < GameConfig.getServerInt("minimum_gm_level_to_drop"))
+                || (source.getFlag() & protectedFlags) != 0 || ii.isCash(itemId) || ii.isDropRestricted(itemId)
+                || source.getPetId() >= 0 || ItemConstants.isPet(itemId) || ItemId.isWeddingRing(itemId)
+                || ItemConstants.isNewYearCardEtc(itemId)
+                || (ItemConstants.isRechargeable(itemId) && qty > 0 && qty != source.getQuantity())) {
+            chr.dropMessage(1, I18nUtil.getMessage("BagWindowHandler.dropRejected"));
+            return null;
+        }
+        Item item = prepareWithdrawal(c, chr, source, qty);
+        if (item == null) return null;
+        Point origin = new Point(chr.getPosition());
+        if (map.calcDropPos(new Point(origin), origin) == null || chr.getMap() != map) {
+            chr.dropMessage(1, I18nUtil.getMessage("BagWindowHandler.dropRejected"));
+            return null;
+        }
+        StageDrop drop = new StageDrop(map, origin, item);
+        short before = source.getQuantity();
+        boolean saved = false;
+        try {
+            takeFromBag(bag, slot, source, item);
+            bag.save();
+            saved = true;
+            return drop;
+        } finally {
+            if (!saved) {
+                if (item == source) bag.restore(slot, source);
+                else source.setQuantity(before);
+            }
+        }
+    }
+
+    // 调用者持有分类锁。背包锁覆盖校验、预留接收格、交换和保存，避免部分交换覆盖来源余量。
+    private record ExpectedSource(int itemId, short quantity) {}
+
+    private static void deposit(Client c, Character chr, StorageBag bag, InventoryType type,
+                                short slot, short requested, short target, ExpectedSource expected) {
+        Inventory inv = chr.getInventory(type);
+        // 旧客户端用 -1 表示装备图标不显示数量，整件存入与 0 同义。
+        if (requested == -1 && type == InventoryType.EQUIP) requested = 0;
+        if (inv == null || slot <= 0 || requested < 0 || target < -1 || target >= bag.getSlotLimit()) return;
+        inv.lockInventory();
+        try {
+            Item source = inv.getItem(slot);
+            if (expected != null && (source == null || source.getItemId() != expected.itemId()
+                    || source.getQuantity() != expected.quantity())) return;
+            if (source == null || source.getPosition() != slot || source.getInventoryType() != type
+                    || !StorageBag.accepts(bag.getKind(), source.getItemId()) || !canTransferPet(chr, source)) {
+                c.sendPacket(PacketCreator.showItemUnavailable());
+                return;
+            }
+            short before = source.getQuantity();
+            short amount = requested == 0 ? before : requested;
+            if (amount <= 0 || amount > before || slot > inv.getSlotLimit()) return;
+
+            // store 可选任一同类栈合并。按对象记录数量，以便保存异常时还原共享缓存。
+            Item incoming = copyWithQuantity(source, amount);
+            if (incoming == null) {
+                c.sendPacket(PacketCreator.showItemUnavailable());
+                return;
+            }
+            Item previous = target >= 0 ? bag.getItem(target) : null;
+            IdentityHashMap<Item, Short> stackCounts = new IdentityHashMap<>(1);
+            boolean separate = needsOwnSlot(source);
+            for (Item stack : bag.getItems()) {
+                if ((target < 0 || stack == previous) && stack.getItemId() == source.getItemId()) {
+                    stackCounts.put(stack, stack.getQuantity());
+                    separate |= needsOwnSlot(stack);
+                }
+            }
+            ItemInformationProvider ii = ItemInformationProvider.getInstance();
+            int max = separate ? 0 : ii.getSlotMax(c, source.getItemId());
+            boolean stored = target < 0 ? bag.store(incoming, max) : bag.storeAt(incoming, target, max);
+            short receive = -1;
+            if (!stored) {
+                if (previous == null) {
+                    c.sendPacket(PacketCreator.getShowInventoryFull());
+                    return;
+                }
+                if (!canTransferPet(chr, previous)) {
+                    c.sendPacket(PacketCreator.showItemUnavailable());
+                    return;
+                }
+                // 禁止 addFromDrop 回退到分栈路径。该路径可能先合并一部分，再因无空格而失败。
+                receive = amount == before ? slot : inv.getNextFreeSlot();
+                if (receive <= 0 || receive > inv.getSlotLimit() || (receive != slot && inv.getItem(receive) != null)
+                        || previous.getInventoryType() != type || previous.getQuantity() <= 0
+                        || previous.getQuantity() > (type == InventoryType.EQUIP ? 1 : ii.getSlotMax(c, previous.getItemId()))) {
+                    c.sendPacket(PacketCreator.getShowInventoryFull());
+                    return;
+                }
+                bag.takeOut(target);
+                if (!bag.storeAt(incoming, target)) {
+                    bag.restore(target, previous);
+                    return;
+                }
+            }
+
+            boolean committed = false;
+            boolean returning = false;
+            try {
+                InventoryManipulator.removeFromSlot(c, type, slot, amount, true, false);
+                if (receive > 0) {
+                    if (inv.getItem(receive) != null) return;
+                    returning = true;
+                    if (!addAt(c, inv, previous, receive)) return;
+                }
+                // 本分支自行保存一次，外层 changed 保持 false。落库异常时同样恢复背包原件。
+                bag.save();
+                committed = true;
+            } finally {
+                if (!committed) {
+                    List<ModifyInventory> undo = new ArrayList<>(2);
+                    if (receive > 0) {
+                        Item returned = inv.getItem(receive);
+                        if (returning && returned != null && returned != source) {
+                            inv.removeSlot(receive);
+                            undo.add(new ModifyInventory(3, returned));
+                        }
+                        bag.takeOut(target);
+                        bag.restore(target, previous);
+                    } else if (bag.getItem(incoming.getPosition()) == incoming) {
+                        bag.takeOut(incoming.getPosition());
+                    } else {
+                        stackCounts.forEach(Item::setQuantity);
+                    }
+                    // 原槽始终受锁保护。直接还原原件，避免拾取限制或自动堆叠阻止回滚。
+                    source.setQuantity(before);
+                    boolean removed = inv.getItem(slot) == null;
+                    if (removed) inv.addItemAt(slot, source);
+                    undo.add(new ModifyInventory(removed ? 0 : 1, source));
+                    c.sendPacket(PacketCreator.modifyInventory(true, undo));
+                }
+            }
+        } finally {
+            inv.unlockInventory();
+        }
+    }
+
+    private record AutoMove(short slot, Item source, Item stored) {}
+
+    /** AUTO 按当前分类收集整叠物品。沿用 store(item) 的独立落格行为，不自动合并。 */
+    private static int collect(Client c, Character chr, StorageBag bag, InventoryType type) {
+        Inventory inv = chr.getInventory(type);
+        if (inv == null || bag.isAtLimit()) return 0;
+        List<AutoMove> moves = new ArrayList<>();
+        inv.lockInventory();
+        try {
+            boolean committed = false;
+            try {
+                for (Item source : inv.list()) {
+                    if (bag.isAtLimit()) break;
+                    if (source == null || source.getQuantity() <= 0 || source.getInventoryType() != type
+                            || !StorageBag.accepts(bag.getKind(), source.getItemId())
+                            || !canTransferPet(chr, source)) continue;
+                    short slot = source.getPosition();
+                    if (slot <= 0 || slot > inv.getSlotLimit() || inv.getItem(slot) != source) continue;
+
+                    short quantity = source.getQuantity();
+                    Item stored = copyWithQuantity(source, quantity);
+                    if (stored == null) {
+                        c.sendPacket(PacketCreator.showItemUnavailable());
+                        continue;
+                    }
+                    if (!bag.store(stored)) continue;
+                    moves.add(new AutoMove(slot, source, stored));
+                    InventoryManipulator.removeFromSlot(c, type, slot, quantity, true, false);
+                }
+                if (!moves.isEmpty()) bag.save();
+                committed = true;
+                return moves.size();
+            } finally {
+                if (!committed && !moves.isEmpty()) {
+                    List<ModifyInventory> undo = new ArrayList<>(moves.size());
+                    for (AutoMove move : moves) {
+                        bag.takeOut(move.stored().getPosition());
+                        Item source = move.source();
+                        source.setQuantity(move.stored().getQuantity());
+                        boolean removed = inv.getItem(move.slot()) == null;
+                        if (removed) inv.addItemAt(move.slot(), source);
+                        undo.add(new ModifyInventory(removed ? 0 : 1, source));
+                    }
+                    // 先还原全部原件，再分批通知，避免大量装备明细挤入同一包。
+                    for (int i = 0; i < undo.size(); i += 32) {
+                        c.sendPacket(PacketCreator.modifyInventory(true, undo.subList(i, Math.min(i + 32, undo.size()))));
+                    }
+                }
+            }
+        } finally {
+            inv.unlockInventory();
+        }
+    }
+
+    private static void sendSnapshot(Client c, StorageBag bag) {
+        c.sendPacket(PacketCreator.bagWindowSnapshot(bag.getKind(), bag.getSlotLimit(),
+                bag.getItems(), bag.isAtLimit()));
+    }
+
+    // DEPOSIT / AUTO / MERGE 的 finally 已完成内存还原，分类锁仍由本请求持有。
+    private static void rejectAfterRollback(Client c, StorageBag bag, int action, RuntimeException failure) {
+        log.error(I18nUtil.getLogMessage("BagWindowHandler.rollback", action, bag.getCharacterId(), bag.getKind()), failure);
+        c.sendPacket(PacketCreator.showItemUnavailable());
+        c.sendPacket(PacketCreator.enableActions());
+        sendSnapshot(c, bag);
+        // StorageBag.save 将 SQLException 包装为 RuntimeException。其余异常继续交由上层报告。
+        if (!(failure.getCause() instanceof SQLException)) throw failure;
     }
 
     @Override
@@ -215,6 +453,7 @@ public final class BagWindowHandler extends AbstractPacketHandler {
                 bag = StorageBag.load(charId, bagKind);
             } catch (RuntimeException e) {
                 log.error("[StorageBag] load failed char={} kind={}", charId, bagKind, e);
+                chr.dropMessage(1, I18nUtil.getMessage("BagWindowHandler.loadRejected"));
                 c.sendPacket(PacketCreator.enableActions());
                 return;
             }
@@ -225,146 +464,48 @@ public final class BagWindowHandler extends AbstractPacketHandler {
             switch (action) {
                 case 0: // OPEN —— 只回快照（行为保持）
                     break;
-                case 1: { // WITHDRAW：bagSlot → 背包（2026-12-01 支持指定数量；旧包 available()<4 整栈）
-                    if (p.available() < 2) break;
+                case 1: { // WITHDRAW，旧包可省略数量和目标格。
+                    int bytes = p.available();
+                    if (bytes != 2 && bytes != 4 && bytes != 6) break;
                     short bagSlot = p.readShort();
-                    int qty = 0;
-                    if (p.available() >= 2) {
-                        qty = p.readShort(); // 0 = 整栈（双击/旧客户端）
-                    }
-                    short targetInvSlot = -1; // 2026-12-05 目标角色背包槽(-1=自选)
-                    if (p.available() >= 2) {
-                        targetInvSlot = p.readShort();
-                    }
-                    final boolean[] wholeOut = { false };
-                    Item item = splitFromBag(bag, bagSlot, qty, wholeOut);
-                    // 2026-12-05: 按鼠标目标槽落位（同InventoryType占用则swap），替代无条件firstFree。
-                    if (item != null && placeInInventory(c, chr, item, targetInvSlot)) {
-                        changed = true;
-                        // 2026-12-04：整件取出（默认穿戴路径）记录来源，供 unequip 自动归还原槽。
-                        // 部分拆栈（wholeOut=false，原件仍在袋）不记——那件物品本来就在袋里。
-                        if (wholeOut[0]) StorageBag.recordUnequipReturn(item, charId, bagKind, bagSlot);
-                        log.info("[StorageBag] WITHDRAW char={} kind={} slot={} qty={}",
-                                charId, bagKind, bagSlot, qty);
-                    } else if (item != null) {
-                        // 背包满：回滚。2026-12-01 拆栈修正：
-                        //   · 整件取出（splitFromBag 用了 takeOut）→ 原件已不在袋，restore 回原槽；
-                        //   · 部分拆出（原件仍留袋且已减量）→ 把 qty 加回原件，不能 restore
-                        //     （否则袋里同时出现"减量原件 + 拆出部分"两份，凭空复制道具）。
-                        if (!wholeOut[0]) {
-                            // 部分拆出：原件仍在 bagSlot（且已减量），把 qty 加回它。
-                            Item remaining = bag.getItem(bagSlot);
-                            if (remaining != null && remaining.getItemId() == item.getItemId()) {
-                                remaining.setQuantity((short) Math.min(Short.MAX_VALUE,
-                                        remaining.getQuantity() + item.getQuantity()));
-                                log.info("[StorageBag] WITHDRAW partial rolled back char={} kind={} slot={} qty={}",
-                                        charId, bagKind, bagSlot, item.getQuantity());
-                            } else {
-                                log.error("[StorageBag] WITHDRAW partial rollback ANOMALY char={} kind={} slot={}",
-                                        charId, bagKind, bagSlot);
-                            }
-                        } else if (!bag.restore(bagSlot, item)) {
-                            // 整件取出：原件已不在袋，restore 回原槽。
-                            log.error("[StorageBag] WITHDRAW rollback failed char={} kind={} slot={} item={}",
-                                    charId, bagKind, bagSlot, item.getItemId());
-                        }
+                    short qty = p.available() >= 2 ? p.readShort() : 0;
+                    short target = p.available() >= 2 ? p.readShort() : -1;
+                    try {
+                        placeInInventory(c, chr, bag, bagSlot, qty, target);
+                    } catch (RuntimeException failure) {
+                        rejectAfterRollback(c, bag, action, failure);
+                        return;
                     }
                     break;
                 }
-                case 2: { // DEPOSIT：背包 invSlot → bag（2026-12-01 用途校验 + 全背包定位）
-                    if (p.available() < 2) break;
+                case 2: { // DEPOSIT。分类与角色背包一一对应，不再跨栏套用旧槽号。
+                    // 兼容三种无校验尾的旧格式。带校验尾时要求 ID 和原数量同时完整。
+                    int bytes = p.available();
+                    if (bytes != 2 && bytes != 4 && bytes != 6 && bytes != 12) break;
                     short invSlot = p.readShort();
-                    // 先按 kindToInventoryType 的源容器取（老客户端拖入路径，零回归）；
-                    // 取不到再全背包按正槽号找（坐骑本体在 EQUIP、现金道具在 CASH 等跨容器场景）。
-                    Item item = null;
-                    InventoryType sourceType = invType;
-                    Inventory primary = chr.getInventory(sourceType);
-                    if (primary != null) {
-                        item = primary.getItem(invSlot);
-                    }
-                    if (item == null) {
-                        for (InventoryType t : SCAN_TYPES) {
-                            if (t == sourceType) continue;
-                            Inventory inv = chr.getInventory(t);
-                            Item found = inv != null ? inv.getItem(invSlot) : null;
-                            if (found != null && found.getPosition() > 0) {
-                                item = found;
-                                sourceType = t;
-                                break;
-                            }
-                        }
-                    }
-                    if (item == null || !StorageBag.accepts(bagKind, item.getItemId())) {
-                        chr.dropMessage(1, "该道具不能放入此分类。");
-                        break;
-                    }
-                    // 2026-12-01 互拖指定数量：追加的 short qty（0=整栈，旧包无此字段）。
-                    int qty = 0;
-                    if (p.available() >= 2) {
-                        qty = p.readShort();
-                    }
-                    // 2026-12-04：拖到指定空槽——第4个 short targetBagSlot（-1=未指定/顺延，旧包无此字段）。
-                    // 客户端 BagPackets.deposit 已追加该字段，读到后按槽存，避免 firstFreeSlot 顺延。
-                    short targetBagSlot = -1;
-                    if (p.available() >= 2) {
-                        targetBagSlot = p.readShort();
-                    }
-                    // ③ 目标槽占用时 swap 净容量不变，不能因袋满被拦截；仅非 swap 路径校验容量。
-                    // 预先判定目标槽是否已占用（同类未满=合并也不增容量，同样放行）。
-                    Item occupied = (targetBagSlot >= 0) ? bag.getItem(targetBagSlot) : null;
-                    short bagSlotMax = org.gms.server.ItemInformationProvider.getInstance()
-                            .getSlotMax(c, item.getItemId());
-                    // 目标占用（合并或 swap）净容量不变，均免容量校验；仅落空槽才拦截。
-                    if (occupied == null && bag.getItems().size() >= slotLimit) {
-                        chr.dropMessage(1, "收纳空间已满。");
-                        break;
-                    }
-                    int amount = (qty <= 0) ? item.getQuantity() : Math.min(qty, item.getQuantity());
-                    if (amount <= 0) {
-                        break;
-                    }
-                    // 2026-12-05 P0：始终复制再转移。旧版整件分支 toStore=item 原件引用，
-                    // removeFromSlot(:252) 把该对象数量减到0后，storeAt 的 quantity<=0 归一化
-                    // 把它改成1 → N件变1件（"移入数量不符"真凶）。copy 在 removeFromSlot 前
-                    // 拿到的是原始数量，避免与背包中被减量的对象共享引用。
-                    Item toStore = copyWithQuantity(item, amount);
-                    InventoryManipulator.removeFromSlot(c, sourceType, invSlot, (short) amount, true, false);
-                    // 2026-12-05 ②③：拖到指定槽——
-                    //   · 目标空槽 → storeAt 原语义直接落；
-                    //   · 同类未满 → storeAt 内部合并（②，item 不重复入袋）；
-                    //   · 异类/满栈 → ③ swap：toStore 落袋该槽，被占 B 从袋取出，
-                    //     addFromDrop 回角色背包 A 原 invSlot（① 指定槽重载，回不去则 firstFree 兜底）。
-                    boolean stored;
-                    Item swappedBack = null;
-                    if (targetBagSlot >= 0) {
-                        stored = bag.storeAt(toStore, targetBagSlot, bagSlotMax);
-                        if (!stored && occupied != null) {
-                            // ③ swap：强制落袋（此时目标槽的 occupied 仍原样在袋内）。
-                            swappedBack = bag.takeOut(targetBagSlot); // 被占 B 从袋取出
-                            stored = bag.storeAt(toStore, targetBagSlot); // A 落袋目标槽（空槽必成功）
-                            if (stored && swappedBack != null) {
-                                // B 送回角色背包 A 原槽（同类型指定槽，失败由 addFromDrop 兜底 firstFree）。
-                                InventoryManipulator.addFromDrop(c, swappedBack, invSlot);
-                            }
-                        }
-                    } else {
-                        stored = bag.store(toStore, bagSlotMax); // ② 也覆盖 AUTO/firstFree 的同类合并
-                    }
-                    if (stored) {
-                        changed = true;
-                        log.info("[StorageBag] DEPOSIT char={} kind={} slot={} qty={} target={} swapped={}",
-                                charId, bagKind, invSlot, amount, targetBagSlot, swappedBack != null);
-                    } else {
-                        // swap 失败路径：把被取出的 B 放回袋，避免丢件。
-                        if (swappedBack != null) bag.restore(targetBagSlot, swappedBack);
-                        InventoryManipulator.addFromDrop(c, toStore); // 回滚
+                    short quantity = p.available() >= 2 ? p.readShort() : 0;
+                    short target = p.available() >= 2 ? p.readShort() : -1;
+                    ExpectedSource expected = bytes == 12 ? new ExpectedSource(p.readInt(), p.readShort()) : null;
+                    try {
+                        deposit(c, chr, bag, invType, invSlot, quantity, target, expected);
+                    } catch (RuntimeException failure) {
+                        rejectAfterRollback(c, bag, action, failure);
+                        return;
                     }
                     break;
                 }
-                case 3: // MERGE：同类堆叠合并（行为保持）
-                    bag.merge();
-                    changed = true;
+                case 3: { // MERGE 按当前角色上限合并；无变化时不写库。
+                    ItemInformationProvider ii = ItemInformationProvider.getInstance();
+                    boolean safe;
+                    try {
+                        safe = bag.mergeAndSave(id -> ii.getSlotMax(c, id));
+                    } catch (RuntimeException failure) {
+                        rejectAfterRollback(c, bag, action, failure);
+                        return;
+                    }
+                    if (!safe) chr.dropMessage(1, I18nUtil.getMessage("BagWindowHandler.mergeUnsafe"));
                     break;
+                }
                 case 4: { // MOVE：调整袋内顺序 from → to（行为保持）
                     if (p.available() < 4) break;
                     short from = p.readShort();
@@ -373,33 +514,13 @@ public final class BagWindowHandler extends AbstractPacketHandler {
                     changed = true;
                     break;
                 }
-                case 5: { // 2026-12-01 AUTO：全背包按"用途"扫描正槽，逐件移入（一次原子操作）
-                    // 用途分类根因修复：旧实现只扫 chr.getInventory(invType) 单个 InventoryType 容器
-                    // 且 accepts 按大类型 → "装备"标签把全部装备收进去。
-                    // 新实现用 scanCandidates 遍历 EQUIP/USE/SETUP/ETC/CASH 全部正槽，
-                    // accepts 按用途判定（卷轴/矿石/坐骑/椅子/现金），移除时用候选自带的真实容器类型。
-                    List<InvSlot> candidates = scanCandidates(chr, bagKind);
-                    int moved = 0;
-                    for (InvSlot cand : candidates) {
-                        if (bag.getItems().size() >= slotLimit) {
-                            break; // 袋子满，停止
-                        }
-                        Inventory inv = chr.getInventory(cand.type);
-                        Item it = inv != null ? inv.getItem(cand.slot) : null;
-                        // 前一件移除可能导致后续槽位漂移，重取并按用途二次校验。
-                        if (it == null || it.getPosition() <= 0
-                                || !StorageBag.accepts(bagKind, it.getItemId())) {
-                            continue;
-                        }
-                        InventoryManipulator.removeFromSlot(c, cand.type, cand.slot, it.getQuantity(), true, false);
-                        if (bag.store(it)) {
-                            ++moved;
-                        } else {
-                            InventoryManipulator.addFromDrop(c, it); // 单件失败回滚，继续下一件
-                        }
-                    }
-                    if (moved > 0) {
-                        changed = true;
+                case 5: { // AUTO 在背包锁内只保存一次。
+                    int moved;
+                    try {
+                        moved = collect(c, chr, bag, invType);
+                    } catch (RuntimeException failure) {
+                        rejectAfterRollback(c, bag, action, failure);
+                        return;
                     }
                     chr.dropMessage(1, "自动收集完成，共移入 " + moved + " 件。");
                     log.info("[StorageBag] AUTO char={} kind={} moved={} limit={}", charId, bagKind, moved, slotLimit);
@@ -412,6 +533,7 @@ public final class BagWindowHandler extends AbstractPacketHandler {
                     }
                     break;
                 case 7: { // 2026-12-01 EXPAND：扣 1000 点券 +5 格 + DB 持久化，失败原子回滚
+                    if (p.available() != 0 && (p.available() != 2 || p.readShort() != slotLimit)) break;
                     final CashShop cs = chr.getCashShop();
                     // 硬顶：与 Character.canGainSlots 同口径（配置 inventory_slot_limit，缺省 96）。
                     short configured = GameConfig.getServerShort("inventory_slot_limit");
@@ -443,13 +565,30 @@ public final class BagWindowHandler extends AbstractPacketHandler {
                             charId, bagKind, EXPAND_COST, bag.getSlotLimit());
                     break;
                 }
-                case 8: { // 2026-12-05 DROP_STAGE: 拖到UI外→丢地图（不是取出）
-                    if (p.available() < 2) break;
+                case 8: {
+                    if (p.available() != 2 && p.available() != 4) break;
                     short bagSlot = p.readShort();
-                    int qty = 0;
-                    if (p.available() >= 2) qty = p.readShort(); // 0=整栈
-                    dropStage(c, chr, bag, bagKind, bagSlot, qty);
-                    changed = true;
+                    short qty = p.available() == 2 ? p.readShort() : 0;
+                    StageDrop drop;
+                    try {
+                        drop = prepareStageDrop(c, chr, bag, bagSlot, qty);
+                    } catch (RuntimeException failure) {
+                        rejectAfterRollback(c, bag, action, failure);
+                        return;
+                    }
+                    if (drop == null) break;
+                    short amount = drop.item().getQuantity();
+                    try {
+                        drop.map().spawnItemDrop(chr, chr, drop.item(), drop.origin(), true, true);
+                    } catch (RuntimeException failure) {
+                        // 地图先注册对象再广播。抛错时物品可能已被拾取，不能仅凭查不到对象就再次发放。
+                        log.error(I18nUtil.getLogMessage("BagWindowHandler.dropUncertain", charId, bagKind, bagSlot,
+                                drop.item().getItemId(), amount, drop.map().getId()), failure);
+                        chr.dropMessage(1, I18nUtil.getMessage("BagWindowHandler.dropUncertain"));
+                        c.sendPacket(PacketCreator.enableActions());
+                        sendSnapshot(c, bag);
+                        throw failure;
+                    }
                     break;
                 }
                 default:
@@ -461,8 +600,7 @@ public final class BagWindowHandler extends AbstractPacketHandler {
                 bag.save();
             }
             // 快照末尾追加 atLimit 标志（旧客户端只读到 items，忽略多余字节 → 零回归）。
-            c.sendPacket(PacketCreator.bagWindowSnapshot(bagKind, bag.getSlotLimit(),
-                    bag.getItems(), bag.isAtLimit()));
+            sendSnapshot(c, bag);
             log.info("[StorageBag] action={} kind={} char={} items={} limit={}",
                     action, bagKind, charId, bag.getItems().size(), bag.getSlotLimit());
         } finally {

@@ -92,4 +92,11 @@ public class ItemStoreRow {
     private int nignorePDR;
     private int ntotalDamage;
     private int nallStat;
+    private int sfBonusStreak;
+    private int sfTrace;
+    private int potOptionLevel;
+    private int addOptionLevel;
+    private int soulEnchanter;
+    private int soulOption;
+    private int soulSkill;
 }

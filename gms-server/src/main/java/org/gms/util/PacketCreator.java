@@ -355,6 +355,10 @@ public class PacketCreator {
     // 兼容：既有字段顺序/字节类型不变，新字段一律追加在包尾；旧客户端忽略尾部多读不到，
     // 新客户端读完 tooltip 后按 28×readInt 取数量即可，无需前置长度字段。
     public static Packet dailyCheckinSnapshot(int currentDay, int claimedMask, int justClaimed) {
+        return dailyCheckinSnapshot(currentDay, claimedMask, justClaimed, false);
+    }
+
+    public static Packet dailyCheckinSnapshot(int currentDay, int claimedMask, int justClaimed, boolean show) {
         final OutPacket p = OutPacket.create(SendOpcode.DAILY_CHECKIN);
         p.writeByte(1);
         p.writeByte(currentDay);
@@ -369,6 +373,7 @@ public class PacketCreator {
         // D3: 包尾追加 28 个 int 数量（grants[0].qty，mesos 不折入），与客户端 rewardCounts 对齐。
         for (int d = 1; d <= n; d++)
             p.writeInt(org.gms.server.DailyCheckinRewards.count(d));
+        if (show) p.writeByte(1);
         return p;
     }
 
@@ -2287,12 +2292,14 @@ public class PacketCreator {
         // 2026-11-25 197 同步：优先用独立品级 state（197 Equip.getState()），
         // state=0 时回退旧 p1 id 分段（老存档平滑兼容）。
         int state = equip.getPotState();
+        if (state >= 17 && state <= 20) state -= 16;
         if (state >= 1 && state <= 4) {
             return (byte) state;      // 1..4 = Rare/Epic/Unique/Legendary
         }
 
         // 第一条潜能 id（旧 id 空间 1..50 回退分段）。
         int p1 = equip.getPotential1();
+        if (p1 >= 10000 && p1 < 50000) return (byte) (p1 / 10000);
 
         if (p1 <= 0) {
             return 0;                 // 无潜能：不上光环
@@ -8640,6 +8647,10 @@ public class PacketCreator {
         // 2026-11-29：额外伤害固定值（第20字段，紧接extras）。伤害体系已 long 化，
         // 用 writeLong 下发；上限 clamp 到 MAX_LIMIT_BREAK=21e，客户端 CommonHandlers 同步 read_long。
         p.writeLong(Math.max(0L, Math.min(2_100_000_000L, (long) pf.extraDamage)));
+        // 可选尾部，避免在五栏容量与装备列表之间插字节。旧客户端会跳过未知尾部。
+        short slotCap = GameConfig.getServerShort("inventory_slot_limit");
+        p.writeByte(0x53);
+        p.writeByte(slotCap > 0 ? Math.min(192, slotCap) : 96);
         return p;
     }
 
@@ -8659,7 +8670,8 @@ public class PacketCreator {
                                            int bonusPotential1, int bonusPotential2,
                                            int spark, int soul, int starForce,
                                            int vicious, int slots,
-                                           byte animType, int successRate, int cost, byte bonus) {
+                                           byte animType, int successRate, int cost, byte bonus,
+                                           int bonusPotential3, int potState, int addState) {
         final OutPacket p = OutPacket.create(SendOpcode.ENHANCE_RESULT);
         p.writeByte(action);
         p.writeByte(result);
@@ -8680,6 +8692,10 @@ public class PacketCreator {
         p.writeInt(successRate);
         p.writeInt(cost);
         p.writeByte(bonus);
+        // 2026-12-21 第一批重构：尾部追加第 6 槽附加潜能 + 主/附加品级（保持前缀字节顺序完全兼容）。
+        p.writeShort((short) bonusPotential3);
+        p.writeByte((byte) potState);
+        p.writeByte((byte) addState);
         return p;
     }
 

@@ -79,6 +79,13 @@
         <result column="nignorePDR" property="nignorePDR"/>
         <result column="ntotalDamage" property="ntotalDamage"/>
         <result column="nallStat" property="nallStat"/>
+        <result column="sfBonusStreak" property="sfBonusStreak"/>
+        <result column="sfTrace" property="sfTrace"/>
+        <result column="potOptionLevel" property="potOptionLevel"/>
+        <result column="addOptionLevel" property="addOptionLevel"/>
+        <result column="soulEnchanter" property="soulEnchanter"/>
+        <result column="soulOption" property="soulOption"/>
+        <result column="soulSkill" property="soulSkill"/>
     </resultMap>
 
     <sql id="columns">
@@ -96,7 +103,9 @@
         e.`autExp`, e.`nstr`, e.`ndex`, e.`nint`, e.`nluk`,
         e.`nhp`, e.`nmp`, e.`nwatk`, e.`nmatk`, e.`nwdef`,
         e.`nmdef`, e.`nacc`, e.`navoid`, e.`nhands`, e.`nspeed`,
-        e.`njump`, e.`nbossDamage`, e.`nignorePDR`, e.`ntotalDamage`, e.`nallStat`
+        e.`njump`, e.`nbossDamage`, e.`nignorePDR`, e.`ntotalDamage`, e.`nallStat`,
+        e.`sfBonusStreak`, e.`sfTrace`, e.`potOptionLevel`, e.`addOptionLevel`, e.`soulEnchanter`,
+        e.`soulOption`, e.`soulSkill`
     </sql>
 
     <sql id="owner">
@@ -335,7 +344,8 @@
             `nstr`, `ndex`, `nint`, `nluk`, `nhp`, `nmp`,
             `nwatk`, `nmatk`, `nwdef`, `nmdef`, `nacc`, `navoid`,
             `nhands`, `nspeed`, `njump`, `nbossDamage`, `nignorePDR`, `ntotalDamage`,
-            `nallStat`
+            `nallStat`, `sfBonusStreak`, `sfTrace`, `potOptionLevel`, `addOptionLevel`, `soulEnchanter`,
+            `soulOption`, `soulSkill`
         ) VALUES
         <foreach collection="rows" item="row" separator=",">
             (#{row.inventoryItemId}, #{row.upgradeSlots}, #{row.equipLevel}, #{row.str}, #{row.dex},
@@ -350,7 +360,8 @@
              #{row.nluk}, #{row.nhp}, #{row.nmp}, #{row.nwatk}, #{row.nmatk},
              #{row.nwdef}, #{row.nmdef}, #{row.nacc}, #{row.navoid}, #{row.nhands},
              #{row.nspeed}, #{row.njump}, #{row.nbossDamage}, #{row.nignorePDR}, #{row.ntotalDamage},
-             #{row.nallStat})
+             #{row.nallStat}, #{row.sfBonusStreak}, #{row.sfTrace}, #{row.potOptionLevel}, #{row.addOptionLevel},
+             #{row.soulEnchanter}, #{row.soulOption}, #{row.soulSkill})
         </foreach>
     </insert>
 </mapper>

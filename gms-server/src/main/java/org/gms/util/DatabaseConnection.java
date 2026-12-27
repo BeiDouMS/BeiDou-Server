@@ -13,6 +13,17 @@ import java.sql.SQLException;
  */
 public class DatabaseConnection {
 
+    public static boolean isAvailable() {
+        if (ServerManager.getApplicationContext() == null) {
+            return false;
+        }
+        try {
+            return ServerManager.getApplicationContext().getBean(DataSource.class) != null;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     public static Connection getConnection() throws SQLException {
         return ServerManager.getApplicationContext().getBean(DataSource.class).getConnection();
     }

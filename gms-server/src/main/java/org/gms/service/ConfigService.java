@@ -5,6 +5,7 @@ import com.alibaba.fastjson2.JSONObject;
 import com.alibaba.fastjson2.TypeReference;
 import com.mybatisflex.core.paginate.Page;
 import com.mybatisflex.core.query.QueryWrapper;
+import com.mybatisflex.core.query.RawQueryColumn;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.gms.client.inventory.PetPickupRules;
@@ -71,13 +72,17 @@ public class ConfigService {
     }
 
     public Page<GameConfigDO> getConfigList(GameConfigReqDTO condition) {
-        // join i18n表
+        return gameConfigMapper.paginate(condition.getPageNo(), condition.getPageSize(), buildConfigListQuery(condition));
+    }
+
+    QueryWrapper buildConfigListQuery(GameConfigReqDTO condition) {
+        // 优先取 lang_resources 当前语言文案；未录入 i18n 或为空串时回退到 game_config.config_desc
         QueryWrapper queryWrapper = QueryWrapper.create()
                 .select(GAME_CONFIG_D_O.ID, GAME_CONFIG_D_O.CONFIG_CODE, GAME_CONFIG_D_O.CONFIG_CLAZZ,
                         GAME_CONFIG_D_O.CONFIG_TYPE, GAME_CONFIG_D_O.CONFIG_SUB_TYPE, GAME_CONFIG_D_O.CONFIG_VALUE,
-                        LANG_RESOURCES_D_O.LANG_VALUE.as("config_desc"))
+                        new RawQueryColumn("COALESCE(NULLIF(lang_resources.lang_value, ''), game_config.config_desc)").as("config_desc"))
                 .from(GAME_CONFIG_D_O)
-                .leftJoin(LANG_RESOURCES_D_O).on(LANG_RESOURCES_D_O.LANG_CODE.eq(GAME_CONFIG_D_O.CONFIG_DESC)
+                .leftJoin(LANG_RESOURCES_D_O).on(LANG_RESOURCES_D_O.LANG_CODE.eq(GAME_CONFIG_D_O.CONFIG_CODE)
                         .and(LANG_RESOURCES_D_O.LANG_TYPE.eq(serviceProperty.getLanguage()))
                         .and(LANG_RESOURCES_D_O.LANG_BASE.eq("game_config")))
                 .where(GAME_CONFIG_D_O.CONFIG_TYPE.ne(BossDropSettings.TYPE));
@@ -86,10 +91,11 @@ public class ConfigService {
         if (!RequireUtil.isEmpty(condition.getSubType()))
             queryWrapper.and(GAME_CONFIG_D_O.CONFIG_SUB_TYPE.eq(condition.getSubType()));
         if (!RequireUtil.isEmpty(condition.getFilter())) {
-            queryWrapper.and(GAME_CONFIG_D_O.CONFIG_CODE.like(condition.getFilter()).or(LANG_RESOURCES_D_O.LANG_VALUE.like(condition.getFilter())));
+            queryWrapper.and(GAME_CONFIG_D_O.CONFIG_CODE.like(condition.getFilter())
+                    .or(LANG_RESOURCES_D_O.LANG_VALUE.like(condition.getFilter()))
+                    .or(GAME_CONFIG_D_O.CONFIG_DESC.like(condition.getFilter())));
         }
-
-        return gameConfigMapper.paginate(condition.getPageNo(), condition.getPageSize(), queryWrapper);
+        return queryWrapper;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -109,14 +115,15 @@ public class ConfigService {
         }
         List<GameConfigDO> gameConfigDOList = gameConfigMapper.selectListByQuery(queryWrapper);
         RequireUtil.requireTrue(gameConfigDOList.isEmpty(), I18nUtil.getExceptionMessage("ConfigService.addConfig.exception1"));
+        String desc = condition.getConfigDesc() == null ? "" : condition.getConfigDesc().trim();
         langResourceService.insertOrUpdateI18n(LangResourcesDO.builder()
                 .langBase("game_config")
                 .langCode(condition.getConfigCode())
                 .langType(serviceProperty.getLanguage())
-                .langValue(condition.getConfigDesc())
+                .langValue(desc)
                 .build());
         condition.setId(null);
-        condition.setConfigDesc(condition.getConfigCode());
+        condition.setConfigDesc(desc);
         condition.setUpdateTime(new Date());
         gameConfigMapper.insertSelective(condition);
         applyConfig(condition, () -> GameConfig.add(condition));
@@ -131,17 +138,22 @@ public class ConfigService {
         BossDropSettings.guardGeneralConfig(gameConfigDO);
         requireValidValue(gameConfigDO.getConfigClazz(), condition.getConfigValue());
         PetPickupRules.validate(gameConfigDO.getConfigType(), gameConfigDO.getConfigCode(), condition.getConfigValue());
-        langResourceService.insertOrUpdateI18n(LangResourcesDO.builder()
-                .langBase("game_config")
-                .langCode(gameConfigDO.getConfigCode())
-                .langType(serviceProperty.getLanguage())
-                .langValue(condition.getConfigDesc())
-                .build());
-        gameConfigMapper.update(GameConfigDO.builder()
+        GameConfigDO.GameConfigDOBuilder updateBuilder = GameConfigDO.builder()
                 .id(condition.getId())
                 .configValue(condition.getConfigValue())
-                .updateTime(new Date())
-                .build());
+                .updateTime(new Date());
+        if (condition.getConfigDesc() != null) {
+            String desc = condition.getConfigDesc().trim();
+            langResourceService.insertOrUpdateI18n(LangResourcesDO.builder()
+                    .langBase("game_config")
+                    .langCode(gameConfigDO.getConfigCode())
+                    .langType(serviceProperty.getLanguage())
+                    .langValue(desc)
+                    .build());
+            updateBuilder.configDesc(desc);
+            gameConfigDO.setConfigDesc(desc);
+        }
+        gameConfigMapper.update(updateBuilder.build());
         gameConfigDO.setConfigValue(condition.getConfigValue());
         applyConfig(gameConfigDO, () -> GameConfig.update(gameConfigDO));
     }

@@ -3,7 +3,6 @@ package org.gms.service;
 import org.gms.dao.RequiredFilter;
 import org.gms.service.persistence.CharacterDataService;
 
-import org.gms.server.artisan.ArtisanWorkshop;
 import com.mybatisflex.core.paginate.Page;
 import com.mybatisflex.core.query.QueryWrapper;
 import lombok.AllArgsConstructor;
@@ -30,6 +29,7 @@ import org.gms.net.server.world.Party;
 import org.gms.net.server.world.PartyCharacter;
 import org.gms.net.server.world.World;
 import org.gms.server.Storage;
+import org.gms.server.artisan.ArtisanWorkshop;
 import org.gms.server.life.MobSkill;
 import org.gms.server.life.MobSkillFactory;
 import org.gms.server.life.MobSkillType;
@@ -199,7 +199,9 @@ public class CharacterService {
             // 全服前50
             QueryWrapper queryWrapper = QueryWrapper.create()
                     .select(CHARACTERS_D_O.ID, CHARACTERS_D_O.NAME, CHARACTERS_D_O.LEVEL,
-                        CHARACTERS_D_O.JOB, CHARACTERS_D_O.FAME, CHARACTERS_D_O.WORLD)
+                        CHARACTERS_D_O.JOB, CHARACTERS_D_O.FAME, CHARACTERS_D_O.WORLD,
+                        CHARACTERS_D_O.GENDER, CHARACTERS_D_O.SKINCOLOR,
+                        CHARACTERS_D_O.FACE, CHARACTERS_D_O.HAIR)
                     .from(CHARACTERS_D_O)
                     .leftJoin(ACCOUNTS_D_O).on(CHARACTERS_D_O.ACCOUNTID.eq(ACCOUNTS_D_O.ID))
                     .where(CHARACTERS_D_O.GM.lt(2))
@@ -222,14 +224,16 @@ public class CharacterService {
     public List<CharactersDO> getWorldRankPlayers(int worldId) {
         QueryWrapper queryWrapper = QueryWrapper.create()
                 .select(CHARACTERS_D_O.ID, CHARACTERS_D_O.NAME, CHARACTERS_D_O.LEVEL,
-                        CHARACTERS_D_O.JOB, CHARACTERS_D_O.FAME, CHARACTERS_D_O.WORLD)
+                        CHARACTERS_D_O.JOB, CHARACTERS_D_O.FAME, CHARACTERS_D_O.WORLD,
+                        CHARACTERS_D_O.GENDER, CHARACTERS_D_O.SKINCOLOR,
+                        CHARACTERS_D_O.FACE, CHARACTERS_D_O.HAIR)
                 .from(CHARACTERS_D_O)
                 .leftJoin(ACCOUNTS_D_O).on(CHARACTERS_D_O.ACCOUNTID.eq(ACCOUNTS_D_O.ID))
                 .where(CHARACTERS_D_O.GM.lt(2))
                 .and(ACCOUNTS_D_O.BANNED.eq(0).or(ACCOUNTS_D_O.TEMPBAN.isNull()))
                 .and(CHARACTERS_D_O.WORLD.eq(worldId))
                 .orderBy(CHARACTERS_D_O.LEVEL.desc(), CHARACTERS_D_O.EXP.desc(), CHARACTERS_D_O.LAST_EXP_GAIN_TIME.asc())
-                .limit(50);
+                .limit(100);
         return charactersMapper.selectListByQuery(queryWrapper);
     }
 
@@ -237,14 +241,16 @@ public class CharacterService {
     public List<CharactersDO> getWorldRankPlayersByFame(int worldId) {
         QueryWrapper queryWrapper = QueryWrapper.create()
                 .select(CHARACTERS_D_O.ID, CHARACTERS_D_O.NAME, CHARACTERS_D_O.LEVEL,
-                        CHARACTERS_D_O.FAME, CHARACTERS_D_O.JOB, CHARACTERS_D_O.WORLD)
+                        CHARACTERS_D_O.FAME, CHARACTERS_D_O.JOB, CHARACTERS_D_O.WORLD,
+                        CHARACTERS_D_O.GENDER, CHARACTERS_D_O.SKINCOLOR,
+                        CHARACTERS_D_O.FACE, CHARACTERS_D_O.HAIR)
                 .from(CHARACTERS_D_O)
                 .leftJoin(ACCOUNTS_D_O).on(CHARACTERS_D_O.ACCOUNTID.eq(ACCOUNTS_D_O.ID))
                 .where(CHARACTERS_D_O.GM.lt(2))
                 .and(ACCOUNTS_D_O.BANNED.eq(0).or(ACCOUNTS_D_O.TEMPBAN.isNull()))
                 .and(CHARACTERS_D_O.WORLD.eq(worldId))
                 .orderBy(CHARACTERS_D_O.FAME.desc(), CHARACTERS_D_O.LEVEL.desc())
-                .limit(50);
+                .limit(100);
         return charactersMapper.selectListByQuery(queryWrapper);
     }
 

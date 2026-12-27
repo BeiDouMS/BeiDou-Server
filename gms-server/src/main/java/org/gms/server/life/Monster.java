@@ -21,8 +21,7 @@
  */
 package org.gms.server.life;
 
-import org.gms.server.wildboss.WildBossDefinitions;
-import org.gms.server.weather.NocturnalMobService;
+import org.gms.service.VCoreSpecial;
 import org.gms.client.BuffStat;
 import org.gms.client.Character;
 import org.gms.client.Client;
@@ -52,6 +51,9 @@ import org.gms.net.server.coordinator.world.MonsterAggroCoordinator;
 import org.gms.net.server.services.task.channel.MobAnimationService;
 import org.gms.net.server.services.task.channel.MobClearSkillService;
 import org.gms.server.SoulWeaponService;
+import org.gms.server.wildboss.WildBossDefinitions;
+import org.gms.server.weather.NocturnalMobService;
+import org.gms.server.weather.WeatherBehaviorManager;
 import org.gms.net.server.services.task.channel.MobStatusService;
 import org.gms.net.server.services.task.channel.OverallService;
 import org.gms.net.server.services.type.ChannelServices;
@@ -113,6 +115,13 @@ public class Monster extends AbstractLoadedLife {
     private volatile boolean bossGaugeRetired;
     private int VenomMultiplier = 0;
     private volatile boolean fake = false;
+    /** 黑暗符文等系统生成的精英怪标记（供吸怪地图准入校验与运行中止联动）。 */
+    private volatile boolean elite = false;
+    /** 怪物出生时间戳、合法吸怪/技能位移宽限时间戳与初始出生点（供反第三方吸怪引擎判别）。 */
+    private final long spawnedAtMs = System.currentTimeMillis();
+    private volatile long vacGraceUntilMs = 0L;
+    private volatile long skillGraceUntilMs = 0L;
+    private volatile Point initialSpawnPos = null;
     private boolean dropsDisabled = false;
     private final Set<MobSkillId> usedSkills = new HashSet<>();
     private final Set<Integer> usedAttacks = new HashSet<>();
@@ -190,6 +199,42 @@ public class Monster extends AbstractLoadedLife {
 
     public void setParentMobOid(int parentMobId) {
         this.parentMobOid = parentMobId;
+    }
+
+    public boolean isElite() {
+        return elite;
+    }
+
+    public void setElite(boolean elite) {
+        this.elite = elite;
+    }
+
+    public long getSpawnedAtMs() {
+        return spawnedAtMs;
+    }
+
+    public long getVacGraceUntilMs() {
+        return vacGraceUntilMs;
+    }
+
+    public void setVacGraceUntilMs(long vacGraceUntilMs) {
+        this.vacGraceUntilMs = vacGraceUntilMs;
+    }
+
+    public long getSkillGraceUntilMs() {
+        return skillGraceUntilMs;
+    }
+
+    public void setSkillGraceUntilMs(long skillGraceUntilMs) {
+        this.skillGraceUntilMs = skillGraceUntilMs;
+    }
+
+    public Point getInitialSpawnPos() {
+        return initialSpawnPos;
+    }
+
+    public void setInitialSpawnPos(Point pos) {
+        this.initialSpawnPos = pos == null ? null : new Point(pos);
     }
 
     public int countAvailableMobSummons(int summonsSize, int skillLimit) {    // limit prop for summons has another conotation, found thanks to MedicOP
@@ -698,6 +743,13 @@ public class Monster extends AbstractLoadedLife {
 
         long totalDamage = maxHpPlusHeal.get();
         int mobExp = getExp();
+        // 天气系统 3.0：室外天气/夜间经验加成（高风险高回报，默认夜间 +15%）
+        if (map != null && mobExp > 0) {
+            double weatherExpMul = WeatherBehaviorManager.effectiveForMap(map.getId()).expMul();
+            if (weatherExpMul != 1.0) {
+                mobExp = (int) Math.max(1L, Math.min(Integer.MAX_VALUE, Math.round(mobExp * weatherExpMul)));
+            }
+        }
         float expPerDmg = ((float) mobExp) / totalDamage;
 
         Map<Integer, Float> personalRatio = new HashMap<>();
@@ -863,6 +915,7 @@ public class Monster extends AbstractLoadedLife {
             statsKiller.battleStatsRecordKill(getId());
             if (killer != null && !isAlive() && killer.isAlive() && killer.getMap() == map && !isFake() && !stats.isFriendly()) {
                 SoulWeaponService.chargeOnMobKill(killer, this);
+                VCoreSpecial.kill(killer);
             }
         }
 

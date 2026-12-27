@@ -287,6 +287,8 @@ public class ItemId {
     // 轮回石碑（2026-11-30）：使用后当前地图"轮回"降临，刷怪数量与速度大幅提升。
     // id/名称/描述来自 S9/xy String/Consume.img:2430023（本机一手资源证据）。
     public static final int REINCARNATION_STONE = 2430023;
+    // 聚灵磁珠（2026-12-26）：不消耗地图吸怪道具，野外无精英/Boss 地图可用，同图互斥、离图自动解除。
+    public static final int MOB_VAC_ORB = 2430099;
 
     // Priority buff
     public static final int ROSE_SCENT = 2022631;

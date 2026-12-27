@@ -154,6 +154,59 @@ public final class ItemConstants {
         return itemId == ItemId.ANTI_BANISH_SCROLL;
     }
 
+    // ===== 2026-12-21 高版本强化重构第二批：护盾卷轴与装备保护标记 =====
+    /** 高版本保护卷 2531000：砸卷失败不销毁装备（贴到装备后记录 1 次保护）。 */
+    public static final int PROTECTION_SCROLL = 2531000;
+    /** 高版本安全盾卷 2532000：砸卷失败不扣升级槽，与白卷 2340000 同级保护。 */
+    public static final int SAFETY_SHIELD_SCROLL = 2532000;
+    /** 装备 flag 位：已贴保护卷（失败不销毁装备），一次砸卷后清除。 */
+    public final static short SCROLL_PROTECTION = 0x400;
+    /** 装备 flag 位：已贴白卷/安全盾卷（失败不扣升级槽），一次砸卷后清除。 */
+    public final static short WHITE_SCROLL_PROTECTION = 0x800;
+    /** 需要清除的护盾标记并集。 */
+    public final static short SHIELD_PROTECTION_MASK = (short) (SCROLL_PROTECTION | WHITE_SCROLL_PROTECTION);
+
+    /** 高版本保护卷 2531000（砸卷失败不销毁装备）。 */
+    public static boolean isProtectionScroll(int scrollId) {
+        return scrollId == PROTECTION_SCROLL;
+    }
+
+    /** 高版本安全盾卷 2532000（砸卷失败不扣升级槽，与白卷 2340000 同级）。 */
+    public static boolean isSafetyShieldScroll(int scrollId) {
+        return scrollId == SAFETY_SHIELD_SCROLL;
+    }
+
+    /** 是否属于贴到装备上的护盾卷轴（保护卷 / 安全盾卷）。 */
+    public static boolean isShieldScroll(int scrollId) {
+        return isProtectionScroll(scrollId) || isSafetyShieldScroll(scrollId);
+    }
+
+    /** 是否与白卷 2340000 同级（失败不扣升级槽）：白卷本体或安全盾卷。 */
+    public static boolean isWhiteScrollEquivalent(int scrollId) {
+        return scrollId == ItemId.WHITE_SCROLL || isSafetyShieldScroll(scrollId);
+    }
+
+    /** 护盾卷轴对应的装备 flag 位；非护盾卷返回 0。 */
+    public static short shieldFlagOf(int scrollId) {
+        if (isProtectionScroll(scrollId)) {
+            return SCROLL_PROTECTION;
+        }
+        if (isSafetyShieldScroll(scrollId)) {
+            return WHITE_SCROLL_PROTECTION;
+        }
+        return 0;
+    }
+
+    /** 装备是否带保护卷标记（失败不销毁装备）。 */
+    public static boolean hasScrollProtection(short flag) {
+        return (flag & SCROLL_PROTECTION) == SCROLL_PROTECTION;
+    }
+
+    /** 装备是否带白卷/安全盾卷保护标记（失败不扣升级槽）。 */
+    public static boolean hasWhiteScrollProtection(short flag) {
+        return (flag & WHITE_SCROLL_PROTECTION) == WHITE_SCROLL_PROTECTION;
+    }
+
     public static boolean isCleanSlate(int scrollId) {
         return scrollId > 2048999 && scrollId < 2049004;
     }

@@ -22,14 +22,17 @@
  */
 package org.gms.client;
 
-import org.gms.server.artisan.ArtisanProgress;
-import org.gms.net.packet.OutPacket;
+import org.gms.service.VCoreSpecial;
+import org.gms.service.VCoreRune;
+import org.gms.server.mobvac.MobVacManager;
 import lombok.Getter;
 import lombok.Setter;
 import org.gms.client.autoban.AutobanManager;
 import org.gms.client.creator.CharacterFactoryRecipe;
 import org.gms.client.inventory.*;
 import org.gms.client.inventory.Equip.StatUpgrade;
+import org.gms.server.artisan.ArtisanProgress;
+import org.gms.net.server.channel.handlers.StarForceStatTable;
 import org.gms.client.inventory.manipulator.DropCapacity;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.client.keybind.KeyBinding;
@@ -56,6 +59,7 @@ import org.gms.exception.NotEnabledException;
 import org.gms.manager.ServerManager;
 import org.gms.model.pojo.NewYearCardRecord;
 import org.gms.model.pojo.SkillEntry;
+import org.gms.net.packet.OutPacket;
 import org.gms.net.packet.Packet;
 import org.gms.net.server.PlayerBuffValueHolder;
 import org.gms.net.server.PlayerCoolDownValueHolder;
@@ -93,6 +97,7 @@ import org.gms.server.partyquest.MonsterCarnivalParty;
 import org.gms.server.partyquest.PartyQuest;
 import org.gms.server.quest.Quest;
 import org.gms.server.quest.medal.DynamicHairMedal;
+import  org.gms.server.weather.WeatherLightning;
 import org.gms.reincarnation.ReincarnationSkills;
 import org.gms.service.*;
 import org.gms.util.*;
@@ -320,6 +325,8 @@ public class Character extends AbstractCharacterObject {
     }
 
     private transient int localstr, localdex, localluk, localint_, localmagic, localwatk;
+    private transient int flameAllStatPct;
+    private transient OptionBonuses wornOptions = new OptionBonuses();
     private transient int equipmaxhp, equipmaxmp, equipstr, equipdex, equipluk, equipint_, equipmagic, equipwatk, localchairhp, localchairmp;
     private int localchairrate;
     @Getter
@@ -355,6 +362,8 @@ public class Character extends AbstractCharacterObject {
     private final AtomicLong gachaExp = new AtomicLong();
     private final AtomicLong meso = new AtomicLong();
     private final AtomicInteger chair = new AtomicInteger(-1);
+    @Getter
+    private final transient WeatherLightning weatherLightning = new WeatherLightning();
     private long totalExpGained = 0;
     private long merchantmeso;
     @Getter
@@ -534,6 +543,11 @@ public class Character extends AbstractCharacterObject {
     @Getter
     private final List<String> blockedPortals = new ArrayList<>();
     private final Map<Short, String> area_info = new LinkedHashMap<>();
+    private final PotionJar potionJar = new PotionJar();
+
+    public PotionJar getPotionJar() {
+        return potionJar;
+    }
     private AutobanManager autoBan;
     @Getter
     @Setter
@@ -658,12 +672,25 @@ public class Character extends AbstractCharacterObject {
     private float familyExp = 1;
     @Getter
     private float familyDrop = 1;
-    private static final CharacterService characterService = ServerManager.getApplicationContext().getBean(CharacterService.class);
-    private static final NameChangeService nameChangeService = ServerManager.getApplicationContext().getBean(NameChangeService.class);
-    private static final WorldTransferService worldTransferService = ServerManager.getApplicationContext().getBean(WorldTransferService.class);
-    private static final AccountService accountService = ServerManager.getApplicationContext().getBean(AccountService.class);
-    private static final HpMpAlertService hpMpAlertService = ServerManager.getApplicationContext().getBean(HpMpAlertService.class);
-    private static final InventoryService inventoryService = ServerManager.getApplicationContext().getBean(InventoryService.class);
+    /** 离线单测（无 Spring 或空上下文）时取 null，运行时由 Spring 上下文注入真实 bean。 */
+    private static final org.springframework.context.ApplicationContext CTX = ServerManager.getApplicationContext();
+    private static final CharacterService characterService = getBeanOrNull(CharacterService.class);
+    private static final NameChangeService nameChangeService = getBeanOrNull(NameChangeService.class);
+    private static final WorldTransferService worldTransferService = getBeanOrNull(WorldTransferService.class);
+    private static final AccountService accountService = getBeanOrNull(AccountService.class);
+    private static final HpMpAlertService hpMpAlertService = getBeanOrNull(HpMpAlertService.class);
+    private static final InventoryService inventoryService = getBeanOrNull(InventoryService.class);
+
+    private static <T> T getBeanOrNull(Class<T> type) {
+        if (CTX == null) {
+            return null;
+        }
+        try {
+            return CTX.getBean(type);
+        } catch (org.springframework.beans.factory.NoSuchBeanDefinitionException e) {
+            return null;
+        }
+    }
 
     /** 各技能原始时间戳，仅被 >= MIN_INTERVAL 的正常包更新，暴发包透明通过 */
     private final ConcurrentHashMap<Integer, Long> normalAttackTimes = new ConcurrentHashMap<>();
@@ -854,6 +881,8 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void addCooldown(int skillId, long startTime, long length) {
+        final long original = length;
+        length = org.gms.service.VCoreRune.limitCooldown(this, skillId, length);
         effLock.lock();
         chrLock.lock();
         try {
@@ -861,6 +890,10 @@ public class Character extends AbstractCharacterObject {
         } finally {
             chrLock.unlock();
             effLock.unlock();
+        }
+        // The attack handler may already have echoed the unmodified template cooldown.
+        if (length != original) {
+            sendPacket(PacketCreator.skillCooldown(skillId, (int) ((length + 999L) / 1000L)));
         }
     }
 
@@ -2194,6 +2227,7 @@ public class Character extends AbstractCharacterObject {
         if (getMap(to.getId(), true) == null) return; //判断地图不存在则直接返回并发送提示消息。
 
         this.mapTransitioning.set(true);
+        weatherLightning.leaveMap();
         // 显式清空“传送距离校验上下文”，避免跨图后旧上下文残留
         clearTeleportDistanceContext();
 
@@ -2202,6 +2236,7 @@ public class Character extends AbstractCharacterObject {
         Trade.cancelTrade(this, Trade.TradeResult.UNSUCCESSFUL_ANOTHER_MAP);
         this.closePlayerInteractions();
         // 原生切图重置：战斗统计运行时清理（dpt 伤害榜不动）。
+        VCoreRune.leave(this);
         soulActive.clear(this);
         battleStatsOnLeave("change-map");
 
@@ -2631,7 +2666,8 @@ public class Character extends AbstractCharacterObject {
                                 }
 
                                 this.getMap().pickItemDrop(pickupPacket, mapitem);
-                            } else if (InventoryManipulator.addFromDrop(client, mItem, true)) {
+                            } else if (potionJar.autoFillItem(this, mItem, true)
+                                    || InventoryManipulator.addFromDrop(client, mItem, true)) {
                                 this.getMap().pickItemDrop(pickupPacket, mapitem);
                             } else {
                                 enableActions();
@@ -2686,7 +2722,8 @@ public class Character extends AbstractCharacterObject {
                             //showHint("捡到 #e#b" + nxGain + " NX#k#n (" + this.getCashShop().getCash(CashShop.NX_CREDIT) + " NX)", 300);
                         }
                     } else if (applyConsumeOnPickup(mItem.getItemId())) {//此段判断为处理捡取治疗道具和怪物卡加入图鉴
-                    } else if (InventoryManipulator.addFromDrop(client, mItem, true)) {
+                    } else if (potionJar.autoFillItem(this, mItem, true)
+                            || InventoryManipulator.addFromDrop(client, mItem, true)) {
                         if (mItem.getItemId() == ItemId.ARPQ_SPIRIT_JEWEL) {
                             updateAriantScore();
                         }
@@ -3329,6 +3366,25 @@ public class Character extends AbstractCharacterObject {
         }
     }
 
+    /**
+     * 公共装备变更即时刷新（2026-12-21 高版本强化重构第一批）。
+     * 强化/星之力/火花/卷轴品质修改 Equip 后统一调用，确保穿戴装备的本地属性、
+     * 战斗 Profile、客户端装备栏与战斗面板一次性同步且不重复发 modifyInventory。
+     */
+    public void onEquipMutated(Equip equip) {
+        if (equip == null) {
+            return;
+        }
+        if (equip.getPosition() < 0) {
+            equipChanged();
+            reapplyLocalStats();
+        }
+        refreshCombatProfile();
+        sendPacket(PacketCreator.modifyInventory(true,
+                Collections.singletonList(new ModifyInventory(1, equip))));
+        sendCombatPanelStats();
+    }
+
     private final Object setPacketLock = new Object();
 
     private long setSnapshotRevision;
@@ -3627,6 +3683,10 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void gainExp(long gain, int party, boolean show, boolean inChat, boolean white) {
+        if (gain > 0) {
+            int rate = VCoreSpecial.experiencePercent(this) + VCoreRune.experiencePercent(this);
+            if (rate > 0) gain = (long) (gain * (1.0 + rate / 100.0));
+        }
         if (hasDisease(Disease.CURSE)) {
             gain *= 0.5;
             party *= 0.5;
@@ -3775,6 +3835,31 @@ public class Character extends AbstractCharacterObject {
 
     public boolean canHoldMeso(long gain) {  // meso 已支持 long，不再有 int 上限
         return true;
+    }
+
+    /** 已持有装备锁，不等待钱包锁。余额不足或钱包忙时拒绝整个升星请求。 */
+    public boolean trySpendForStarForce(long cost) {
+        return trySpendForEnhancement(cost);
+    }
+
+    /** 魔方和升星均在背包锁内调用，锁冲突时不等待。 */
+    public boolean trySpendForEnhancement(long cost) {
+        if (cost <= 0 || !petLock.tryLock()) return false;
+        try {
+            if (meso.get() < cost) return false;
+            meso.addAndGet(-cost);
+            return true;
+        } finally {
+            petLock.unlock();
+        }
+    }
+
+    public void notifyStarForceBalance() {
+        notifyEnhancementBalance();
+    }
+
+    public void notifyEnhancementBalance() {
+        updateSingleStat(Stat.MESO, getMeso(), false);
     }
 
     public void gainMeso(long gain) {
@@ -6602,7 +6687,7 @@ public class Character extends AbstractCharacterObject {
     }
 
     /** 灵魂充能为角色内存态。武器最多增加 20 点攻魔，技能消耗由对应规则决定。 */
-    private final SoulActive soulActive = new SoulActive();
+    private final SoulActive soulActive = new SoulActive(VCoreSpecial::skill);
     public SoulActive soulActive() { return soulActive; }
 
     private final Object soulLock = new Object();
@@ -6694,28 +6779,29 @@ public class Character extends AbstractCharacterObject {
     }
 
     public int getSkillLevel(int skill) {
+        int base = 0;
         SkillEntry ret = skills.get(SkillFactory.getSkill(skill));
-        if (ret == null) {
-            // [TMS282 2026-12-06] 6转 HEXA 技能等级不写入 skills map（HexaMatrixService 明确
-            // 不调用 changeSkillLevel），存在 HexaMatrixService.SKILLS 静态缓存（getSkills(charId)）。
-            // 攻击包 parseDamage/getAttackEffect 都走本方法取等级，取 0 会被整包丢弃 →
-            // 有特效但怪不掉血。这里对 HEXA 族按 skillId 从缓存补等级；普通技能不受影响。
-            if (HexaMatrixConstants.isSixthJobSkill(skill)) {
-                for (org.gms.client.inventory.HexaSkill hs
-                        : org.gms.service.HexaMatrixService.getSkills(getId())) {
-                    if (hs.getSkillId() == skill) {
-                        return hs.getSkillLevel();
-                    }
+        if (ret != null) {
+            base = ret.skillLevel;
+        } else if (HexaMatrixConstants.isSixthJobSkill(skill)) {
+            // [TMS282 2026-12-06] 6转 HEXA 技能等级不写入 skills map，存在 HexaMatrixService 静态缓存。
+            for (org.gms.client.inventory.HexaSkill hs
+                    : org.gms.service.HexaMatrixService.getSkills(getId())) {
+                if (hs.getSkillId() == skill) {
+                    base = hs.getSkillLevel();
+                    break;
                 }
             }
-            return 0;
         }
-        return ret.skillLevel;
+        // 2026-12-23 V 矩阵全链路 P0：接入已装备核心的 level + slotExtend 加成（上限 60）。
+        return VCoreService.effectiveSkillLevel(getId(), skill, base);
     }
 
     public byte getSkillLevel(Skill skill) {
-        var entry = skills.get(skill);
-        return entry == null ? 0 : entry.skillLevel;
+        if (skill == null) {
+            return 0;
+        }
+        return (byte) getSkillLevel(skill.getId());
     }
 
     public long getSkillExpiration(int skill) {
@@ -7864,6 +7950,7 @@ public class Character extends AbstractCharacterObject {
         List<AreaInfoDO> areaInfoDOList = characterService.getAreaInfoByCharacter(charactersDO.getId());
         areaInfoDOList.forEach(areaInfoDO -> chr.getAreaInfos().put(Optional.ofNullable(areaInfoDO.getArea()).map(Integer::shortValue).orElse((short) 0),
                 areaInfoDO.getInfo()));
+        chr.potionJar.load(chr.area_info);
 
         List<EventstatsDO> eventstatsDOList = characterService.getEventStatsByCharacter(charactersDO.getId());
         eventstatsDOList.forEach(eventstatsDO -> chr.getEvents().put(eventstatsDO.getName(), new RescueGaga(Optional.ofNullable(eventstatsDO.getInfo()).orElse(0))));
@@ -8104,7 +8191,10 @@ public class Character extends AbstractCharacterObject {
 
     private void playerDead() {
         cannonSlumber.clear();
+        VCoreRune.leave(this);
+        MobVacManager.onPlayerDeath(this);
         soulActive.clear(this);
+        VCoreSpecial.death(this);
         if (this.getMap().isCPQMap()) {
             int losing = getMap().getDeathCP();
             if (getCP() < losing) {
@@ -8262,6 +8352,8 @@ public class Character extends AbstractCharacterObject {
             equipluk = 0;
             equipmagic = 0;
             equipwatk = 0;
+            flameAllStatPct = 0;
+            wornOptions = new OptionBonuses();
             Equip lastSoulWeapon = soulWeapon;
             soulWeapon = null;
             soulBonus = null;
@@ -8293,12 +8385,10 @@ public class Character extends AbstractCharacterObject {
                 equipluk += equip.getLuk();
                 equipmagic += equip.getMatk() + equip.getInt();
                 equipwatk += equip.getWatk();
-                //equipspeed += equip.getSpeed();
-                //equipjump += equip.getJump();
-                // 2026-11-25 缺口2：火花 19 维中的 15 个「固定值」属性在此层消费（与装备基础
-                // 属性同一乘区），百分比 3 键仍由 FlameStatProvider 产出 CombatStatModifier。
-                // 只追加本功能行，不动上方 limitbreak 会话未提交改动。
+                // 火花固定值和百分比分开缓存。智力与装备、星力一样同时计入 083 魔力。
                 NirvanaFlame flame = equip.getNirvanaFlame();
+                wornOptions.add(equip);
+                flameAllStatPct += flame.getNallStat();
                 equipstr += flame.getNstr();
                 equipdex += flame.getNdex();
                 equipint_ += flame.getNint();
@@ -8306,7 +8396,26 @@ public class Character extends AbstractCharacterObject {
                 equipmaxhp += flame.getNhp();
                 equipmaxmp += flame.getNmp();
                 equipwatk += flame.getNwatk();
-                equipmagic += flame.getNmatk();
+                equipmagic += flame.getNmatk() + flame.getNint();
+                // 星之力每星固定属性（BWiki 高版本官方表）：按穿戴装备星数累加到基础属性层，
+                // 与火花固定值属性同一乘区；武器/防具分段、16~25 星高星暴涨与极真成长由 StarForceStatTable 统一提供。
+                int starForce = equip.getStarForce();
+                if (starForce > 0) {
+                    int reqLevel = ItemInformationProvider.getInstance().getReqLevel(equip.getItemId());
+                    boolean superior = ItemInformationProvider.getInstance().isSuperiorEquip(equip.getItemId());
+                    boolean weapon = ItemConstants.isWeapon(equip.getItemId());
+                    StarForceStatTable.StarForceStats sfStats =
+                            StarForceStatTable.forEquip(reqLevel, weapon, superior, starForce);
+                    equipstr += sfStats.getStr();
+                    equipdex += sfStats.getDex();
+                    equipint_ += sfStats.getInt_();
+                    equipluk += sfStats.getLuk();
+                    equipmaxhp += sfStats.getMaxHp();
+                    equipmaxmp += sfStats.getMaxMp();
+                    equipwatk += sfStats.getWatk();
+                    equipmagic += sfStats.getMagic();
+                    equipmagic += sfStats.getInt_();
+                }
                 if (equip.getPosition() == -11 && SoulRules.usable(equip, System.currentTimeMillis())) {
                     soulWeapon = equip;
                     soulBonus = SoulRules.option(equip);
@@ -8407,6 +8516,19 @@ public class Character extends AbstractCharacterObject {
             localwatk += sbForProfile.pad;
             localMaxHp += sbForProfile.mhp + SetBonus.percent(getMaxHp(), sbForProfile.mhpR);
             localMaxMp += sbForProfile.mmp + SetBonus.percent(getMaxMp(), sbForProfile.mmpR);
+            // 197 PlayerStats 的全属性按累计百分比乘角色四维，逐项向下取整。
+            // 保留固定值缓存，每次用最新的基础属性、穿戴和套装合计重算，避免升级或加点后沿用旧增量。
+            if (wornOptions != null) {
+                localstr += wornOptions.extra(0, localstr, flameAllStatPct);
+                localdex += wornOptions.extra(1, localdex, flameAllStatPct);
+                int bonusInt = wornOptions.extra(2, localint_, flameAllStatPct);
+                localint_ += bonusInt;
+                localluk += wornOptions.extra(3, localluk, flameAllStatPct);
+                localMaxHp += wornOptions.extra(4, localMaxHp, 0);
+                localMaxMp += wornOptions.extra(5, localMaxMp, 0);
+                localwatk += wornOptions.flat[6];
+                localmagic += bonusInt + wornOptions.flat[7];
+            }
             if (Job.isCannoneer(job.getId())) {
                 Item main = getInventory(InventoryType.EQUIPPED).getItem((short) -11);
                 var bonus = CannoneerTraining.passives(job.getId(),
@@ -9267,6 +9389,10 @@ public class Character extends AbstractCharacterObject {
         return saveWithSettlement(notAutosave, claim, null);
     }
 
+    public synchronized boolean saveAuction(AuctionSettlement auction) {
+        return saveInventory(auction);
+    }
+
     /** 背包、钱包与业务记录共用存档事务，确认提交后才能修改在线投影。 */
     public synchronized boolean saveInventory(InventorySettlement settlement) {
         return settlement != null && saveWithSettlement(true, null, settlement);
@@ -9516,6 +9642,10 @@ public class Character extends AbstractCharacterObject {
                 var areas = new ArrayList<CharacterSaveRows.Area>();
                 for (var area : area_info.entrySet()) {
                     areas.add(new CharacterSaveRows.Area(area.getKey(), area.getValue()));
+                }
+                String jar = potionJar.save();
+                if (jar != null && !area_info.containsKey(PotionJar.AREA)) {
+                    areas.add(new CharacterSaveRows.Area(PotionJar.AREA, jar));
                 }
 
                 List<CharacterSaveRows.Event> eventRows = null;
@@ -10756,9 +10886,23 @@ public class Character extends AbstractCharacterObject {
         boolean hidden = isHidden();
         if (observer == null || (hidden && !observer.isGM())) return List.of();
         List<Packet> spawn = PacketCreator.spawnPlayerWithPetGear(client, this, enteringField);
+        if (enteringField && !hidden) return spawn;
         boolean chair = !enteringField && buffEffects.containsKey(getJobMapChair(job));
-        if (!chair && !hidden) return spawn;
         List<Packet> packets = new ArrayList<>(spawn);
+        if (!enteringField) {
+            // 2026-12-24 元素属性伤害系统：进图/视野内出生下发 0x374D（triggerBurst=0），
+            // 远端玩家据此渲染元素公转光球与共鸣档位
+            try {
+                var elementalService = org.gms.combat.element.ElementalEnchantService.getInstance();
+                if (elementalService != null) {
+                    var snap = elementalService.getSnapshot(this);
+                    packets.add(PacketCreator.elementRemoteVisual(
+                            id, snap.getActiveElem(), snap.getResonanceTier(), (byte) 0));
+                }
+            } catch (Exception ignored) {
+                // 元素视觉同步失败不影响出生主流程
+            }
+        }
         if (chair) packets.add(PacketCreator.giveForeignChairSkillEffect(id));
         if (hidden) {
             List<Pair<BuffStat, Integer>> dsstat = Collections.singletonList(new Pair<>(BuffStat.DARKSIGHT, 0));
@@ -11422,7 +11566,9 @@ public class Character extends AbstractCharacterObject {
         // 原生回购 session-only：下线时清空回购列表（282 Char.java:292）
         clearRepurchaseItems();
         // 下线清理战斗统计运行时（换频道/断线同走 Client.disconnect → logOff）。
+        VCoreRune.leave(this);
         soulActive.clear(this);
+        VCoreSpecial.leave(this);
         battleStatsOnLeave("logout");
         characterService.update(CharactersDO.builder()
                 .id(id)

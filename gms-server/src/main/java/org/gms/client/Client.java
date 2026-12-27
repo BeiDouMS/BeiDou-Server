@@ -1050,6 +1050,12 @@ public class Client extends ChannelInboundHandlerAdapter {
                         log.warn("[TMS282] 保存全职业 buff 到 extend_value 失败", e);
                     }
                     player.saveCharToDB(true);
+                    // 2026-12-24 元素属性伤害系统：下线清理元素内存缓存（DB 已持久化）
+                    try {
+                        var elementalService = org.gms.combat.element.ElementalEnchantService.getInstance();
+                        if (elementalService != null) elementalService.onLogout(player.getId());
+                    } catch (Exception ignored) {
+                    }
 
                     player.logOff();
                     if (GameConfig.getServerBoolean("instant_name_change")) {

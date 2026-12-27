@@ -103,6 +103,7 @@ public class ItemInformationProvider {
     protected Map<Integer, Equip> equipCache = new HashMap<>();
     protected Map<Integer, Data> equipLevelInfoCache = new HashMap<>();
     protected Map<Integer, Integer> equipLevelReqCache = new HashMap<>();
+    protected Map<Integer, Boolean> superiorEquipCache = new HashMap<>();
     protected Map<Integer, Integer> equipMaxLevelCache = new HashMap<>();
     protected Map<Integer, List<Integer>> scrollReqsCache = new HashMap<>();
     protected Map<Integer, Integer> wholePriceCache = new HashMap<>();
@@ -766,12 +767,52 @@ public class ItemInformationProvider {
         ret.put("cursed", DataTool.getInt("cursed", info, 0));
         ret.put("success", DataTool.getInt("success", info, 0));
         ret.put("fs", DataTool.getInt("fs", info, 0));
+        if (FusionChaosScroll.is(itemId)) {
+            ret.put("randstat", DataTool.getInt("randstat", info, 0));
+            ret.put("noNegative", DataTool.getInt("noNegative", info, 0));
+        }
         if (info.getChildByPath("bossReward") != null)
             ret.put("bossReward", DataTool.getInt("bossReward", info, 0));
         if (info.getChildByPath("reqEquipLevelMax") != null)
             ret.put("reqEquipLevelMax", DataTool.getInt("reqEquipLevelMax", info, 0));
 
         equipStatsCache.put(itemId, ret);
+        return ret;
+    }
+
+    /** 从 WZ info/reqLevel 读取装备需求等级（带缓存，取不到返回 0）。 */
+    public int getReqLevel(int itemId) {
+        Integer cached = equipLevelReqCache.get(itemId);
+        if (cached != null) {
+            return cached;
+        }
+        int ret = 0;
+        Data item = getItemData(itemId);
+        if (item != null) {
+            Data info = item.getChildByPath("info");
+            if (info != null) {
+                ret = DataTool.getInt("reqLevel", info, 0);
+            }
+        }
+        equipLevelReqCache.put(itemId, ret);
+        return ret;
+    }
+
+    /** 从 WZ info/superiorEqp（>0）判定极真装备（带缓存）。 */
+    public boolean isSuperiorEquip(int itemId) {
+        Boolean cached = superiorEquipCache.get(itemId);
+        if (cached != null) {
+            return cached;
+        }
+        boolean ret = false;
+        Data item = getItemData(itemId);
+        if (item != null) {
+            Data info = item.getChildByPath("info");
+            if (info != null) {
+                ret = DataTool.getInt("superiorEqp", info, 0) > 0;
+            }
+        }
+        superiorEquipCache.put(itemId, ret);
         return ret;
     }
 
@@ -1272,16 +1313,47 @@ public class ItemInformationProvider {
         return freeUpgradeCount + appliedScrollCount < totalUpgradeCount + viciousCount;
     }
 
+    /** 将高版本护盾卷（2531000 保护卷 / 2532000 安全盾卷）贴到装备，返回是否新贴上（已有同级标记则拒绝）。 */
+    public static boolean applyShieldScroll(Equip equip, int scrollId) {
+        short shieldFlag = ItemConstants.shieldFlagOf(scrollId);
+        if (equip == null || shieldFlag == 0 || (equip.getFlag() & shieldFlag) == shieldFlag) {
+            return false;
+        }
+        equip.setFlag((short) (equip.getFlag() | shieldFlag));
+        return true;
+    }
+
+    /** 一次砸卷后清除装备上的保护卷 / 安全盾卷标记（无论成败）。 */
+    public static void clearShieldFlags(Equip equip) {
+        if (equip == null || (equip.getFlag() & ItemConstants.SHIELD_PROTECTION_MASK) == 0) {
+            return;
+        }
+        equip.setFlag((short) (equip.getFlag() & ~ItemConstants.SHIELD_PROTECTION_MASK));
+    }
+
     public Item scrollEquipWithId(Item equip, int scrollId, boolean usingWhiteScroll, int vegaItemId, boolean isGM) {
         // 检查是否是游戏管理员且配置中启用了完美GM卷轴功能
         boolean assertGM = (isGM && GameConfig.getServerBoolean("use_perfect_gm_scroll"));
 
         if (equip instanceof Equip nEquip) { // 检查装备是否为 Equip 类型
+            // 高版本护盾标记：保护卷 2531000 防销毁，安全盾卷 2532000 与白卷 2340000 同级防扣槽
+            final boolean shieldDestroy = ItemConstants.hasScrollProtection(nEquip.getFlag());
+            final boolean shieldSlot = usingWhiteScroll || ItemConstants.hasWhiteScrollProtection(nEquip.getFlag());
             // 获取卷轴的相关统计数据（如成功率、诅咒率等）
             Map<String, Integer> stats = this.getEquipStats(scrollId);
+            if (FusionChaosScroll.is(scrollId)) {
+                if (!FusionChaosScroll.applicable(scrollId, nEquip.getItemId(), nEquip.getFlag(), stats)
+                        || !FusionChaosScroll.target(nEquip, getScrollReqs(scrollId), getEquipStats(nEquip.getItemId()))) {
+                    return equip;
+                }
+                return FusionChaosScroll.apply(nEquip, stats, usingWhiteScroll, vegaItemId, assertGM,
+                        GameConfig.getServerBoolean("use_perfect_scrolling"), Randomizer::nextInt);
+            }
 
             // 检查装备是否有升级插槽或是否是清洁卷轴，或者当前玩家是GM
             if (((nEquip.getUpgradeSlots() > 0 || ItemConstants.isCleanSlate(scrollId))) || assertGM) {
+                // 一次砸卷后清除标记（成功/失败均消耗，保护卷与安全盾卷不叠加到下次砸卷）
+                clearShieldFlags(nEquip);
                 // 获取卷轴的成功概率
                 double prop = (double) stats.get("success");
 
@@ -1310,11 +1382,11 @@ public class ItemInformationProvider {
                     switch (scrollId) {
                         case ItemId.SPIKES_SCROLL:
                             flag |= ItemConstants.SPIKES; // 设置刺击标志位
-                            nEquip.setFlag((byte) flag);
+                            nEquip.setFlag(flag);
                             break;
                         case ItemId.COLD_PROTECTION_SCROLl:
                             flag |= ItemConstants.COLD; // 设置寒冷保护标志位
-                            nEquip.setFlag((byte) flag);
+                            nEquip.setFlag(flag);
                             break;
                         case ItemId.CLEAN_SLATE_1:
                         case ItemId.CLEAN_SLATE_3:
@@ -1343,11 +1415,11 @@ public class ItemInformationProvider {
                         nEquip.setLevel((byte) (nEquip.getLevel() + 1)); // 提升装备等级
                     }
                 } else {
-                    // 卷轴使用失败的情况
-                    if (!GameConfig.getServerBoolean("use_perfect_scrolling") && !usingWhiteScroll && !ItemConstants.isCleanSlate(scrollId) && !assertGM && !ItemConstants.isModifierScroll(scrollId)) {
+                    // 卷轴使用失败的情况：白卷 / 安全盾卷 2532000 保护升级槽，保护卷 2531000 防止装备销毁
+                    if (!GameConfig.getServerBoolean("use_perfect_scrolling") && !shieldSlot && !ItemConstants.isCleanSlate(scrollId) && !assertGM && !ItemConstants.isModifierScroll(scrollId)) {
                         nEquip.setUpgradeSlots((byte) (nEquip.getUpgradeSlots() - 1)); // 减少一个升级插槽
                     }
-                    if (Randomizer.nextInt(100) < stats.get("cursed")) {
+                    if (!shieldDestroy && Randomizer.nextInt(100) < stats.get("cursed")) {
                         return null; // 卷轴诅咒装备，返回 null 表示装备被摧毁
                     }
                 }
@@ -1576,6 +1648,13 @@ public class ItemInformationProvider {
             return nameDescCache.get(itemId);
         }
         Data strings = getStringData(itemId);
+        // [DIAG-NAME] 诊断 String 名字链路（2026-12-17）
+        if (ItemConstants.isAndroid(itemId) || ItemConstants.isHeart(itemId)) {
+            log.info("[DIAG-NAME] itemId={} isAndroid={} isHeart={} stringsNode={} stringsName={}",
+                    itemId, ItemConstants.isAndroid(itemId), ItemConstants.isHeart(itemId),
+                    strings == null ? "NULL" : strings.getName(),
+                    strings == null ? "NULL" : DataTool.getString("name", strings, "NO-NAME"));
+        }
         String name = strings == null ? null : DataTool.getString("name", strings, null);
         String desc = strings == null ? null : DataTool.getString("desc", strings, null);
         if (name == null || name.isBlank()) {
@@ -1789,6 +1868,10 @@ public class ItemInformationProvider {
     }
 
     private void loadCardIdData() {
+        // 无 Spring/DB 的纯公式单测或离线工具跳过 DB 加载，WZ 与公式链路仍可用。
+        if (!DatabaseConnection.isAvailable()) {
+            return;
+        }
         try (var store = ItemInformationProviderDataService.open()) {
             for (StoreRow rs : store.loadCardIdDataSelectMonstercarddata()) {
                 monsterBookID.put(rs.getInt(1), rs.getInt(2));
@@ -1827,11 +1910,17 @@ public class ItemInformationProvider {
         return scriptedItemCache.get(itemId);
     }
 
+    /** 197 装备模板对普通、白金剪刀分别取 1、2。保留旧布尔接口供其他功能使用。 */
+    public int getTradeAvailable(int itemId) {
+        Data item = getItemData(itemId);
+        return item == null ? 0 : DataTool.getIntConvert("info/tradeAvailable", item, 0);
+    }
+
     public boolean isKarmaAble(int itemId) {
         if (karmaCache.containsKey(itemId)) {
             return karmaCache.get(itemId);
         }
-        boolean bRestricted = DataTool.getIntConvert("info/tradeAvailable", getItemData(itemId), 0) > 0;
+        boolean bRestricted = getTradeAvailable(itemId) > 0;
         karmaCache.put(itemId, bRestricted);
         return bRestricted;
     }
@@ -2164,9 +2253,10 @@ public class ItemInformationProvider {
         // IsAbleToStickWithWeapon/IsItemSuitedForPet）。位图从 WZ 配置构造，EquipCompatibility 懒加载缓存。
         final int itemId = equip.getItemId();
         if (dst == -18 && itemId / 10000 == 190) {
-            // 穿驯服怪：宿主是已装备的鞍(-19)，待穿是驯服怪
+            // 2026-12-23 修复坐骑/鞍死锁：未装鞍(saddle==null)时允许先穿坐骑，
+            // 仅当已装鞍且与新坐骑不匹配时才拒绝（原 saddle==null 也拒导致坐骑与鞍互锁永远穿不上）。
             org.gms.client.inventory.Item saddle = eqpdInv.getItem((short) -19);
-            if (saddle == null || !EquipCompatibility.isSaddleCompatible(saddle.getItemId(), itemId)) {
+            if (saddle != null && !EquipCompatibility.isSaddleCompatible(saddle.getItemId(), itemId)) {
                 chr.dropMessage(1, "此坐骑与当前装备的鞍不匹配。"); // SP_873/3818
                 equip.wear(false);
                 return false;
@@ -2179,8 +2269,8 @@ public class ItemInformationProvider {
                 equip.wear(false);
                 return false;
             }
-        } else if (itemId / 100000 == 17) {
-            // 穿副手贴(170xxxx)：宿主=待穿副手，待匹配=已装备武器(-11)
+        } else if (itemId / 10000 == 170) {
+            // 2026-12-23 修复：仅限 170xxxx 现金武器覆盖贴（原 /100000==17 误伤 1712xxx/1713xxx 神秘/真实徽章）。
             org.gms.client.inventory.Item weapon = eqpdInv.getItem((short) -11);
             if (weapon != null && !EquipCompatibility.isStickCompatible(itemId, weapon.getItemId())) {
                 chr.dropMessage(1, "此副手与当前武器不兼容。"); // SP_875

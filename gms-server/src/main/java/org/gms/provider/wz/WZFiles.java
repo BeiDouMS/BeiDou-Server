@@ -41,6 +41,10 @@ public enum WZFiles {
     }
 
     public Path getLanguageFile() {
+        // 无 Spring 上下文（纯公式单测/离线工具）时回退基础 WZ 目录，不阻断 wz 数据读取。
+        if (ServerManager.getApplicationContext() == null) {
+            return getBaseFile();
+        }
         ServiceProperty serviceProperty = ServerManager.getApplicationContext().getBean(ServiceProperty.class);
         return RuntimePaths.getWzHome(serviceProperty.getLanguage()).resolve(fileName);
     }

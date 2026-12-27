@@ -60,6 +60,8 @@ import org.gms.net.server.guild.GuildPackets;
 import org.gms.net.server.world.PartyCharacter;
 import org.gms.net.server.world.PartyOperation;
 import org.gms.net.server.world.World;
+import org.gms.server.DailyCheckinRewards;
+import org.gms.server.DailyCheckinStore;
 import org.gms.server.quest.medal.OutstandingCitizenMedal;
 import org.gms.service.HpMpAlertService;
 import org.gms.util.I18nUtil;
@@ -282,8 +284,8 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
                         learnedVSkills.add(sid);
                     }
                 }
-                org.gms.service.VCoreService.ensureInitialCores(player.getId(), learnedVSkills);
-                c.sendPacket(org.gms.net.server.channel.handlers.VCoreHandler.listPacket(player.getId()));
+                org.gms.service.VCoreService.ensureInitialCores(player, learnedVSkills);
+                c.sendPacket(org.gms.net.server.channel.handlers.VCoreHandler.listPacket(player));
             } catch (Exception ignored) {
                 // V 核心同步失败不影响登录
             }
@@ -387,6 +389,15 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
             // 方案 C 后值 = 角色破功值 + 主/副武器突破汇总（computeEffectiveDamageCap）。
             c.sendPacket(PacketCreator.limitBreakSync(player.computeEffectiveDamageCap()));
             c.sendPacket(PacketCreator.damageSkin(player.getDamageSkin()));
+            // 2026-12-24 元素属性伤害系统：登录加载左轮状态与装备附魔缓存，下发 0x374E + 0x374B
+            try {
+                var elementalService = org.gms.combat.element.ElementalEnchantService.getInstance();
+                if (elementalService != null) {
+                    elementalService.onLogin(player);
+                }
+            } catch (Exception ignored) {
+                // 元素同步失败不影响登录主流程
+            }
             // 伤害皮肤 picker 数据：目录（价格）+ 玩家拥有列表。
             org.gms.client.DamageSkinCatalog.loadOrSeed();
             c.sendPacket(PacketCreator.damageSkinCatalog(org.gms.client.DamageSkinCatalog.getAll()));
@@ -571,6 +582,15 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
                 Mount mount = player.getMapleMount();   // thanks Ari for noticing a scenario where Silver Mane quest couldn't be started
                 if (mount.getItemId() != 0) {
                     player.sendPacket(PacketCreator.updateMount(player.getId(), mount, false));
+                }
+
+                // 仅首次进世界且有可领奖励时推送，切频道和商城返回不重复弹出。
+                if (player.getLevel() >= DailyCheckinRewards.MIN_LEVEL) {
+                    DailyCheckinStore.State checkin = DailyCheckinStore.get().get(player.getId());
+                    int day = checkin.claimableNow();
+                    if (day > 0) {
+                        c.sendPacket(PacketCreator.dailyCheckinSnapshot(day, checkin.claimedMask, 0, true));
+                    }
                 }
 
                     /*

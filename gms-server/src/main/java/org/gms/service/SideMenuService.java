@@ -108,6 +108,7 @@ public class SideMenuService {
         j.append(',').append(item("leaf_dye", "folder_tools", "leaf", "装备染色", "mapleStyle", 10, "Builtin", "colorprism"));
         j.append(',').append(item("leaf_beauty", "folder_tools", "leaf", "美容院", "mapleStyle", 90, "Builtin", "beautysalon"));
         j.append(',').append(item("leaf_anvil", "folder_tools", "leaf", "融合外观", "Anvil", 100, "Builtin", "fusionanvil"));
+        j.append(',').append(item("leaf_gamehelper", "folder_tools", "leaf", "游戏助手", "mapleHelper", 110, "Builtin", "gamehelper"));
         j.append("]}");
         return j.toString();
     }

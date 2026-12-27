@@ -236,6 +236,9 @@ public enum RecvOpcode implements Opcode {
     // 伤害皮肤选择（C→S，与 SendOpcode 0x3746..0x3749 配套的私有动作段）
     DAMAGE_SKIN_APPLY(0x3746),    // int skinId：应用已拥有皮肤
     DAMAGE_SKIN_PURCHASE(0x3747), // int skinId：用游戏币购买皮肤
+    // 2026-12-24 元素属性伤害系统：0x374F 与 SendOpcode.ELEMENT_BONUS_DAMAGE 异表同值，方向不同不冲突
+    ELEMENT_SWITCH_REQ(0x374C),   // byte targetElem (0..6)：左轮切弹请求
+    ELEMENT_ENCHANT_ACTION(0x374F), // byte mode + 载荷：客户端解锁/附魔快捷请求
     // 拍卖行（197 TMS280 移植，C→S，私有段 0x3750 起）
     // 0x3750/0x3752..0x375F 尚未占用；SendOpcode 同名段 0x3750..0x3754 为下行，不影响本表。
     // 选 0x3751（双端均未占用；与 SendOpcode.AUCTION_LIST 同值但方向不同，不冲突）。
@@ -250,7 +253,8 @@ public enum RecvOpcode implements Opcode {
     // V 矩阵核心（197 TMS280 移植，C→S，私有段 0x3770 起）：0x3763..0x376F 保留。
     // 197 VCoreOpcode 模式：装备0/卸下1/移动2/强化4/分解5/批量分解6/制作7/栏位增强9/扩展栏位10/初始化11/锁定13/解锁14。
     VCORE_ACTION(0x3770), // int action + 载荷：V 核心操作请求，见 VCoreHandler
-    // 神秘/奥术之力（197 TMS280 移植，C→S，私有段 0x3780 起；0x3773..0x377F 保留扩展）。
+    RUNE_ACTION(0x3773), // 282 野外符文，同步、启动、四步和取消
+    // 神秘/奥术之力（197 TMS280 移植，C→S，私有段 0x3780 起；0x3775..0x377F 保留扩展）。
     // 与 SendOpcode.FORCE_INFO(0x3781) 配对；mode 0=查询 1=升级神秘之力 2=升级奥术之力，见 ForceHandler。
     FORCE_ACTION(0x3780), // int mode：神秘/奥术之力操作请求
     // 公会技能（197 TMS280 移植，C→S，私有段 0x3790 起；0x3782..0x378F 保留扩展）。
@@ -282,6 +286,7 @@ public enum RecvOpcode implements Opcode {
     ANDROID_STYLE(0x37AE),      // v1, template, equipment instance, current and requested appearance
     HUNT_ASSIST(0x37AC),        // 在线挂机 v1，预检、启动、心跳、释放
     GAME_QUEST_INFO(0x37A8),     // 游戏助手任务详情：int questId → 接取/交付NPC与状态
+    WEATHER_LIGHTNING_READY(0x37B1), // byte version + int mapId，坐标和伤害只由服务端决定
     ;
 
     private int code = -2;

@@ -48,8 +48,12 @@ import org.gms.net.server.services.type.ChannelServices;
 import org.gms.net.server.world.Party;
 import org.gms.net.server.world.World;
 import org.gms.server.weather.NocturnalMobService;
+import org.gms.server.weather.WeatherBehaviorManager;
+import org.gms.server.weather.WeatherClimate;
 import org.gms.server.weather.WeatherMapVisibility;
 import org.gms.server.weather.WeatherService;
+import org.gms.server.mobvac.MobVacManager;
+import org.gms.server.mobvac.MobVacPackets;
 import org.gms.util.NumberTool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -840,6 +844,13 @@ public class MapleMap {
 
     private float lootRate(Character chr, Monster mob) {
         float chRate = !mob.isBoss() ? chr.getDropRate() : chr.getBossDropRate();
+        // 天气系统 3.0：室外天气/夜间掉率加成（默认夜间 +10%）
+        if (!mob.isBoss()) {
+            double weatherDropMul = WeatherBehaviorManager.effectiveForMap(getId()).dropMul();
+            if (weatherDropMul != 1.0) {
+                chRate *= (float) weatherDropMul;
+            }
+        }
         // 2026-11-29 天赋系统：道具掉落率乘区（天然渴望/潜能 incRewardProp →
         // CombatStatProfile.itemDropProp，经 TalentStatProvider 聚合）。独立于 dropRate 体系，
         // 不污染等级/世界/ coupons 的 *= 链。无来源时 itemDropProp=0 → ×1。
@@ -2089,13 +2100,36 @@ public class MapleMap {
         return calcPointBelow(pos);
     }
 
+    private int pinnedSpawnCount; // guarded by this map
+
+    // Only redirect the instance, never the spawn point or its timer. Assign the OID
+    // before publishing it and serialize both packets with relocation and teardown.
+    private void spawnOrdinaryMonster(Monster monster, DelayedPacketCreation send) {
+        synchronized (this) {
+            if (monster.getInitialSpawnPos() == null && monster.getPosition() != null)
+                monster.setInitialSpawnPos(monster.getPosition());
+            MobVacManager.redirectSpawnedMonster(this, monster);
+            spawnAndAddRangedMapObject(monster, send);
+            var session = MobVacManager.anchorFor(this, monster);
+            if (session != null) {
+                // Spectators beyond the death broadcast radius may miss removals.
+                if ((++pinnedSpawnCount & 127) == 0) {
+                    broadcastMessage(MobVacPackets.activeState(session, System.currentTimeMillis(),
+                            MobVacManager.eligibleOids(this, session)));
+                } else {
+                    broadcastMessage(MobVacPackets.spawned(session, monster.getObjectId()));
+                }
+            }
+        }
+    }
+
     public void spawnRevives(final Monster monster) {
         monster.setMap(this);
         if (getEventInstance() != null) {
             getEventInstance().registerMonster(monster);
         }
 
-        spawnAndAddRangedMapObject(monster, c -> c.sendPacket(PacketCreator.spawnMonster(monster, false)));
+        spawnOrdinaryMonster(monster, c -> c.sendPacket(PacketCreator.spawnMonster(monster, false)));
 
         monster.aggroUpdateController();
         updateBossSpawn(monster);
@@ -2150,6 +2184,38 @@ public class MapleMap {
         }
     }
 
+    public List<SpawnPoint> getAllMonsterSpawnSnapshot() {
+        return getAllMonsterSpawn();
+    }
+
+    public int getChannel() {
+        return channel;
+    }
+
+    public Collection<Portal> getPortalsSnapshot() {
+        return portals.values();
+    }
+
+    public int getFieldType() {
+        return fieldType;
+    }
+
+    public int getMobCapacity() {
+        return mobCapacity;
+    }
+
+    public boolean isAllowSummons() {
+        return allowSummons;
+    }
+
+    /** 地图有效平台水平跨度（px），供反第三方吸怪集群汇聚检测排除极窄单平台小图。 */
+    public int getMapHorizontalSpan() {
+        if (xLimits != null) {
+            return Math.max(0, xLimits.getRight() - xLimits.getLeft());
+        }
+        return mapArea == null ? 0 : Math.max(0, mapArea.width);
+    }
+
     private List<SpawnPoint> getAllMonsterSpawn() {
         synchronized (allMonsterSpawn) {
             return new ArrayList<>(allMonsterSpawn);
@@ -2194,7 +2260,7 @@ public class MapleMap {
             getEventInstance().registerMonster(monster);
         }
 
-        spawnAndAddRangedMapObject(monster, c -> c.sendPacket(PacketCreator.spawnMonster(monster, true)), null);
+        spawnOrdinaryMonster(monster, c -> c.sendPacket(PacketCreator.spawnMonster(monster, true)));
 
         monster.aggroUpdateController();
         updateBossSpawn(monster);
@@ -2257,7 +2323,7 @@ public class MapleMap {
         monster.setPosition(spos);
         monster.setSpawnEffect(effect);
 
-        spawnAndAddRangedMapObject(monster, c -> c.sendPacket(PacketCreator.spawnMonster(monster, true, effect)));
+        spawnOrdinaryMonster(monster, c -> c.sendPacket(PacketCreator.spawnMonster(monster, true, effect)));
 
         monster.aggroUpdateController();
         updateBossSpawn(monster);
@@ -2962,6 +3028,8 @@ public class MapleMap {
         org.gms.server.weather.WeatherService.sendElementSync(chr);
         // 2026-11-21 七彩棱镜中文包：进图双向染色同步（我的→他人 / 他人的→我），best-effort。
         org.gms.server.coloring.ColoringPrismSync.onEnterMap(chr);
+        // 2026-12-26 聚灵磁珠（地图吸怪）：进图同步当前地图吸怪锚点与状态。
+        MobVacManager.onEnterMap(this, chr);
         refreshNocturnalMobs();
     }
 
@@ -3105,6 +3173,9 @@ public class MapleMap {
             closeDbg(chr);
             broadcastMessage(PacketCreator.serverNotice(5, "施放者离开了地图，轮回石碑效果已结束。"));
         }
+
+        // 聚灵磁珠（吸怪）开启者离开地图/换线/掉线时自动解除
+        MobVacManager.onLeaveMap(this, chr);
 
         chr.leaveMap();
 
@@ -3304,6 +3375,7 @@ public class MapleMap {
     }
 
     private void updateBossSpawn(Monster monster) {
+        MobVacManager.onBossOrEliteSpawned(this, monster);
         if (monster.hasBossHPBar()) {
             broadcastBossHpMessage(monster, monster.hashCode(), monster.makeBossHPBarPacket(), monster.getPosition());
         }
@@ -4346,7 +4418,7 @@ public class MapleMap {
     }
 
     public void respawn() {
-        // 广播间隔最长十分钟，清晨先清理仍在场的夜行怪。
+        // 清晨不用等下个天气广播周期（广播可配置为十分钟）。
         if (nocturnal.active() && !WeatherService.isNight()) {
             refreshNocturnalMobs();
         }
@@ -4368,6 +4440,14 @@ public class MapleMap {
 
         boolean dbgActive = isDbgActive();
         int numShouldSpawn = getNumShouldSpawn(numPlayers);
+        // 天气系统 3.5：室外野外刷怪生态密度修正（深夜夜行激化 +10%，暴雪 -10%，不干扰轮回与城镇）
+        if (!dbgActive && numShouldSpawn > 0 && usesWeatherEcology()) {
+            int densityDelta = WeatherClimate.spawnDensityDeltaPct(
+                    WeatherService.skyForMap(mapid), WeatherService.isNight());
+            if (densityDelta != 0) {
+                numShouldSpawn = Math.max(1, (int) Math.round(numShouldSpawn * (1.0 + densityDelta / 100.0)));
+            }
+        }
         // B 口径（2026-12-15 用户拍板）：轮回期间按「人数基数×2」提升数量。
         // 旧实现 numShouldSpawn = max(人数基数, 生成点数)*2 只是把"提前 break 的天花板"抬高，
         // 但循环每生成点最多刷 1 只、上限仍是生成点数，2 倍数量根本刷不出来。
@@ -4388,7 +4468,8 @@ public class MapleMap {
                 if (canSpawn) {
                     int perPoint = dbgActive ? spawnPerPoint : 1;
                     for (int k = 0; k < perPoint; k++) {
-                        spawnMonster(spawnPoint.getMonster());
+                        Monster spawnedMob = spawnPoint.getMonster();
+                        spawnMonster(spawnedMob);
                         spawned++;
                         if (spawned >= numShouldSpawn) {
                             break;

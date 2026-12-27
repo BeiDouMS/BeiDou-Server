@@ -22,6 +22,10 @@ public class GameConfig {
     private final JSONObject properties = new JSONObject();
 
     private GameConfig() {
+        // 无 Spring 上下文（纯公式单测/离线工具）时构造空配置，避免静态初始化 NPE。
+        if (ServerManager.getApplicationContext() == null) {
+            return;
+        }
         ConfigService configService = ServerManager.getApplicationContext().getBean(ConfigService.class);
         List<GameConfigDO> gameConfigDOS = configService.loadGameConfigs();
         gameConfigDOS.forEach(gameConfigDO -> add(this, gameConfigDO));

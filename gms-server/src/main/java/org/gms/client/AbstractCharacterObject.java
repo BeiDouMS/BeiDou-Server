@@ -33,6 +33,7 @@ import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.BooleanSupplier;
 
 /**
  * @author RonanLana
@@ -510,6 +511,31 @@ public abstract class AbstractCharacterObject extends AbstractAnimatedMapObject 
         }
     }
 
+    /**
+     * 落雷伤害的最终结算。按既有顺序持有角色锁再读 HP；safeAddHP 在 HP=0 时会加回 1。
+     * 直接使用完整 int 和原属性同步，避免旧短整型打包截断高血量。-1 表示预警失效。
+     */
+    public int takeLightningDamage(BooleanSupplier stillValid) {
+        effLock.lock();
+        statWlock.lock();
+        try {
+            if (hp <= 0 || hp > localMaxHp || !stillValid.getAsBoolean()) {
+                return -1;
+            }
+            int damage = Math.min(hp - 1, Math.clamp(localMaxHp / 50, 1, 250));
+            if (damage > 0) {
+                statUpdates.clear();
+                setHp(hp - damage);
+                statUpdates.put(Stat.HP, hp);
+                dispatchStatPoolUpdateAnnounced();
+            }
+            return damage;
+        } finally {
+            statWlock.unlock();
+            effLock.unlock();
+        }
+    }
+
     public int safeAddHP(int delta) {
         effLock.lock();
         statWlock.lock();
@@ -567,6 +593,26 @@ public abstract class AbstractCharacterObject extends AbstractAnimatedMapObject 
             statWlock.unlock();
             effLock.unlock();
         }
+    }
+
+    // 由药剂罐在 effLock 与 statWlock 内调用。避免旧 changeHpMpPool 的 short 打包截断另一项。
+    int recoverFromJar(boolean health, long stock) {
+        if (hp <= 0 || stock <= 0) return 0;
+        int before = health ? hp : mp;
+        int missing = (health ? localMaxHp : localMaxMp) - before;
+        if (missing <= 0) return 0;
+        int target = before + (int) Math.min(stock, missing);
+        statUpdates.clear();
+        if (health) {
+            setHp(target);
+            statUpdates.put(Stat.HP, hp);
+        } else {
+            setMp(target);
+            statUpdates.put(Stat.MP, mp);
+        }
+        int used = Math.max(0, Math.min(target, health ? hp : mp) - before);
+        dispatchStatPoolUpdateAnnounced();
+        return used;
     }
 
     // Read and apply under the same stat locks as addMPHP. A concurrent potion

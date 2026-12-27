@@ -309,6 +309,7 @@ public final class PacketProcessor {
         registerHandler(RecvOpcode.MESO_MARKET_ACTION, new org.gms.net.server.channel.handlers.MesoMarketHandler());
         // 2026-11-25 V 矩阵核心（197 TMS280 移植）：CP 0x3770，与 VCoreService / SendOpcode.VCORE_* 配对。
         registerHandler(RecvOpcode.VCORE_ACTION, new org.gms.net.server.channel.handlers.VCoreHandler());
+        registerHandler(RecvOpcode.RUNE_ACTION, new org.gms.net.server.channel.handlers.VCoreRuneHandler());
         // 2026-11-30 HEXA 矩阵（6 转，TMS 282.3 原生号）：CP 0x0490，与 HexaMatrixService / SendOpcode.HEXA_* 配对。
         // 上行 265 布局（type 0/1/2/3/5/7/8），下行 0x0271..0x0275 简化布局，见 HexaMatrixHandler 顶部注释。
         registerHandler(RecvOpcode.HEXA_ACTION, new org.gms.net.server.channel.handlers.HexaMatrixHandler());
@@ -329,13 +330,17 @@ public final class PacketProcessor {
         // 2026-12-20 游戏助手公告查询 0x37A6
         registerHandler(RecvOpcode.GAME_NOTICE_ACTION, new org.gms.net.server.channel.handlers.GameNoticeHandler());
         // 2026-12-21 游戏助手任务详情 0x37A8
-        registerHandler(RecvOpcode.GAME_QUEST_INFO, new org.gms.net.server.channel.handlers.GameQuestInfoHandler());
         registerHandler(RecvOpcode.ANDROID_STYLE, new AndroidStyleHandler());
         registerHandler(RecvOpcode.HUNT_ASSIST, new HuntAssistHandler());
+        registerHandler(RecvOpcode.GAME_QUEST_INFO, new org.gms.net.server.channel.handlers.GameQuestInfoHandler());
+        registerHandler(RecvOpcode.WEATHER_LIGHTNING_READY, new WeatherLightningReadyHandler());
         // 伤害皮肤选择（0x3746/0x3747）
         registerHandler(RecvOpcode.BEAUTY_ACTION, new org.gms.net.server.handlers.BeautyHandler());
         registerHandler(RecvOpcode.DAMAGE_SKIN_APPLY, new org.gms.net.server.handlers.DamageSkinApplyHandler());
         registerHandler(RecvOpcode.DAMAGE_SKIN_PURCHASE, new org.gms.net.server.handlers.DamageSkinPurchaseHandler());
+        // 2026-12-24 元素属性伤害系统：0x374C 切弹 / 0x374F 附魔动作
+        registerHandler(RecvOpcode.ELEMENT_SWITCH_REQ, new ElementalSwitchHandler(false));
+        registerHandler(RecvOpcode.ELEMENT_ENCHANT_ACTION, new ElementalSwitchHandler(true));
         registerHandler(RecvOpcode.USE_ITEM_REWARD, new ItemRewardHandler());
         registerHandler(RecvOpcode.USE_REMOTE, new RemoteGachaponHandler());
         registerHandler(RecvOpcode.ACCEPT_FAMILY, new AcceptFamilyHandler());
