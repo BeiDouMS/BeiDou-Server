@@ -1404,6 +1404,29 @@ public class Character extends AbstractCharacterObject {
         return nextCannoneerJob() == 0 ? 0 : GameConstants.getJobMaxLevel(job);
     }
 
+    public int nextMercedesJob() {
+        return switch (job) {
+            case WIND_ARCHER_BEGINNER -> Job.MERCEDES1.getId();
+            case MERCEDES1 -> Job.MERCEDES2.getId();
+            case MERCEDES2 -> Job.MERCEDES3.getId();
+            case MERCEDES3 -> Job.MERCEDES4.getId();
+            default -> 0;
+        };
+    }
+
+    public int nextMercedesLevel() {
+        return nextMercedesJob() == 0 ? 0 : GameConstants.getJobMaxLevel(job);
+    }
+
+    public synchronized boolean advanceMercedes(int target) {
+        if (target <= 0 || target != nextMercedesJob() || level < nextMercedesLevel()
+                || client == null || client.getPlayer() != this) return false;
+        if (target == Job.MERCEDES1.getId()) {
+            return advanceWithEquipment(target, MercedesTraining.BOWGUN, MercedesTraining.MAGIC_ARROW);
+        }
+        return applyJobChange(Job.getById(target), null);
+    }
+
     public int nextPathfinderJob() {
         if (isPathfinderBeginner()) return Job.PATHFINDER1.getId();
         return switch (job) {
@@ -1465,6 +1488,12 @@ public class Character extends AbstractCharacterObject {
 
     public synchronized void changeJob(Job newJob) {
         if (newJob == null) return;
+        // 普通导师不得把双弩精灵变成其他弓手，也不能将其他新手改成 2002 再领首转装备。
+        if (!isGM() && (newJob == Job.WIND_ARCHER_BEGINNER || Job.isMercedes(newJob.getId())
+                || job == Job.WIND_ARCHER_BEGINNER || Job.isMercedes(job.getId()))) {
+            advanceMercedes(newJob.getId());
+            return;
+        }
         if (!isGM() && Job.isPathfinder(newJob.getId())) {
             advancePathfinder(newJob.getId());
             return;
@@ -1486,7 +1515,8 @@ public class Character extends AbstractCharacterObject {
             if (award == null) {
                 job = newJob;
             } else if (!award.apply(() -> {
-                int next = Job.isPathfinder(newJob.getId()) ? nextPathfinderJob() : nextCannoneerJob();
+                int next = Job.isMercedes(newJob.getId()) ? nextMercedesJob()
+                        : Job.isPathfinder(newJob.getId()) ? nextPathfinderJob() : nextCannoneerJob();
                 if (client == null || client.getPlayer() != this || next != newJob.getId()) return false;
                 job = newJob;
                 return true;
