@@ -25,6 +25,8 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
     static final int MAX_PACKETS = 8192;
     static final int MAX_BYTES = 1024 * 1024;
     static final int SLICE = 128;
+    private static final int BACKLOG_PACKETS = 1024;
+    private static final int BACKLOG_SLICE = 2 * SLICE;
     private static final int SLICE_BYTES = 64 * 1024;
     private static final int STALL_SECONDS = 5;
 
@@ -482,7 +484,11 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                 Object message;
                 synchronized (this) {
                     if (stopped) return;
-                    if (sent == 0 && crowded != null && !closing && !privatePending
+                    // 只有支持整批编码且已严重积压的连接才合并两片，减少重复轮转和刷新。
+                    // 仍按同一 FIFO、字节预算及可写状态发送，每次轮转重新判断积压。
+                    if (sent == 0 && canBatch && !closing && pending.size() >= BACKLOG_PACKETS) {
+                        packetLimit = BACKLOG_SLICE;
+                    } else if (sent == 0 && crowded != null && !closing && !privatePending
                             && pending.size() > SLICE && bytes <= SLICE_BYTES) {
                         // 仅当整段积压不受字节上限切分时，才能按帧数将末轮余量挪至首轮，
                         // 保证已有积压不增加刷新次数。个人回包与关服不缩减额度。

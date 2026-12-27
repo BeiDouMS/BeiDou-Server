@@ -461,6 +461,86 @@ class ChannelOutboxTest {
         }
     }
 
+    @Test void severeCodecBacklogCombinesTwoSlicesThenYieldsAndReturnsToNormalFifo() {
+        try (var probe = new WindowProbe()) {
+            when(probe.context.pipeline().get(PacketCodec.class)).thenReturn(mock(PacketCodec.class));
+            var sender = probe.connect();
+            var peer = probe.connect();
+            var batches = new ArrayList<ChannelOutbox.Batch>();
+            var future = mock(ChannelFuture.class);
+            doAnswer(call -> {
+                batches.add(assertInstanceOf(ChannelOutbox.Batch.class, call.getArgument(0)));
+                return future;
+            }).when(probe.channel).write(any());
+            for (int i = 0; i < 1024; i++) {
+                byte[] bytes = {(byte) (i >>> 8), (byte) i};
+                Packet packet = () -> bytes;
+                assertTrue(sender.offer(i == 128 ? packet : ChannelOutbox.Frame.of(packet)));
+            }
+            assertTrue(peer.offer(frame(1)));
+            assertTrue(peer.offer(frame(2)));
+            probe.tasks.removeFirst().run();
+            assertEquals(2, batches.size());
+            assertEquals(256, batches.getFirst().count());
+            assertEquals(2, batches.getLast().count());
+            assertEquals(768, sender.stats().queued());
+            assertEquals(0, peer.stats().queued());
+            assertEquals(1, probe.tasks.size());
+            probe.pump();
+            int expected = 0;
+            for (int i = 0; i < batches.size(); i++) {
+                if (i == 1) continue;
+                var batch = batches.get(i);
+                assertEquals(i == 0 ? 256 : 128, batch.count());
+                assertEquals(batch.count() * 6, batch.bytes());
+                for (int j = 0; j < batch.count(); j++) {
+                    var bytes = batch.packet(j).getBytes();
+                    assertEquals(expected++, (bytes[0] & 255) * 256 + (bytes[1] & 255));
+                }
+            }
+            assertEquals(1024, expected);
+            var stats = sender.stats();
+            assertEquals(1024, stats.peakPackets());
+            assertEquals(1024, stats.written());
+            assertEquals(7, stats.flushes());
+            assertEquals(0, stats.queued());
+            assertEquals(0, stats.bytes());
+            assertFalse(stats.overloaded());
+        }
+    }
+
+    @Test void codecBacklogKeepsTheByteLimitAndDoesNotChangeOtherSendersOrShutdown() {
+        record Case(int count, int payload, boolean codec, boolean closing, int first) {}
+        for (var test : List.of(new Case(1023, 8, true, false, 128),
+                new Case(1024, 8, false, false, 128),
+                new Case(1024, 8, true, true, 128),
+                new Case(1024, 800, true, false, 81))) {
+            try (var probe = new WindowProbe()) {
+                if (test.codec()) {
+                    when(probe.context.pipeline().get(PacketCodec.class)).thenReturn(mock(PacketCodec.class));
+                    var future = mock(ChannelFuture.class);
+                    when(probe.channel.writeAndFlush(any())).thenReturn(future);
+                    doAnswer(call -> {
+                        var batch = assertInstanceOf(ChannelOutbox.Batch.class, call.getArgument(0));
+                        assertEquals(batch.count() * (test.payload() + 4), batch.bytes());
+                        assertTrue(batch.bytes() <= 64 * 1024);
+                        return future;
+                    }).when(probe.channel).write(any());
+                }
+                var sender = probe.connect();
+                var packet = ChannelOutbox.Frame.of(() -> new byte[test.payload()]);
+                for (int n = 0; n < test.count(); n++) assertTrue(sender.offer(packet));
+                if (test.closing()) sender.finish();
+                probe.tasks.removeFirst().run();
+                assertEquals(test.first(), sender.stats().written());
+                assertEquals(test.count() - test.first(), sender.stats().queued());
+                probe.pump();
+                assertEquals(test.count(), sender.stats().written());
+                assertEquals(0, sender.stats().bytes());
+            }
+        }
+    }
+
     @Test void crowdedRecoveryLetsPeersRunWithoutAddingFlushesOrCuttingPrivateReplies() {
         for (boolean personal : new boolean[]{false, true}) {
             try (var probe = new WindowProbe()) {
