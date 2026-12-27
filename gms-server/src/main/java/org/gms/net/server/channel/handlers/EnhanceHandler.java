@@ -46,8 +46,11 @@ import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.server.ItemInformationProvider;
+import org.gms.server.SoulRules;
+import org.gms.server.SoulWeaponService;
 import org.gms.server.StatEffect;
 import org.gms.util.DatabaseConnection;
+import org.gms.util.I18nUtil;
 import org.gms.util.PacketCreator;
 import org.gms.util.Pair;
 import org.slf4j.Logger;
@@ -164,6 +167,16 @@ public final class EnhanceHandler extends AbstractPacketHandler {
         }
 
         try {
+            if (action == SOUL_COLLECTOR && (c.getPlayer() != chr || !chr.isAlive())) {
+                sendResult(c, action, RESULT_FAIL, equipSlot, emptySnapshot(), cashId);
+                return;
+            }
+            if (action == SOUL_COLLECTOR && (mode == 3 || mode == 4) && cashSlot == 0 && cashId == 0
+                    && equipSlot == -11 && matSlot == 0 && p.available() == 0) {
+                if (mode == 4) chr.soulActive().use(chr);
+                SoulRequest.status(chr);
+                return;
+            }
             // 必须先拦截，星之力会在自身分支直接扣费，协同卷轴旧实现会自动选取前两张。
             if (!modeAllowed(action, mode)) {
                 sendResult(c, action, RESULT_FAIL, equipSlot, emptySnapshot(), cashId);
@@ -196,6 +209,7 @@ public final class EnhanceHandler extends AbstractPacketHandler {
             // 预览值容器：mode=1 时用 preview 快照；mode=0/2 直接改 equip 后从 equip 读回。
             final EquipSnapshot snapshot = equip != null ? EquipSnapshot.of(equip) : new EquipSnapshot();
             byte result = RESULT_FAIL;
+            boolean soulMiss = false;
 
             if (action >= CUBE_RED && action <= CUBE_10TH) {
                 // ---- 魔方族（1..9）----
@@ -256,12 +270,33 @@ public final class EnhanceHandler extends AbstractPacketHandler {
                         result = applyMasterpiece(c, chr, cashId, equip, matSlot, equipSlot, preview);
                         break;
                     case SOUL_COLLECTOR:
-                        if (soulMaterial(cashId) && (matSlot == 0 || matSlot == cashSlot)) {
-                            InventoryType type = ItemConstants.getInventoryType(cashId);
-                            result = withMaterial(equipInv, equipSlot, equip, chr.getInventory(type),
-                                    cashSlot, cashId,
-                                    soul -> applySoulCollector(chr, cashId, equip, soul, preview),
-                                    cost -> cost.notifyPlayer(chr));
+                        var soulRequest = SoulRequest.accept(p, c);
+                        if (soulRequest != null && soulRequest.matches(equip) && equipSlot > 0 && cashId / 10000 == 259
+                                && soulMaterial(cashId) && (matSlot == 0 || matSlot == cashSlot)) {
+                            boolean scroll = SoulWeaponService.isSoulScroll(cashId);
+                            var template = ItemInformationProvider.getInstance().getEquipStats(cashId);
+                            int percent = template == null ? 0 : template.getOrDefault("success", 0);
+                            boolean[] miss = {false};
+                            result = withMaterial(equipInv, equipSlot, equip, chr.getInventory(InventoryType.USE),
+                                    cashSlot, cashId, soul -> {
+                                        if (!soulRequest.matches(equip)) return RESULT_FAIL;
+                                        if (!scroll) {
+                                            if (!ItemInformationProvider.getInstance().itemExists(cashId)) return RESULT_FAIL;
+                                            return SoulRules.attach(equip, cashId, RANDOM)
+                                                    ? RESULT_SUCCESS : RESULT_FAIL;
+                                        }
+                                        if (percent < 1 || percent > 100 || equip.getSoulEnchanter() != 0
+                                                || !SoulRules.acceptsScroll(cashId, equip.getItemId(),
+                                                        SoulRules.weaponLevel(equip), equip.getUpgradeSlots())) return RESULT_FAIL;
+                                        miss[0] = RANDOM.nextInt(100) >= percent;
+                                        return miss[0] || SoulWeaponService.applyScroll(equip, cashId) == SoulWeaponService.RESULT_OK
+                                                ? RESULT_SUCCESS : RESULT_FAIL;
+                                    }, cost -> cost.notifyPlayer(chr));
+                            soulMiss = result == RESULT_SUCCESS && miss[0];
+                            if (result != RESULT_SUCCESS) chr.message(I18nUtil.getMessage(scroll
+                                    ? "soul.socket.invalid" : "soul.attach.invalid"));
+                        } else {
+                            chr.message(I18nUtil.getMessage("soul.apply.invalid"));
                         }
                         break;
                     default:
@@ -278,7 +313,7 @@ public final class EnhanceHandler extends AbstractPacketHandler {
 
             // 付费候选也需要保存材料扣减。此时装备尚未变动，不能发重建包改变客户端实例编号。
             if (result == RESULT_SUCCESS) {
-                if (!preview && equip != null && !starForceFamily && (action <= ADDITIONAL_STAMP
+                if (!soulMiss && !preview && equip != null && !starForceFamily && (action <= ADDITIONAL_STAMP
                         || action == SOUL_COLLECTOR || action == FLAME)) {
                     chr.refreshCombatProfile();
                     chr.forceUpdateItem(equip);
@@ -288,6 +323,15 @@ public final class EnhanceHandler extends AbstractPacketHandler {
 
             // 统一回包：从 equip 读最新值（执行/应用）或用 snapshot（预览）。
             final EquipSnapshot out = (!preview && equip != null) ? EquipSnapshot.of(equip) : snapshot;
+            if (action == SOUL_COLLECTOR && result == RESULT_SUCCESS && !soulMiss && equip != null) {
+                var opt = SoulRules.option(equip);
+                chr.dropMessage(5, opt == null ? I18nUtil.getMessage("soul.socket.success")
+                        : I18nUtil.getMessage("soul.attach.success", SoulRequest.describe(opt)));
+            }
+            if (soulMiss) {
+                result = RESULT_FAIL;
+                chr.message(I18nUtil.getMessage("soul.socket.miss"));
+            }
             sendResult(c, action, result, equipSlot, out, cashId);
             log.info("[Enhance] done action={} mode={} result={} player={} equipSlot={}",
                     action & 0xFF, mode, result, chr.getName(), equipSlot);
@@ -561,39 +605,6 @@ public final class EnhanceHandler extends AbstractPacketHandler {
         log.info("[Enhance:19] masterpiece success player={} funcId={} appearanceConsumed={} anvilConsumed=1 "
                 + "(appearance sync reserved: s9 Equip has no skin field)",
                 chr.getName(), funcId, appId);
-        return RESULT_SUCCESS;
-    }
-
-    /**
-     * 族 20 — 灵魂收集 SoulCollector（CONTRACT-7 §族 20）。两条互斥分支：
-     * 旧占位碎片与魔方编号冲突，停用兑换。仅使用玩家指定的卷轴或宝珠。
-     */
-    private byte applySoulCollector(Character chr, int cashId, Equip equip, Item soulItem, boolean preview) {
-        // ---- 分支 B：装魂到武器 ----
-        if (equip == null || !ItemConstants.isWeapon(equip.getItemId())) {
-            log.warn("[Enhance:20] soul reject: equipSlot has no weapon player={} equipId={}",
-                    chr.getName(), equip == null ? 0 : equip.getItemId());
-            return RESULT_FAIL;
-        }
-        if (soulItem == null || !contains(EnhanceConfig7.SOUL_RESULT_IDS, soulItem.getItemId())) {
-            log.warn("[Enhance:20] soul reject: no soul item id={} player={}", cashId, chr.getName());
-            return RESULT_FAIL;
-        }
-        if (preview) {
-            return RESULT_SUCCESS;
-        }
-        final int optionId = soulItem.getItemId();
-        final int oldSoul = equip.getSoul();
-        if (oldSoul != 0) {
-            // 覆盖旧魂：先减回旧魂曾给的加成，避免 +N 无限叠加（数值来自配置，非 CMS192 官方）。
-            equip.setWatk((short) (equip.getWatk() - EnhanceConfig7.SOUL_EQUIP_ATK));
-            equip.setMatk((short) (equip.getMatk() - EnhanceConfig7.SOUL_EQUIP_ATK));
-        }
-        equip.setSoul(optionId);
-        equip.setWatk((short) (equip.getWatk() + EnhanceConfig7.SOUL_EQUIP_ATK));
-        equip.setMatk((short) (equip.getMatk() + EnhanceConfig7.SOUL_EQUIP_ATK));
-        log.info("[Enhance:20] soul equip success player={} weapon={} oldSoul={} newSoul={} atk+={}",
-                chr.getName(), equip.getItemId(), oldSoul, optionId, EnhanceConfig7.SOUL_EQUIP_ATK);
         return RESULT_SUCCESS;
     }
 
@@ -1118,7 +1129,7 @@ public final class EnhanceHandler extends AbstractPacketHandler {
             s.potState = e.getPotState();
             s.addState = e.getAddState();
             s.spark = e.getSpark();
-            s.soul = e.getSoul();
+            s.soul = SoulRules.wire(e);
             s.starForce = e.getStarForce();
             s.vicious = e.getVicious();
             s.slots = e.getUpgradeSlots();

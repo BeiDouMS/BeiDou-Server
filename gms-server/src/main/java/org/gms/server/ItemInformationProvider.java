@@ -1567,6 +1567,10 @@ public class ItemInformationProvider {
     }
 
     public Pair<String, String> getNameDesc(int itemId) {
+        if (itemId / 1000 == 2591) {
+            var marble = SoulRules.marble(itemId);
+            if (marble != null) return new Pair<>(marble.name(), I18nUtil.getMessage("soul.item.description"));
+        }
         if (nameDescCache.containsKey(itemId)) {
             return nameDescCache.get(itemId);
         }

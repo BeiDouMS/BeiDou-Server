@@ -58,7 +58,7 @@ public final class UseItemHandler extends AbstractPacketHandler {
             c.sendPacket(PacketCreator.enableActions());
             return;
         }
-        if (HighVersionEnhanceItems.specialScroll(itemId)) {
+        if (itemId / 10000 == 259 || HighVersionEnhanceItems.specialScroll(itemId)) {
             c.sendPacket(PacketCreator.enableActions());
             return;
         }
