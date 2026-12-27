@@ -19,9 +19,11 @@ public final class CharacterSavePacer {
     public static final int MAX_FULL = 4;
     private static final double WINDOW_SHARE = 0.93;
     private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
+    private static final int DELTA_PERIOD = 4;
+    private static final long ADMISSION_RESERVE = TimeUnit.MILLISECONDS.toNanos(8);
     // 非队首由交接信号唤醒，超时只用于发现外部取消。队首短睡眠后重读单调时钟。
     private static final long POLL = TimeUnit.MILLISECONDS.toNanos(500);
-    private static final long TIMER_SLICE = TimeUnit.MILLISECONDS.toNanos(8);
+    private static final long HEAD_POLL = TimeUnit.MILLISECONDS.toNanos(30);
 
     // 排队顺序由 waiting 决定，不在同一把锁上再排一次公平队列。
     private final ReentrantLock lock = new ReentrantLock();
@@ -30,7 +32,7 @@ public final class CharacterSavePacer {
     private final long warmupGap;
     private final long deltaGap;
     private final long alternateGap;
-    private boolean alternate;
+    private int deltaPhase;
     private long next;
     private boolean started;
     private int active;
@@ -38,13 +40,12 @@ public final class CharacterSavePacer {
 
     /**
      * 千人联测中，完整保存和强制存档后首次增量的每秒表写入均远高于普通增量。
-     * 完整存档在最后一轮形成写峰，限制为任意连续一秒最多放行 9 个。按实际放行时刻
-     * 向上取整间隔，不在秒边界重置。此处限制的是工作开始，数据库仍可能集中完成。
-     * 首次重建仍为 16 次每秒。普通增量交替使用 2、3 个 15.625ms 时钟刻度，
-     * 平均每次 39.0625ms，避免粗时钟将每一次等待都向上取整为 3 个刻度。
+     * 完整存档间隔 125ms，首次重建间隔 78.125ms，任意连续一秒分别最多启动 8、13 个。
+     * 这里限制工作开始，数据库仍可能集中完成。普通增量每四次占用 2、2、2、3 个
+     * 15.625ms 时钟刻度，均值 35.15625ms，避免重写错峰拖长整轮普通存档。
      */
     public CharacterSavePacer() {
-        this(Math.ceilDiv(SECOND, 9), SECOND / 16, SECOND / 32, 3 * SECOND / 64);
+        this(SECOND / 8, 5 * SECOND / 64, SECOND / 32, 3 * SECOND / 64);
     }
 
     private CharacterSavePacer(long fullGap, long deltaGap) {
@@ -96,15 +97,16 @@ public final class CharacterSavePacer {
         long prefix = cost(players * pass, earlierFull, pass >= 2 ? warmup : 0);
         // 紧凑窗口不能把早期空闲都分给轮间等待，后续 JVM / JDBC 停顿可能消耗这些余量。
         long spare = Math.max(0L, (long) (windowNanos * WINDOW_SHARE) - total);
-        long slack = Math.max(0L, spare - count * TIMER_SLICE);
+        long slack = Math.max(0L, spare - count * ADMISSION_RESERVE);
         return prefix + Math.round(slack * ((double) prefix / total));
     }
 
     private long cost(int count, int full, int warmup) {
         int normal = count - full - warmup;
         long heavy = Math.addExact(Math.multiplyExact(fullGap, full), Math.multiplyExact(warmupGap, warmup));
-        long light = Math.addExact(Math.multiplyExact(deltaGap, normal - normal / 2),
-                Math.multiplyExact(alternateGap, normal / 2));
+        int longer = normal / DELTA_PERIOD;
+        long light = Math.addExact(Math.multiplyExact(deltaGap, normal - longer),
+                Math.multiplyExact(alternateGap, longer));
         return Math.addExact(heavy, light);
     }
 
@@ -132,8 +134,8 @@ public final class CharacterSavePacer {
                     active++;
                     if (full) activeFull++;
                     slot.admitted = now;
-                    next = now + gapNanos(full, warmup, alternate);
-                    if (!full && !warmup) alternate = !alternate;
+                    next = now + gapNanos(full, warmup, deltaPhase);
+                    if (!full && !warmup) deltaPhase = (deltaPhase + 1) % DELTA_PERIOD;
                     started = true;
                     return slot;
                 }
@@ -143,7 +145,8 @@ public final class CharacterSavePacer {
                     // 释放锁让关闭、取消和归还可以继续。醒来后必须重新核对资格和截止时间。
                     lock.unlock();
                     try {
-                        TimeUnit.NANOSECONDS.sleep(Math.min(remaining, TIMER_SLICE));
+                        // 计时只负责取消轮询，不必按每次准入的预算余量反复唤醒。
+                        TimeUnit.NANOSECONDS.sleep(Math.min(remaining, HEAD_POLL));
                     } finally {
                         lock.lock();
                     }
@@ -175,13 +178,13 @@ public final class CharacterSavePacer {
     }
 
     long gapNanos(boolean full) {
-        return gapNanos(full, false, false);
+        return gapNanos(full, false, 0);
     }
 
-    long gapNanos(boolean full, boolean warmup, boolean odd) {
+    long gapNanos(boolean full, boolean warmup, int deltaIndex) {
         if (full) return fullGap;
         if (warmup) return warmupGap;
-        return odd ? alternateGap : deltaGap;
+        return deltaIndex % DELTA_PERIOD == DELTA_PERIOD - 1 ? alternateGap : deltaGap;
     }
 
     public final class Slot implements AutoCloseable {
