@@ -75,6 +75,17 @@ public class SkillSchemeController {
     }
 
     @Tag(name = "/skillScheme/" + ApiConstant.LATEST)
+    @Operation(summary = "从已加载的原始技能补齐唯一未发布基线，不覆盖已有字段")
+    @PostMapping("/" + ApiConstant.LATEST + "/fillBaseline")
+    public ResultBody<Map<String, Integer>> fillBaseline(@RequestBody SubmitBody<Map<String, Object>> request) {
+        Map<String, Object> body = request.getData();
+        RequireUtil.requireNotNull(body, "data");
+        if (body.size() != 1) throw SkillSchemeFields.error("fillBlocked");
+        long schemeId = SkillSchemeFields.requireSchemeId(body.get("schemeId"));
+        return ResultBody.success(request, skillSchemeService.fillBaseline(schemeId));
+    }
+
+    @Tag(name = "/skillScheme/" + ApiConstant.LATEST)
     @Operation(summary = "复制方案为新版本（baseline 恒指向客户端版本）")
     @PostMapping("/" + ApiConstant.LATEST + "/copy")
     public ResultBody<SkillSchemeDO> copy(@RequestBody SubmitBody<Map<String, Object>> request) {

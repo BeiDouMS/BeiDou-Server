@@ -114,6 +114,25 @@ function init() {
     done()
   }, 'edit', t('使用现有技能数据创建只读基线？已有基线不会被覆盖。', 'Create a read-only baseline from current skill data without overwriting an existing one?'))
 }
+const canFill = computed(() => can('edit') && list.value?.length === 1 &&
+  current.value?.kind === 'CLIENT_BASELINE' && current.value.locked === 1 && current.value.active === 0)
+function fillBaseline() {
+  const target = current.value
+  if (!canFill.value || !target) return
+  void run(async () => {
+    if (!canFill.value || current.value?.id !== target.id) return
+    const result = await api.post<{insertedLevels:number; extendedLevels:number; addedFields:number}>(
+      base + 'fillBaseline', { schemeId:target.id }, long)
+    if (![result?.insertedLevels, result?.extendedLevels, result?.addedFields].every(n => Number.isInteger(n) && n >= 0))
+      throw new Error('Unconfirmed baseline fill')
+    await load(target.id)
+    notice.value = t('新增等级行 ','New level rows ') + result.insertedLevels +
+      t('，补全已有等级行 ',' / Existing rows extended ') + result.extendedLevels +
+      t('，新增字段 ',' / Fields added ') + result.addedFields
+    done()
+  }, 'edit', t('从已加载的原始技能补齐缺失的等级和字段？保留所有已有数值，不会发布到游戏。仅允许没有副本且未发布的唯一基线。',
+    'Fill missing levels and fields from original skill data? Existing values stay unchanged. Nothing is published. Only an unpublished baseline with no copies is eligible.'))
+}
 function copy() {
   const source = copiedFrom.value
   const newName = copyName.value.trim()
@@ -287,6 +306,7 @@ onMounted(() => run(load))
       </el-select>
       <template v-if="current">
         <el-tag :type="editable ? 'primary' : 'info'">{{ editable ? t('可编辑草稿','Editable draft') : t('只读','Read-only') }}</el-tag>
+        <el-button v-if="canFill" :disabled="busy" @click="fillBaseline">{{ t('补齐缺失技能','Fill missing skills') }}</el-button>
         <el-button v-if="can('edit') && baseline" :disabled="busy" @click="copiedFrom=current; copyName=''">{{ t('复制为草稿','Copy as draft') }}</el-button>
         <el-button v-if="can('publish') && current.active !== 1" :disabled="busy" type="primary" plain @click="reviewRelease">
           {{ writable(current) ? t('预览发布差异','Review release') : t('预览回滚差异','Review rollback') }}

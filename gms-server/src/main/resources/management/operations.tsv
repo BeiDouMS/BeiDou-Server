@@ -87,7 +87,9 @@ sidemenu	list	GET	/sideMenu/v1/icon/list	/game/sideMenu
 sidemenu	list	GET	/sideMenu/v1/npc-script/list	/game/sideMenu
 sidemenu	list	GET	/sideMenu/v1/revision	/game/sideMenu
 sidemenu	publish	POST	/sideMenu/v1/save	/game/sideMenu
+skillscheme	edit	POST	/skillScheme/v1/batchUpdate	/client/skillScheme
 skillscheme	edit	POST	/skillScheme/v1/copy	/client/skillScheme
+skillscheme	edit	POST	/skillScheme/v1/fillBaseline	/client/skillScheme
 skillscheme	edit	POST	/skillScheme/v1/initBaseline	/client/skillScheme
 skillscheme	edit	POST	/skillScheme/v1/updateEntry	/client/skillScheme
 skillscheme	list	GET	/skillScheme/v1/diff/{schemeId}	/client/skillScheme

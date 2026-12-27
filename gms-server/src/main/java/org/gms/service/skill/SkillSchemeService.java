@@ -4,6 +4,7 @@ import com.mybatisflex.core.query.QueryWrapper;
 import org.gms.dao.RequiredFilter;
 import org.gms.service.skill.SkillSchemeFields.Change;
 import com.alibaba.fastjson2.JSON;
+import com.alibaba.fastjson2.JSONWriter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.gms.client.Skill;
@@ -102,6 +103,72 @@ public class SkillSchemeService {
         log.info("[SkillScheme] baseline initialized: id={} levels={} sourceDir={}",
                 base.getId(), levels, sourceDir);
         return base;
+    }
+
+    /**
+     * 只允许唯一、从未激活且没有副本的基线补缺。与复制和发布保持相同锁顺序。
+     * 数据只取未覆盖的技能模板，不接收外部字段值，也不触发在线发布。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Integer> fillBaseline(long schemeId) {
+        var headers = lockSchemes();
+        if (schemeId <= 0 || headers.size() != 1) throw SkillSchemeFields.error("fillBlocked");
+        var base = headers.getFirst();
+        if (!base.isBaseline() || !Objects.equals(base.getId(), schemeId)
+                || !Objects.equals(base.getActive(), 0) || !Objects.equals(base.getLocked(), 1)
+                || base.getBaselineId() != null || base.getParentId() != null) {
+            throw SkillSchemeFields.error("fillBlocked");
+        }
+        var skills = SkillFactory.getSkills();
+        if (skills.isEmpty()) throw SkillSchemeFields.error("fillUnavailable");
+        var query = QueryWrapper.create().where(RequiredFilter.eq("scheme_id", schemeId)).forUpdate();
+        Map<SkillLevel, SkillSchemeEntryDO> existing = new HashMap<>();
+        for (var row : entryMapper.selectListByQuery(query)) {
+            if (!Objects.equals(row.getSchemeId(), schemeId) || row.getId() == null
+                    || row.getSkillId() == null || row.getSkillLevel() == null
+                    || existing.put(new SkillLevel(row.getSkillId(), row.getSkillLevel()), row) != null) {
+                throw SkillSchemeFields.error("fillUnavailable");
+            }
+        }
+        Date now = new Date();
+        int inserted = 0, extended = 0, added = 0;
+        for (var skill : skills.values()) {
+            int id = skill.getId();
+            if (id <= 0) continue;
+            for (int level = 1; level <= skill.getMaxLevel(); level++) {
+                var effect = skill.getBaseEffect(level);
+                if (effect == null) continue;
+                var original = snapshotFields(effect);
+                var old = existing.get(new SkillLevel(id, level));
+                if (old == null) {
+                    var row = SkillSchemeEntryDO.builder().schemeId(schemeId).skillId(id).skillLevel(level)
+                            .fieldsJson(JSON.toJSONString(original)).createTime(now).updateTime(now).build();
+                    if (entryMapper.insertSelective(row) != 1) throw SkillSchemeFields.error("writeFailed");
+                    inserted++;
+                    added += original.size();
+                    continue;
+                }
+                if (original.isEmpty()) continue;
+                var fields = JSON.parseObject(old.getFieldsJson());
+                if (fields == null) throw SkillSchemeFields.error("fillUnavailable");
+                int before = fields.size();
+                original.forEach((key, value) -> {
+                    if (!fields.containsKey(key)) fields.put(key, value);
+                });
+                if (fields.size() == before) continue;
+                var patch = SkillSchemeEntryDO.builder().id(old.getId()).updateTime(now)
+                        .fieldsJson(JSON.toJSONString(fields, JSONWriter.Feature.WriteNulls)).build();
+                if (entryMapper.update(patch) != 1) throw SkillSchemeFields.error("writeFailed");
+                extended++;
+                added += fields.size() - before;
+            }
+        }
+        if (inserted + extended > 0) {
+            base.setContentHash(UUID.randomUUID().toString().replace("-", ""));
+            base.setUpdateTime(now);
+            saveHeader(base);
+        }
+        return Map.of("insertedLevels", inserted, "extendedLevels", extended, "addedFields", added);
     }
 
     /** 把 SkillFactory 当前全部技能等级导出成 entry。返回写入等级数。 */
