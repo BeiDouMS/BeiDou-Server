@@ -864,6 +864,25 @@ public class Character extends AbstractCharacterObject {
         }
     }
 
+    /** Compare with the snapshot used by the V core, under the same locks as addCooldown. */
+    public boolean reduceVCoreCooldown(int id, long expectedStart, long expectedLength, long now, long reducedLength) {
+        if (reducedLength < 0 || reducedLength >= expectedLength || now < expectedStart) return false;
+        effLock.lock();
+        chrLock.lock();
+        try {
+            CooldownValueHolder current = coolDowns.get(id);
+            if (current == null || current.startTime != expectedStart || current.length != expectedLength
+                    || now - expectedStart >= expectedLength) return false;
+            if (reducedLength >= expectedLength - (now - expectedStart)) return false;
+            if (reducedLength == 0) coolDowns.remove(id);
+            else coolDowns.put(id, new CooldownValueHolder(id, now, reducedLength));
+            return true;
+        } finally {
+            chrLock.unlock();
+            effLock.unlock();
+        }
+    }
+
     public Ring getRingById(int id) {
         Optional<Ring> ringOptional = getCrushRings().stream().filter(ring -> ring.getRingId() == id).findFirst();
         if (ringOptional.isPresent()) {
