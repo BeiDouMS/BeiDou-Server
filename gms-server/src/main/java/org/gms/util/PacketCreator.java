@@ -921,11 +921,24 @@ public class PacketCreator {
                 p.writeInt(skill.getValue().masterLevel);
             }
         }
-        p.writeShort(chr.getAllCooldowns().size());
-        for (PlayerCoolDownValueHolder cooling : chr.getAllCooldowns()) {
+        // Count and payload must refer to the same snapshot even as timers expire.
+        addLoginCooldowns(p, chr.getAllCooldowns(), System.currentTimeMillis());
+    }
+
+    static void addLoginCooldowns(OutPacket p, List<PlayerCoolDownValueHolder> cooldowns, long now) {
+        p.writeShort(cooldowns.size());
+        for (PlayerCoolDownValueHolder cooling : cooldowns) {
             p.writeInt(cooling.skillId);
-            int timeLeft = (int) (cooling.length + cooling.startTime - System.currentTimeMillis());
-            p.writeShort(timeLeft / 1000);
+            if (cooling.skillId == 5221999) {
+                // Battleship HP shares this slot. Preserve its existing wire representation.
+                p.writeShort((int) (cooling.length + cooling.startTime - now) / 1000);
+                continue;
+            }
+            // XY reads a signed short and clears the timer on zero. Round active
+            // fractions up without extending the stored millisecond deadline.
+            long elapsed = Math.max(0L, now - cooling.startTime);
+            long seconds = cooling.length <= elapsed ? 0 : 1 + (cooling.length - elapsed - 1) / 1000;
+            p.writeShort((int) Math.min(Short.MAX_VALUE, seconds));
         }
     }
 
