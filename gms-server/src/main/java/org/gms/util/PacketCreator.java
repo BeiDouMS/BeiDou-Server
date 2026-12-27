@@ -432,6 +432,10 @@ public class PacketCreator {
             p.writeInt(previewIds.get(i));
             p.writeByte(previewGrades.get(i));
         }
+        // 旧客户端读完预览即结束。新版确认窗口使用与奖池同次读取的报价。
+        p.writeInt(org.gms.server.witch.WitchConfigManager.cost(false));
+        p.writeInt(org.gms.server.witch.WitchConfigManager.cost(true));
+        p.writeInt(org.gms.server.witch.WitchConfigManager.tenDrawCount());
         return p;
     }
 

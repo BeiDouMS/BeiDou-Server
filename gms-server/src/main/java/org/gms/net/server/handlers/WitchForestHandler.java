@@ -9,6 +9,7 @@ import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.dao.entity.WitchRewardDO;
+import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.PacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.server.CashShop;
@@ -39,54 +40,77 @@ public final class WitchForestHandler implements PacketHandler {
             final int drawType = p.readByte();
             if (drawType < 0 || drawType > 3) return;
             final boolean highPool = drawType >= 2;
-            // 到期/无配置/无奖项 → 不扣券，回空结果。
-            if (WitchConfigManager.isExpired()) {
-                c.sendPacket(PacketCreator.witchForestResult(drawType, List.of(), List.of(), List.of(),
-                        player.getCashShop().getCash(CashShop.NX_CREDIT), false));
-                return;
-            }
-            final int times = (drawType == 1 || drawType == 3) ? WitchConfigManager.tenDrawCount() : 1;
-            final int costEach = WitchConfigManager.cost(highPool);
-            if (costEach < 0 || times <= 0 || WitchConfigManager.draw(highPool) == null) {
-                c.sendPacket(PacketCreator.witchForestResult(drawType, List.of(), List.of(), List.of(),
-                        player.getCashShop().getCash(CashShop.NX_CREDIT), false));
-                log.info("[WitchForest] {} draw rejected: DB config/rewards empty", player.getName());
-                return;
-            }
-            final int total = costEach * times;
-            final CashShop cs = player.getCashShop();
-            if (cs.getCash(CashShop.NX_CREDIT) < total) {
-                c.sendPacket(PacketCreator.witchForestResult(drawType, List.of(), List.of(), List.of(),
-                        cs.getCash(CashShop.NX_CREDIT), false));
-                log.info("[WitchForest] {} insufficient nx need={} have={}",
-                        player.getName(), total, cs.getCash(CashShop.NX_CREDIT));
-                return;
-            }
-
-            List<Integer> ids = new ArrayList<>(), qtys = new ArrayList<>(), grades = new ArrayList<>();
-            boolean special = false;
-            for (int i = 0; i < times; ++i) {
-                WitchRewardDO e = WitchConfigManager.draw(highPool);
-                if (e == null) break;
-                if (e.getQty() == null || e.getItemId() == null) continue;
-                if (InventoryManipulator.addById(c, e.getItemId(), e.getQty().shortValue())) {
-                    ids.add(e.getItemId());
-                    qtys.add(e.getQty());
-                    int g = e.getGrade() == null ? 0 : e.getGrade();
-                    grades.add(g);
-                    if (g >= 4) special = true;
-                    // 全服广播获奖（高评级才广播，避免刷屏；对齐参考端 A+/S/SS 播报）。
-                    if (g >= 1) {
-                        try {
-                            player.getWorldServer().broadcastPacket(
-                                    PacketCreator.witchForestBroadcast(player.getName(), e.getItemId(), g, highPool));
-                        } catch (Exception ex) {
-                            log.warn("[WitchForest] broadcast failed", ex);
-                        }
+            CashShop cs = player.getCashShop();
+            int costEach;
+            int times;
+            List<WitchRewardDO> batch = new ArrayList<>();
+            // 配置 reload 同步在此类上，选择奖池和计算价格必须使用同一版数据。
+            synchronized (WitchConfigManager.class) {
+                times = (drawType & 1) == 1 ? WitchConfigManager.tenDrawCount() : 1;
+                costEach = WitchConfigManager.cost(highPool);
+                // 兼容仅带 drawType 的旧端。新版带确认页的单价、数量，改价后必须重新确认。
+                int tail = p.available();
+                boolean quote = tail == 0 || (tail == 8 && p.readInt() == costEach && p.readInt() == times);
+                if (quote && !WitchConfigManager.isExpired() && validPrice(costEach, times)) {
+                    for (int i = 0; i < times; ++i) {
+                        WitchRewardDO e = WitchConfigManager.draw(highPool);
+                        if (e == null || e.getItemId() == null || e.getItemId() <= 0 || e.getQty() == null
+                                || e.getQty() < 1 || e.getQty() > Short.MAX_VALUE
+                                || (ItemConstants.isEquipment(e.getItemId()) && e.getQty() != 1)) break;
+                        batch.add(e);
                     }
                 }
             }
-            cs.gainCash(CashShop.NX_CREDIT, -total);
+            if (batch.isEmpty() || batch.size() != times || !player.isAlive() || player.getTrade() != null
+                    || player.isChangingMaps() || !player.isLoggedInWorld()) {
+                reject(c, cs, drawType);
+                return;
+            }
+            List<Integer> ids = new ArrayList<>(), qtys = new ArrayList<>(), grades = new ArrayList<>();
+            int total = costEach * times;
+            boolean reserved;
+            synchronized (cs) {
+                reserved = cs.getCash(CashShop.NX_CREDIT) >= total;
+                if (reserved) cs.gainCash(CashShop.NX_CREDIT, -total);
+            }
+            if (!reserved) {
+                reject(c, cs, drawType);
+                return;
+            }
+            boolean special = false;
+            try {
+                for (WitchRewardDO e : batch) {
+                    int itemId = e.getItemId();
+                    var inv = player.getInventory(ItemConstants.getInventoryType(itemId));
+                    if (inv == null || c.getPlayer() != player) break;
+                    inv.lockInventory();
+                    try {
+                        // 在同一可重入背包锁内检查完整数量，避免堆叠一半后才报告没有空格。
+                        if (!InventoryManipulator.addDefaultGrant(c, itemId, e.getQty().shortValue())) break;
+                        ids.add(itemId);
+                        qtys.add(e.getQty());
+                        int grade = e.getGrade() == null ? 0 : e.getGrade();
+                        grades.add(grade);
+                        if (grade >= 4) special = true;
+                    } finally {
+                        inv.unlockInventory();
+                    }
+                }
+            } catch (RuntimeException ex) {
+                log.error("[WitchForest] delivery interrupted after {} rewards", ids.size(), ex);
+            } finally {
+                int refund = (times - ids.size()) * costEach;
+                if (refund != 0) cs.gainCash(CashShop.NX_CREDIT, refund);
+            }
+            for (int i = 0; i < ids.size(); i++) {
+                if (grades.get(i) < 1) continue;
+                try {
+                    player.getWorldServer().broadcastPacket(
+                            PacketCreator.witchForestBroadcast(player.getName(), ids.get(i), grades.get(i), highPool));
+                } catch (Exception ex) {
+                    log.warn("[WitchForest] broadcast failed", ex);
+                }
+            }
             int draws = getDraws(player) + ids.size();
             setDraws(player, draws);
             c.sendPacket(PacketCreator.witchForestResult(drawType, ids, qtys, grades,
@@ -100,15 +124,24 @@ public final class WitchForestHandler implements PacketHandler {
     }
 
     private static void sendState(Client c, Character player) {
-        int secondsLeft = WitchConfigManager.secondsUntilEnd();
-        int miracle = WitchConfigManager.miracleNow();
-        WitchConfigManager.Preview pv = WitchConfigManager.preview();
-        // preview() 按 pool0 的 5 档 + pool1 的 5 档顺序写入；按条目数对半拆为普通/高级。
-        int normal = pv.grades.size() / 2;
-        int advanced = pv.grades.size() - normal;
-        c.sendPacket(PacketCreator.witchForestState(
-                player.getCashShop().getCash(CashShop.NX_CREDIT), getDraws(player), secondsLeft, miracle,
-                pv.itemIds, pv.grades, normal, advanced));
+        org.gms.net.packet.Packet snapshot;
+        synchronized (WitchConfigManager.class) {
+            var pv = WitchConfigManager.preview();
+            snapshot = PacketCreator.witchForestState(
+                    player.getCashShop().getCash(CashShop.NX_CREDIT), getDraws(player),
+                    WitchConfigManager.secondsUntilEnd(), WitchConfigManager.miracleNow(),
+                    pv.itemIds, pv.grades, pv.normalCount, pv.grades.size() - pv.normalCount);
+        }
+        c.sendPacket(snapshot);
+    }
+
+    static boolean validPrice(int cost, int times) {
+        return cost >= 0 && times > 0 && times <= 255 && (long) cost * times <= Integer.MAX_VALUE;
+    }
+
+    private static void reject(Client c, CashShop cs, int drawType) {
+        c.sendPacket(PacketCreator.witchForestResult(drawType, List.of(), List.of(), List.of(),
+                cs.getCash(CashShop.NX_CREDIT), false));
     }
 
     private static int getDraws(Character player) {

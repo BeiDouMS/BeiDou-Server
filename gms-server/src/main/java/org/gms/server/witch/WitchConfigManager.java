@@ -165,12 +165,16 @@ public final class WitchConfigManager {
         return inWindow(LocalTime.now(), c.getMiracleFrom(), c.getMiracleTo()) ? 1 : 0;
     }
 
-    /** 活动剩余秒数（距 end_at）；NULL/过期返回 0。参考端倒计时显示 HH:MM:SS 的活动总剩余时长。 */
+    /** 活动剩余秒数（距 end_at），未设置返回 0，过期返回 -1。 */
     public static int secondsUntilEnd() {
         WitchActivityConfigDO c = activityConfig;
         if (c == null || c.getEndAt() == null) return 0;
         long remain = c.getEndAt().getTime() - System.currentTimeMillis();
-        return remain <= 0 ? 0 : (int) (remain / 1000L);
+        return remainingSeconds(remain);
+    }
+
+    static int remainingSeconds(long remain) {
+        return remain <= 0 ? -1 : (int) Math.min(Integer.MAX_VALUE, 1L + (remain - 1L) / 1000L);
     }
 
     /** 活动是否已结束（严格语义：到期不可抽）。 */
@@ -186,6 +190,7 @@ public final class WitchConfigManager {
     public static Preview preview() {
         java.util.List<Integer> ids = new ArrayList<>();
         java.util.List<Integer> grades = new ArrayList<>();
+        int normal = 0;
         for (int pool = 0; pool <= 1; pool++) {
             final int p = pool;
             for (int g = 0; g <= 4; g++) {
@@ -200,14 +205,20 @@ public final class WitchConfigManager {
                 }
                 if (best != null) { ids.add(best.getItemId()); grades.add(grade); }
             }
+            if (pool == 0) normal = ids.size();
         }
-        return new Preview(ids, grades);
+        return new Preview(ids, grades, normal);
     }
 
     public static final class Preview {
         public final java.util.List<Integer> itemIds;
         public final java.util.List<Integer> grades;
-        Preview(java.util.List<Integer> ids, java.util.List<Integer> gs) { itemIds = ids; grades = gs; }
+        public final int normalCount;
+        Preview(java.util.List<Integer> ids, java.util.List<Integer> gs, int normal) {
+            itemIds = ids;
+            grades = gs;
+            normalCount = normal;
+        }
     }
 
     /** 定时轮换周期（毫秒）；无配置给 5 分钟兜底。 */

@@ -81,13 +81,32 @@ public class InventoryManipulator {
         Inventory inv = chr.getInventory(type);
         inv.lockInventory();
         try {
-            return addByIdInternal(c, chr, type, inv, itemId, quantity, owner, petid, flag, expiration);
+            return addByIdInternal(c, chr, type, inv, itemId, quantity, owner, petid, flag, expiration, false);
         } finally {
             inv.unlockInventory();
         }
     }
 
-    private static boolean addByIdInternal(Client c, Character chr, InventoryType type, Inventory inv, int itemId, short quantity, String owner, int petid, short flag, long expiration) {
+    private static boolean acceptsDefaultGrant(Item item) {
+        return item.getFlag() == 0 && item.getExpiration() == -1
+                && (item.getOwner() == null || item.getOwner().isEmpty());
+    }
+
+    /** 活动永久奖励不能修改已有物品的签名、期限或绑定状态。 */
+    public static boolean addDefaultGrant(Client c, int itemId, short quantity) {
+        Character chr = c.getPlayer();
+        InventoryType type = ItemConstants.getInventoryType(itemId);
+        Inventory inv = chr.getInventory(type);
+        inv.lockInventory();
+        try {
+            return quantity > 0 && checkSpace(c, itemId, quantity, null, true)
+                    && addByIdInternal(c, chr, type, inv, itemId, quantity, null, -1, (short) 0, -1, true);
+        } finally {
+            inv.unlockInventory();
+        }
+    }
+
+    private static boolean addByIdInternal(Client c, Character chr, InventoryType type, Inventory inv, int itemId, short quantity, String owner, int petid, short flag, long expiration, boolean defaultGrant) {
         ItemInformationProvider ii = ItemInformationProvider.getInstance();
         if (!type.equals(InventoryType.EQUIP)) {
             short slotMax = ii.getSlotMax(c, itemId);
@@ -101,7 +120,8 @@ public class InventoryManipulator {
                         if (i.hasNext()) {
                             Item eItem = i.next();
                             short oldQ = eItem.getQuantity();
-                            if (oldQ < slotMax && ((eItem.getOwner().equals(owner) || owner == null) && eItem.getFlag() == flag)) {
+                            if (oldQ < slotMax && (defaultGrant ? acceptsDefaultGrant(eItem)
+                                    : (eItem.getOwner().equals(owner) || owner == null) && eItem.getFlag() == flag)) {
                                 short newQ = (short) Math.min(oldQ + quantity, slotMax);
                                 quantity -= (newQ - oldQ);
                                 eItem.setQuantity(newQ);
@@ -374,6 +394,10 @@ public class InventoryManipulator {
     }
 
     public static boolean checkSpace(Client c, int itemid, int quantity, String owner) {
+        return checkSpace(c, itemid, quantity, owner, false);
+    }
+
+    private static boolean checkSpace(Client c, int itemid, int quantity, String owner, boolean defaultGrant) {
         ItemInformationProvider ii = ItemInformationProvider.getInstance();
         InventoryType type = ItemConstants.getInventoryType(itemid);
         Character chr = c.getPlayer();
@@ -400,7 +424,7 @@ public class InventoryManipulator {
                 {
                     for (Item eItem : existing) {
                         short oldQ = eItem.getQuantity();
-                        if (oldQ < slotMax && owner.equals(eItem.getOwner())) {
+                        if (oldQ < slotMax && (defaultGrant ? acceptsDefaultGrant(eItem) : owner.equals(eItem.getOwner()))) {
                             short newQ = (short) Math.min(oldQ + quantity, slotMax);
                             quantity -= (newQ - oldQ);
                         }
