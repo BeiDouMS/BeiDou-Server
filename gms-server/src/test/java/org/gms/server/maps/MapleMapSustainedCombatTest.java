@@ -563,9 +563,18 @@ class MapleMapSustainedCombatTest {
         }
 
         static String percentiles(String key, long[] values) {
+            return summarize(key, values, 1);
+        }
+
+        // 计划时刻恰好命中时迟发量为零。其余耗时仍以零代表未完成。
+        static String dispatchLag(long[] values) {
+            return summarize("lag", values, 0);
+        }
+
+        private static String summarize(String key, long[] values, long minimum) {
             if (values.length == 0) return key + "Samples=0";
             Arrays.sort(values);
-            assertTrue(values[0] > 0);
+            assertTrue(values[0] >= minimum, () -> key + " minimum=" + values[0]);
             return String.format(Locale.ROOT, "%sP50ms=%.3f %sP95ms=%.3f %sP99ms=%.3f",
                     key, values[(values.length - 1) / 2] / 1e6, key, values[(values.length - 1) * 95 / 100] / 1e6,
                     key, values[(values.length - 1) * 99 / 100] / 1e6);

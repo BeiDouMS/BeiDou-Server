@@ -152,7 +152,8 @@ final class SplitTiming {
         // 回包、调度等待、业务和本地写完成是重叠计时，不能用分位数相减估计传输时间。
         System.out.println("TAIL_TIMING samples=" + slowest.size()
                 + " " + metrics("reply", Sample::reply)
-                + " " + metrics("lag", Sample::lag)
+                + " lagZero=" + slowest.stream().filter(sample -> sample.lag == 0).count()
+                + " " + MapleMapSustainedCombatTest.Metrics.dispatchLag(slowest.stream().mapToLong(Sample::lag).toArray())
                 + " " + metrics("clientWrite", Sample::write)
                 + " " + metrics("workerWait", sample -> wait[sample.index])
                 + " " + metrics("cast", sample -> game[sample.index])

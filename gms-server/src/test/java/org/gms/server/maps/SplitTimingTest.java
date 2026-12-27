@@ -13,6 +13,15 @@ class SplitTimingTest {
         assertEquals(48, SplitTiming.boundary(2, 8, 7, 48));
     }
 
+    @Test void onTimeCastsAreValidEvenAmongTheSlowestReplies() {
+        assertEquals("lagP50ms=0.000 lagP95ms=1.000 lagP99ms=1.000",
+                MapleMapSustainedCombatTest.Metrics.dispatchLag(new long[]{2_000_000, 0, 1_000_000, 0}));
+        assertThrows(AssertionError.class,
+                () -> MapleMapSustainedCombatTest.Metrics.dispatchLag(new long[]{0, -1}));
+        assertThrows(AssertionError.class,
+                () -> MapleMapSustainedCombatTest.Metrics.percentiles("clientWrite", new long[]{1, 0}));
+    }
+
     @Test void percentilesDoNotReorderCorrelatedSamples() {
         var values = new long[101];
         for (int i = 0; i < values.length; i++) values[i] = (101L - i) * 1_000_000;
