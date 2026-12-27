@@ -28,15 +28,21 @@ public final class CashShopWindowHandler extends AbstractPacketHandler {
 
     @Override
     public void handlePacket(InPacket p, Client c) {
+        // 2026-12-17 全空诊断：入口/早退/action 三处 INFO，区分「handler 没被调用 /
+        // isOpened 早退 / 走到具体 action」。验证完可删。
+        log.info("[CSWIN-DIAG] handlePacket entered, available={}", p.available());
         final Character chr = c.getPlayer();
         if (chr == null) {
+            log.info("[CSWIN-DIAG] drop: player null");
             return;
         }
         if (chr.getCashShop().isOpened()) {
+            log.info("[CSWIN-DIAG] drop: isOpened=true chr={}", chr.getName());
             return;
         }
 
         final int action = p.readByte();
+        log.info("[CSWIN-DIAG] dispatch action={} chr={}", action, chr.getName());
         switch (action) {
             case CashShopWindowPackets.ACTION_REQUEST_CATALOG -> sendCatalog(c, chr);
             case CashShopWindowPackets.ACTION_REQUEST_CATEGORY -> sendCategory(c, chr, p);

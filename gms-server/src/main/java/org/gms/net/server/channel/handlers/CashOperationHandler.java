@@ -89,43 +89,11 @@ public final class CashOperationHandler extends AbstractPacketHandler {
 
         final int action = p.readByte();
 
-        // 095 魔方重洗：不经过现金商城，直接重洗装备潜能并回写（action 0x40）。
+        // 095 魔方重洗后门（action 0x40）已禁用：无道具校验、无消耗、任意写 1..50 潜能，
+        // 统一拒绝并打警告日志；合法魔方走 EnhanceHandler 的道具白名单校验链路。
         if (action == 0x40) {
-            c.tryacquireClient();
-            try {
-                final short slot = p.readShort();
-                final Item item = chr.getInventory(InventoryType.EQUIP).getItem(slot);
-                if (item instanceof Equip equip) {
-                    final java.util.Random r = new java.util.Random();
-                    equip.setPotential1(r.nextInt(50) + 1);
-                    equip.setPotential2(r.nextInt(50) + 1);
-                    equip.setPotential3(r.nextInt(50) + 1);
-                    equip.setBonusPotential1(r.nextInt(50) + 1);
-                    equip.setBonusPotential2(r.nextInt(50) + 1);
-                    try (var con = DatabaseConnection.getConnection()) {
-                        // 按项目原有方式经 ItemFactory.INVENTORY.saveItems 回写：
-                        // 该方法先清空角色背包再按传入列表重建，因此必须传全量物品，
-                        // 不能只传当前这一件装备，否则其它物品会被删除。
-                        List<Pair<Item, InventoryType>> itemsWithType = new ArrayList<>();
-                        for (InventoryType invType : InventoryType.values()) {
-                            Inventory inv = chr.getInventory(invType);
-                            if (inv == null) {
-                                continue;
-                            }
-                            for (Item invItem : inv.list()) {
-                                itemsWithType.add(new Pair<>(invItem, invType));
-                            }
-                        }
-                        ItemFactory.INVENTORY.saveItems(itemsWithType, chr.getId(), con);
-                    }
-                    c.sendPacket(PacketCreator.modifyInventory(true, Collections.singletonList(new ModifyInventory(1, equip))));
-                    c.sendPacket(PacketCreator.serverNotice(1, "魔方重洗完成。"));
-                }
-            } catch (Exception e) {
-                log.error("Cube reroll failed", e);
-            } finally {
-                c.releaseClient();
-            }
+            log.warn("[CashOperation] rejected unauthenticated cube reroll action=0x40 player={}", chr.getName());
+            c.enableCSActions();
             c.enableActions();
             return;
         }

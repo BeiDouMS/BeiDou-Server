@@ -44,7 +44,6 @@ import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ModifyInventory;
 import org.gms.client.inventory.Pet;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
-import org.gms.client.inventory.manipulator.KarmaManipulator;
 import org.gms.client.processor.npc.DueyProcessor;
 import org.gms.client.processor.stat.AssignAPProcessor;
 import org.gms.client.processor.stat.AssignSPProcessor;
@@ -129,6 +128,13 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
         }
 
         Inventory cashInv = player.getInventory(InventoryType.CASH);
+        // 5062 魔方、铁砧、现金火花和净化石等有专用协议。只允许原有名牌和封印锁进入旧分支。
+        // 老孵化器 5060002 的奖励永远是 0，却会移除玩家指定格的物品，暂不开放。
+        if (itemType == 506 && itemId != 5060000 && itemId != 5060001
+                && (itemId < 5061000 || itemId > 5061003)) {
+            notEnabled(player);
+            return;
+        }
         if (itemType == 505) {
             InventoryTransfer payment = resetPoints(c, p, position, itemId, cashInv, timeNow, SkillFactory::getSkill);
             if (payment != null) {
@@ -136,6 +142,10 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
             } else {
                 c.enableActions();
             }
+            return;
+        }
+        if (itemType == 552) {
+            ScissorUse.handle(c, player, p, position, itemId, timeNow);
             return;
         }
         if (itemType == 557) {
@@ -258,7 +268,7 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
                 InventoryManipulator.addById(c, itemId, (short) 1);
                 c.enableActions();
             }
-        } else if (itemType == 506) {//操作道具的现金物品、取名、封印、孵化
+        } else if (itemType == 506) {// 名牌、封印锁
             Item eq = null;
             if (itemId == 5060000) { // Item tag.
                 int equipSlot = p.readShort();
@@ -297,19 +307,6 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
                 }
 
                 // double-remove found thanks to BHB
-            } else if (itemId == 5060002) { // Incubator
-                byte inventory2 = (byte) p.readInt();
-                short slot2 = (short) p.readInt();
-                Item item2 = player.getInventory(InventoryType.getByType(inventory2)).getItem(slot2);
-                if (item2 == null) // hacking
-                {
-                    return;
-                }
-                if (getIncubatedItem(c, itemId)) {
-                    InventoryManipulator.removeFromSlot(c, InventoryType.getByType(inventory2), slot2, (short) 1, false);
-                    remove(c, position, itemId);
-                }
-                return;
             }
             p.readInt(); // time stamp
             if (eq != null) {
@@ -611,21 +608,6 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
             remove(c, position, itemId); // 移除指定位置的物品
 
             player.dropMessage(5,I18nUtil.getMessage("UseCashItemHandler.handlePacket.message15",ii.getName(equip.getItemId()),addDay));
-        } else if (itemType == 552) {
-            InventoryType type = InventoryType.getByType((byte) p.readInt());
-            short slot = (short) p.readInt();
-            Item item = player.getInventory(type).getItem(slot);
-            if (item == null || item.getQuantity() <= 0 || KarmaManipulator.hasKarmaFlag(item) || !ii.isKarmaAble(item.getItemId())) {
-                c.enableActions();
-                return;
-            }
-
-            KarmaManipulator.setKarmaFlag(item);
-            player.forceUpdateItem(item);
-            remove(c, position, itemId);
-            c.enableActions();
-        } else if (itemType == 552) { //DS EGG THING    //宿命剪刀
-            c.enableActions();
         } else if (itemType == 590) { // 融合外观（Anvil）cash item 5900000
             handleAnvil(c, player, position, p);
         } else {
@@ -660,8 +642,7 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
         var stats = info.getEquipStats(id);
         int required = spellId == ItemId.VEGAS_SPELL_10 ? 10 : 60;
         if (stats == null || stats.getOrDefault("success", 0) != required) return null;
-        var requirements = info.getScrollReqs(id);
-        if (!requirements.isEmpty() && !requirements.contains(target.getItemId())) return null;
+        if (!ScrollHandler.meetsRequirements(info, id, target)) return null;
         InventoryTransfer payment = InventoryTransfer.remove(cash, spell, (short) 1);
         if (payment == null) return null;
 
@@ -936,22 +917,6 @@ public final class UseCashItemHandler extends AbstractPacketHandler {
         } finally {
             cashInv.unlockInventory(); // 解锁现金库存
         }
-    }
-
-    private static boolean getIncubatedItem(Client c, int id) {
-        final int[] ids = {1012070, 1302049, 1302063, 1322027, 2000004, 2000005, 2020013, 2020015, 2040307, 2040509, 2040519, 2040521, 2040533, 2040715, 2040717, 2040810, 2040811, 2070005, 2070006, 4020009,};
-        final int[] quantitys = {1, 1, 1, 1, 240, 200, 200, 200, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3};
-        int amount = 0;
-        for (int i = 0; i < ids.length; i++) {
-            if (i == id) {
-                amount = quantitys[i];
-            }
-        }
-        if (c.getPlayer().getInventory(InventoryType.getByType((byte) (id / 1000000))).isFull()) {
-            return false;
-        }
-        InventoryManipulator.addById(c, id, (short) amount);
-        return true;
     }
 
     private static void notEnabled(Character player) {

@@ -3,6 +3,7 @@ package org.gms.service;
 import com.mybatisflex.core.query.QueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.gms.client.DamageSkinCatalog;
 import org.gms.dao.entity.XyCashShopCategoryDO;
 import org.gms.dao.entity.XyCashShopCategoryItemDO;
 import org.gms.dao.entity.XyCashShopItemDO;
@@ -20,8 +21,9 @@ import org.gms.server.cashshop.CashShopCatalog;
 import org.gms.server.cashshop.CashShopClickType;
 import org.gms.server.cashshop.CashShopItemNames;
 import org.gms.server.cashshop.CashShopTaxonomy;
-import org.gms.server.cashshop.ClientDataPath;
 import org.gms.server.cashshop.CashShopWindowPackets;
+import org.gms.server.cashshop.ClientDataPath;
+import org.gms.server.cashshop.DamageSkinCashItems;
 import org.gms.server.cashshop.InventorySlotCashItems;
 import org.gms.util.RequireUtil;
 import org.springframework.stereotype.Service;
@@ -47,9 +49,8 @@ import java.util.stream.Collectors;
 /**
  * 窗口现金商城管理：分类/商品 CRUD、关联、目录装载、TSV 导入、热重载与游戏内 taxonomy/gate。
  * <p>
- * 移植自 S10。按「隔离降级桩」策略，图标同步 / 客户端 Data 扫描 / 坐骑 WZ 灌货 /
- * 伤害皮肤与 XY 玩法种子在 S9 不具备基础设施，方法签名保留但返回空结果并附明确提示；
- * 商品 DB 入库 + 客户端读服务端商品 + 购买 + Web 管理主链路完整可用。
+ * 移植自 S10；伤害皮肤本体按 {@link DamageSkinCashItems} 虚拟 SKU 入库并同步
+ * {@link DamageSkinCatalog} 目录，图标同步 / 客户端 Data 扫描 / XY 玩法种子仍按隔离降级桩处理。
  */
 @Slf4j
 @Service("windowCashShopService")
@@ -138,9 +139,10 @@ public class WindowCashShopService {
     public XyCashShopItemDO saveItem(XyCashShopItemDO body, boolean requireClientAsset) {
         RequireUtil.requireNotNull(body.getItemId(), "itemId");
         final int itemId = body.getItemId();
-        // 扩展背包栏券 / 伤害皮肤本体无 WZ 实物，仅目录+购买时服务端直接履约
-        final boolean slotCoupon = InventorySlotCashItems.isSlotCoupon(itemId);
-        if (!slotCoupon) {
+        // 扩展背包栏券 / 伤害皮肤本体均为虚拟 SKU，无 WZ 实物，仅目录+购买时服务端直接履约
+        final boolean virtualSku = InventorySlotCashItems.isSlotCoupon(itemId)
+                || DamageSkinCashItems.isCashSku(itemId);
+        if (!virtualSku) {
             final CashShopAssetCheck.Result check = CashShopAssetCheck.check(itemId);
             if (!check.serverOk()) {
                 throw new BizException(String.join("; ", check.messages()));
@@ -165,6 +167,9 @@ public class WindowCashShopService {
             body.setEnabled(1);
         }
         String name = CashShopItemNames.resolve(body.getItemId(), body.getName());
+        if (!StringUtils.hasText(name) && DamageSkinCashItems.isCashSku(itemId)) {
+            name = DamageSkinCashItems.defaultName(DamageSkinCashItems.toSkinId(itemId));
+        }
         if (!StringUtils.hasText(name)) {
             name = String.valueOf(body.getItemId());
         }
@@ -656,9 +661,69 @@ public class WindowCashShopService {
     }
 
     /**
-     * 种子入口（隔离降级桩）：S9 未移植伤害皮肤本体 / XY玩法入口道具表 / 图标系统，
-     * 仅保留「热门」与「阿尔泰皮肤」两个分类的种子，以及坐骑分类树与坐骑灌货。
-     * 完整 S10 种子（皮肤本体虚拟 SKU / XY 玩法入口）待 S9 升级基础设施后补回。
+     * 同步 {@link DamageSkinCatalog} 中的皮肤为商城虚拟 SKU（itemId = BASE + skinId），
+     * 挂在「皮肤」大类（legacy_tab=9）下的「伤害皮肤」分类；已存在的商品不覆盖手工调价。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> syncDamageSkinsToCatalog() {
+        final Map<String, Object> parent = ensureCategory("皮肤", null, 10, 1,
+                CashShopClickType.SHOW_ITEMS.name(), null, null, 0, 9, 0);
+        final XyCashShopCategoryDO category = ensureLegacyCategory(
+                new CashShopTaxonomy.Bucket("9:2", "伤害皮肤", 20, 9, 2),
+                (Integer) parent.get("id"), "damage-skin-seed");
+
+        final Map<Integer, Long> catalog = DamageSkinCatalog.getAll();
+        int added = 0;
+        int skipped = 0;
+        int sort = 0;
+        for (Map.Entry<Integer, Long> entry : catalog.entrySet()) {
+            final int skinId = entry.getKey();
+            if (skinId <= 0) {
+                continue;
+            }
+            final int itemId = DamageSkinCashItems.toItemId(skinId);
+            if (itemId < 0) {
+                skipped++;
+                continue;
+            }
+            final XyCashShopItemDO existing = itemMapper.selectOneById(itemId);
+            if (existing == null) {
+                saveItem(XyCashShopItemDO.builder()
+                        .itemId(itemId)
+                        .price(DamageSkinCashItems.DEFAULT_NX_PRICE)
+                        .count(1)
+                        .period(0)
+                        .gender(0)
+                        .enabled(1)
+                        .remark("damage-skin-seed")
+                        .build(), false);
+                added++;
+            } else {
+                skipped++;
+            }
+            final XyCashShopCategoryItemDO link = categoryItemMapper.selectOneByQuery(
+                    QueryWrapper.create().eq("category_id", category.getId()).eq("item_id", itemId));
+            if (link == null) {
+                categoryItemMapper.insertSelective(XyCashShopCategoryItemDO.builder()
+                        .categoryId(category.getId())
+                        .itemId(itemId)
+                        .sort(sort++)
+                        .enabled(1)
+                        .build());
+            }
+        }
+        final int total = catalog.size();
+        final Map<String, Object> m = reloadAll();
+        m.put("added", added);
+        m.put("skipped", skipped);
+        m.put("total", total);
+        m.put("categoryId", category.getId());
+        return m;
+    }
+
+    /**
+     * 种子入口（隔离降级桩）：XY玩法入口道具表 / 图标系统尚未在 S9 移植，
+     * 仅保留「热门」「皮肤」与「伤害皮肤」虚拟 SKU 种子、坐骑分类树与坐骑灌货。
      */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> seedDefaults() {
@@ -667,7 +732,7 @@ public class WindowCashShopService {
                 null, null, 1, 8, 0));
         m.put("skin", ensureCategory("皮肤", null, 10, 1, CashShopClickType.SHOW_ITEMS.name(),
                 null, null, 0, 9, 0));
-        m.put("skinImportSkipped", "S9 未移植伤害皮肤本体 SKU，跳过（待基础设施补齐）");
+        m.put("damageSkins", syncDamageSkinsToCatalog());
         m.put("xyPlaySkipped", "S9 未移植 XY玩法入口道具表，跳过（待基础设施补齐）");
         m.put("mountTree", ensureMountCategoryTree());
         m.put("mountCatalog", seedMountCatalog());
@@ -691,8 +756,8 @@ public class WindowCashShopService {
     }
 
     /** 按 legacy (tab,category) upsert 分类行；坐骑 L1 优先复用已有顶级「坐骑」标注行。 */
-    private XyCashShopCategoryDO ensureLegacyCategory(CashShopTaxonomy.Bucket bucket,
-                                                       Integer parentId, String remark) {
+    public XyCashShopCategoryDO ensureLegacyCategory(CashShopTaxonomy.Bucket bucket,
+                                                      Integer parentId, String remark) {
         XyCashShopCategoryDO existing = categoryMapper.selectOneByQuery(
                 QueryWrapper.create()
                         .eq("legacy_tab", bucket.legacyTab())

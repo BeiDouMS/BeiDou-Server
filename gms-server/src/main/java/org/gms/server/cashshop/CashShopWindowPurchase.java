@@ -2,6 +2,7 @@ package org.gms.server.cashshop;
 
 import org.gms.client.Character;
 import org.gms.client.Client;
+import org.gms.client.DamageSkinInventory;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
@@ -20,6 +21,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
@@ -30,10 +32,9 @@ import static java.util.concurrent.TimeUnit.HOURS;
 /**
  * 窗口版现金商城购买路径：购物车为原子操作（先校验全部，再发货，最后扣点）。
  * <p>
- * 移植自 S10（BeiDou-Server_S10），按「隔离降级桩」策略去掉伤害皮肤本体虚拟 SKU 分支
- * （S9 未移植 xy_damageskin_* / DamageSkinInventory / Character.getDamageSkinInventory()）。
+ * 虚拟 SKU 直接履约、不发背包实物：背包扩展券走 {@link InventorySlotCashItems}，
+ * 伤害皮肤本体走 {@link DamageSkinCashItems} / {@link DamageSkinInventory} 解锁并刷新客户端皮肤列表。
  * 其余校验（slotMax / 余额 / 背包空间 / 唯一道具 / 宠物行）、发货与扣点事务完整保留。
- * 背包扩展券仍按 S10 的 {@link InventorySlotCashItems} 虚拟履约表处理（纯静态表，无 DB 依赖）。
  */
 public final class CashShopWindowPurchase {
     private static final Logger log = LoggerFactory.getLogger(CashShopWindowPurchase.class);
@@ -149,9 +150,16 @@ public final class CashShopWindowPurchase {
                 if (r == null) {
                     return new Result(CashShopWindowPackets.BUY_BAD_CART, itemId, 0, 0);
                 }
-                // 扩展背包栏券为虚拟 SKU，跳过 slotMax 校验
-                if (!isInventorySlotCoupon(r.itemId()) && ii.getSlotMax(c, r.itemId()) <= 0) {
+                // 扩展背包栏券 / 伤害皮肤本体均为虚拟 SKU，无 WZ 实物，跳过 slotMax 校验
+                if (!isInventorySlotCoupon(r.itemId()) && !DamageSkinCashItems.isCashSku(r.itemId())
+                        && ii.getSlotMax(c, r.itemId()) <= 0) {
                     return new Result(CashShopWindowPackets.BUY_UNKNOWN_ITEM, itemId, 0, 0);
+                }
+                if (DamageSkinCashItems.isCashSku(r.itemId())) {
+                    final int skinId = DamageSkinCashItems.toSkinId(r.itemId());
+                    if (skinId <= 0 || skinId == DamageSkinInventory.DEFAULT_SKIN_ID) {
+                        return new Result(CashShopWindowPackets.BUY_UNKNOWN_ITEM, itemId, 0, 0);
+                    }
                 }
                 items.add(r);
             }
@@ -167,10 +175,18 @@ public final class CashShopWindowPurchase {
 
             final List<Pair<Item, InventoryType>> probes = new LinkedList<>();
             final List<Integer> uniques = new LinkedList<>();
-            final Set<Integer> restricted = new java.util.HashSet<>();
+            final Set<Integer> restricted = new HashSet<>();
+            final Set<Integer> skinIds = new HashSet<>();
             int petLines = 0;
             for (CashShopCatalog.Row r : items) {
                 final int itemId = r.itemId();
+                if (DamageSkinCashItems.isCashSku(itemId)) {
+                    final int skinId = DamageSkinCashItems.toSkinId(itemId);
+                    if (chr.getDamageSkinInventory().ownsSkin(skinId) || !skinIds.add(skinId)) {
+                        return new Result(CashShopWindowPackets.BUY_BAD_CART, itemId, 0, 0);
+                    }
+                    continue;
+                }
                 if (ii.isPickupRestricted(itemId) && !restricted.add(itemId)) {
                     return new Result(CashShopWindowPackets.BUY_BAD_CART, r.itemId(), 0, 0);
                 }
@@ -204,7 +220,17 @@ public final class CashShopWindowPurchase {
             }
 
             int delivered = 0;
+            boolean unlockedSkin = false;
             for (CashShopCatalog.Row r : items) {
+                if (DamageSkinCashItems.isCashSku(r.itemId())) {
+                    final int skinId = DamageSkinCashItems.toSkinId(r.itemId());
+                    if (!chr.getDamageSkinInventory().addSkin(chr.getId(), skinId)) {
+                        return new Result(CashShopWindowPackets.BUY_BAD_CART, r.itemId(), delivered, 0);
+                    }
+                    unlockedSkin = true;
+                    delivered++;
+                    continue;
+                }
                 final Item built = toItem(r);
                 if (built == null) {
                     log.error("Cash Shop cart: could not build item {} for {}",
@@ -220,6 +246,10 @@ public final class CashShopWindowPurchase {
             }
 
             cs.gainCash(CashShop.NX_CREDIT, (int) -total);
+
+            if (unlockedSkin) {
+                c.sendPacket(PacketCreator.damageSkinInventory(chr));
+            }
 
             log.info("{} bought {} cash item(s) for {} NX from the Cash Shop window",
                     chr.getName(), delivered, total);

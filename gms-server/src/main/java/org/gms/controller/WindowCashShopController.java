@@ -177,7 +177,14 @@ public class WindowCashShopController {
     }
 
     @Tag(name = "/windowCashShop/" + ApiConstant.LATEST)
-    @Operation(summary = "种子：热卖榜 / 皮肤(阿尔泰) / XY玩法入口道具 / 坐骑二级灌货")
+    @Operation(summary = "同步伤害皮肤目录（xy_damageskin_catalog → 伤害皮肤虚拟 SKU）")
+    @PostMapping("/" + ApiConstant.LATEST + "/syncDamageSkins")
+    public ResultBody<Map<String, Object>> syncDamageSkins() {
+        return ResultBody.success(windowCashShopService.syncDamageSkinsToCatalog());
+    }
+
+    @Tag(name = "/windowCashShop/" + ApiConstant.LATEST)
+    @Operation(summary = "种子：热卖榜 / 皮肤(阿尔泰与伤害皮肤) / XY玩法入口道具 / 坐骑二级灌货")
     @PostMapping("/" + ApiConstant.LATEST + "/seedDefaults")
     public ResultBody<Map<String, Object>> seedDefaults() {
         return ResultBody.success(windowCashShopService.seedDefaults());
