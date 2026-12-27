@@ -90,6 +90,10 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         }
         */
 
+        if (skillid == org.gms.server.HeroOrigin.SLASH || skillid == org.gms.server.HeroOrigin.FINISH) {
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
         Point pos = null;
         int __skillLevel = p.readByte();
         Skill skill = SkillFactory.getSkill(skillid);

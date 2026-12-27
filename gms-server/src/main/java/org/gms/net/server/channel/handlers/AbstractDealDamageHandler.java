@@ -62,6 +62,7 @@ import org.gms.net.server.PlayerBuffValueHolder;
 import org.gms.scripting.AbstractPlayerInteraction;
 import org.gms.server.BlessedHammer;
 import org.gms.server.VSkillCast;
+import org.gms.server.HeroOrigin;
 import org.gms.server.StatEffect;
 import org.gms.server.TimerManager;
 import org.gms.server.life.Element;
@@ -1046,6 +1047,10 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         ret.ranged = ranged;
         ret.magic = magic;
 
+        if (ret.skill == HeroOrigin.FINISH || ret.skill == HeroOrigin.SLASH && (ranged || magic || chr.getJob() != Job.HERO)) {
+            chr.sendPacket(PacketCreator.enableActions());
+            return null;
+        }
         if (BlessedHammer.handles(ret.skill) || VSkillCast.handles(ret.skill)) {
             // 服务器逐轮结算的攻击不能叠加客户端直发的普通攻击包。
             chr.sendPacket(PacketCreator.enableActions());

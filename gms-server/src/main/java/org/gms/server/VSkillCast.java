@@ -526,6 +526,7 @@ public final class VSkillCast {
 
     /** 角色死亡、切图、掉线时终止。不触发主动收尾，也不持有玩家锁等待计时器。 */
     public static void leave(Character owner) {
+        HeroOrigin.leave(owner);
         for (int kind : SLOTS) {
             var cast = ACTIVE.get(new Slot(owner.getId(), kind));
             if (cast != null && cast.owner == owner) cast.stop();

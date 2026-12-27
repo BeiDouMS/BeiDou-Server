@@ -36,6 +36,8 @@ final class VSkillHit {
     private final Character owner;
     private final MapleMap map;
     private final int level;
+    private final int originRound;
+    private final BooleanSupplier originLive;
     private final Map<Integer, Integer> hits = new HashMap<>();
     private final java.util.Set<Integer> pierced = new java.util.HashSet<>();
     private VSkillFlight flight;
@@ -66,9 +68,15 @@ final class VSkillHit {
     }
 
     VSkillHit(Character owner, MapleMap map, int level) {
+        this(owner, map, level, -1, null);
+    }
+
+    VSkillHit(Character owner, MapleMap map, int level, int originRound, BooleanSupplier originLive) {
         this.owner = owner;
         this.map = map;
         this.level = level;
+        this.originRound = originRound;
+        this.originLive = originLive;
     }
 
     private boolean targetable(Monster mob, VSkillPattern pattern, Point origin, boolean left, int phase, boolean big) {
@@ -207,16 +215,24 @@ final class VSkillHit {
             amount *= main.getMainMult();
             int crit = (special ? impact.crit() : pattern.crit()) + (profile == null ? 0 : profile.critRate);
             long damage = 0;
+            int criticalBits = 0;
             long[] values = new long[lines];
             for (int line = 0; line < lines; line++) {
                 boolean critical = crit >= 100 || (crit > 0 && Randomizer.nextInt(100) < crit);
+                if (originRound >= 0 && critical) criticalBits |= 1 << line;
                 long raw = Math.round(critical ? amount * DamageCalculator.critMultiplier(profile) : amount);
                 values[line] = Math.min(cap, DamageLinesConfig.clampDamage(Math.max(1L, raw)));
                 damage = Math.min(Long.MAX_VALUE - damage, values[line]) + damage;
             }
             Point point = new Point(mob.getPosition());
             if (!valid.getAsBoolean() || !mob.isAlive()) continue;
+            final int criticalMask = criticalBits;
             MonsterHit mainHit = map.hitMonsterWithFeedback(owner, mob, damage, applied -> {
+                if (originRound >= 0) {
+                    if (applied > 0) map.broadcastMessage(HeroOrigin.feedback(oid, owner.getDamageSkin(), owner.getId(),
+                            main.getMainElemCode(), main.getMainTag(), originRound, values, applied, criticalMask));
+                    return;
+                }
                 // 保持分段顺序和皮肤，末段只显示剩余实扣，抢杀失败不冒数字。
                 long remaining = applied;
                 for (long line : values) {
@@ -246,7 +262,7 @@ final class VSkillHit {
             }
             if (!valid.getAsBoolean()) break;
             points.add(point);
-            landed.put(oid, lines);
+            landed.put(oid, originRound >= 0 ? HeroOrigin.lineCount(values, mainHit.damage()) : lines);
             if (pattern == VSkillPattern.ANGEL) VSkillAuras.mark(owner, mob);
             if (!special && pattern.perMobLimit(phase == VSkillCast.STAGE) > 0) hits.merge(oid, 1, Integer::sum);
             if (pattern == VSkillPattern.SPEAR) pierced.add(oid);
@@ -267,6 +283,9 @@ final class VSkillHit {
             if (pattern == VSkillPattern.SONIC || pattern == VSkillPattern.SOUL || pattern == VSkillPattern.FIXED_SOUL) {
                 VSkillExpansion.linked(owner, pattern.id, landed);
             }
+        } else if (originLive != null && total > 0 && originLive.getAsBoolean()) {
+            // 已经实扣，但广播时越过动作终点。仅在同一次施放、同一会话和地图内补记一次统计。
+            owner.dptOnDamage(impact.id(), total);
         }
         return points;
     }
@@ -295,6 +314,7 @@ final class VSkillHit {
                     * profile.finalDamageMultiplier;
         }
         if (impact == null && pattern.cannonBurst() && mob.isBoss()) amount *= 1 + CannonBurst.bossDamage(pattern, level) / 100.0;
+        if (originRound >= 0 && mob.isBoss()) amount *= 1 + HeroOrigin.bossDamage(level) / 100.0;
         if (pattern == VSkillPattern.MAHA && mob.isBoss()) amount *= 1.2;
         if (omen && mob.isBoss()) amount *= 1.3; // common.bdR
         if (rate > 0) return amount * DefenseCalculator.defenseMultiplier(rate, ignore);

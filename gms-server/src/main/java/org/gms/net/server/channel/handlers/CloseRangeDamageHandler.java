@@ -40,6 +40,7 @@ import org.gms.constants.skills.NightWalker;
 import org.gms.constants.skills.Rogue;
 import org.gms.constants.skills.WindArcher;
 import org.gms.net.packet.InPacket;
+import org.gms.server.HeroOrigin;
 import org.gms.server.StatEffect;
 import org.gms.server.partyquest.Pyramid;
 import org.gms.util.I18nUtil;
@@ -83,6 +84,20 @@ public final class CloseRangeDamageHandler extends AbstractDealDamageHandler {
             }
         } else if (chr.getDojoEnergy() < 10000 && isBambooRain(attack.skill)) { // PE hacking or maybe just lagging
             return;
+        }
+        if (attack.skill == HeroOrigin.SLASH) {
+            var effect = attack.getAttackEffect(chr, null);
+            if (effect == null || !attack.validHexaCounts(chr, effect)) {
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
+            if (effect.getSourceId() == HeroOrigin.SLASH) {
+                // 不向旁观者转发客户端预测的目标和伤害，也不让首包额外结算一次普通攻击。
+                var startup = PacketCreator.closeRangeAttack(chr, attack.skill, attack.skilllevel, attack.stance,
+                        0, Collections.emptyMap(), attack.speed, attack.direction, attack.display);
+                HeroOrigin.start(chr, attack.skilllevel, effect, startup, currentServerTime());
+                return;
+            }
         }
         if (MapId.isDojo(chr.getMap().getId()) && attack.numAttacked > 0) {
             chr.setDojoEnergy(chr.getDojoEnergy() + GameConfig.getServerInt("dojo_energy_atk"));
