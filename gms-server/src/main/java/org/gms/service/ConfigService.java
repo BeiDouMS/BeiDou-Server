@@ -7,6 +7,7 @@ import com.mybatisflex.core.paginate.Page;
 import com.mybatisflex.core.query.QueryWrapper;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.gms.client.inventory.PetPickupRules;
 import org.gms.config.GameConfig;
 import org.gms.dao.entity.GameConfigDO;
 import org.gms.dao.entity.LangResourcesDO;
@@ -89,6 +90,7 @@ public class ConfigService {
     @Transactional(rollbackFor = Exception.class)
     public void addConfig(GameConfigDO condition) {
         requireValidValue(condition.getConfigClazz(), condition.getConfigValue());
+        PetPickupRules.validate(condition.getConfigType(), condition.getConfigCode(), condition.getConfigValue());
         RequireUtil.requireNotEmpty(condition.getConfigType(), I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_EMPTY", "configType"));
         RequireUtil.requireNotEmpty(condition.getConfigSubType(), I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_EMPTY", "configSubType"));
         RequireUtil.requireNotEmpty(condition.getConfigCode(), I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_EMPTY", "configCode"));
@@ -111,7 +113,7 @@ public class ConfigService {
         condition.setConfigDesc(condition.getConfigCode());
         condition.setUpdateTime(new Date());
         gameConfigMapper.insertSelective(condition);
-        GameConfig.add(condition);
+        applyConfig(condition, () -> GameConfig.add(condition));
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -121,6 +123,7 @@ public class ConfigService {
         GameConfigDO gameConfigDO = gameConfigMapper.selectOneById(condition.getId());
         if (gameConfigDO == null) throw new BizException(I18nUtil.getExceptionMessage("adminweb.invalid"));
         requireValidValue(gameConfigDO.getConfigClazz(), condition.getConfigValue());
+        PetPickupRules.validate(gameConfigDO.getConfigType(), gameConfigDO.getConfigCode(), condition.getConfigValue());
         langResourceService.insertOrUpdateI18n(LangResourcesDO.builder()
                 .langBase("game_config")
                 .langCode(gameConfigDO.getConfigCode())
@@ -133,15 +136,21 @@ public class ConfigService {
                 .updateTime(new Date())
                 .build());
         gameConfigDO.setConfigValue(condition.getConfigValue());
-        if ("allow_steal_quest_item".equals(gameConfigDO.getConfigCode())
+        applyConfig(gameConfigDO, () -> GameConfig.update(gameConfigDO));
+    }
+
+    private static void applyConfig(GameConfigDO row, Runnable update) {
+        boolean petRules = PetPickupRules.manages(row.getConfigType(), row.getConfigCode());
+        Runnable apply = petRules ? () -> PetPickupRules.publish(update) : update;
+        if ((petRules || "allow_steal_quest_item".equals(row.getConfigCode()))
                 && TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override public void afterCommit() {
-                    GameConfig.update(gameConfigDO);
+                    apply.run();
                 }
             });
         } else {
-            GameConfig.update(gameConfigDO);
+            apply.run();
         }
     }
 
@@ -156,7 +165,7 @@ public class ConfigService {
 //                .langType(serviceProperty.getLanguage())
                 .build());
         gameConfigMapper.deleteById(id);
-        GameConfig.remove(gameConfigDO);
+        applyConfig(gameConfigDO, () -> GameConfig.remove(gameConfigDO));
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -231,6 +240,7 @@ public class ConfigService {
                 String original = entry.getKey().toLowerCase(Locale.ROOT);
                 if (types.containsKey("server/" + original)) configCode = original;
                 requireValidValue(types.get("server/" + configCode), String.valueOf(configValue));
+                PetPickupRules.validate("server", configCode, String.valueOf(configValue));
                 matched += gameConfigMapper.importServerValue(configCode, String.valueOf(configValue));
             }
             if (matched == 0) throw new IllegalArgumentException();

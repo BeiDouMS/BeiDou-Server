@@ -40,6 +40,7 @@ import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.Pet;
+import org.gms.client.inventory.PetPickupRules;
 import org.gms.client.keybind.KeyBinding;
 import org.gms.config.GameConfig;
 import org.gms.constants.game.GameConstants;
@@ -446,7 +447,8 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
             KeyBinding autompPot = player.getKeymap().get(92);
             player.sendPacket(PacketCreator.sendAutoMpPot(autompPot != null ? autompPot.getAction() : 0));
 
-            player.getMap().addPlayer(player);
+            PetPickupRules.sendTo(c);
+        player.getMap().addPlayer(player);
             player.visitMap(player.getMap());
 
             BuddyList bl = player.getBuddylist();
