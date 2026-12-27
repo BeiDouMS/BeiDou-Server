@@ -10,7 +10,9 @@ import org.gms.server.expeditions.ExpeditionBossQueryStore;
 import org.gms.server.life.MonsterDropEntry;
 import org.gms.server.maps.MapleMap;
 import org.gms.server.maps.Portal;
+import org.gms.support.OfflineSkillContext;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -21,6 +23,7 @@ import java.util.function.IntFunction;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@ExtendWith(OfflineSkillContext.class)
 class ArtisanBossHallTest {
     @Test void catalogueAllowsOnlyRealEntryPointsAndNoFieldOrPartyQuestNames() {
         assertEquals(Set.of("BALROG_EASY", "BALROG_NORMAL", "ZAKUM", "HORNTAIL", "PINKBEAN", "SCARGA", "PAPULATUS",

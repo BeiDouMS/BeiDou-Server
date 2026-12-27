@@ -1,4 +1,4 @@
-// 9031000 → 25。只导航至原报名处。副本、扣次、掉落与追货均由原服务端处理。
+// 9031000 → 25。组队与传送分别确认。报名、扣次、掉落与追货均由原服务端处理。
 var hall = Java.type("org.gms.server.artisan.ArtisanBossHall");
 var workshop = Java.type("org.gms.server.artisan.ArtisanWorkshop");
 var phase, group, selected, actions, page, items;
@@ -50,7 +50,7 @@ function start() {
     if (street(cm.getPlayer())) {
         s += "\r\n"+link(1,"快速前往时间神殿 · 140 级")+link(2,"快速前往世界树 · 125 级");
     } else s += "\r\n#d当前可查看攻略、掉落与记录。前往报名处请先回匠人街。#k\r\n";
-    cm.sendSimple(s+link(3,"查询古树钥匙与追货资格")+link(4,"返回工坊"));
+    cm.sendSimple(s+link(5,"我的匹配与队伍")+link(3,"查询古树钥匙与追货资格")+link(4,"返回工坊"));
 }
 function list() {
     menu("list");
@@ -116,7 +116,7 @@ function detail(note) {
             s += link(41,"指定追货 · "+row[5]);
         }
     }
-    if (!reason) s += link(40,"前往原入口，由原规则核验报名");
+    if (!reason) s += link(45,"组队招募与自动匹配")+link(40,"前往原入口，由原规则核验报名");
     s += link(42,"查看常规掉落");
     if (a[3]!==-2) s += link(43,"我的远征记录");
     if (a[6]) s += link(44,"追货、合同与首胜规则");
@@ -127,7 +127,7 @@ function loot() {
     var s = "#e"+rows[selected][2]+" · 常规掉落#n\r\n";
     var code = rows[selected][0];
     if (rows[selected][1] === 2 || code === "ZAKUM" || code === "PINKBEAN")
-        s += "额外掉落每日机会凌晨 4 点重置。分配按该场首领的共享、独立或混合配置执行。\r\n";
+        s += "本首领额外掉落每日限一次机会，凌晨 4 点重置。分配按该场首领的共享、独立或混合配置执行。\r\n";
     if (code === "PIERRE" || code === "CQ")
         s += "含战后宝箱。击败首领后记得击破宝箱。\r\n";
     if (!items.length) s += "没有可展示的常规掉落数据。请查看工坊追货及原副本奖励。\r\n";
@@ -149,13 +149,111 @@ function records() {
         var fields = String(recent[i]).split("|");
         if (fields.length===3 && labels[fields[0]]) s += fields[1]+"　频道 "+fields[2]+"　"+labels[fields[0]]+"\r\n";
     }
-    cm.sendSimple(s+"战斗阶段与最终击杀分开判断，首胜以工坊结算为准。\r\n"+
+    cm.sendSimple(s+"击破首个部件并不代表通关，首胜以工坊结算为准。\r\n"+
         link(97,"刷新并返回详情"));
+}
+var matchTicket=0, matchPage=0, offers=[], leavePartyId=0;
+function matchApi() { return Java.type("org.gms.server.artisan.ArtisanBossMatch"); }
+function matchName(value) {
+    return String(value).replace(/[#\x00-\x1f]/g, "");
+}
+function matchNotice(value) {
+    var labels={WAITING:"已登记。可关闭对话，稍后从大厅打开“我的匹配”。",
+        PAIRED:"双方都确认后才会组队。",CONFIRMED:"已确认，请等对方回应。",
+        CANCELLED:"已退出匹配。原队伍保持不变。",JOINED:"组队成功。队长可继续招人，成员自行前往原入口报名。",
+        CHANGED:"组队未完成。若已建立队伍，可继续招募或主动离队。",STALE:"预约已变化或超时，请重新选择。",
+        GATE:"请复核全队等级、任务、道具、剩余次数、频道入口及队伍空位。",
+        BUSY:"请确认全队在本频道匠人街，且已退出其他活动、交易和匹配。加入他人时须未组队。"};
+    return labels[String(value)] || "暂不可用，请稍后再试。";
+}
+function matchTitle(code) {
+    for (var i=0;i<rows.length;i++) if (rows[i][0]===String(code)) return rows[i][2]+" · "+rows[i][3];
+    return "";
+}
+function matchScreen(note, mine) {
+    var p=cm.getPlayer(), api=matchApi(), state=api.status(p);
+    menu("match");
+    matchTicket=0;
+    offers=[];
+    var s="#e首领组队 · 本频道#n\r\n"+(note?"#d"+note+"#k\r\n":"");
+    if (state.length) {
+        matchTicket=Number(state[2]);
+        s+=matchTitle(state[1])+"　剩余 "+state[3]+" 秒\r\n"+
+            (String(state[0])==="APPLY"?"正在等待符合条件的队长。\r\n":
+            "队长 "+matchName(state[4])+"　Lv."+state[5]+"　"+state[6]+"/6 人\r\n");
+        if (state[7]) {
+            s+="申请人 "+matchName(state[7])+"　Lv."+state[8]+"\r\n";
+            if (String(state[0])==="PAIR") {
+                s+=String(state[9])==="1"?"对方已确认。\r\n":"等待双方确认。\r\n";
+                s+=link(53,"确认与对方组队");
+            } else s+=String(state[0])==="COMMIT"?"正在组队，请稍候。\r\n":"已确认，等待对方。\r\n";
+        } else if (String(state[0])!=="APPLY") s+=String(state[0])==="AUTO"?"正在自动匹配。\r\n":"正在公开招募。\r\n";
+        s+=link(52,"刷新状态");
+        if (String(state[0])!=="COMMIT") s+=link(54,"撤销匹配 · 不解散队伍");
+    } else if (api.reserved(p)) {
+        s+="你的队长正在招募。请联系队长取消，或通过组队栏离队。\r\n";
+    } else {
+        if (mine || selected<0) s+="没有等待中的匹配。可从首领详情发起。\r\n";
+        else if (street(p)) {
+            var code=rows[selected][0];
+            s+=matchTitle(code)+"\r\n";
+            if (!p.getParty() || p.isPartyLeader()) {
+                s+="3 分钟内寻找一名队友，配对后 30 秒内双方确认。\r\n";
+                s+=link(50,"发布招募 · 我当队长")+link(51,"自动匹配 · 接受分配队长");
+                if (!p.getParty()) {
+                    offers=api.browse(p,code);
+                    if (matchPage*4>=offers.length) matchPage=0;
+                    if (!offers.length) s+="暂无公开队伍。\r\n";
+                    for(var i=matchPage*4;i<Math.min(offers.length,matchPage*4+4);i++) {
+                        var team=offers[i];
+                        s+=link(200+i%4,"申请加入 "+matchName(team[4])+"　Lv."+team[5]+"　"+team[6]+"/6");
+                    }
+                    if(matchPage>0) s+=link(55,"上一页");
+                    if((matchPage+1)*4<offers.length) s+=link(56,"下一页");
+                }
+                s+=link(52,"刷新招募");
+            } else s+="已有队伍，请由队长继续招募。\r\n";
+        } else s+="组队请先回到匠人街。\r\n";
+        if (p.getParty() && street(p)) s+=link(57,"离开当前队伍");
+    }
+    s+="仅组队，不传送、不报名、不扣次。离开匠人街、换线或队伍改变将撤销匹配。\r\n";
+    if(selected>=0) s+=link(97,"返回首领详情");
+    cm.sendSimple(s+link(99,"返回大厅"));
+}
+function matchAction(key) {
+    var p=cm.getPlayer(), api=matchApi();
+    if (key===57) {
+        if(!p.getParty()) { matchScreen("",true);return; }
+        leavePartyId=p.getParty().getId();
+        phase="leave";
+        cm.sendYesNo("确定退出当前队伍吗？队长离开后将移交队长，单人队伍将解散。");
+        return;
+    }
+    if (key===55 || key===56) matchPage+=key===55?-1:1;
+    var result="";
+    if (key===53 || key===54) {
+        result=matchNotice(key===53?api.confirm(p,matchTicket):api.cancel(p,matchTicket));
+    } else if(key===50 || key===51 || key>=200) {
+        var mode=key===50?"POST":key===51?"AUTO":"JOIN";
+        var id=mode==="JOIN"?Number(offers[matchPage*4+key-200][2]):0;
+        var text=Java.to(["首领已配对。请在 30 秒内刷新大厅或打开 @artisan boss → 我的匹配并确认。",
+            "匹配已结束。已成立的队伍会保留，可继续招募或主动离队。",
+            "首领组队成功。请自行前往原入口报名。",
+            "对方已确认。请刷新首领大厅或打开 @artisan boss → 我的匹配。"],"java.lang.String[]");
+        result=matchNotice(api.request(p,rows[selected][0],mode,id,text));
+    }
+    matchScreen(result,selected<0);
 }
 function action(mode,type,selection) {
     if (phase==="end") return;
     if (mode!==1) { end(); return; }
     try {
+        if (phase==="leave") {
+            phase="end";
+            if(type!==1) { end();return; }
+            end(matchApi().leave(cm.getPlayer(),leavePartyId)?"已退出队伍。":"队伍或活动已改变，请重新确认。");
+            return;
+        }
         if (phase==="travel" || phase==="hunt") {
             var travel = phase==="travel";
             phase="end";
@@ -177,6 +275,7 @@ function action(mode,type,selection) {
         if (type!==4 || !actions[selection]) { end(); return; }
         if (selection===99) { start(); return; }
         if (phase==="home") {
+            if (selection===5) { matchScreen("",true); return; }
             if (selection===1 || selection===2) { quick(selection); return; }
             if (selection===3) {
                 menu("info");
@@ -191,6 +290,7 @@ function action(mode,type,selection) {
         }
         if (selection===98) { list(); return; }
         if (selection===97) { detail(""); return; }
+        if (phase==="match") { matchAction(selection);return; }
         if (phase==="list") { selected=selection-100; detail(""); return; }
         if (phase==="loot") { page += selection===46 ? -1 : 1; loot(); return; }
         if (phase!=="detail") { end(); return; }
@@ -199,6 +299,9 @@ function action(mode,type,selection) {
             cm.sendYesNo(rows[selected][2]+(selection===40?
                 "\r\n仅将本人送至原入口，不会替队伍报名或扣次。确定出发吗？":
                 "\r\n覆盖原追货目标。入场前指定，本次有效首胜结算。确定指定吗？"));
+        } else if (selection===45) {
+            matchPage=0;
+            matchScreen("",false);
         } else if (selection===42) {
             items=hall.drops(rows[selected][0]);
             page=0;
