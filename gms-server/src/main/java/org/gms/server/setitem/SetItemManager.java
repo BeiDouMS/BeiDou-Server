@@ -34,7 +34,7 @@ public final class SetItemManager {
     /** 启动/热更全量加载：读 DB → 构建两张不可变映射 → 原子替换。 */
     public static synchronized void reload() {
         try {
-            catalog = SetCatalog.read(mapper().selectAll());
+            catalog = SetCatalog.read(EquipmentSetCorrections.resolve(mapper().selectAll()));
             loaded = true;
             log.info("[SetItem] loaded {} sets / {} item mappings",
                     catalog.definitions().size(), catalog.items().size());
