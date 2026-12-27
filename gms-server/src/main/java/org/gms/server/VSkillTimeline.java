@@ -286,6 +286,7 @@ abstract class VSkillTimeline {
                 || rule == JUPITER || rule == THUNDER_BREAK || rule == QUIVER) {
             send(phase, center, points);
         }
+        if (source == BREAK && !points.isEmpty() && valid()) VSkillCast.zodiacWave(owner, rule.id, 0);
         return points;
     }
 

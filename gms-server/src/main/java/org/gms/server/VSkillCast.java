@@ -12,9 +12,6 @@ import org.gms.constants.id.ItemId;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.constants.skills.Bishop;
 import org.gms.constants.skills.Marksman;
-import org.gms.server.life.Element;
-import java.util.HashSet;
-import java.util.Set;
 import org.gms.client.VSkillUse;
 import org.gms.constants.skills.Crusader;
 import org.gms.constants.skills.Hero;
@@ -54,8 +51,7 @@ public final class VSkillCast {
     private final Slot slot;
     private int swaps;
     private long moveReady;
-    private int charge;
-    private final Set<Integer> chargedSkills = new HashSet<>();
+    private final VSkillZodiac zodiac;
     private int embers;
     private int rebounds;
     private long nextHealing;
@@ -108,6 +104,7 @@ public final class VSkillCast {
         this.slot = new Slot(cid, group(pattern));
         this.field = owner.getMap();
         this.pattern = pattern;
+        this.zodiac = pattern == ZODIAC ? new VSkillZodiac() : null;
         this.level = level;
         this.cost = cost;
         this.child = child;
@@ -456,10 +453,17 @@ public final class VSkillCast {
 
     /** 仅跟随形态由主人攻击技能触发。攻击伤害由本类统一结算，不递归触发自身。 */
     public static void ownerAttacked(Character owner, int skill) {
-        ownerAttacked(owner, skill, java.util.Map.of());
+        // 此重载由已逐次确认实扣的内部入口使用。
+        ownerHit(owner, skill, java.util.Map.of());
     }
 
     public static void ownerAttacked(Character owner, int skill, java.util.Map<Integer, Integer> targets) {
+        if ((owner.getJob() == Job.EVAN9 || owner.getJob() == Job.EVAN10)
+                && targets.values().stream().noneMatch(n -> n > 0)) return;
+        ownerHit(owner, skill, targets);
+    }
+
+    private static void ownerHit(Character owner, int skill, java.util.Map<Integer, Integer> targets) {
         if (!handles(skill)) VSkillExpansion.ownerHit(owner, skill, targets);
         if (skill <= 0 || handles(skill) && skill != INFERNO.id && skill != 400031056) return;
         if (owner.getJob() == Job.MARKSMAN || owner.getJob() == Job.BLAZEWIZARD4
@@ -516,26 +520,30 @@ public final class VSkillCast {
                 arm();
             }
             case ZODIAC -> {
-                if (charge >= 25 || skill == VORTEX.id) return;
-                var template = SkillFactory.getSkill(skill);
-                if (template == null) return;
-                var element = template.getElement();
-                if (element != null && element != Element.NEUTRAL && element != Element.PHYSICAL) {
-                    if (!chargedSkills.add(skill)) return;
-                    charge += 3;
-                } else {
-                    charge++;
-                }
-                if (charge >= 25) {
-                    first = now + 1800;
-                    next = first;
-                    deadline = now + attack.getDuration();
-                    send(EXTEND, anchor, left, List.of());
-                    arm();
-                }
+                if (zodiac.ordinary(skill)) releaseZodiac(now);
             }
             default -> { }
         }
+    }
+
+    /** 只接收元素灭杀破及龙神融合实扣后的回调，不再走普通命中分发或扣费。 */
+    static void zodiacWave(Character owner, int skill, int index) {
+        var cast = ACTIVE.get(new Slot(owner.getId(), ZODIAC.id));
+        if (cast == null || cast.owner != owner || cast.pattern != ZODIAC) return;
+        synchronized (cast) {
+            long now = cast.clock.getAsLong();
+            if (cast.announced && now < cast.deadline && cast.live() && cast.zodiac.wave(skill, index)) {
+                cast.releaseZodiac(now);
+            }
+        }
+    }
+
+    private void releaseZodiac(long now) {
+        first = now + 1800;
+        next = first;
+        deadline = now + attack.getDuration();
+        send(EXTEND, anchor, left, List.of());
+        arm();
     }
 
     /** 角色死亡、切图、掉线时终止。不触发主动收尾，也不持有玩家锁等待计时器。 */
@@ -834,7 +842,10 @@ public final class VSkillCast {
             var points = hit.apply(pattern, elements[pulseCount], phase, anchor, left, false, 0, this::live);
             if (live()) {
                 send(phase, anchor, left, points);
-                if (!points.isEmpty()) elementalHits++;
+                if (!points.isEmpty()) {
+                    elementalHits++;
+                    zodiacWave(owner, ELEMENTAL.id, pulseCount);
+                }
             }
             next = ++pulseCount >= ELEMENTAL_AT.length ? deadline : start + ELEMENTAL_AT[pulseCount];
             return;
