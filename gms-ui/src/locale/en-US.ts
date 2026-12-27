@@ -13,6 +13,7 @@ import inventory from '@/views/game/inventory/locale/en-US';
 import autoban from '@/views/game/autoban/locale/en-US';
 import weather from '@/views/game/weather/locale/en-US';
 import weatherElement from '@/views/game/weatherElement/locale/en-US';
+import elemental from '@/views/game/elemental/locale/en-US';
 import witchForest from '@/views/game/witchForest/locale/en-US';
 import breakthroughStone from '@/views/game/breakthroughStone/locale/en-US';
 import dailyCheckinConfig from '@/views/game/dailyCheckinConfig/locale/en-US';
@@ -163,6 +164,7 @@ export default {
   ...expeditionBoss,
   ...partyQuest,
   ...weatherElement,
+  ...elemental,
   ...lowCodeScript,
   ...sideMenu,
 };

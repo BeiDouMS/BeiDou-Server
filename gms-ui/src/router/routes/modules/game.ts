@@ -165,6 +165,16 @@ const GAME: AppRouteRecordRaw = {
       },
     },
     {
+      path: 'elemental',
+      name: 'ElementalConfig',
+      component: () => import('@/views/game/elemental/index.vue'),
+      meta: {
+        locale: 'menu.game.elemental',
+        requiresAuth: true,
+        roles: ['*'],
+      },
+    },
+    {
       path: 'witchForest',
       name: 'witchForest',
       component: () => import('@/views/game/witchForest/index.vue'),
