@@ -1489,7 +1489,7 @@ public class MapleMap {
 
     private MonsterHit resolveHit(Character chr, Monster monster, long damage, boolean stayAlive, LongConsumer feedback) {
         // 未解封本体不是合法目标。旧布尔接口也须返回 false，防止符文等据此触发命中特效。
-        if (monster.isSealedBalrogBody()) return MonsterHit.NONE;
+        if (monster.isSealedForDamage()) return MonsterHit.NONE;
         // The linked soul is debited by its live parts. Its eight death forms
         // must survive area hits until the last part triggers the scripted kill.
         if (monster.getParentMobOid() > 0 && (monster.getId() == MobId.HORNTAIL
@@ -2374,6 +2374,12 @@ public class MapleMap {
 
         final Point droppos = calcDropPos(pos, pos);
         final MapItem mdrop = new MapItem(item, droppos, dropper, owner, owner.getClient(), dropType, playerDrop);
+        final var altarEvent = getId() == 270050100 ? getEventInstance() : null;
+        if (altarEvent != null && item.getItemId() == 4001193 && item.getQuantity() == 1
+                && altarEvent.getProperty("pbDone5") != null) {
+            Reactor altar = getReactorById(2708000);
+            if (altar != null && altar.getPosition().equals(pos)) mdrop.reserveForReactor();
+        }
         mdrop.setDropTime(Server.getInstance().getCurrentTime());
 
         spawnAndAddRangedMapObject(mdrop, c -> {
@@ -4143,6 +4149,22 @@ public class MapleMap {
 
         @Override
         public void run() {
+            if (getId() == 270050100 && reactor.getId() == 2708000
+                    && (mapitem == null || !mapitem.isReactorOffering())) return;
+            Client trigger = c;
+            if (mapitem != null && mapitem.isReactorOffering()) {
+                trigger = getAllPlayers().stream()
+                        .filter(p -> p.getMap() == MapleMap.this && p.isLoggedInWorld() && p.isAlive())
+                        .map(Character::getClient).filter(client -> client != null && client.isSessionActive())
+                        .findFirst().orElse(null);
+                if (trigger == null) {
+                    var instance = getEventInstance();
+                    if (instance != null && !instance.isEventDisposed()
+                            && instance.getTimeLeft() > 0 && mapitem == getMapObject(mapitem.getObjectId()))
+                        registerMapSchedule(this, 1000);
+                    return;
+                }
+            }
             reactor.hitLockReactor();
             try {
                 if (reactor.getReactorType() == 100) {
@@ -4161,7 +4183,7 @@ public class MapleMap {
                             droppedItemCount.decrementAndGet();
                             MapleMap.this.removeMapObject(mapitem);
 
-                            reactor.hitReactor(c);
+                            reactor.hitReactor(trigger);
 
                             if (reactor.getDelay() > 0) {
                                 MapleMap reactorMap = reactor.getMap();

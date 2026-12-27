@@ -259,7 +259,7 @@ public class Monster extends AbstractLoadedLife {
     }
 
     public synchronized void addHp(long delta) {
-        if (delta < 0 && isSealedBalrogBody()) return;
+        if (delta < 0 && isSealedForDamage()) return;
         long current = hp.get();
         if (current > 0) hp.set(Math.max(0L, saturatedSum(current, delta)));
     }
@@ -411,7 +411,7 @@ public class Monster extends AbstractLoadedLife {
 
         if (delta >= 0) {
             // 直接扣血、持续伤害及联动伤害也必须服从封印；不阻断回血和无归属清图。
-            if (isSealedBalrogBody()) return 0L;
+            if (isSealedForDamage()) return 0L;
             if (stayAlive) {
                 curHp--;
             }
@@ -462,7 +462,7 @@ public class Monster extends AbstractLoadedLife {
         MonsterHit result = MonsterHit.BLOCKED;
         this.lockMonster();
         try {
-            if (!this.isAlive() || isSealedBalrogBody()) {
+            if (!this.isAlive() || isSealedForDamage()) {
                 return MonsterHit.NONE;
             }
 
@@ -1634,6 +1634,14 @@ public class Monster extends AbstractLoadedLife {
         }
     }
 
+    /** 封印本体和休眠石像由场景脚本切换。玩家、召唤物、持续伤害都不能抢先打掉。 */
+    public boolean isSealedForDamage() {
+        if (isSealedBalrogBody()) return true;
+        int id = getId();
+        return map != null && map.getId() == 270050100
+                && (id == 8820000 || (id >= 8820019 && id <= 8820023));
+    }
+
     /** 两种难度都由脚本在双爪击破后调用 makeMonsterReal。其他假怪有各自的联动规则。 */
     public boolean isSealedBalrogBody() {
         // 扣血点已持有 this，不能反向获取 monsterLock。fake 由 setFake 以 volatile 发布。
@@ -1867,7 +1875,7 @@ public class Monster extends AbstractLoadedLife {
             if (damage > 0) {
                 lockMonster();
                 try {
-                    if (isSealedBalrogBody()) return;
+                    if (isSealedForDamage()) return;
                     applyDamage(chr, damage, true, false, -1);
                 } finally {
                     unlockMonster();

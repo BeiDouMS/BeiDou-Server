@@ -20,25 +20,14 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-function spawnJrBoss(mobObj) {
-    mobObj.getMap().killMonster(mobObj.getId());
-    var spawnid = mobObj.getId() - 17;
-
-    const LifeFactory = Java.type('org.gms.server.life.LifeFactory');
-    var mob = LifeFactory.getMonster(spawnid);
-    mobObj.getMap().spawnMonsterOnGroundBelow(mob, mobObj.getPosition());
-}
-
 function hit() {
-    var mapObj = rm.getMap();
-
-    //spawnJrBoss(mapObj.getMonsterById(8820019));
-    //spawnJrBoss(mapObj.getMonsterById(8820020));
-    //spawnJrBoss(mapObj.getMonsterById(8820021));
-    //spawnJrBoss(mapObj.getMonsterById(8820022));
-    //spawnJrBoss(mapObj.getMonsterById(8820023));
-
-    mapObj.killMonster(8820000);
+    var mapObj = rm.getReactor().getMap();
+    if (mapObj == null || mapObj.getId() != 270050100) return;
+    var eim = mapObj.getEventInstance();
+    if (eim == null || eim.isEventDisposed() || eim.isEventCleared() || eim.getTimeLeft() <= 0
+            || eim.getIntProperty("stage") != 5 || eim.getProperty("pbDone5") == null
+            || mapObj.countMonster(8820002, 8820006) != 0 || mapObj.getMonsterById(8820000) == null) return;
+    if (eim.setProperty("pbReleased", "1", true) == null) mapObj.killMonster(8820000);
 }
 
 function act() {}

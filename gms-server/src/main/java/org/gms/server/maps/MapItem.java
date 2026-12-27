@@ -156,6 +156,13 @@ public class MapItem extends AbstractMapObject {
         }
     }
 
+    // Marked before publication. The five-second reactor timer is the sole consumer.
+    private boolean reactorOffering;
+
+    void reserveForReactor() { reactorOffering = true; }
+
+    boolean isReactorOffering() { return reactorOffering; }
+
     public final boolean isPersonal() {
         return type == PERSONAL_BOSS;
     }
@@ -189,6 +196,7 @@ public class MapItem extends AbstractMapObject {
      * 会出现字段撕裂。所有调用方已调整为先加锁再调用。
      */
     public final boolean canBePickedBy(Character chr) {
+        if (reactorOffering) return false;
         if (isPersonal()) return visibleTo(chr);
         if (character_ownerid <= 0 || isFFADrop()) {
             return true;

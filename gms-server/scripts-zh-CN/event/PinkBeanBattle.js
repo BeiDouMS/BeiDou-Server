@@ -238,6 +238,7 @@ function noJrBossesLeft(map) {
 }
 
 function spawnJrBoss(mobObj, gotKilled) {
+    var spawnid;
     if (gotKilled) {
         spawnid = mobObj.getId() + 17;
 
@@ -257,6 +258,7 @@ function monsterKilled(mob, eim, hasKiller) {
     var field = mob.getMap();
     if (field == null || field.getId() != entryMap || field.getEventInstance() != eim) return;
     if (isPinkBean(mob)) {
+        if (eim.getProperty("pbDone5") == null || eim.getProperty("pbReleased") == null) return;
         if (eim.setProperty("victoryClaimed", "1", true) != null) return;
         eim.setIntProperty("defeatedBoss", 1);
         eim.showClearEffect(mob.getMap().getId());
@@ -266,16 +268,26 @@ function monsterKilled(mob, eim, hasKiller) {
         var ch = eim.getIntProperty("channel");
         mob.getMap().broadcastPinkBeanVictory(ch);
     } else if (isJrBoss(mob)) {
-        if (noJrBossesLeft(mob.getMap())) {
-            var stage = eim.getIntProperty("stage");
+        var stage = eim.getIntProperty("stage");
+        if (stage < 1 || stage > 5 || eim.getProperty("pbWave" + stage) == null) return;
+        // Each wave needs a distinct receipt for every guardian. Overlapping callbacks
+        // must not credit one kill to the next wave while its statues are still asleep.
+        var receipt = "pbGuard" + stage + "_";
+        eim.setIntProperty(receipt + mob.getId(), 1);
+        for (var i = 1; i <= stage; ++i) {
+            if (eim.getProperty(receipt + (8820002 + i % 5)) == null) return;
+        }
+        if (noJrBossesLeft(mob.getMap()) && eim.setProperty("pbDone" + stage, "1", true) == null) {
 
             if (stage == 5) {
                 var iid = 4001193;
                 const Item = Java.type('org.gms.client.inventory.Item');
                 var itemObj = new Item(iid, 0, 1);
-                var mapObj = eim.getMapFactory().getMap(270050100);
+                var mapObj = mob.getMap();
                 var reactObj = mapObj.getReactorById(2708000);
-                var dropper = eim.getPlayers().get(0);
+                var players = mapObj.getAllPlayers();
+                if (players.isEmpty() || reactObj == null) { end(eim); return; }
+                var dropper = players.get(0);
                 mapObj.spawnItemDrop(dropper, dropper, itemObj, reactObj.getPosition(), true, true);
 
 
@@ -292,12 +304,27 @@ function monsterKilled(mob, eim, hasKiller) {
 }
 
 function startWave(eim) {
+    if (eim.isEventDisposed() || eim.isEventCleared() || eim.getTimeLeft() <= 0) return;
     var mapObj = eim.getMapInstance(270050100);
-    var stage = eim.getProperty("stage");
-
+    var stage = eim.getIntProperty("stage");
+    if (stage < 1 || stage > 5 || eim.getProperty("pbWave" + stage) != null) return;
+    // Revive chains may finish later than the wave timer. Do not consume a
+    // partial set of statues or mark the wave started until all are present.
+    var statues = [];
     for (var i = 1; i <= stage; i++) {
-        spawnJrBoss(mapObj.getMonsterById(8820019 + (i % 5)), false);
+        var statue = mapObj.getMonsterById(8820019 + (i % 5));
+        if (statue == null) {
+            var key = "pbWait" + stage;
+            var retries = Number(eim.getProperty(key) || 0);
+            if (retries >= 10) { end(eim); return; }
+            eim.setIntProperty(key, retries + 1);
+            eim.schedule("startWave", 1000);
+            return;
+        }
+        statues.push(statue);
     }
+    if (eim.setProperty("pbWave" + stage, "1", true) != null) return;
+    for (var index = 0; index < statues.length; ++index) spawnJrBoss(statues[index], false);
 }
 
 function allMonstersDead(eim) {}
