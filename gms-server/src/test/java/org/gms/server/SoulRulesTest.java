@@ -5,6 +5,8 @@ import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
+import java.util.HashSet;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SoulRulesTest {
@@ -42,6 +44,42 @@ class SoulRulesTest {
         assertEquals(15,SoulRules.option(70057,250).value());
         assertEquals("all",SoulRules.option(70057,250).key());
         assertEquals(0,SoulRules.marble(2591391).option());
+    }
+    @Test void allPoolsHaveNineDistinctAvailableTemplates() {
+        var shards = new HashSet<Integer>();
+        for (var pool : SoulCollection.pools()) {
+            assertTrue(shards.add(pool.fragment()));
+            var rewards = new HashSet<Integer>();
+            for (int i=0;i<9;++i) {
+                int id = pool.roll(i);
+                assertTrue(rewards.add(id));
+                assertNotNull(SoulRules.marble(id), Integer.toString(id));
+                assertTrue(SoulRules.marble(id).skill()>0);
+            }
+        }
+        assertEquals(19,shards.size());
+        assertFalse(SoulCollection.supports(2435719));
+    }
+    @Test void collectionCannotOverwriteAnotherSaveOrOverspend() {
+        var data = new HashMap<Short,String>();
+        int[] counts = SoulCollection.decode(null);
+        counts[0]=10;
+        data.put(SoulCollection.AREA,SoulCollection.encode(counts));
+        assertArrayEquals(counts,SoulCollection.decode(data.get(SoulCollection.AREA)));
+        assertNull(SoulCollection.decode("other"));
+        assertNull(SoulCollection.decode("s282v1:100000"));
+        var pool = SoulCollection.pools().get(0);
+        var bag = new Inventory(null, InventoryType.USE, (short)1);
+        bag.addItemAt((short)1,new Item(2000000,(short)1,(short)1));
+        assertNull(SoulCollection.exchange(bag,data,pool.fragment(),10,pool.first(),false));
+        assertArrayEquals(counts,SoulCollection.decode(data.get(SoulCollection.AREA)));
+        bag.removeSlot((short)1);
+        assertNull(SoulCollection.exchange(bag,data,pool.fragment(),10,2591155,false));
+        assertNull(SoulCollection.exchange(bag,data,pool.fragment(),11,pool.first(),false));
+        assertNotNull(SoulCollection.exchange(bag,data,pool.fragment(),10,pool.first(),false));
+        assertEquals(0,SoulCollection.decode(data.get(SoulCollection.AREA))[0]);
+        bag.removeSlot((short)1);
+        assertNull(SoulCollection.exchange(bag,data,pool.fragment(),10,pool.first(),false));
     }
     @Test void supplementDoesNotReplaceConfiguredDropsOrPayDecoys() {
         var empty = java.util.List.<org.gms.server.life.MonsterDropEntry>of();

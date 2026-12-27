@@ -33,6 +33,7 @@ import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.server.ItemInformationProvider;
+import org.gms.server.SoulCollection;
 import org.gms.server.StatEffect;
 import org.gms.util.I18nUtil;
 import org.gms.service.VCoreService;
@@ -55,6 +56,13 @@ public final class UseItemHandler extends AbstractPacketHandler {
         short slot = p.readShort();
         int itemId = p.readInt();
         if (ii.isStorageOnlyBossMedal(itemId)) {
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
+        if (SoulCollection.supports(itemId)) {
+            int count = SoulCollection.deposit(chr, slot, itemId);
+            String msg = I18nUtil.getMessage(count >= 0 ? "Soul.stored" : "Soul.unavailable");
+            chr.dropMessage(5, count >= 0 ? msg + " " + count + "/10" : msg);
             c.sendPacket(PacketCreator.enableActions());
             return;
         }
