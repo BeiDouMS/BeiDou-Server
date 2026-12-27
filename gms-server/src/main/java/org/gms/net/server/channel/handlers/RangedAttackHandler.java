@@ -152,6 +152,7 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                 return;
             }
             Item selected = null;
+            short selectedSlot = 0;
             int projectile = 0;
             boolean usesBulletConsume = VSkillUse.isFifthJob(attack.skill) || attack.isHexaAttack();
             short bulletCount = 1;
@@ -198,6 +199,7 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                 if (item != null) {
                     int id = item.getItemId();
                     selected = item;
+                    selectedSlot = i;
 
                     boolean bow = ItemConstants.isArrowForBow(id);
                     boolean cbow = ItemConstants.isArrowForCrossBow(id);
@@ -236,7 +238,8 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                     if (effect != null && effect.getBulletConsume() != 0) {
                         bulletConsume = (short) (effect.getBulletConsume() * (hasShadowPartner ? 2 : 1));
                     }
-                    var cost = new ProjectileCost(selected, selected.getPosition(), bulletConsume);
+                    // 使用扫描时的格号，换格后物品本身的 position 已经改变。
+                    var cost = new ProjectileCost(selected, selectedSlot, bulletConsume);
                     if (attack.isHexaAttack()) {
                         attack.hexaAmmo = cost;
                     } else if (!cost.consume(chr)) {

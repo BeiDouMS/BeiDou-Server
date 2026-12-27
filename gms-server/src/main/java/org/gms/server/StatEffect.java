@@ -125,6 +125,7 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 /**
  * @author Matze
@@ -1106,8 +1107,23 @@ public class StatEffect implements Cloneable {
         return applyTo(chr, chr, true, pos, false, 1);
     }
 
+    /** 仅六转远程主动攻击使用，不把扣弹回调传播给队友或其他效果。 */
+    public boolean applyWithProjectile(Character chr, BooleanSupplier payProjectile) {
+        if (payProjectile == null || !HexaSkillUse.isActive(sourceid)
+                || itemConNo != 0 || moveTo != -1 || isShadowClaw()) {
+            chr.sendPacket(PacketCreator.enableActions());
+            return false;
+        }
+        return applyTo(chr, chr, true, null, false, 1, payProjectile);
+    }
+
     // primary: the player caster of the buff
     private boolean applyTo(Character applyfrom, Character applyto, boolean primary, Point pos, boolean useMaxRange, int affectedPlayers) {
+        return applyTo(applyfrom, applyto, primary, pos, useMaxRange, affectedPlayers, null);
+    }
+
+    private boolean applyTo(Character applyfrom, Character applyto, boolean primary, Point pos,
+                            boolean useMaxRange, int affectedPlayers, BooleanSupplier payProjectile) {
         if (skill && (sourceid == GM.HIDE || sourceid == SuperGM.HIDE)) {
             applyto.toggleHide(false);
             return true;
@@ -1148,7 +1164,9 @@ public class StatEffect implements Cloneable {
          } */
 
         int beforeHeal = applyto.getHp();
-        if (!applyto.applyHpMpChange(hpCost, hpchange, mpchange)) {
+        boolean paid = payProjectile == null ? applyto.applyHpMpChange(hpCost, hpchange, mpchange)
+                : applyto.applyHpMpChange(hpCost, hpchange, mpchange, payProjectile);
+        if (!paid) {
             applyto.sendPacket(PacketCreator.enableActions());
             return false;
         }

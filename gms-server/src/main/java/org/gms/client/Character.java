@@ -9447,6 +9447,11 @@ public class Character extends AbstractCharacterObject {
     }
 
     public boolean applyHpMpChange(int hpCon, int hpchange, int mpchange) {
+        return applyHpMpChange(hpCon, hpchange, mpchange, null);
+    }
+
+    /** 血蓝足够才尝试结算弹药。回调在角色锁内执行，只可做非阻塞的内存扣减。 */
+    public boolean applyHpMpChange(int hpCon, int hpchange, int mpchange, BooleanSupplier payProjectile) {
         boolean zombify = hasDisease(Disease.ZOMBIFY);
 
         effLock.lock();
@@ -9466,6 +9471,7 @@ public class Character extends AbstractCharacterObject {
                 }
             }
 
+            if (payProjectile != null && !payProjectile.getAsBoolean()) return false;
             updateHpMp(nextHp, nextMp);
         } finally {
             statWlock.unlock();

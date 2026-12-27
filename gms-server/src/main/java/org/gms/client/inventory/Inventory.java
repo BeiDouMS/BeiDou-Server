@@ -672,6 +672,10 @@ public class Inventory implements Iterable<Item> {
         lock.lock();
     }
 
+    public boolean tryLockInventory() {
+        return lock.tryLock();
+    }
+
     public void unlockInventory() {
         lock.unlock();
     }

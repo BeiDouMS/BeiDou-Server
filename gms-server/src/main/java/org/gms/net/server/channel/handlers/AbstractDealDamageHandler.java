@@ -238,8 +238,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
 
                 boolean hexa = attack.isHexaAttack();
                 if (hexa && (!attack.awaitingHexaPayment() || player.skillIsCooling(attack.skill)
-                        || !attack.validHexaCounts(player, attackEffect) || !attackEffect.canPayVSkillCost(player)
-                        || attack.hexaAmmo != null && !attack.hexaAmmo.available(player))) {
+                        || !attack.validHexaCounts(player, attackEffect) || !attackEffect.canPayVSkillCost(player))) {
                     player.sendPacket(PacketCreator.enableActions());
                     return;
                 }
@@ -262,16 +261,14 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                         } else if (attack.skill == NightWalker.POISON_BOMB) {// Poison Bomb
                             attackEffect.applyTo(player, new Point(attack.position.x, attack.position.y));
                         } else {
-                            if (!attackEffect.applyTo(player) && enforceCost) {
+                            boolean paid = hexa && attack.hexaAmmo != null
+                                    ? attack.hexaAmmo.pay(player, attackEffect) : attackEffect.applyTo(player);
+                            if (!paid && enforceCost) {
                                 // 与预检之间还有其他耗蓝时，实际扣费失败也不能继续结算伤害。
                                 return;
                             }
 
                             if (hexa) {
-                                if (attack.hexaAmmo != null && !attack.hexaAmmo.consume(player)) {
-                                    player.sendPacket(PacketCreator.enableActions());
-                                    return;
-                                }
                                 int cooldown = attackEffect.getCooldown();
                                 if (cooldown > 0) {
                                     player.sendPacket(PacketCreator.skillCooldown(attack.skill, cooldown));
