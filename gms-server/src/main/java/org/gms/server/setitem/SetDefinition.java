@@ -16,6 +16,8 @@ public class SetDefinition {
     public boolean exactTier;
     public int lunarGroup;
     int sharedPetSkill;
+    // 与角色技能和属性分开存放。只在召唤部件数完全匹配时送出对应预览。
+    final Map<Integer, Integer> ridePreview = new TreeMap<>();
     public final Map<Integer, Integer> parts = new TreeMap<>();
 
     int partOf(int itemId) {

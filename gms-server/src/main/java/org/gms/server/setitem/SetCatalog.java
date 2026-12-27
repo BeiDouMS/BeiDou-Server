@@ -41,6 +41,7 @@ record SetCatalog(Map<Integer, Integer> items, Map<Integer, SetDefinition> defin
         }
         readPets("pets.tsv", id -> true, items, defs, reserved);
         readPets("pet-expansion.tsv", installedPet, items, defs, reserved);
+        PetRide.register(installedPet, items, defs, reserved);
         return new SetCatalog(Map.copyOf(items), Collections.unmodifiableMap(defs));
     }
 
@@ -82,16 +83,8 @@ record SetCatalog(Map<Integer, Integer> items, Map<Integer, SetDefinition> defin
         if (row.getTiersJson() != null && !row.getTiersJson().isBlank()) {
             SetTiersV2Parser.applyTiersJson(def, row.getTiersJson());
         }
-        if (def.setId == 40 && def.completeCount == 3
-                && def.itemIds.equals(Set.of(5000084, 5000089, 5000090, 5000091, 5000092, 5000093))) {
-            // 独角兽系列有三对替代宠物，骑乘技能不当作常驻攻击加成。
-            def.parts.put(5000084, 1);
-            def.parts.put(5000089, 2);
-            def.parts.put(5000090, 3);
-            def.parts.put(5000091, 1);
-            def.parts.put(5000092, 2);
-            def.parts.put(5000093, 3);
-        } else if (def.completeCount > 0 && def.itemIds.size() > def.completeCount
+        PetRide.groupUnicorns(def);
+        if (def.completeCount > 0 && def.itemIds.size() > def.completeCount
                 && def.itemIds.stream().allMatch(id -> id / 1000000 == 1)) {
             // 老表只存扁平列表，只有部位数与完整件数完全吻合才合并替代品。
             for (int id : def.itemIds) {

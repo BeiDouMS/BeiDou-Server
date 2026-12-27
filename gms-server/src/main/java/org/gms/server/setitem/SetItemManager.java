@@ -233,6 +233,8 @@ public final class SetItemManager {
     private static byte[] entry(SetDefinition def, Map<Integer, Integer> parts) {
         List<TierKV> fields = tiers(def);
         fields.add(new TierKV(0, "COUNT", parts.size()));
+        Integer preview = def.ridePreview.get(parts.size());
+        if (preview != null) fields.add(new TierKV(0, "RIDE_PREVIEW", preview));
         fields.add(new TierKV(0, "COMPLETE", def.requiredParts()));
         if (def.exactTier) fields.add(new TierKV(0, "EXACT", 1));
         def.parts.forEach((id, group) -> fields.add(new TierKV(0, "GROUP:" + id, group)));

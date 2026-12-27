@@ -198,6 +198,25 @@ class PetSetBonusTest {
     }
 
     @Test
+    void rideEligibilityFollowsDistinctSummonedPartsAndExpiry() throws IOException {
+        var all = SetCatalog.read(List.of(), id -> true);
+        var rides = all.definitions().get(40).ridePreview;
+        var a = pet(5000084, 1);
+        var aa = pet(5000091, 2);
+        var b = pet(5000092, 3);
+        var c = pet(5000093, 4);
+        assertNull(rides.get(capture(all, a, aa).parts(40).size()));
+        assertEquals(80001037, rides.get(capture(all, a, aa, b).parts(40).size()));
+        var full = capture(all, a, b, c);
+        assertEquals(80001039, rides.get(full.parts(40).size()));
+        assertTrue(full.total().isEmpty());
+        when(cash.findByCashId(4).getExpiration()).thenReturn(1L);
+        assertEquals(80001037, rides.get(capture(all, a, b, c).parts(40).size()));
+        when(a.isSummoned()).thenReturn(false);
+        assertNull(rides.get(capture(all, a, b, c).parts(40).size()));
+    }
+
+    @Test
     void gearAndUnicornAlternativesFollowSummonSlots() throws IOException {
         var catalog = SetCatalog.read(List.of(row(40, 3, "5000084,5000089,5000090,5000091,5000092,5000093")));
         Item tag = item(1802100);

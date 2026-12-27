@@ -30,6 +30,7 @@ public final class SetTiersV2Parser {
             SetBonus bonus = parseTierObject(tier);
             bonus.requiredCount = count;
             def.tiers.put(count, bonus);
+            PetRide.readTier(def, count, tier);
         }
     }
 

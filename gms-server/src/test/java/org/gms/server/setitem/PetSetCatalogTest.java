@@ -51,7 +51,7 @@ class PetSetCatalogTest {
         int groups = 0, members = 0, known = 0;
         Set<Integer> lunar = new HashSet<>();
         for (var d : all.definitions().values()) {
-            if (base.definitions().containsKey(d.setId)) continue;
+            if (base.definitions().containsKey(d.setId) || !d.ridePreview.isEmpty()) continue;
             ++groups;
             members += d.itemIds.size();
             if (d.lunarGroup > 0) assertTrue(lunar.add(d.lunarGroup));
@@ -96,6 +96,41 @@ class PetSetCatalogTest {
         assertFalse(catalog.definitions().containsKey(1135));
         for (int id : List.of(5002528, 5002831, 5002884)) assertFalse(catalog.items().containsKey(id));
         assertTrue(catalog.definitions().containsKey(921));
+    }
+
+    @Test
+    void fourRidesArePreviewsOnlyAndRespectInstalledTemplatesAndOperatorSettings() throws IOException {
+        var all = SetCatalog.read(List.of(), id -> true);
+        assertEquals(4, all.definitions().values().stream().filter(d -> !d.ridePreview.isEmpty()).count());
+        for (int id : List.of(40, 63, 66, 252)) {
+            var ride = all.definitions().get(id);
+            assertTrue(ride.tiers.isEmpty());
+            assertNull(SetItemManager.bonusFor(ride, 3));
+            assertEquals(3, ride.itemIds.stream().map(ride::partOf).distinct().count());
+        }
+        assertEquals(80001037, all.definitions().get(40).ridePreview.get(2));
+        assertEquals(80001039, all.definitions().get(40).ridePreview.get(3));
+        assertEquals(80001124, all.definitions().get(63).ridePreview.get(3));
+        assertEquals(80001131, all.definitions().get(66).ridePreview.get(3));
+        assertEquals(80001260, all.definitions().get(252).ridePreview.get(3));
+        assertFalse(SetCatalog.read(List.of(), id -> id != 5000289).definitions().containsKey(252));
+
+        var row = SetItemDO.builder().setId(40).enabled(1).completeCount(3)
+                .itemIds("5000084,5000089,5000090,5000091,5000092,5000093").tiersJson("""
+                {"tiers":[{"count":2,"enabled":false,"activeSkills":[{"skillId":80001037,"level":1}]},
+                          {"count":3,"activeSkills":[{"skillId":80001039,"level":1}]}]}
+                """).build();
+        var configured = SetCatalog.read(List.of(row), id -> true).definitions().get(40);
+        assertFalse(configured.ridePreview.containsKey(2));
+        assertEquals(80001039, configured.ridePreview.get(3));
+        assertTrue(SetItemManager.bonusFor(configured, 3).isEmpty());
+        assertTrue(SetCatalog.read(List.of(row), id -> id != 5000093).definitions().get(40).ridePreview.isEmpty());
+        row.setTiersJson(row.getTiersJson().replace("80001039", "80001037"));
+        assertTrue(SetCatalog.read(List.of(row), id -> true).definitions().get(40).ridePreview.isEmpty());
+        row.setEnabled(0);
+        var stopped = SetCatalog.read(List.of(row), id -> true);
+        assertFalse(stopped.items().containsKey(5000084));
+        assertTrue(stopped.definitions().get(40).ridePreview.isEmpty());
     }
 
     @Test
