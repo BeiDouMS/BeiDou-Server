@@ -23,6 +23,7 @@ package org.gms.net.server;
 
 import org.gms.dao.model.StoreRow;
 import org.gms.service.persistence.ServerDataService;
+import org.gms.service.skill.SkillSchemeManager;
 
 import lombok.Getter;
 import lombok.Setter;
@@ -746,6 +747,7 @@ public class Server {
             log.error(I18nUtil.getLogMessage("Server.init.error1"), e);
             throw new IllegalStateException(e);
         }
+        ServerManager.getApplicationContext().getBean(SkillSchemeManager.class).restorePublished();
         log.info(I18nUtil.getLogMessage("Server.init.info3"));
 
         TimeZone.setDefault(TimeZone.getTimeZone(GameConfig.getServerString("timezone")));

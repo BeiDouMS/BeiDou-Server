@@ -3,7 +3,6 @@ package org.gms.service.skill;
 import org.gms.dao.RequiredFilter;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.TypeReference;
-import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.gms.client.Skill;
@@ -12,7 +11,9 @@ import org.gms.dao.entity.SkillSchemeDO;
 import org.gms.dao.entity.SkillSchemeEntryDO;
 import org.gms.dao.mapper.SkillSchemeEntryMapper;
 import org.gms.dao.mapper.SkillSchemeMapper;
-import org.gms.net.packet.OutPacket;
+import org.gms.client.Client;
+import org.gms.net.server.Server;
+import org.gms.util.I18nUtil;
 import org.gms.net.packet.Packet;
 import org.gms.net.server.world.World;
 import org.gms.server.StatEffect;
@@ -20,22 +21,12 @@ import org.gms.util.PacketCreator;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.IntFunction;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/**
- * 技改方案运行时枢纽。
- *
- * <p>职责：</p>
- * <ol>
- *   <li>缓存每个方案的 entry（skillId+level → 字段 map），内存不可变快照，避免每次查库。</li>
- *   <li>激活 EDITABLE 方案时，把「相对第一版（客户端版本）的差异」热应用到 SkillFactory 的 StatEffect，
- *       战斗以服务端为准。</li>
- *   <li>生成 → 客户端的 SKILL_STAT_OVERRIDE 覆盖包（只发差异部分），无条目时客户端回退 NX。</li>
- * </ol>
- *
- * <p>版本语义：第一版 kind=CLIENT_BASELINE（只读），所有 EDITABLE 的 baselineId 恒指向它；
- * diff 与覆盖包只对第一版，不做方案间互比。</p>
- */
+/** Only published values are retained in combat. Drafts remain in the database. */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -43,33 +34,14 @@ public class SkillSchemeManager {
     private final SkillSchemeMapper schemeMapper;
     private final SkillSchemeEntryMapper entryMapper;
 
-    /** schemeId → (skillId → (level → fields))；不可变快照，volatile 整表替换。 */
-    private volatile Map<Long, Map<Integer, Map<Integer, Map<String, Object>>>> cache = Map.of();
-
-    @PostConstruct
-    public void init() {
-        reloadCache();
-    }
-
-    /** 从 DB 重建全量缓存。 */
-    public synchronized void reloadCache() {
-        Map<Long, Map<Integer, Map<Integer, Map<String, Object>>>> next = new ConcurrentHashMap<>();
-        List<SkillSchemeDO> schemes = schemeMapper.selectAll();
-        for (SkillSchemeDO s : schemes) {
-            next.put(s.getId(), loadEntries(s.getId()));
-        }
-        cache = next;
-        log.info("[SkillScheme] cache reloaded: schemes={}", next.size());
-    }
-
     private Map<Integer, Map<Integer, Map<String, Object>>> loadEntries(long schemeId) {
-        Map<Integer, Map<Integer, Map<String, Object>>> bySkill = new ConcurrentHashMap<>();
+        Map<Integer, Map<Integer, Map<String, Object>>> bySkill = new HashMap<>();
         var q = new com.mybatisflex.core.query.QueryWrapper();
         q.where(RequiredFilter.eq("scheme_id", schemeId));
         for (SkillSchemeEntryDO e : entryMapper.selectListByQuery(q)) {
             Map<String, Object> fields = parseFields(e.getFieldsJson());
             bySkill
-                    .computeIfAbsent(e.getSkillId(), k -> new ConcurrentHashMap<>())
+                    .computeIfAbsent(e.getSkillId(), k -> new HashMap<>())
                     .put(e.getSkillLevel(), fields);
         }
         return bySkill;
@@ -90,7 +62,7 @@ public class SkillSchemeManager {
 
     /** 取方案的 level 字段表（只读）。 */
     public Map<Integer, Map<Integer, Map<String, Object>>> entriesOf(long schemeId) {
-        return cache.getOrDefault(schemeId, Map.of());
+        return loadEntries(schemeId);
     }
 
     /**
@@ -134,96 +106,128 @@ public class SkillSchemeManager {
         return diff;
     }
 
-    /**
-     * 激活方案：热应用差异到 SkillFactory 内存，并向所有在线玩家推送覆盖包。
-     * 激活基线（CLIENT_BASELINE）时传空 diff，语义为「清覆盖、回退 NX」。
-     */
-    public synchronized int activate(SkillSchemeDO scheme) {
-        Map<Integer, Map<Integer, Map<String, Object[]>>> diff;
-        long baselineId;
-        if (scheme.isBaseline() || scheme.getBaselineId() == null) {
-            diff = Map.of();
-            baselineId = scheme.getId();
-        } else {
-            diff = diffVsBaseline(scheme.getId(), scheme.getBaselineId());
-            baselineId = scheme.getBaselineId();
-        }
+    /** The precomputed packet and gameplay data come from exactly the same delta. */
+    record Prepared(long sequence, Map<Integer, Map<Integer, StatEffect>> effects, Packet packet) {}
 
-        // 先把基线快照全量写回 StatEffect，撤销上一次激活遗留的覆盖，
-        // 再叠加本方案 diff。这样「切方案 / 切回客户端版本」都能正确还原，
-        // 不必全量 reload SkillFactory（那会让持有旧 Skill 引用的 95 处代码失配）。
-        restoreFromBaseline(entriesOf(baselineId));
-        applyToSkillFactory(diff);
-        broadcast(diff);
-        log.info("[SkillScheme] activated scheme={} name={} diffSkills={}",
-                scheme.getId(), scheme.getName(), diff.size());
-        return diff.size();
+    private final AtomicLong sequence = new AtomicLong();
+    private long installed;
+    private Packet activePacket;
+
+    public Prepared prepare(SkillSchemeDO target) {
+        return prepare(target, null);
     }
 
-    /** 用第一版（客户端版本）的字段快照还原 StatEffect，抵消上一次激活的覆盖。 */
-    private void restoreFromBaseline(Map<Integer, Map<Integer, Map<String, Object>>> baseline) {
-        int restored = 0;
-        for (Map.Entry<Integer, Map<Integer, Map<String, Object>>> sk : baseline.entrySet()) {
-            Skill skill = SkillFactory.getSkill(sk.getKey());
-            if (skill == null) continue;
-            for (Map.Entry<Integer, Map<String, Object>> lv : sk.getValue().entrySet()) {
-                int level = lv.getKey();
-                if (level < 1 || level > skill.getMaxLevel()) continue;
-                StatEffect effect = skill.getEffect(level);
-                if (effect != null) {
-                    effect.applySchemeFields(lv.getValue());
-                    restored++;
-                }
+    public Prepared prepare(SkillSchemeDO target, Object expectedDiff) {
+        if (target == null || (!target.isBaseline() && target.getBaselineId() == null)) {
+            throw SkillSchemeFields.error("invalidPublish");
+        }
+        if (!target.isBaseline()) {
+            var base = schemeMapper.selectOneById(target.getBaselineId());
+            if (base == null || !base.isBaseline() || !Integer.valueOf(1).equals(base.getLocked())) {
+                throw SkillSchemeFields.error("invalidPublish");
             }
         }
-        log.info("[SkillScheme] baseline restored: {} effect-levels", restored);
+        var diff = target.isBaseline()
+                ? Map.<Integer, Map<Integer, Map<String, Object[]>>>of()
+                : diffVsBaseline(target.getId(), target.getBaselineId());
+        if (expectedDiff != null) SkillSchemeFields.verifyDiff(diff, expectedDiff);
+        return compile(diff, SkillFactory::getSkill);
     }
 
-    /** 把差异字段应用到运行时 StatEffect（不改 WZ 源，重启后可由 DB 重新激活恢复）。 */
-    private void applyToSkillFactory(Map<Integer, Map<Integer, Map<String, Object[]>>> diff) {
-        int applied = 0;
-        for (Map.Entry<Integer, Map<Integer, Map<String, Object[]>>> sk : diff.entrySet()) {
-            Skill skill = SkillFactory.getSkill(sk.getKey());
-            if (skill == null) {
-                log.warn("[SkillScheme] skill not found in factory: {}", sk.getKey());
-                continue;
+    Prepared compile(Map<Integer, Map<Integer, Map<String, Object[]>>> diff,
+                     IntFunction<Skill> resolve) {
+        if (diff.size() > Short.MAX_VALUE) throw SkillSchemeFields.error("publishTooLarge");
+        Map<Integer, Map<Integer, StatEffect>> effects = new HashMap<>();
+        for (var entry : diff.entrySet()) {
+            Skill skill = resolve.apply(entry.getKey());
+            if (skill == null || skill.getId() != entry.getKey() || entry.getKey() <= 0
+                    || entry.getValue().isEmpty() || entry.getValue().size() > 255) {
+                throw SkillSchemeFields.error("invalidPublish");
             }
-            for (Map.Entry<Integer, Map<String, Object[]>> lv : sk.getValue().entrySet()) {
-                int level = lv.getKey();
-                if (level < 1 || level > skill.getMaxLevel()) {
-                    continue;
+            Map<Integer, StatEffect> levels = new HashMap<>();
+            for (var row : entry.getValue().entrySet()) {
+                int level = row.getKey();
+                if (level <= 0 || level > 255 || level > skill.getMaxLevel() || row.getValue().isEmpty()) {
+                    throw SkillSchemeFields.error("invalidPublish");
                 }
-                Map<String, Object> overrides = new HashMap<>();
-                lv.getValue().forEach((k, pair) -> overrides.put(k, pair[1]));
-                StatEffect effect = skill.getEffect(level);
-                if (effect != null) {
-                    effect.applySchemeFields(overrides);
-                    applied++;
+                StatEffect base = skill.getBaseEffect(level);
+                if (base == null) throw SkillSchemeFields.error("invalidPublish");
+                Map<String, Object> fields = new HashMap<>();
+                for (var field : row.getValue().entrySet()) {
+                    Object[] pair = field.getValue();
+                    if (pair == null || pair.length != 2 || pair[0] == null || pair[1] == null
+                            || !SkillFieldMeta.FIELDS.containsKey(field.getKey())) {
+                        throw SkillSchemeFields.error("invalidPublish");
+                    }
+                    int value = SkillSchemeFields.requireInt(pair[1]);
+                    SkillSchemeFields.validate(skill.getId(), base.getRawFields().contains("attackCount"),
+                            field.getKey(), value);
+                    fields.put(field.getKey(), value);
                 }
+                levels.put(level, base.withSchemeFields(fields));
             }
+            effects.put(skill.getId(), Map.copyOf(levels));
         }
-        log.info("[SkillScheme] applied runtime overrides: {} effect-levels", applied);
-    }
-
-    /** 全局广播覆盖包。 */
-    public void broadcast(Map<Integer, Map<Integer, Map<String, Object[]>>> diff) {
         Packet packet = PacketCreator.skillStatOverride(diff);
-        for (World world : org.gms.net.server.Server.getInstance().getWorlds()) {
-            world.broadcastPacket(packet);
+        if (packet.getBytes().length > 0xFFFF) throw SkillSchemeFields.error("publishTooLarge");
+        return new Prepared(sequence.incrementAndGet(), Map.copyOf(effects), packet);
+    }
+
+    /** A rolled-back transaction must never change combat, tooltips or the login snapshot. */
+    public int publishAfterCommit(Prepared prepared) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    install(prepared, true);
+                }
+            });
+        } else {
+            install(prepared, true);
+        }
+        return prepared.effects().size();
+    }
+
+    synchronized void install(Prepared prepared, boolean online) {
+        // The database serializes publishes, but commit callbacks can arrive out of order.
+        if (prepared.sequence() <= installed) return;
+        Skill.publishEffects(prepared.effects());
+        activePacket = prepared.packet();
+        installed = prepared.sequence();
+        if (!online) return;
+        try {
+            for (World world : Server.getInstance().getWorlds()) {
+                try {
+                    world.broadcastPacket(activePacket);
+                } catch (RuntimeException ex) {
+                    log.error(I18nUtil.getMessage("SkillScheme.broadcastFailed"), ex);
+                }
+            }
+        } catch (RuntimeException ex) {
+            log.error(I18nUtil.getMessage("SkillScheme.broadcastFailed"), ex);
         }
     }
 
-    /** 对单个玩家下发（登录/进频时调用）。 */
-    public void sendTo(org.gms.client.Client client) {
-        if (client == null || client.getPlayer() == null) {
-            return;
+    /** Called after skill loading, before any login or channel server accepts a player. */
+    public synchronized void restorePublished() {
+        try {
+            SkillSchemeDO active = findActive();
+            if (active != null) {
+                install(prepare(active), false);
+                return;
+            }
+        } catch (RuntimeException ex) {
+            log.error(I18nUtil.getMessage("SkillScheme.restoreFailed"), ex);
         }
-        SkillSchemeDO active = findActive();
-        Map<Integer, Map<Integer, Map<String, Object[]>>> diff =
-                active == null || active.isBaseline() || active.getBaselineId() == null
-                        ? Map.of()
-                        : diffVsBaseline(active.getId(), active.getBaselineId());
-        client.sendPacket(PacketCreator.skillStatOverride(diff));
+        install(compile(Map.of(), SkillFactory::getSkill), false);
+    }
+
+    // No scheme queries on login. The synchronized send cannot follow a newer broadcast
+    // with a packet captured before that activation.
+    public synchronized void sendTo(Client client) {
+        if (client != null && client.getPlayer() != null && activePacket != null) {
+            client.sendPacket(activePacket);
+        }
     }
 
     /** 当前激活方案；无返回 null。 */

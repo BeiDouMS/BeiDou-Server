@@ -1,6 +1,8 @@
 package org.gms.service.skill;
 
+import com.mybatisflex.core.query.QueryWrapper;
 import org.gms.dao.RequiredFilter;
+import org.gms.service.skill.SkillSchemeFields.Change;
 import com.alibaba.fastjson2.JSON;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -64,7 +66,7 @@ public class SkillSchemeService {
      */
     @Transactional(rollbackFor = Exception.class)
     public SkillSchemeDO initBaseline(String sourceDir, boolean force) {
-        SkillSchemeDO existing = baseline();
+        SkillSchemeDO existing = lockSchemes().stream().filter(SkillSchemeDO::isBaseline).findFirst().orElse(null);
         if (existing != null && !force) {
             throw new BizException("客户端版本已存在；重复初始化会覆盖第一版并使所有副本的 diff 基准漂移，禁止重复初始化。确需重建请先删除全部副本或显式 force。");
         }
@@ -97,7 +99,6 @@ public class SkillSchemeService {
         int levels = dumpFactoryInto(base.getId());
         base.setContentHash(UUID.randomUUID().toString().replace("-", ""));
         schemeMapper.update(base);
-        manager.reloadCache();
         log.info("[SkillScheme] baseline initialized: id={} levels={} sourceDir={}",
                 base.getId(), levels, sourceDir);
         return base;
@@ -110,7 +111,7 @@ public class SkillSchemeService {
         for (Map.Entry<Integer, Skill> sk : SkillFactory.getSkills().entrySet()) {
             Skill skill = sk.getValue();
             for (int lv = 1; lv <= skill.getMaxLevel(); lv++) {
-                StatEffect e = skill.getEffect(lv);
+                StatEffect e = skill.getBaseEffect(lv);
                 if (e == null) {
                     continue;
                 }
@@ -138,7 +139,7 @@ public class SkillSchemeService {
      * 用 e.getRawFields()（loadFromData 收集的 WZ 真实字段名）过滤，缺字段的 key 不写入 → UI 不显示。
      * UI key → WZ 节点名：绝大多数同名；time/cooltime 本身即 WZ 节点名，逐一对应。
      */
-    private static Map<String, Object> snapshotFields(StatEffect e) {
+    static Map<String, Object> snapshotFields(StatEffect e) {
         Map<String, Object> m = new LinkedHashMap<>();
         java.util.Set<String> raw = e.getRawFields();
         putIfRaw(m, raw, "damage", "damage", e.getDamage());
@@ -150,10 +151,10 @@ public class SkillSchemeService {
         putIfRaw(m, raw, "cooltime", "cooltime", e.getCooldown());
         putIfRaw(m, raw, "x", "x", e.getX());
         putIfRaw(m, raw, "y", "y", e.getY());
-        putIfRaw(m, raw, "matk", "matk", (int) e.getMatk());
-        putIfRaw(m, raw, "watk", "watk", (int) e.getWatk());
+        putIfRaw(m, raw, "matk", "mad", (int) e.getMatk());
+        putIfRaw(m, raw, "watk", "pad", (int) e.getWatk());
         putIfRaw(m, raw, "fixdamage", "fixdamage", e.getFixDamage());
-        putIfRaw(m, raw, "bulletCount", "bulletCount", (int) e.getBulletCount());
+        putIfRaw(m, raw, "bulletCount", "BulletCount", (int) e.getBulletCount());
         putIfRaw(m, raw, "bulletConsume", "bulletConsume", (int) e.getBulletConsume());
         return m;
     }
@@ -172,8 +173,9 @@ public class SkillSchemeService {
      */
     @Transactional(rollbackFor = Exception.class)
     public SkillSchemeDO copy(long sourceId, String newName) {
-        SkillSchemeDO src = get(sourceId);
-        SkillSchemeDO base = baseline();
+        var schemes = lockSchemes();
+        SkillSchemeDO src = requireScheme(schemes, sourceId);
+        SkillSchemeDO base = schemes.stream().filter(SkillSchemeDO::isBaseline).findFirst().orElse(null);
         if (base == null) {
             throw new BizException("请先初始化客户端版本");
         }
@@ -206,31 +208,123 @@ public class SkillSchemeService {
                     .build());
             copied++;
         }
-        manager.reloadCache();
         log.info("[SkillScheme] copied scheme {} -> {} entries={}", sourceId, neu.getId(), copied);
         return neu;
     }
 
-    /** 改单条等级字段。客户端版本（locked）拒绝。 */
+    // 业务写路径统一先按主键升序锁住方案头，随后再读取明细。发布要切掉旧方案，
+    // 不能各自先锁目标，再以不同顺序去找当前的激活方案。
+    private List<SkillSchemeDO> lockSchemes() {
+        return schemeMapper.selectListByQuery(QueryWrapper.create().orderBy("id", true).forUpdate());
+    }
+
+    private static SkillSchemeDO requireScheme(List<SkillSchemeDO> schemes, long id) {
+        return schemes.stream().filter(s -> Objects.equals(s.getId(), id)).findFirst()
+                .orElseThrow(() -> SkillSchemeFields.error("invalidScheme"));
+    }
+
+    /** 兼容已有单级编辑请求，保留未提交的字段。 */
     @Transactional(rollbackFor = Exception.class)
     public void updateEntry(long schemeId, int skillId, int level, Map<String, Object> fields) {
-        SkillSchemeDO s = get(schemeId);
-        if (s.isBaseline() || (s.getLocked() != null && s.getLocked() == 1)) {
-            throw new BizException(I18nUtil.getMessage("SkillScheme.baseline.readonly"));
+        updateEntry(schemeId, skillId, level, fields, null);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void updateEntry(long schemeId, int skillId, int level, Map<?, ?> fields, Map<?, ?> before) {
+        if (fields == null || fields.isEmpty() || fields.size() > SkillSchemeFields.MAX_CHANGES
+                || before != null && !before.keySet().equals(fields.keySet())) {
+            throw SkillSchemeFields.error("invalidBatch");
         }
-        if (fields == null || fields.isEmpty()) {
-            throw new BizException("fields required");
+        var changes = new ArrayList<Change>(fields.size());
+        for (var entry : fields.entrySet()) {
+            if (!(entry.getKey() instanceof String field)) throw SkillSchemeFields.error("invalidBatch");
+            changes.add(new Change(skillId, level, field,
+                    before == null ? null : SkillSchemeFields.requireInt(before.get(field)),
+                    SkillSchemeFields.requireInt(entry.getValue())));
         }
-        var q = new com.mybatisflex.core.query.QueryWrapper();
-        q.where(RequiredFilter.eq("scheme_id", schemeId)).and(RequiredFilter.eq("skill_id", skillId)).and(RequiredFilter.eq("skill_level", level));
-        SkillSchemeEntryDO row = entryMapper.selectOneByQuery(q);
-        if (row == null) {
-            throw new BizException("entry not found: " + schemeId + "/" + skillId + "/" + level);
+        saveChanges(schemeId, changes, before == null);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public int batchUpdate(long schemeId, List<Change> changes) {
+        return saveChanges(schemeId, changes, false);
+    }
+
+    private record SkillLevel(int skillId, int level) {}
+
+    private int saveChanges(long schemeId, List<Change> changes, boolean legacy) {
+        if (schemeId <= 0 || changes == null || changes.isEmpty() || changes.size() > SkillSchemeFields.MAX_CHANGES) {
+            throw SkillSchemeFields.error("invalidBatch");
         }
-        row.setFieldsJson(JSON.toJSONString(fields));
-        row.setUpdateTime(new Date());
-        entryMapper.update(row);
-        manager.reloadCache();
+        var groups = new TreeMap<SkillLevel, Map<String, Change>>(
+                Comparator.comparingInt(SkillLevel::skillId).thenComparingInt(SkillLevel::level));
+        for (var change : changes) {
+            if (change == null || change.skillId() <= 0 || change.level() <= 0
+                    || change.level() > 255 || !legacy && change.before() == null) {
+                throw SkillSchemeFields.error("invalidBatch");
+            }
+            SkillSchemeFields.validate(change.field(), change.after());
+            var key = new SkillLevel(change.skillId(), change.level());
+            var edits = groups.computeIfAbsent(key, ignored -> new LinkedHashMap<>());
+            if (edits.putIfAbsent(change.field(), change) != null) {
+                throw SkillSchemeFields.error("duplicateChange", key.skillId(), key.level(), change.field());
+            }
+        }
+
+        SkillSchemeDO scheme = requireScheme(lockSchemes(), schemeId);
+        if (!"EDITABLE".equals(scheme.getKind()) || !Objects.equals(scheme.getLocked(), 0)
+                || !Objects.equals(scheme.getActive(), 0)) {
+            throw SkillSchemeFields.error("readonly");
+        }
+
+        Date now = new Date();
+        List<SkillSchemeEntryDO> pending = new ArrayList<>();
+        int updated = 0;
+        for (var group : groups.entrySet()) {
+            SkillLevel key = group.getKey();
+            var query = QueryWrapper.create().where(RequiredFilter.eq("scheme_id", schemeId))
+                    .and(RequiredFilter.eq("skill_id", key.skillId()))
+                    .and(RequiredFilter.eq("skill_level", key.level())).forUpdate();
+            var row = entryMapper.selectOneByQuery(query);
+            if (row == null || row.getFieldsJson() == null) {
+                throw SkillSchemeFields.error("missingEntry", key.skillId(), key.level());
+            }
+            var fields = JSON.parseObject(row.getFieldsJson());
+            boolean changed = false;
+            for (var change : group.getValue().values()) {
+                if (fields == null || !fields.containsKey(change.field())) {
+                    throw SkillSchemeFields.error("missingField", key.skillId(), key.level(), change.field());
+                }
+                SkillSchemeFields.validate(key.skillId(), fields.containsKey("attackCount"), change.field(), change.after());
+                int current = SkillSchemeFields.requireInt(fields.get(change.field()));
+                if (change.before() != null && current != change.before()) {
+                    throw SkillSchemeFields.error("staleValue", key.skillId(), key.level(), change.field());
+                }
+                if (current != change.after()) {
+                    fields.put(change.field(), change.after());
+                    changed = true;
+                    updated++;
+                }
+            }
+            if (changed) {
+                pending.add(SkillSchemeEntryDO.builder().id(row.getId()).fieldsJson(JSON.toJSONString(fields))
+                        .updateTime(now).build());
+            }
+        }
+
+        // 所有等级通过旧值校验再开始写入。任何明细或方案头写入失败均回滚整批。
+        for (var row : pending) {
+            if (entryMapper.update(row) != 1) throw SkillSchemeFields.error("writeFailed");
+        }
+        if (updated > 0) {
+            scheme.setUpdateTime(now);
+            saveHeader(scheme);
+        }
+        return updated;
+    }
+
+    private void saveHeader(SkillSchemeDO scheme) {
+        if (schemeMapper.update(scheme) != 1) throw SkillSchemeFields.error("writeFailed");
     }
 
     /** 方案完整字段表（skillId → level → 字段值），供等级编辑 UI。 */
@@ -246,21 +340,47 @@ public class SkillSchemeService {
         return manager.diffVsBaseline(s.getId(), baselineId);
     }
 
-    /** 激活：全局唯一 active，热应用 + 广播。 */
+    /** 发布前验证完整差异。事务提交成功后再安装内存快照、同步在线角色。 */
     @Transactional(rollbackFor = Exception.class)
     public int activate(long schemeId) {
-        SkillSchemeDO target = get(schemeId);
-        for (SkillSchemeDO s : schemeMapper.selectAll()) {
-            int want = s.getId().equals(schemeId) ? 1 : 0;
-            if ((s.getActive() == null ? 0 : s.getActive()) != want) {
-                s.setActive(want);
-                s.setUpdateTime(new Date());
-                schemeMapper.update(s);
+        return activateLocked(schemeId, null, null);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public int activate(long schemeId, long expectedActiveId, Object expectedDiff) {
+        if (expectedActiveId < 0 || !(expectedDiff instanceof Map<?, ?>)) {
+            throw SkillSchemeFields.error("invalidPreview");
+        }
+        return activateLocked(schemeId, expectedActiveId, expectedDiff);
+    }
+
+    private int activateLocked(long schemeId, Long expectedActiveId, Object expectedDiff) {
+        var schemes = lockSchemes();
+        var target = requireScheme(schemes, schemeId);
+        if (!target.isBaseline() && (target.getBaselineId() == null
+                || schemes.stream().noneMatch(s -> s.isBaseline() && Objects.equals(s.getId(), target.getBaselineId())))) {
+            throw SkillSchemeFields.error("invalidPublish");
+        }
+        if (expectedActiveId != null) {
+            var active = schemes.stream().filter(s -> Objects.equals(s.getActive(), 1)).map(SkillSchemeDO::getId).toList();
+            if (expectedActiveId == 0 ? !active.isEmpty() : !active.equals(List.of(expectedActiveId))) {
+                throw SkillSchemeFields.error("stalePreview");
             }
         }
-        manager.reloadCache();   // 先刷新内存快照，activate 用最新 diff
-        int diffSkills = manager.activate(target);
-        return diffSkills;
+        // 预览校验和实际生效使用同一份差异，持锁期间不重复载入两个方案。
+        var prepared = expectedActiveId == null ? manager.prepare(target) : manager.prepare(target, expectedDiff);
+        Date now = new Date();
+        for (var scheme : schemes) {
+            boolean wasActive = Objects.equals(scheme.getActive(), 1);
+            boolean selected = Objects.equals(scheme.getId(), schemeId);
+            if (!wasActive && !selected) continue;
+            if (wasActive == selected && Objects.equals(scheme.getLocked(), 1)) continue;
+            scheme.setActive(selected ? 1 : 0);
+            scheme.setLocked(1);
+            scheme.setUpdateTime(now);
+            saveHeader(scheme);
+        }
+        return manager.publishAfterCommit(prepared);
     }
 
     /** 字段元数据（UI 列驱动）。 */

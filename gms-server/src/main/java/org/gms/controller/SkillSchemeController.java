@@ -7,7 +7,10 @@ import org.gms.constants.api.ApiConstant;
 import org.gms.dao.entity.SkillSchemeDO;
 import org.gms.model.dto.ResultBody;
 import org.gms.model.dto.SubmitBody;
+import org.gms.exception.BizException;
+import org.gms.service.skill.SkillSchemeFields;
 import org.gms.service.skill.SkillSchemeService;
+import org.gms.util.I18nUtil;
 import org.gms.util.RequireUtil;
 import org.springframework.web.bind.annotation.*;
 
@@ -77,24 +80,36 @@ public class SkillSchemeController {
     public ResultBody<SkillSchemeDO> copy(@RequestBody SubmitBody<Map<String, Object>> request) {
         Map<String, Object> body = request.getData();
         RequireUtil.requireNotNull(body, "data");
-        long sourceId = ((Number) body.get("sourceId")).longValue();
+        long sourceId = SkillSchemeFields.requireSchemeId(body.get("sourceId"));
         String newName = (String) body.get("newName");
         return ResultBody.success(request, skillSchemeService.copy(sourceId, newName));
     }
 
     @Tag(name = "/skillScheme/" + ApiConstant.LATEST)
-    @Operation(summary = "改单条技能等级字段（客户端版本只读，拒绝）")
+    @Operation(summary = "更新草稿单个等级的字段，可同时提供原值")
     @PostMapping("/" + ApiConstant.LATEST + "/updateEntry")
     public ResultBody<Object> updateEntry(@RequestBody SubmitBody<Map<String, Object>> request) {
         Map<String, Object> body = request.getData();
         RequireUtil.requireNotNull(body, "data");
-        long schemeId = ((Number) body.get("schemeId")).longValue();
-        int skillId = ((Number) body.get("skillId")).intValue();
-        int level = ((Number) body.get("level")).intValue();
-        @SuppressWarnings("unchecked")
-        Map<String, Object> fields = (Map<String, Object>) body.get("fields");
-        skillSchemeService.updateEntry(schemeId, skillId, level, fields);
+        if (!(body.get("fields") instanceof Map<?, ?> fields)
+                || body.containsKey("before") && !(body.get("before") instanceof Map<?, ?>)) {
+            throw new BizException(I18nUtil.getMessage("SkillScheme.invalidBatch"));
+        }
+        skillSchemeService.updateEntry(SkillSchemeFields.requireSchemeId(body.get("schemeId")),
+                SkillSchemeFields.requireInt(body.get("skillId")), SkillSchemeFields.requireInt(body.get("level")),
+                fields, (Map<?, ?>) body.get("before"));
         return ResultBody.success(request, null);
+    }
+
+    @Tag(name = "/skillScheme/" + ApiConstant.LATEST)
+    @Operation(summary = "按原值校验并批量保存技改草稿，返回实际修改字段数")
+    @PostMapping("/" + ApiConstant.LATEST + "/batchUpdate")
+    public ResultBody<Map<String, Integer>> batchUpdate(@RequestBody SubmitBody<Map<String, Object>> request) {
+        Map<String, Object> body = request.getData();
+        RequireUtil.requireNotNull(body, "data");
+        int updated = skillSchemeService.batchUpdate(SkillSchemeFields.requireSchemeId(body.get("schemeId")),
+                SkillSchemeFields.parseChanges(body.get("changes")));
+        return ResultBody.success(request, Map.of("updated", updated));
     }
 
     @Tag(name = "/skillScheme/" + ApiConstant.LATEST)
@@ -119,8 +134,17 @@ public class SkillSchemeController {
     public ResultBody<Map<String, Object>> activate(@RequestBody SubmitBody<Map<String, Object>> request) {
         Map<String, Object> body = request.getData();
         RequireUtil.requireNotNull(body, "data");
-        long schemeId = ((Number) body.get("schemeId")).longValue();
-        int diffSkills = skillSchemeService.activate(schemeId);
+        long schemeId = SkillSchemeFields.requireSchemeId(body.get("schemeId"));
+        int diffSkills;
+        if (body.containsKey("expectedActiveId") || body.containsKey("expectedDiff")) {
+            if (body.get("expectedActiveId") == null || !(body.get("expectedDiff") instanceof Map<?, ?> expectedDiff)) {
+                throw new BizException(I18nUtil.getMessage("SkillScheme.invalidPreview"));
+            }
+            diffSkills = skillSchemeService.activate(schemeId,
+                    SkillSchemeFields.requireActiveId(body.get("expectedActiveId")), expectedDiff);
+        } else {
+            diffSkills = skillSchemeService.activate(schemeId);
+        }
         return ResultBody.success(request, Map.of("diffSkills", diffSkills));
     }
 }
