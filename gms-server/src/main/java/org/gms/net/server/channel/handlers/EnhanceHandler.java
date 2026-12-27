@@ -724,6 +724,10 @@ public final class EnhanceHandler extends AbstractPacketHandler {
         };
     }
 
+    private static boolean expired(Item item) {
+        return item.getExpiration() != -1 && item.getExpiration() <= System.currentTimeMillis();
+    }
+
     static byte cubeRequest(CubeKey key, byte mode, Inventory equips, Inventory cash, Equip target,
                             EquipSnapshot snapshot, Runnable roll, Runnable write, Consumer<InventoryTransfer> notify) {
         if (!modeAllowed(key.action(), mode) || cubeTier(key.action(), key.cashId()) == null
@@ -787,9 +791,11 @@ public final class EnhanceHandler extends AbstractPacketHandler {
         equips.lockInventory();
         try {
             if (equips.getItem(equipSlot) != target || target.getPosition() != equipSlot
-                    || target.getQuantity() != 1) return RESULT_FAIL;
+                    || target.getQuantity() != 1 || expired(target)
+                    || (target.getFlag() & ItemConstants.LOCK) != 0) return RESULT_FAIL;
             if (!cost.apply(() -> items.getItem(slot) == material && material.getPosition() == slot
-                    && apply.apply(material) == RESULT_SUCCESS)) return RESULT_FAIL;
+                    && (material.getFlag() & ItemConstants.LOCK) == 0
+                    && !expired(material) && apply.apply(material) == RESULT_SUCCESS)) return RESULT_FAIL;
             paid.run();
         } finally {
             equips.unlockInventory();
