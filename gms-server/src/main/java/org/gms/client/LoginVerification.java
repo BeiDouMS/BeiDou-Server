@@ -21,8 +21,33 @@ import java.util.concurrent.locks.ReentrantLock;
 
 /** CPU 密集的密码校验与频道调度分离。只在读库连接归还后调用，不缓存口令或校验结果。 */
 public final class LoginVerification {
-    private static final int THREADS = threads(Runtime.getRuntime().availableProcessors(),
-            Integer.getInteger("maple.loginVerificationThreads", 0));
+    // 可显式选择原进程内模式用于回滚。运行中服务失效绝不在游戏线程回退执行。
+    private static final boolean ISOLATED = !Boolean.getBoolean("maple.loginInProcess");
+    private static final int PROCESSORS = Runtime.getRuntime().availableProcessors();
+    private static final int THREADS = budget(ISOLATED, PROCESSORS,
+            Integer.getInteger("maple.loginWorkerCpus", 0), Integer.getInteger("maple.loginVerificationThreads", 0));
+    private static final LoginWorkerProcess SERVICE = ISOLATED ? new LoginWorkerProcess(THREADS) : null;
+
+    static {
+        if (SERVICE != null) Runtime.getRuntime().addShutdownHook(
+                Thread.ofPlatform().name("083-auth-stop").unstarted(SERVICE::close));
+    }
+
+    static int budget(boolean isolated, int processors, int dedicated, int requested) {
+        if (!isolated) return threads(processors, requested);
+        int normal = processors > 20 ? processors - 4 : threads(processors);
+        // 独立 JVM 可由部署方分配单独的计算预算。旧的显式上限仍然有效。
+        int slots = Math.clamp(dedicated > 0 ? dedicated : normal, 1, LoginWorker.MAX_WORKERS);
+        return requested > 0 ? Math.min(slots, requested) : slots;
+    }
+
+    public record ServiceStats(long pid, long starts, long replies) {}
+
+    public static ServiceStats serviceStats() {
+        return SERVICE == null ? new ServiceStats(-1, 0, 0)
+                : new ServiceStats(SERVICE.pid(), SERVICE.starts(), SERVICE.replies());
+    }
+
     private static final ThreadPoolExecutor WORKERS = create(THREADS, 1536);
 
     private static final ThreadMXBean CPU = ManagementFactory.getThreadMXBean();
@@ -172,14 +197,21 @@ public final class LoginVerification {
             started.incrementAndGet();
             peakRunning.accumulateAndGet(running.incrementAndGet(), Math::max);
             try {
-                long cpu = CPU.isCurrentThreadCpuTimeSupported() ? CPU.getCurrentThreadCpuTime() : -1;
-                boolean result = BCrypt.checkpw(password, encoded);
-                if (cpu >= 0) {
-                    long end = CPU.getCurrentThreadCpuTime();
-                    if (end >= cpu) {
-                        cpuNanos.addAndGet(end - cpu);
-                        cpuSamples.incrementAndGet();
-                    }
+                long used;
+                boolean result;
+                if (SERVICE != null) {
+                    var reply = SERVICE.check(password, encoded, budget - (System.nanoTime() - start),
+                            () -> input != null && input.shuttingDown());
+                    result = reply.matched();
+                    used = reply.cpuNanos();
+                } else {
+                    long cpu = CPU.isCurrentThreadCpuTimeSupported() ? CPU.getCurrentThreadCpuTime() : -1;
+                    result = BCrypt.checkpw(password, encoded);
+                    used = cpu < 0 ? -1 : CPU.getCurrentThreadCpuTime() - cpu;
+                }
+                if (used >= 0) {
+                    cpuNanos.addAndGet(used);
+                    cpuSamples.incrementAndGet();
                 }
                 return result;
             } finally {
