@@ -6,13 +6,18 @@ import org.gms.service.persistence.AuctionDataService;
 
 import org.gms.client.Character;
 import org.gms.client.inventory.Equip;
+import org.gms.client.inventory.FlameTrade;
+import org.gms.client.inventory.Inventory;
+import org.gms.client.inventory.InventoryTransfer;
+import org.gms.client.inventory.TradeOffer;
+import org.gms.client.inventory.manipulator.DropCapacity;
+import org.gms.client.inventory.manipulator.KarmaManipulator;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ItemMarket;
 import org.gms.dao.entity.ItemStoreRow;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.server.ItemInformationProvider;
-import org.gms.util.DatabaseConnection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,29 +26,8 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 拍卖行服务端数据层（197 TMS280 → s9 移植）。
- *
- * <p>职责：拍卖条目的内存数据结构 + 上架 / 下架 / 购买 / 搜索 / 领取的 DAO 逻辑。
- * DAO 风格沿用 s9 现有 {@code org.gms.util.DatabaseConnection + PreparedStatement}
- * （参考 CharacterService / EnterMTSHandler），未引入 MyBatis-Flex，便于独立编译。
- *
- * <p><b>诚实边界（务必先读）：</b>
- * <ol>
- *   <li>物品快照序列化目前只保存「基础字段」：itemid / quantity / position / flag /
- *       expiration / owner / giftFrom / petid，以及装备的核心属性 + 6 槽潜能 + 197 品级/
- *       强化字段。197 的怪怪卡(fskill..foption3)、剪刀次数(karmaCount)、染色(itemColorvar)、
- *       附加属性(nstr..nallStat)等字段已在 DDL 中保留占位列，但当前端 Item/Equip 没有对应
- *       Java 语义，故读写时恒为默认值 —— 属于<b>简化实现</b>，不是全量无损快照。</li>
- *   <li>不持久化 197 的「全服内存表 WorldAuction.items」；本实现直接以 DB 表为准，
- *       每次查询走 SQL，避免多频道内存不一致。性能低于 197 的内存表，但正确性优先。</li>
- *   <li> commission / 税率、保证金(ServerConfig.AUCTION_SHELF_MESO)、频道迁移、
- *       奖励下发(领取报酬/领取物品)等业务由 handler 层组织；本类只保证状态机与 DB 原子性。</li>
- *   <li>状态值直接沿用 197 type 原值：0=在售, 2=已买(待领), 4=下架(待领回),
- *       9=重新上架历史, 17/18/27/28=领取后的历史态, -1=售罄子条目(购买数量)。</li>
- * </ol>
- *
- * <p>表结构见 {@code db/migration/V1.11.29__auction.sql}。
+/** 拍卖状态使用本服旧状态值，结算参考 TMS282 AuctionHouseHandler。
+ * 同一事务中处理拍卖、背包与钱包，退还的保证金以原始上架实付为准。
  */
 public final class AuctionService {
     private static final Logger log = LoggerFactory.getLogger(AuctionService.class);
@@ -101,6 +85,7 @@ public final class AuctionService {
         private long startTime;
         private int status;
         /** 装备快照；非装备为 null。 */
+        private String metadata = "";
         private EquipSnapshot equip;
         private transient ItemStoreRow heldInstance;
 
@@ -185,24 +170,6 @@ public final class AuctionService {
     }
 
     /** 购买结果（DB 层原子更新结果）。 */
-    public static final class BuyResult {
-        private final boolean ok;
-        private final int code; // 0=成功；102=道具不存在；106=金币不足；109=不能买自己
-        private final AuctionItem item;
-
-        BuyResult(boolean ok, int code, AuctionItem item) {
-            this.ok = ok;
-            this.code = code;
-            this.item = item;
-        }
-        public boolean isOk() { return ok; }
-        public int getCode() { return code; }
-        public AuctionItem getItem() { return item; }
-    }
-
-    // ========================================================================
-    // 读取 / 查询
-    // ========================================================================
 
     private static AuctionItem readItem(StoreRow rs) throws SQLException {
         AuctionItem a = new AuctionItem();
@@ -215,6 +182,7 @@ public final class AuctionService {
         a.setPosition(rs.getInt("position"));
         a.setQuantity(rs.getInt("quantity"));
         a.setOwner(rs.getString("owner"));
+        a.metadata = rs.getString("gmlog");
         a.setPetId(rs.getInt("petid"));
         a.setFlag(rs.getInt("itemflag"));
         a.setExpiration(rs.getLong("expiration"));
@@ -310,11 +278,13 @@ public final class AuctionService {
 
     /** 我的出售窗口（197 getSellItems()）。 */
     public static List<AuctionItem> loadSellingByAccount(int accId) {
+        refreshExpired();
         return query(store -> store.loadSellingByAccountWhereABuyer(STATUS_SELLING, accId));
     }
 
     /** 完成窗口（197 getCompleteItems()）。 */
     public static List<AuctionItem> loadComplete(int accId) {
+        refreshExpired();
         return query(store -> store.loadCompleteWhereAAccountid(accId, accId));
     }
 
@@ -344,7 +314,7 @@ public final class AuctionService {
     public static void refreshExpired() {
         long now = System.currentTimeMillis();
         try (var store = AuctionDataService.open()) {
-            store.refreshExpiredUpdateAuctionitems(STATUS_TAKEN_DOWN, now, now, now, STATUS_SELLING, now);
+            store.refreshExpiredUpdateAuctionitems(STATUS_TAKEN_DOWN, now, now, now, STATUS_SELLING, now, now);
         } catch (SQLException e) {
             log.warn("[拍卖] 过期刷新失败: {}", e.toString());
         }
@@ -354,293 +324,241 @@ public final class AuctionService {
     // 写入：上架 / 下架 / 购买 / 领取 / 搜索
     // ========================================================================
 
-    /**
-     * 上架（197 上架道具 case）。把一个 Item 快照写入 DB，返回带生成 invId 的条目。
-     * 调用方（handler）负责：校验保证金、栏位、从玩家背包扣除道具。
-     */
-    public static AuctionItem list(Character chr, Item item, int quantity, long meso,
-                                   long expiredDate, boolean bargain) {
-        AuctionItem a = new AuctionItem();
-        InventoryType invType = ItemConstants.getInventoryType(item.getItemId());
-        a.setItemType(invType == null ? 2 : invType.getType());
-        a.setCharacterId(chr.getId());
-        a.setAccountId(chr.getAccountId());
-        a.setItemId(item.getItemId());
-        a.setInventoryType(invType == null ? 2 : invType.getType());
-        a.setPosition(item.getPosition());
-        a.setQuantity(quantity);
-        a.setOwner(item.getOwner());
-        a.setPetId(item.getPetId());
-        a.setFlag(item.getFlag());
-        a.setExpiration(item.getExpiration());
-        a.setGiftFrom(item.getGiftFrom());
-        a.setUniqueId(item.getCashId());
-        a.setMeso(meso);
-        a.setExpiredDate(expiredDate);
-        a.setBargain(bargain);
-        a.setOwnerName(chr.getName());
-        a.setStartTime(System.currentTimeMillis());
-        a.setStatus(STATUS_SELLING);
-        if (item instanceof Equip) {
-            a.setEquipSnapshot(captureEquip((Equip) item));
+    static final long MIN_PRICE = 1_000L, MAX_PRICE = 999_999_999_999L;
+    static final long DAY = 86_400_000L;
+
+    static boolean priceAllowed(long unit, int count) {
+        return unit >= MIN_PRICE && unit <= MAX_PRICE && count > 0 && count <= Short.MAX_VALUE;
+    }
+
+    static boolean expired(AuctionItem a, long now) {
+        return a.expiredDate <= now || a.expiration != -1 && a.expiration <= now;
+    }
+
+    static long charge(AuctionItem a, int count, long quote, boolean whole, long now, int account) {
+        if (a == null || a.status != STATUS_SELLING || a.buyer != 0 || expired(a, now)
+                || a.accountId == account || count > a.quantity || !priceAllowed(a.meso, count)
+                || (whole && count != a.quantity) || (a.inventoryType == 1 && (count != 1 || a.quantity != 1))
+                || (count < a.quantity && ItemConstants.isRechargeable(a.itemId))) return -1;
+        long exact = Math.multiplyExact(a.meso, count);
+        return quote == (whole ? exact : a.meso) ? exact : -1;
+    }
+
+    /** 完成页只展示当前账号能执行的操作。下架后在完成页取回，在出售页重新上架。 */
+    public static int actionFor(AuctionItem a, int account) {
+        if (a.accountId == account) {
+            if (a.status == STATUS_TAKEN_DOWN && a.buyer == 0) return 31;
+            if (a.buyer > 0 && a.bid > 0 && (a.status == STATUS_SOLD || a.status == 17)) return 30;
         }
-        insert(a, item);
+        return a.buyerAccId == account && a.buyer > 0
+                && (a.status == STATUS_SOLD || a.status == STATUS_REWARD_CLAIMED) ? 31 : 0;
+    }
+
+    static int claimed(AuctionItem a, int account, int request) {
+        if (request == 0 || request != actionFor(a, account)) return -1;
+        if (request == 30) return a.status == STATUS_SOLD ? STATUS_REWARD_CLAIMED : 28;
+        return switch (a.status) {
+            case STATUS_TAKEN_DOWN -> STATUS_RELIST_HISTORY;
+            case STATUS_SOLD -> 17;
+            case STATUS_REWARD_CLAIMED -> 27;
+            default -> -1;
+        };
+    }
+
+    static long proceeds(long gross, long deposit) {
+        if (gross <= 0 || deposit < 0) return -1;
+        return Math.addExact(gross / 100 * 95 + gross % 100 * 95 / 100, deposit);
+    }
+
+    static long shelfFee(Long configured) {
+        // TMS282 默认 2,000。服主显式配置 0 时保留免费上架。
+        return configured == null ? 2_000L : Math.max(0L, configured);
+    }
+
+    public static long shelfFee() {
+        var entry = org.gms.config.GameConfig.getValueProp("server", "auction_shelf_meso");
+        return shelfFee(entry == null ? null : entry.getLong("value"));
+    }
+
+    static boolean tradable(Item item, int count, long now) {
+        if (item == null || count <= 0 || item.getQuantity() < count || item.getPetId() >= 0
+                || item.getInventoryType().getType() < 1 || item.getInventoryType().getType() > 4
+                || (item.getFlag() & (ItemConstants.LOCK | ItemConstants.SANDBOX | ItemConstants.ACCOUNT_SHARING
+                | ItemConstants.MERGE_UNTRADEABLE | ItemConstants.UNTRADEABLE)) != 0
+                || (item.getExpiration() != -1 && item.getExpiration() <= now + DAY)) return false;
+        if ((item instanceof Equip) != (item.getInventoryType() == InventoryType.EQUIP)) return false;
+        if (item instanceof Equip e && (count != 1 || item.getQuantity() != 1 || e.getRingId() >= 0
+                || e.getSfTrace() != 0 || !FlameTrade.transferable(e))) return false;
+        if (count != item.getQuantity() && (ItemConstants.isRechargeable(item.getItemId())
+                || KarmaManipulator.hasKarmaFlag(item) || item.getSN() != 0)) return false;
+        var info = ItemInformationProvider.getInstance();
+        int id = item.getItemId();
+        return info.itemExists(id) && !info.isCash(id) && !info.isQuestItem(id) && !info.isAccountRestricted(id)
+                && !info.isUnmerchable(id) && !item.isUntradeable();
+    }
+
+    /** 角色存档事务内再次核实卖家名额。买家待领取和历史记录不占在售名额。 */
+    private static void requireSpace(Connection con, int account) throws SQLException {
+        {
+            int count = 0;
+            {
+                for (StoreRow rows : AuctionDataService.using(con).requireSpaceSelectAuctionitems(account)) if (++count >= 20) throw new SQLException("auction slots full");
+            }
+        }
+    }
+
+    /** 同一写入点保护整单、拆单、下架、重挂与两端领取，检查预读后的原状态、数量及价格。 */
+    private static void transition(Connection con, AuctionItem a, int status, int remaining, Character buyer,
+                                   long bid, long now, boolean selling) throws SQLException {
+        if (!tryTransition(con, a, status, remaining, buyer, bid, now, selling))
+            throw new SQLException("auction snapshot changed");
+    }
+
+    private static boolean tryTransition(Connection con, AuctionItem a, int status, int remaining, Character buyer,
+                                         long bid, long now, boolean selling) throws SQLException {
+        return AuctionDataService.using(con).transition(status, remaining, bid, buyer == null ? a.buyer : buyer.getId(), buyer == null ? a.buyerAccId : buyer.getAccountId(), buyer == null ? a.buyerName : buyer.getName(), buyer != null || status == STATUS_TAKEN_DOWN ? now : a.buyTime, status == 18 || status == 28 ? now : a.sellReceiveTime, status == 17 || status == 27 || status == 9 ? now : a.buyReceiveTime, a.inventoryItemId, a.status, a.accountId, a.buyer, a.buyerAccId, a.quantity, a.meso, a.bid, a.startTime, selling, now) == 1;
+    }
+
+    public static boolean list(Character chr, Item item, int quantity, long price, int hours, long expectedFee) {
+        long fee = shelfFee();
+        if (!priceAllowed(price, quantity) || hours != 24 || fee != expectedFee || fee > chr.getMeso()
+                || !tradable(item, quantity, System.currentTimeMillis())
+                || item.getExpiration() != -1 && item.getExpiration() <= System.currentTimeMillis() + 2 * DAY) return false;
+        Inventory bag = chr.getInventory(item.getInventoryType());
+        TradeOffer offer = TradeOffer.create(bag, item, (short) quantity, (byte) 1);
+        InventoryTransfer removal = InventoryTransfer.remove(bag, item, (short) quantity);
+        if (offer == null || removal == null) return false;
+        AuctionItem a = capture(chr, offer.item(), quantity, price, fee);
+        a.position = offer.slot();
+        return new AuctionSettlement(chr, -fee, removal, offer, con -> {
+            requireSpace(con, a.accountId);
+            if (!offer.current() || expired(a, System.currentTimeMillis())) throw new SQLException("auction item changed");
+            insert(con, a);
+            if (offer.item() instanceof Equip) ItemMarket.AUCTION.hold(con, a.inventoryItemId, chr.getId(), offer.item());
+        }).submit();
+    }
+
+    private static AuctionItem capture(Character chr, Item item, int quantity, long price, long deposit) {
+        AuctionItem a = new AuctionItem();
+        a.itemType = item.getItemType();
+        a.accountId = chr.getAccountId();
+        a.characterId = chr.getId();
+        a.ownerName = chr.getName();
+        a.inventoryType = item.getInventoryType().getType();
+        a.position = item.getPosition();
+        a.itemId = item.getItemId();
+        a.quantity = quantity;
+        a.owner = item.getOwner();
+        a.giftFrom = item.getGiftFrom();
+        a.expiration = item.getExpiration();
+        a.flag = item.getFlag();
+        a.startTime = System.currentTimeMillis();
+        a.expiredDate = a.startTime + DAY;
+        a.meso = price;
+        a.metadata = AuctionMetadata.encode(item, deposit);
+        if (item instanceof Equip e) a.equip = captureEquip(e);
         return a;
     }
 
-    /** 下架（197 下架道具 case）：仅允许卖家账号、状态必须在售。 */
-    public static boolean takeDown(long invId, int accId) {
-        AuctionItem a = findByInventoryId(invId);
-        if (a == null || a.getAccountId() != accId || a.getStatus() != STATUS_SELLING) {
-            return false;
-        }
-        long now = System.currentTimeMillis();
-        return updateStatus(a, STATUS_TAKEN_DOWN, now, now, now, 0L);
-    }
-
-    /**
-     * 购买（197 购买道具 case）。DB 层用单条条件 UPDATE 保证并发下不会超卖；
-     * 金币扣除由 handler 在调用前后用 Character.gainMeso 完成（Character 不在本层事务内）。
-     */
-    public static BuyResult buy(long invId, long payMeso, Character buyer) {
-        AuctionItem a = findByInventoryId(invId);
-        if (a == null) {
-            return new BuyResult(false, 102, null); // 道具不存在
-        }
-        if (a.getStatus() == STATUS_SOLD || a.getStatus() == STATUS_TAKEN_DOWN
-                || a.getStatus() == STATUS_SOLD_OUT_CHILD
-                || (a.getExpiredDate() > 0 && System.currentTimeMillis() > a.getExpiredDate())) {
-            return new BuyResult(false, 102, a);
-        }
-        if (payMeso < a.getMeso()) {
-            return new BuyResult(false, 106, a); // 金币不足
-        }
-        if (a.getAccountId() == buyer.getAccountId()) {
-            return new BuyResult(false, 109, a); // 不能购买自己账号下的角色
-        }
-        long now = System.currentTimeMillis();
+    public static boolean takeDown(long id, int account) {
+        AuctionItem a = findByInventoryId(id);
+        if (a == null || a.accountId != account || a.status != STATUS_SELLING || a.buyer != 0) return false;
         try (var store = AuctionDataService.open()) {
-            if (store.buyUpdateAuctionitems(STATUS_SOLD, payMeso, buyer.getId(), buyer.getAccountId(), buyer.getName(), now, now, now, invId, STATUS_SELLING) != 1) {
-                return new BuyResult(false, 102, a); // 并发下已被他人买走
-            }
-        } catch (SQLException e) {
-            log.warn("[拍卖] 购买更新失败 invId={}: {}", invId, e.toString());
-            return new BuyResult(false, 102, a);
-        }
-        return new BuyResult(true, 0, findByInventoryId(invId));
-    }
-
-    /**
-     * 重新上架（197 AuctionHandler:148-152，纠错见 DEEP-AUDIT-ANSWER.md:16）：
-     * 原 TODO 注释写反「旧9新0」，197 实证为「旧条目 status 4→0 复活在售 + 新插一条 type9 历史快照」。
-     * 单连接事务（setAutoCommit(false)）：UPDATE 旧条目复活 + INSERT 历史快照（含装备附表），
-     * 任一步失败整体回滚。保证金由 handler 层扣除（不在本数据层事务内，与 buy/list 同口径）。
-     *
-     * @return true=事务提交成功；false=条目不存在/非下架态/DB 异常（已回滚）
-     */
-    public static boolean relist(long invId, int accId) {
-        // 先读快照（只读连接，与写事务分开）：校验归属与状态，并拿到完整字段做历史副本。
-        AuctionItem a = findByInventoryId(invId);
-        if (a == null || a.getAccountId() != accId || a.getStatus() != STATUS_TAKEN_DOWN) {
-            return false;
-        }
-        Connection con = null;
-        boolean prevAutoCommit = true;
-        try {
-            con = DatabaseConnection.getConnection();
-            prevAutoCommit = con.getAutoCommit();
-            con.setAutoCommit(false); // 单连接事务：复活 + 历史快照原子完成
-
-            // ① 旧条目复活：4 → 0，清掉领取时间戳，重置 startTime 为当前时刻。
-            long now = System.currentTimeMillis();
-            {
-                if (AuctionDataService.using(con).relistUpdateAuctionitems(STATUS_SELLING, now, 0L, 0L, invId, accId, STATUS_TAKEN_DOWN) != 1) {
-                    con.rollback(); // 条件未命中：并发下状态已变，整笔回滚
-                    log.warn("[拍卖] 重新上架复活失败 invId={}（状态并发变化）", invId);
-                    return false;
-                }
-            }
-
-            // ② 新插 type9 历史快照：itemType 记 9（197 type 语义），status 记 9，
-            //    复制旧条目的物品/金额/卖家全部字段，作为重新上架的历史留痕。
-            insertRelistHistory(con, a, now);
-            con.commit();
-            log.info("[拍卖日志] 重新上架事务提交 invId={} itemId={} accId={}", invId, a.getItemId(), accId);
+            transition(store.connection(), a, STATUS_TAKEN_DOWN, a.quantity, null, 0, System.currentTimeMillis(), false);
             return true;
-        } catch (SQLException e) {
-            if (con != null) {
-                try { con.rollback(); } catch (SQLException ignore) { /* 回滚失败不覆盖原异常 */ }
-            }
-            log.warn("[拍卖] 重新上架事务失败 invId={}: {}", invId, e.toString());
-            return false;
-        } finally {
-            if (con != null) {
-                try { con.setAutoCommit(prevAutoCommit); } catch (SQLException ignore) { /* 恢复连接默认态 */ }
-            }
-        }
-    }
-
-    /**
-     * 数量购买（197 AuctionHandler:273-280，纠错见 DEEP-AUDIT-ANSWER.md:17）：
-     * 原 TODO 注释写反「子条目 type=-1」，197 实证为「原条目按 count 减量（减到 0 才置 -1 售罄）
-     * + 新插一条 type2 子条目给买家」。payMeso 在此处是「单价」，总额 = 单价 × count 由 handler 结算。
-     * 单连接事务（setAutoCommit(false)）：条件减量 + 插入买家子条目原子完成；
-     * 条件 UPDATE（status=0 且 quantity>=count）保证并发下不超卖，沿用 buy():452-454 的
-     * executeUpdate()!=1 判定。
-     *
-     * @return BuyResult：成功 ok=true；失败 code=102（不存在/已售罄/并发超卖）
-     */
-    public static BuyResult buyCount(long invId, int count, long payMeso, Character buyer) {
-        AuctionItem a = findByInventoryId(invId);
-        if (a == null || (a.getExpiredDate() > 0 && System.currentTimeMillis() > a.getExpiredDate())) {
-            return new BuyResult(false, 102, null);
-        }
-        if (a.getStatus() != STATUS_SELLING || a.getQuantity() < count) {
-            return new BuyResult(false, 102, a); // 非在售或库存不足
-        }
-        if (a.getAccountId() == buyer.getAccountId()) {
-            return new BuyResult(false, 109, a); // 不能购买自己账号下的角色
-        }
-        Connection con = null;
-        boolean prevAutoCommit = true;
-        long now = System.currentTimeMillis();
-        try {
-            con = DatabaseConnection.getConnection();
-            prevAutoCommit = con.getAutoCommit();
-            con.setAutoCommit(false); // 单连接事务：减量 + 子条目原子完成
-
-            // ① 条件减量：仅当仍在售且库存 >= count 才命中；减到 0 置 -1 售罄态。
-            int remain = a.getQuantity() - count;
-            int nextStatus = remain <= 0 ? STATUS_SOLD_OUT_CHILD : STATUS_SELLING;
-            {
-                if (AuctionDataService.using(con).buyCountUpdateAuctionitems(remain <= 0 ? 0 : remain, nextStatus, invId, STATUS_SELLING, count) != 1) {
-                    con.rollback(); // 并发下库存已被他人扣减，整笔回滚（防超卖）
-                    log.warn("[拍卖] 数量购买减量失败 invId={} count={}（并发超卖）", invId, count);
-                    return new BuyResult(false, 102, a);
-                }
-            }
-
-            // ② 新插 type2 子条目给买家：复制物品快照 + 买家信息 + bid=单价×count。
-            //    status 用 STATUS_SOLD(2)，buyer/buyeraccid/buyername 记买家，作为其「待领取物品」。
-            insertBuyCountChild(con, a, count, payMeso, buyer, now);
-            con.commit();
-            log.info("[拍卖日志] 数量购买事务提交 invId={} itemId={} x{} 买家={}",
-                    invId, a.getItemId(), count, buyer.getName());
-            return new BuyResult(true, 0, findByInventoryId(invId));
-        } catch (SQLException e) {
-            if (con != null) {
-                try { con.rollback(); } catch (SQLException ignore) { /* 回滚失败不覆盖原异常 */ }
-            }
-            log.warn("[拍卖] 数量购买事务失败 invId={}: {}", invId, e.toString());
-            return new BuyResult(false, 102, a);
-        } finally {
-            if (con != null) {
-                try { con.setAutoCommit(prevAutoCommit); } catch (SQLException ignore) { /* 恢复连接默认态 */ }
-            }
-        }
-    }
-
-    /**
-     * 在重新上架事务内插入 type9 历史快照。字段复制自源条目（itemType 记 9 而非原值，
-     * 197 用 type 字段区分历史快照）。装备附表一并复制，保证历史可追溯。
-     */
-    private static void insertRelistHistory(Connection con, AuctionItem a, long now) throws SQLException {
-        {
-            var generatedPs = new GeneratedId();
-             // type=9 历史快照
-
-             // status 也记 9，与 loadComplete 的 IN(2,4,9,...) 对齐
-            AuctionDataService.using(con).insertRelistHistoryInsertAuctionitems(STATUS_RELIST_HISTORY, a.getCharacterId(), a.getAccountId(), a.getItemId(), a.getInventoryType(), a.getPosition(), a.getQuantity(), a.getOwner(), "", a.getPetId(), a.getFlag(), a.getExpiration(), a.getGiftFrom(), a.getUniqueId(), a.getEquipOnlyId(), a.getEspos(), a.getExtended(), a.getBid(), a.getMeso(), a.getExpiredDate(), a.isBargain(), a.getOwnerName(), a.getBuyer(), a.getBuyerAccId(), a.getBuyerName(), a.getBuyTime(), now, now, now, STATUS_RELIST_HISTORY, generatedPs);
-            long generatedId = -1L;
-            {
-                if (generatedPs.getValue() != null) {
-                    generatedId = generatedPs.required();
-                }
-            }
-            if (generatedId > 0 && a.getEquipSnapshot() != null) {
-                insertEquip(con, generatedId, a.getEquipSnapshot()); // 装备附表随历史快照复制
-            }
-        }
-    }
-
-    /**
-     * 在数量购买事务内插入 type2 买家子条目（待领取）。物品快照复制自源条目，
-     * quantity 为本次购买数量，status=STATUS_SOLD(2)，buyer 记买家；bid=单价×count。
-     * 装备附表一并复制，保证买家领取物品时属性不丢。
-     */
-    private static void insertBuyCountChild(Connection con, AuctionItem a, int count, long payMeso,
-                                            Character buyer, long now) throws SQLException {
-        {
-            var generatedPs = new GeneratedId();
-             // type=2 已购子条目（197 纠错：不是 -1）
-
-             // 卖家账号保留在 accountid，便于卖家领报酬
-
-             // 本次购买数量
-
-             // bid=成交总额，卖家领报酬按此计算
-
-                   // buyer 记买家角色
-             // buyeraccid 记买家账号
-
-             // status=2 待领取
-            AuctionDataService.using(con).insertRelistHistoryInsertAuctionitems(STATUS_SOLD, a.getCharacterId(), a.getAccountId(), a.getItemId(), a.getInventoryType(), a.getPosition(), count, a.getOwner(), "", a.getPetId(), a.getFlag(), a.getExpiration(), a.getGiftFrom(), a.getUniqueId(), a.getEquipOnlyId(), a.getEspos(), a.getExtended(), payMeso * count, a.getMeso(), a.getExpiredDate(), a.isBargain(), a.getOwnerName(), buyer.getId(), buyer.getAccountId(), buyer.getName(), now, now, now, now, STATUS_SOLD, generatedPs);
-            long generatedId = -1L;
-            {
-                if (generatedPs.getValue() != null) {
-                    generatedId = generatedPs.required();
-                }
-            }
-            if (generatedId > 0 && a.getEquipSnapshot() != null) {
-                insertEquip(con, generatedId, a.getEquipSnapshot()); // 装备附表随子条目复制
-            }
-        }
-    }
-
-    /** 领取报酬（197 领取报酬 case）：status 2/17 → 18/28。 */
-    public static boolean claimReward(long invId, int accId) {
-        AuctionItem a = findByInventoryId(invId);
-        if (a == null || a.getAccountId() != accId) {
+        } catch (SQLException failed) {
+            log.warn("[Auction] take down failed id={}", id, failed);
             return false;
         }
-        int status = a.getStatus();
-        if (status != STATUS_SOLD && status != 17) {
-            return false;
-        }
-        return updateStatus(a, status == 17 ? 28 : STATUS_REWARD_CLAIMED,
-                0L, System.currentTimeMillis(), 0L, a.getBid());
     }
 
-    /** 领取物品（197 领取物品 case）：2/18 → 27/17；4 → 9。 */
-    public static boolean claimItem(long invId, int accId) {
-        AuctionItem a = findByInventoryId(invId);
-        if (a == null) {
-            return false;
-        }
-        boolean seller = a.getAccountId() == accId;
-        boolean buyer = a.getBuyerAccId() == accId && a.getBuyer() > 0;
-        int next;
-        if (seller && a.getStatus() == STATUS_TAKEN_DOWN) {
-            next = STATUS_RELIST_HISTORY; // 9
-        } else if (buyer && a.getStatus() == STATUS_SOLD) {
-            next = 17;
-        } else if (buyer && a.getStatus() == STATUS_REWARD_CLAIMED) {
-            next = 27;
+    public static boolean relist(long id, Character chr) {
+        AuctionItem a = findByInventoryId(id);
+        if (a == null || a.accountId != chr.getAccountId() || a.status != STATUS_TAKEN_DOWN || a.buyer != 0
+                || !priceAllowed(a.meso, a.quantity)) return false;
+        Item original = restoreItem(a);
+        if (!tradable(original, a.quantity, System.currentTimeMillis())
+                || a.expiration != -1 && a.expiration <= System.currentTimeMillis() + 2 * DAY) return false;
+        // 旧单变为历史，新单使用新主键与新到期时间，沿用原单实付的保证金。
+        AuctionItem fresh = capture(chr, original, a.quantity, a.meso, AuctionMetadata.restore(a.metadata, original));
+        return new AuctionSettlement(chr, 0, null, null, con -> {
+            requireSpace(con, a.accountId);
+            transition(con, a, STATUS_RELIST_HISTORY, a.quantity, null, 0, System.currentTimeMillis(), false);
+            insert(con, fresh);
+            if (original instanceof Equip) ItemMarket.AUCTION.hold(con, fresh.inventoryItemId, chr.getId(), original);
+        }).submit();
+    }
+
+    public static int buy(long id, int amount, long quote, boolean whole, Character chr) {
+        AuctionItem a = findByInventoryId(id);
+        if (a == null) return 102;
+        if (a.accountId == chr.getAccountId()) return 109;
+        int count = whole ? a.quantity : amount;
+        long total = charge(a, count, quote, whole, System.currentTimeMillis(), chr.getAccountId());
+        if (total <= 0) return 102;
+        if (chr.getMeso() < total) return 106;
+        Item item = restoreItem(a);
+        if (!tradable(item, count, System.currentTimeMillis())) return 102;
+        boolean ok = new AuctionSettlement(chr, -total, null, null, con -> {
+            long now = System.currentTimeMillis();
+            if (a.quantity == count) {
+                transition(con, a, STATUS_SOLD, count, chr, total, now, true);
+            } else {
+                transition(con, a, STATUS_SELLING, a.quantity - count, null, 0, now, true);
+                // 拆出的成交单不带保证金。保证金只跟原单剩余数量，最后成交或撤回时退一次。
+                a.quantity = count;
+                a.metadata = AuctionMetadata.encode(item, 0);
+                a.buyer = chr.getId();
+                a.buyerAccId = chr.getAccountId();
+                a.buyerName = chr.getName();
+                a.buyTime = now;
+                a.bid = total;
+                a.status = STATUS_SOLD;
+                insert(con, a);
+            }
+        }).submit();
+        return ok ? 0 : 102;
+    }
+
+    public static int claim(long id, int request, Character chr) {
+        AuctionItem a = findByInventoryId(id);
+        int next = a == null ? -1 : claimed(a, chr.getAccountId(), request);
+        if (next < 0) return 102;
+        Item item = restoreItem(a);
+        if (item == null) return 102;
+        long deposit = AuctionMetadata.restore(a.metadata, item);
+        long delta = 0;
+        InventoryTransfer transfer = null;
+        if (request == 30) {
+            delta = proceeds(a.bid, deposit);
         } else {
-            return false;
+            if (a.status == STATUS_TAKEN_DOWN) delta = deposit;
+            else KarmaManipulator.toggleKarmaFlagToUntradeable(item);
+            List<DropCapacity.Placement> plan = DropCapacity.exchange(chr.getClient(), List.of(item), List.of());
+            if (plan == null || (transfer = InventoryTransfer.receive(plan)) == null) return 116;
         }
-        return updateStatus(a, next, 0L, 0L, System.currentTimeMillis(), a.getBid());
+        if (delta < 0 || !chr.canHoldMeso(delta)) return 106;
+        boolean ok = new AuctionSettlement(chr, delta, transfer, null,
+                con -> claimOnce(con, a, next, chr.getAccountId(), request)).submit();
+        return ok ? 0 : 102;
     }
 
-    /** 更新状态 + 三个时间戳 + bid，返回是否命中一行。 */
-    private static boolean updateStatus(AuctionItem a, int status, long buyTime,
-                                        long sellReceiveTime, long buyReceiveTime, long bid) {
-        try (var store = AuctionDataService.open()) {
-            return store.updateStatusUpdateAuctionitems(buyTime > 0 ? buyTime : a.getBuyTime(), sellReceiveTime > 0 ? sellReceiveTime : a.getSellReceiveTime(), buyReceiveTime > 0 ? buyReceiveTime : a.getBuyReceiveTime(), bid, status, a.getInventoryItemId()) == 1;
-        } catch (SQLException e) {
-            log.warn("[拍卖] 更新状态失败 invId={}: {}", a.getInventoryItemId(), e.toString());
-            return false;
-        }
+    private static void claimOnce(Connection con, AuctionItem a, int next, int account, int request) throws SQLException {
+        if (tryTransition(con, a, next, a.quantity, null, a.bid, System.currentTimeMillis(), false)) return;
+        // 双方同时领取时，先提交的一方只改变了自己的领取状态和时间。
+        // 同事务读回对方的时间，仅允许同一笔成交的另一方补齐。背包和钱包都只投影一次。
+        if (a.status != STATUS_SOLD) throw new SQLException("auction snapshot changed");
+        AuctionItem current;
+        current = readItem(StoreRow.required(AuctionDataService.using(con).findByInventoryIdWhereAInventoryitemid(a.inventoryItemId)));
+        int finalStatus = claimed(current, account, request);
+        if (current.status != (request == 30 ? 17 : STATUS_REWARD_CLAIMED) || finalStatus < 0
+                || current.accountId != a.accountId || current.characterId != a.characterId
+                || current.buyer != a.buyer || current.buyerAccId != a.buyerAccId
+                || current.itemId != a.itemId || current.quantity != a.quantity || current.meso != a.meso
+                || current.bid != a.bid || current.startTime != a.startTime || current.buyTime != a.buyTime
+                || !java.util.Objects.equals(current.metadata, a.metadata))
+            throw new SQLException("auction snapshot changed");
+        transition(con, current, finalStatus, a.quantity, null, a.bid, System.currentTimeMillis(), false);
     }
 
     /**
@@ -658,7 +576,7 @@ public final class AuctionService {
             if (name == null) {
                 name = "";
             }
-            if ((!str1.isEmpty() && name.contains(str1)) || (!str2.isEmpty() && name.contains(str2))) {
+            if ((str1.isBlank() && str2.isBlank()) || (!str1.isEmpty() && name.contains(str1)) || (!str2.isEmpty() && name.contains(str2))) {
                 out.add(a);
                 if (out.size() >= 100) {
                     break;
@@ -672,7 +590,7 @@ public final class AuctionService {
     // 快照序列化 / 反序列化（基础字段，见类注释诚实边界）
     // ========================================================================
 
-    private static EquipSnapshot captureEquip(Equip e) {
+    static EquipSnapshot captureEquip(Equip e) {
         EquipSnapshot s = new EquipSnapshot();
         s.upgradeSlots = e.getUpgradeSlots();
         s.level = e.getLevel();
@@ -718,6 +636,10 @@ public final class AuctionService {
     public static Item restoreItem(AuctionItem a) {
         Item item;
         EquipSnapshot e = a.getEquipSnapshot();
+        if (a.inventoryType < 1 || a.inventoryType > 5 || a.quantity < 1 || a.quantity > Short.MAX_VALUE
+                || ItemConstants.getInventoryType(a.itemId).getType() != a.inventoryType
+                || (a.inventoryType == InventoryType.EQUIP.getType()) != (e != null)
+                || e != null && (a.quantity != 1 || e.flag != a.flag)) return null;
         if (e != null) {
             Equip equip = new Equip(a.getItemId(), (short) a.getPosition());
             equip.setUpgradeSlots((byte) e.upgradeSlots);
@@ -768,39 +690,21 @@ public final class AuctionService {
         item.setFlag((short) a.getFlag());
         item.setExpiration(a.getExpiration());
         item.setGiftFrom(a.getGiftFrom());
-        return item;
-    }
-
-    private static void insert(AuctionItem a, Item source) {
-        try (var store = AuctionDataService.open()) {
-            store.connection().setAutoCommit(false);
-            try {
-                insert(store.connection(), a);
-                if (source instanceof Equip) {
-                    ItemMarket.AUCTION.hold(store.connection(), a.getInventoryItemId(), a.getCharacterId(), source);
-                }
-                store.connection().commit();
-            } catch (SQLException | RuntimeException | Error failure) {
-                store.connection().rollback();
-                throw failure;
-            }
-        } catch (SQLException failure) {
-            a.setInventoryItemId(-1);
-            log.warn("Auction listing failed for template {}", a.getItemId());
-        }
+        return AuctionMetadata.restore(a.metadata, item) < 0 ? null : item;
     }
 
     private static void insert(Connection con, AuctionItem a) throws SQLException {
         {
             var generatedPs = new GeneratedId();
 
-            AuctionDataService.using(con).insertRelistHistoryInsertAuctionitems(a.getItemType(), a.getCharacterId(), a.getAccountId(), a.getItemId(), a.getInventoryType(), a.getPosition(), a.getQuantity(), a.getOwner(), "", a.getPetId(), a.getFlag(), a.getExpiration(), a.getGiftFrom(), a.getUniqueId(), a.getEquipOnlyId(), a.getEspos(), a.getExtended(), a.getBid(), a.getMeso(), a.getExpiredDate(), a.isBargain(), a.getOwnerName(), a.getBuyer(), a.getBuyerAccId(), a.getBuyerName(), a.getBuyTime(), a.getSellReceiveTime(), a.getBuyReceiveTime(), a.getStartTime(), a.getStatus(), generatedPs);
+            if (AuctionDataService.using(con).insertInsertAuctionitems(a.getItemType(), a.getCharacterId(), a.getAccountId(), a.getItemId(), a.getInventoryType(), a.getPosition(), a.getQuantity(), a.getOwner(), a.metadata, a.getPetId(), a.getFlag(), a.getExpiration(), a.getGiftFrom(), a.getUniqueId(), a.getEquipOnlyId(), a.getEspos(), a.getExtended(), a.getBid(), a.getMeso(), a.getExpiredDate(), a.isBargain(), a.getOwnerName(), a.getBuyer(), a.getBuyerAccId(), a.getBuyerName(), a.getBuyTime(), a.getSellReceiveTime(), a.getBuyReceiveTime(), a.getStartTime(), a.getStatus(), generatedPs) != 1) throw new SQLException("missing auction row");
             long generatedId = -1L;
             {
                 if (generatedPs.getValue() != null) {
                     generatedId = generatedPs.required();
                 }
             }
+            if (generatedId <= 0) throw new SQLException("missing auction key");
             a.setInventoryItemId(generatedId);
             if (a.getEquipSnapshot() != null) {
                 insertEquip(con, generatedId, a.getEquipSnapshot());
@@ -809,6 +713,6 @@ public final class AuctionService {
     }
 
     private static void insertEquip(Connection con, long invId, EquipSnapshot e) throws SQLException {
-        AuctionDataService.using(con).insertEquipInsertAuctionequipment(invId, e.upgradeSlots, e.level, e.str, e.dex, e.inte, e.luk, e.hp, e.mp, e.watk, e.matk, e.wdef, e.mdef, e.acc, e.avoid, e.hands, e.speed, e.jump, e.vicious, e.itemExp, e.itemLevel, e.flag, e.potential1, e.potential2, e.potential3, e.bonusPotential1, e.bonusPotential2, e.bonusPotential3, e.potState, e.addState, e.ringId, e.limitBreak, e.addLimitPoint, e.addLimitNum, e.spark, e.soul, e.starForce, e.anvilItemId);
+        if (AuctionDataService.using(con).insertEquipInsertAuctionequipment(invId, e.upgradeSlots, e.level, e.str, e.dex, e.inte, e.luk, e.hp, e.mp, e.watk, e.matk, e.wdef, e.mdef, e.acc, e.avoid, e.hands, e.speed, e.jump, e.vicious, e.itemExp, e.itemLevel, e.flag, e.potential1, e.potential2, e.potential3, e.bonusPotential1, e.bonusPotential2, e.bonusPotential3, e.potState, e.addState, e.ringId, e.limitBreak, e.addLimitPoint, e.addLimitNum, e.spark, e.soul, e.starForce, e.anvilItemId) != 1) throw new SQLException("missing auction equipment");
     }
 }

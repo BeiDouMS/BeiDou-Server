@@ -2,10 +2,9 @@ package org.gms.net.server.channel.handlers;
 
 import org.gms.client.Character;
 import org.gms.client.Client;
+import org.gms.client.inventory.Equip;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
-import org.gms.client.inventory.manipulator.InventoryManipulator;
-import org.gms.config.GameConfig;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.opcodes.SendOpcode;
 import org.gms.net.packet.InPacket;
@@ -13,40 +12,16 @@ import org.gms.net.packet.OutPacket;
 import org.gms.net.packet.Packet;
 import org.gms.service.AuctionService;
 import org.gms.service.AuctionService.AuctionItem;
-import org.gms.service.AuctionService.BuyResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
 
-/**
- * 拍卖行请求处理器（197 TMS280 → s9 移植，CP 0x3751）。
- *
- * <p>13 种模式（197 MtsOpcode）：
- * <pre>
- *   0  进入拍卖        1  离开拍卖        10 上架道具        11 重新上架
- *   12 下架道具        20 购买道具        21 购买道具_带数量  30 领取报酬
- *   31 领取物品        40 首页搜索        41 行情搜索        50 出售窗口
- *   51 完成窗口
- * </pre>
- * <b>2026-12-01 全量实现 13 种模式</b>：进入(0) / 离开(1) / 上架(10) / 重新上架(11) / 下架(12) /
- * 购买(20) / 数量购买(21) / 领取(30,31) / 搜索(40,41) / 出售窗口(50) / 完成窗口(51)。
- * 两处 197 实证纠错（原 TODO 注释写反，见 DEEP-AUDIT-ANSWER.md:16-17）：
- * 重新上架 = 旧条目 status 4→0 复活在售 + 新插 type9 历史快照；
- * 数量购买 = 原条目按 count 减量（减到 0 才置 -1 售罄）+ 新插 type2 子条目给买家。
- *
- * <p>诚实边界：
- * <ol>
- *   <li>客户端发包格式按 197 的 {@code handleAuction} 逐字段读取（type=int，再按模式读）；
- *       s9 客户端 UI 尚未实现，真实联调前需 lead 确认 0x3751 的载荷顺序，如有偏差只改本类读取部分。</li>
- *   <li>回包使用本移植自身的私有 opcode（AUCTION_*），不复用 197 的 MTS_OPERATION；
- *       条目载荷只写基础字段（invId/status/ meso/过期时间/ itemid/quantity/owner 等），
- *       <b>不含 197 PacketHelper.addItemInfo 的全量装备字节</b> —— 客户端要渲染完整图标/属性
- *       需 lead 在客户端补解析，或后续把 PacketCreator.addItemInfo 暴露为 public。</li>
- *   <li>不实现频道迁移（离开拍卖）、保证金、税率/邮件的完整业务（197 依赖 World/Timer/MTS），
- *       只保留数据层状态机与金币增减的最小闭环。</li>
- * </ol>
- */
+import java.util.Collections;
+import java.util.Map;
+import java.util.WeakHashMap;
+
+/** 083 自定义拍卖。上架按单价，整单确认总价，拆单确认单价与数量。 */
 public final class AuctionHandler extends AbstractPacketHandler {
     private static final Logger log = LoggerFactory.getLogger(AuctionHandler.class);
 
@@ -66,422 +41,200 @@ public final class AuctionHandler extends AbstractPacketHandler {
     private static final int MODE_COMPLETE_WINDOW = 51;
 
     // 回包错误码（197 MtsOpcode）
-    private static final int ERR_ITEM_NOT_EXIST = 102;
-    private static final int ERR_NOT_ENOUGH_MESO = 106;
-    private static final int ERR_NOT_ENOUGH_SLOT = 103;
-    private static final int ERR_INVENTORY_FULL = 116;
+    private static final Map<Client, Session> SESSIONS = Collections.synchronizedMap(new WeakHashMap<>());
+
+    static final class Session {
+        int character;
+        int serial;
+        boolean reserve(int current, int request) {
+            if (character != current || current <= 0 || request <= serial) return false;
+            serial = request;
+            return true;
+        }
+    }
 
     @Override
     public void handlePacket(InPacket p, Client c) {
-        final Character chr = c.getPlayer();
-        if (chr == null) {
+        if (p.available() < 4) return;
+        int mode = p.readInt();
+        Character chr = c.getPlayer();
+        if (chr == null || !c.tryacquireClient()) {
+            c.sendPacket(message(mode, 102, 0));
             return;
         }
-        if (p.available() < 4) {
-            return;
-        }
-        final int mode = p.readInt();
-        log.debug("[拍卖] 收到请求 chr={} cid={} mode={} avail={}",
-                chr.getName(), chr.getId(), mode, p.available());
         try {
-            switch (mode) {
-                case MODE_ENTER -> handleEnter(c, chr);
-                case MODE_LIST -> handleList(c, chr, p);
-                case MODE_TAKE_DOWN -> handleTakeDown(c, chr, p);
-                case MODE_BUY -> handleBuy(c, chr, p);
-                case MODE_CLAIM_REWARD -> handleClaimReward(c, chr, p);
-                case MODE_CLAIM_ITEM -> handleClaimItem(c, chr, p);
-                case MODE_SEARCH_HOME -> handleSearch(c, chr, p, false);
-                case MODE_SEARCH_QUOTES -> handleSearch(c, chr, p, true);
-                // 2026-12-01 补全 5 模式：各 case 独立，不触碰原 0/10/12/20/30/31/40/41 分支。
-                case MODE_LEAVE -> handleLeave(c, chr);
-                case MODE_RELIST -> handleRelist(c, chr, p);
-                case MODE_BUY_COUNT -> handleBuyCount(c, chr, p);
-                case MODE_SELL_WINDOW -> handleSellWindow(c, chr);
-                case MODE_COMPLETE_WINDOW -> handleCompleteWindow(c, chr);
-                default -> {
-                    log.warn("[拍卖] 未知模式 chr={} mode={}（197 参考值 0/1/10/11/12/20/21/30/31/40/41/50/51）",
-                            chr.getName(), mode);
-                    c.sendPacket(message(mode, ERR_ITEM_NOT_EXIST, 0));
-                }
+            Session session = SESSIONS.computeIfAbsent(c, ignored -> new Session());
+            if (mode == MODE_LEAVE) {
+                session.character = 0;
+                return;
             }
-        } catch (Exception e) {
-            log.warn("[拍卖] 处理模式 {} 异常 chr={}: {}", mode, chr.getName(), e.toString());
-            c.sendPacket(message(mode, ERR_ITEM_NOT_EXIST, 0));
+            if (c.getPlayer() != chr || !chr.isAlive() || chr.requiresMerchantReload()
+                    || chr.getTrade() != null || chr.getPlayerShop() != null || chr.getHiredMerchant() != null) {
+                c.sendPacket(message(mode, 102, 0));
+                return;
+            }
+            if (mode == MODE_ENTER && p.available() == 0) {
+                session.character = chr.getId();
+                c.sendPacket(message(mode, 0, 0));
+                c.sendPacket(listPacket(AuctionService.loadQuotes(), MODE_SEARCH_QUOTES));
+                c.sendPacket(listPacket(AuctionService.loadSelling(), MODE_SEARCH_HOME));
+                return;
+            }
+            if (session.character != chr.getId()) {
+                c.sendPacket(message(mode, 102, 0));
+                return;
+            }
+            if (mode == MODE_SEARCH_HOME || mode == MODE_SEARCH_QUOTES) {
+                if (p.available() < 9 || p.available() > 512) return;
+                p.readByte();
+                p.readInt();
+                String first = p.readString(), second = p.readString();
+                var items = mode == MODE_SEARCH_HOME ? AuctionService.loadSelling() : AuctionService.loadQuotes();
+                c.sendPacket(listPacket(AuctionService.search(items, first, second), mode));
+                return;
+            }
+            int account = chr.getAccountId();
+            if (mode == MODE_SELL_WINDOW) {
+                c.sendPacket(sellPacket(AuctionService.loadSellingByAccount(account)));
+                return;
+            }
+            if (mode == MODE_COMPLETE_WINDOW) {
+                c.sendPacket(completePacket(AuctionService.loadComplete(account), account));
+                return;
+            }
+            int body = switch (mode) {
+                case MODE_LIST -> 41;
+                case MODE_TAKE_DOWN, MODE_RELIST, MODE_CLAIM_REWARD, MODE_CLAIM_ITEM -> 8;
+                case MODE_BUY -> 16;
+                case MODE_BUY_COUNT -> 20;
+                default -> -1;
+            };
+            if (body < 0 || p.available() != 4 + body || !session.reserve(chr.getId(), p.readInt())) {
+                c.sendPacket(message(mode, 102, 0));
+                return;
+            }
+            long id = mode == MODE_LIST ? 0 : p.readLong();
+            int result;
+            synchronized (chr) {
+                if (c.getPlayer() != chr || !chr.isAlive() || (mode != MODE_LIST && id <= 0)) result = 102;
+                else result = switch (mode) {
+                    case MODE_LIST -> list(chr, p);
+                    case MODE_TAKE_DOWN -> AuctionService.takeDown(id, account) ? 0 : 102;
+                    case MODE_RELIST -> AuctionService.relist(id, chr) ? 0 : 102;
+                    case MODE_BUY -> AuctionService.buy(id, 0, p.readLong(), true, chr);
+                    case MODE_BUY_COUNT -> AuctionService.buy(id, p.readInt(), p.readLong(), false, chr);
+                    case MODE_CLAIM_REWARD, MODE_CLAIM_ITEM -> AuctionService.claim(id, mode, chr);
+                    default -> 102;
+                };
+            }
+            c.sendPacket(message(mode, result, id));
+            if (chr.requiresMerchantReload()) {
+                c.disconnect(false, false);
+                return;
+            }
+            c.sendPacket(sellPacket(AuctionService.loadSellingByAccount(account)));
+            c.sendPacket(completePacket(AuctionService.loadComplete(account), account));
+            c.sendPacket(listPacket(AuctionService.loadSelling(), MODE_SEARCH_HOME));
+            if (mode == MODE_BUY || mode == MODE_BUY_COUNT)
+                c.sendPacket(listPacket(AuctionService.loadQuotes(), MODE_SEARCH_QUOTES));
+        } catch (RuntimeException failure) {
+            log.warn("[Auction] request failed mode={} cid={}", mode, chr.getId(), failure);
+            c.sendPacket(message(mode, 102, 0));
+        } finally {
+            c.releaseClient();
         }
     }
 
-    // ------------------------------------------------------------------------
-    // 已实现的核心模式
-    // ------------------------------------------------------------------------
-
-    /** 模式 0：进入拍卖 —— 下发在售列表 + 行情列表（197 AuctionHandler:46-51）。 */
-    private void handleEnter(Client c, Character chr) {
-        c.sendPacket(message(MODE_ENTER, 0, 0));
-        c.sendPacket(listPacket(AuctionService.loadQuotes(), MODE_SEARCH_QUOTES));
-        c.sendPacket(listPacket(AuctionService.loadSelling(), MODE_SEARCH_HOME));
-    }
-
-    /**
-     * 模式 10：上架道具（197 AuctionHandler:76-118）。
-     * 读包顺序与 197 对齐：int bargain / int itemId / int quantity / long meso /
-     * int time / byte inv / short slot / short unk / int cash。
-     */
-    private void handleList(Client c, Character chr, InPacket p) {
-        if (p.available() < 4 + 4 + 4 + 8 + 4 + 1 + 2 + 2 + 4) {
-            return;
-        }
-        boolean bargain = p.readInt() > 0;
-        int itemId = p.readInt();
-        int quantity = p.readInt();
-        long meso = p.readLong();
+    private static int list(Character chr, InPacket p) {
+        if (p.readInt() != 0) return 102;
+        int expected = p.readInt(), quantity = p.readInt();
+        long unit = p.readLong();
         int hours = p.readInt();
-        byte inv = p.readByte();
+        byte type = p.readByte();
         short slot = p.readShort();
-        p.readShort(); // 197 保留字段
-        p.readInt();   // 197 cash
-
-        InventoryType invType = InventoryType.getByType(inv);
-        if (invType == null) {
-            chr.dropMessage(1, "拍卖上架失败：背包类型无效。");
-            return;
-        }
-        Item item = chr.getInventory(invType).getItem(slot);
-        if (item == null || item.getItemId() != itemId || item.getQuantity() < quantity || quantity <= 0) {
-            chr.dropMessage(1, "拍卖上架失败：背包内没有足够的道具。");
-            return;
-        }
-        if (AuctionService.countSellerSlots(chr.getAccountId()) >= 20) {
-            c.sendPacket(message(MODE_LIST, ERR_NOT_ENOUGH_SLOT, 0));
-            return;
-        }
-        // 保证金：197 ServerConfig.AUCTION_SHELF_MESO；s9 配置键缺失时默认 0（2000 是 197 参考值）。
-        long shelfMeso = GameConfig.getServerLong("auction_shelf_meso");
-        if (chr.getMeso() < shelfMeso) {
-            chr.dropMessage(1, "拍卖上架失败：保证金不足。");
-            return;
-        }
-        long expired = System.currentTimeMillis() + hours * 60L * 60L * 1000L;
-        AuctionItem a = AuctionService.list(chr, item, quantity, meso, expired, bargain);
-        if (a.getInventoryItemId() <= 0) {
-            chr.dropMessage(1, "拍卖上架失败：数据保存失败。");
-            return;
-        }
-        if (shelfMeso > 0) {
-            chr.gainMeso(-shelfMeso, false);
-        }
-        InventoryManipulator.removeFromSlot(c, invType, slot, (short) quantity, false);
-        c.sendPacket(message(MODE_LIST, 0, (int) a.getInventoryItemId()));
-        log.info("[拍卖日志] [{}] 上架 itemId={} x{} 单价={} 到期={}",
-                chr.getName(), itemId, quantity, meso, expired);
+        if (p.readShort() != 0 || p.readInt() != 0 || type < 1 || type > 4 || slot < 1) return 102;
+        long fee = p.readLong();
+        var bag = chr.getInventory(InventoryType.getByType(type));
+        Item item = bag.getItem(slot);
+        if (item == null || item.getItemId() != expected || item.getPosition() != slot
+                || item.getInventoryType() != bag.getType() || slot > bag.getSlotLimit()) return 102;
+        if (chr.getMeso() < fee) return 106;
+        if (AuctionService.loadSellingByAccount(chr.getAccountId()).size() >= 20) return 103;
+        return AuctionService.list(chr, item, quantity, unit, hours, fee) ? 0 : 102;
     }
 
-    /** 模式 12：下架道具（197 AuctionHandler:163-195）。读包：int invId。 */
-    private void handleTakeDown(Client c, Character chr, InPacket p) {
-        if (p.available() < 4) {
-            return;
-        }
-        int invId = p.readInt();
-        AuctionItem a = AuctionService.findByInventoryId(invId);
-        if (a == null || a.getAccountId() != chr.getAccountId()) {
-            c.sendPacket(message(MODE_TAKE_DOWN, ERR_ITEM_NOT_EXIST, invId));
-            return;
-        }
-        if (a.getStatus() != AuctionService.STATUS_SELLING) {
-            chr.dropMessage(1, "下架失败：该道具已被购买或已下架。");
-            return;
-        }
-        if (!AuctionService.takeDown(invId, chr.getAccountId())) {
-            c.sendPacket(message(MODE_TAKE_DOWN, ERR_ITEM_NOT_EXIST, invId));
-            return;
-        }
-        c.sendPacket(message(MODE_TAKE_DOWN, 0, invId));
-        c.sendPacket(completePacket(AuctionService.loadComplete(chr.getAccountId())));
-        log.info("[拍卖日志] [{}] 下架 invId={} itemId={}", chr.getName(), invId, a.getItemId());
+    private static Packet message(int mode, int code, long id) {
+        OutPacket out = OutPacket.create(SendOpcode.AUCTION_MESSAGE);
+        out.writeInt(mode);
+        out.writeInt(code);
+        out.writeLong(id);
+        out.writeLong(AuctionService.shelfFee());
+        return out;
     }
 
-    /** 模式 20：购买道具（197 AuctionHandler:196-242）。读包：int invId / long price。 */
-    private void handleBuy(Client c, Character chr, InPacket p) {
-        if (p.available() < 12) {
-            return;
-        }
-        int invId = p.readInt();
-        long payMeso = p.readLong();
-        AuctionItem before = AuctionService.findByInventoryId(invId);
-        if (before == null) {
-            c.sendPacket(message(MODE_BUY, ERR_ITEM_NOT_EXIST, invId));
-            return;
-        }
-        if (chr.getMeso() < payMeso) {
-            c.sendPacket(message(MODE_BUY, ERR_NOT_ENOUGH_MESO, invId));
-            return;
-        }
-        BuyResult r = AuctionService.buy(invId, payMeso, chr);
-        if (!r.isOk()) {
-            c.sendPacket(message(MODE_BUY, r.getCode(), invId));
-            return;
-        }
-        chr.gainMeso(-payMeso, false);
-        c.sendPacket(buyResultPacket(r.getCode(), payMeso, invId));
-        c.sendPacket(message(MODE_BUY, 0, invId));
-        c.sendPacket(completePacket(AuctionService.loadComplete(chr.getAccountId())));
-        log.info("[拍卖日志] [{}] 购买 invId={} itemId={} x{} 花费={} 卖家={}",
-                chr.getName(), invId, before.getItemId(), before.getQuantity(), payMeso, before.getOwnerName());
-    }
-
-    /** 模式 30：领取报酬（197 AuctionHandler:297-335）。读包：197 读 13 个字段，本版只读 invId 并跳过其余。 */
-    private void handleClaimReward(Client c, Character chr, InPacket p) {
-        if (p.available() < 4) {
-            return;
-        }
-        int invId = p.readInt();
-        AuctionItem a = AuctionService.findByInventoryId(invId);
-        if (a == null || a.getAccountId() != chr.getAccountId() || a.getBid() <= 0) {
-            c.sendPacket(message(MODE_CLAIM_REWARD, ERR_ITEM_NOT_EXIST, invId));
-            return;
-        }
-        // 197 税额公式：afterTax = bid*0.95 + 2000；本版同式，但 long 运算避免浮点误差。
-        long afterTax = a.getBid() * 95L / 100L + 2000L;
-        if (!AuctionService.claimReward(invId, chr.getAccountId())) {
-            c.sendPacket(message(MODE_CLAIM_REWARD, ERR_ITEM_NOT_EXIST, invId));
-            return;
-        }
-        chr.gainMeso(afterTax, false);
-        c.sendPacket(message(MODE_CLAIM_REWARD, 0, invId));
-        c.sendPacket(completePacket(AuctionService.loadComplete(chr.getAccountId())));
-        log.info("[拍卖日志] [{}] 领取报酬 invId={} 金额={}", chr.getName(), invId, afterTax);
-    }
-
-    /** 模式 31：领取物品（197 AuctionHandler:336-419）。读包：int invId。 */
-    private void handleClaimItem(Client c, Character chr, InPacket p) {
-        if (p.available() < 4) {
-            return;
-        }
-        int invId = p.readInt();
-        AuctionItem a = AuctionService.findByInventoryId(invId);
-        if (a == null) {
-            c.sendPacket(message(MODE_CLAIM_ITEM, ERR_ITEM_NOT_EXIST, invId));
-            return;
-        }
-        Item item = AuctionService.restoreItem(a);
-        InventoryType invType = item.getInventoryType();
-        if (invType == null || chr.getInventory(invType).isFull()) {
-            c.sendPacket(message(MODE_CLAIM_ITEM, ERR_INVENTORY_FULL, invId));
-            return;
-        }
-        if (!AuctionService.claimItem(invId, chr.getAccountId())) {
-            c.sendPacket(message(MODE_CLAIM_ITEM, ERR_ITEM_NOT_EXIST, invId));
-            return;
-        }
-        InventoryManipulator.addFromDrop(c, item, false);
-        c.sendPacket(message(MODE_CLAIM_ITEM, 0, invId));
-        c.sendPacket(completePacket(AuctionService.loadComplete(chr.getAccountId())));
-        log.info("[拍卖日志] [{}] 领取物品 invId={} itemId={} x{}",
-                chr.getName(), invId, a.getItemId(), a.getQuantity());
-    }
-
-    /** 模式 40/41：首页/行情搜索（197 AuctionHandler:420-455）。读包：byte unk / int state / str1 / str2。 */
-    private void handleSearch(Client c, Character chr, InPacket p, boolean quotes) {
-        if (p.available() < 1 + 4) {
-            return;
-        }
-        p.readByte();  // 197 unk2
-        p.readInt();   // 197 state2
-        String str1 = readAscii(p);
-        String str2 = readAscii(p);
-        List<AuctionItem> src = quotes ? AuctionService.loadQuotes() : AuctionService.loadSelling();
-        List<AuctionItem> filter = AuctionService.search(src, str1, str2);
-        c.sendPacket(listPacket(filter, quotes ? MODE_SEARCH_QUOTES : MODE_SEARCH_HOME));
-    }
-
-    // ------------------------------------------------------------------------
-    // 未实现的 5 种模式：明确 TODO
-    // ------------------------------------------------------------------------
-
-    // ------------------------------------------------------------------------
-    // 2026-12-01 补全的 5 种模式（各自独立 case，不触碰已实现的 0/10/12/20/30/31/40/41）
-    // ------------------------------------------------------------------------
-
-    /**
-     * 模式 1：离开拍卖。197 依赖 World.ChannelChange_Data + 跨进程 PlayerStorage 迁移，
-     * s9 单机无拍卖子进程（DEEP-AUDIT-ANSWER.md:24），故语义重定义为「仅回成功确认」；
-     * 面板关闭由客户端 BtExit/Esc 的 deactivate() 完成，不做频道迁移。不读额外字段。
-     */
-    private void handleLeave(Client c, Character chr) {
-        c.sendPacket(message(MODE_LEAVE, 0, 0));
-        log.info("[拍卖日志] [{}] 离开拍卖（单机语义：仅关闭面板，无频道迁移）", chr.getName());
-    }
-
-    /**
-     * 模式 51：完成窗口（197 getCompleteItems）。组包 completePacket 已就绪（:337-348），
-     * 直接下发该账号的完成列表（下架/购买/领取历史），由客户端 CompleteListHandler 落地。
-     */
-    private void handleCompleteWindow(Client c, Character chr) {
-        c.sendPacket(completePacket(AuctionService.loadComplete(chr.getAccountId())));
-        log.info("[拍卖日志] [{}] 请求完成窗口", chr.getName());
-    }
-
-    /**
-     * 模式 50：出售窗口（197 getSellItems）。复用 writeItemBrief(:360-368) 组 AUCTION_SELL_LIST(0x3752)，
-     * 格式 int count + ×{条目}（无 subMode，匹配客户端 AuctionSellListHandler:98 只读 count）。
-     */
-    private void handleSellWindow(Client c, Character chr) {
-        c.sendPacket(sellPacket(AuctionService.loadSellingByAccount(chr.getAccountId())));
-        log.info("[拍卖日志] [{}] 请求出售窗口", chr.getName());
-    }
-
-    /**
-     * 模式 11：重新上架（197 AuctionHandler:148-152，纠错见 DEEP-AUDIT-ANSWER.md:16）。
-     * 读包 int invId。语义：旧条目 status 4→0 复活在售 + 新插 type9 历史快照；
-     * 保证金由本层扣（配置键 auction_shelf_meso，与 handleList:156-170 同口径）。
-     * 事务在 AuctionService.relist 内单连接完成，失败统一回错误码。
-     */
-    private void handleRelist(Client c, Character chr, InPacket p) {
-        if (p.available() < 4) {
-            return;
-        }
-        int invId = p.readInt();
-        AuctionItem a = AuctionService.findByInventoryId(invId);
-        if (a == null || a.getAccountId() != chr.getAccountId()
-                || a.getStatus() != AuctionService.STATUS_TAKEN_DOWN) {
-            c.sendPacket(message(MODE_RELIST, ERR_ITEM_NOT_EXIST, invId));
-            return;
-        }
-        long shelfMeso = GameConfig.getServerLong("auction_shelf_meso");
-        if (chr.getMeso() < shelfMeso) {
-            c.sendPacket(message(MODE_RELIST, ERR_NOT_ENOUGH_MESO, invId));
-            return;
-        }
-        if (!AuctionService.relist(invId, chr.getAccountId())) {
-            log.warn("[拍卖] 重新上架失败 invId={} chr={}", invId, chr.getName());
-            c.sendPacket(message(MODE_RELIST, ERR_ITEM_NOT_EXIST, invId));
-            return;
-        }
-        if (shelfMeso > 0) {
-            chr.gainMeso(-shelfMeso, false);
-        }
-        c.sendPacket(message(MODE_RELIST, 0, invId));
-        c.sendPacket(completePacket(AuctionService.loadComplete(chr.getAccountId())));
-        log.info("[拍卖日志] [{}] 重新上架 invId={} itemId={} 保证金={}",
-                chr.getName(), invId, a.getItemId(), shelfMeso);
-    }
-
-    /**
-     * 模式 21：数量购买（197 AuctionHandler:273-280，纠错见 DEEP-AUDIT-ANSWER.md:17）。
-     * 读包 int invId + int count + long unitPrice（单价，与 handleBuy 的 price 语义一致）。
-     * 语义：原条目按 count 减量（减到 0 才置 -1 售罄）+ 新插 type2 子条目给买家；
-     * 金额按 unitPrice*count 结算，防超卖由 AuctionService.buyCount 的条件 UPDATE 保证。
-     */
-    private void handleBuyCount(Client c, Character chr, InPacket p) {
-        if (p.available() < 4 + 4 + 8) {
-            return;
-        }
-        int invId = p.readInt();
-        int count = p.readInt();
-        long unitPrice = p.readLong();
-        if (invId <= 0 || count <= 0 || unitPrice <= 0) {
-            c.sendPacket(message(MODE_BUY_COUNT, ERR_ITEM_NOT_EXIST, invId));
-            return;
-        }
-        AuctionItem before = AuctionService.findByInventoryId(invId);
-        if (before == null) {
-            c.sendPacket(message(MODE_BUY_COUNT, ERR_ITEM_NOT_EXIST, invId));
-            return;
-        }
-        long totalPrice = unitPrice * count;
-        if (chr.getMeso() < totalPrice) {
-            c.sendPacket(message(MODE_BUY_COUNT, ERR_NOT_ENOUGH_MESO, invId));
-            return;
-        }
-        BuyResult r = AuctionService.buyCount(invId, count, unitPrice, chr);
-        if (!r.isOk()) {
-            c.sendPacket(message(MODE_BUY_COUNT, r.getCode(), invId));
-            return;
-        }
-        chr.gainMeso(-totalPrice, false);
-        c.sendPacket(buyResultPacket(r.getCode(), totalPrice, invId));
-        c.sendPacket(message(MODE_BUY_COUNT, 0, invId));
-        c.sendPacket(completePacket(AuctionService.loadComplete(chr.getAccountId())));
-        log.info("[拍卖日志] [{}] 数量购买 invId={} itemId={} x{} 单价={} 合计={}",
-                chr.getName(), invId, before.getItemId(), count, unitPrice, totalPrice);
-    }
-
-    // ------------------------------------------------------------------------
-    // 组包（私有协议，字段顺序自洽；与 197 MTS_OPERATION 不同）
-    // ------------------------------------------------------------------------
-
-    /** 通用模式消息：short opcode + int mode + int code + int invId。 */
-    private static Packet message(int mode, int code, int invId) {
-        OutPacket p = OutPacket.create(SendOpcode.AUCTION_MESSAGE);
-        p.writeInt(mode);
-        p.writeInt(code);
-        p.writeInt(invId);
-        return p;
-    }
-
-    /** 列表包：int subMode + int count + ×{long invId, int status, int itemId, int qty, long meso, long expire, string owner}。 */
     private static Packet listPacket(List<AuctionItem> items, int subMode) {
-        OutPacket p = OutPacket.create(SendOpcode.AUCTION_LIST);
-        p.writeInt(subMode);
-        p.writeInt(items.size());
-        for (AuctionItem a : items) {
-            writeItemBrief(p, a);
-        }
-        return p;
+        OutPacket out = OutPacket.create(SendOpcode.AUCTION_LIST);
+        out.writeInt(subMode);
+        return brief(out, items);
     }
 
-    /** 完成窗口包：int count + ×{long invId, int status, int itemId, int qty, long bid}。 */
-    private static Packet completePacket(List<AuctionItem> items) {
-        OutPacket p = OutPacket.create(SendOpcode.AUCTION_COMPLETE_LIST);
-        p.writeInt(items.size());
-        for (AuctionItem a : items) {
-            p.writeLong(a.getInventoryItemId());
-            p.writeInt(a.getStatus());
-            p.writeInt(a.getItemId());
-            p.writeInt(a.getQuantity());
-            p.writeLong(a.getBid());
-        }
-        return p;
-    }
-
-    /**
-     * 出售窗口包（模式 50）：AUCTION_SELL_LIST(0x3752)，格式 int count + ×{条目简表}。
-     * 与 listPacket 区别：无 subMode 字段；客户端 AuctionSellListHandler:98 只读一个 count。
-     */
     private static Packet sellPacket(List<AuctionItem> items) {
-        OutPacket p = OutPacket.create(SendOpcode.AUCTION_SELL_LIST);
-        p.writeInt(items.size());
+        return brief(OutPacket.create(SendOpcode.AUCTION_SELL_LIST), items);
+    }
+
+    private static Packet brief(OutPacket out, List<AuctionItem> items) {
+        int count = Math.min(items.size(), 80);
+        out.writeInt(count);
+        for (AuctionItem a : items.subList(0, count)) {
+            out.writeLong(a.getInventoryItemId());
+            out.writeInt(a.getStatus());
+            out.writeInt(a.getItemId());
+            out.writeInt(a.getQuantity());
+            out.writeLong(a.getMeso());
+            out.writeLong(a.getExpiredDate());
+            out.writeString(a.getOwnerName());
+            writeDetail(out, a);
+        }
+        return out;
+    }
+
+    private static Packet completePacket(List<AuctionItem> items, int account) {
+        OutPacket out = OutPacket.create(SendOpcode.AUCTION_COMPLETE_LIST);
+        out.writeInt(items.size());
         for (AuctionItem a : items) {
-            writeItemBrief(p, a);
+            out.writeLong(a.getInventoryItemId());
+            out.writeInt(a.getStatus());
+            out.writeInt(a.getItemId());
+            out.writeInt(a.getQuantity());
+            out.writeLong(a.getStatus() == AuctionService.STATUS_TAKEN_DOWN ? a.getMeso() : a.getBid());
+            out.writeByte(AuctionService.actionFor(a, account));
+            writeDetail(out, a);
         }
-        return p;
+        return out;
     }
 
-    /** 购买反馈：int code + long price + int invId。 */
-    private static Packet buyResultPacket(int code, long price, int invId) {
-        OutPacket p = OutPacket.create(SendOpcode.AUCTION_BUY_RESULT);
-        p.writeInt(code);
-        p.writeLong(price);
-        p.writeInt(invId);
-        return p;
-    }
-
-    /** 条目简表：invId/status/itemId/quantity/单价/到期/卖家名。 */
-    private static void writeItemBrief(OutPacket p, AuctionItem a) {
-        p.writeLong(a.getInventoryItemId());
-        p.writeInt(a.getStatus());
-        p.writeInt(a.getItemId());
-        p.writeInt(a.getQuantity());
-        p.writeLong(a.getMeso());
-        p.writeLong(a.getExpiredDate());
-        p.writeString(a.getOwnerName());
-    }
-
-    /** 读取 Maple 风格 ASCII 字符串（short 长度 + 字节），s9 InPacket.readString() 已含长度头。 */
-    private static String readAscii(InPacket p) {
-        if (p.available() < 2) {
-            return "";
+    // 客户端 AuctionHandlers.cpp 按相同顺序读取。词条按无符号 short 传输。
+    static void writeDetail(OutPacket out, AuctionItem a) {
+        var s = a.getEquipSnapshot();
+        Item restored = s == null ? null : AuctionService.restoreItem(a);
+        out.writeShort(a.getFlag());
+        out.writeLong(a.getExpiration());
+        if (!(restored instanceof Equip e)) {
+            out.writeByte(0);
+            return;
         }
-        return p.readString();
+        out.writeByte(1);
+        for (int value : new int[]{s.level, s.upgradeSlots, s.vicious, s.starForce, s.potState, s.addState,
+                e.getPotOptionLevel(), e.getAddOptionLevel(), e.getSfBonusStreak(), e.getSfTrace()}) out.writeByte(value);
+        for (int value : new int[]{s.str, s.dex, s.inte, s.luk, s.hp, s.mp, s.watk, s.matk, s.wdef, s.mdef,
+                s.acc, s.avoid, s.hands, s.speed, s.jump, s.spark, s.soul, s.potential1, s.potential2, s.potential3,
+                s.bonusPotential1, s.bonusPotential2, s.bonusPotential3}) out.writeShort(value);
+        for (short field : FlameRollHandler.current(e).values()) out.writeShort(field);
+        out.writeInt(s.anvilItemId);
+        out.writeInt(e.getSoulEnchanter());
+        out.writeInt(e.getSoulOption());
+        out.writeInt(e.getSoulSkill());
+        out.writeLong(s.limitBreak);
+        out.writeLong(s.addLimitPoint);
     }
 }

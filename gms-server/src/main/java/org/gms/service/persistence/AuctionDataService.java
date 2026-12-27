@@ -57,28 +57,20 @@ public class AuctionDataService extends MapperService<AuctionDataMapper> {
         return mapped(m -> m.countSellerSlotsWhereABuyeraccid(buyeraccid));
     }
 
-    public int refreshExpiredUpdateAuctionitems(int status, long buytime, long sellreceivetime, long buyreceivetime, int status5, long expiredate) throws SQLException {
-        return mapped(m -> m.refreshExpiredUpdateAuctionitems(status, buytime, sellreceivetime, buyreceivetime, status5, expiredate));
+    public int transition(int status, int quantity, long bid, int buyer, int buyeraccid, String buyername, long buytime, long sellreceivetime, long buyreceivetime, long inventoryitemid, int status11, int accountid, int buyer13, int buyeraccid14, int quantity15, long meso, long bid17, long starttime, boolean selling, long now) throws SQLException {
+        return mapped(m -> m.transition(status, quantity, bid, buyer, buyeraccid, buyername, buytime, sellreceivetime, buyreceivetime, inventoryitemid, status11, accountid, buyer13, buyeraccid14, quantity15, meso, bid17, starttime, selling, now));
     }
 
-    public int buyUpdateAuctionitems(int status, long bid, int buyer, int buyeraccid, String buyername, long buytime, long sellreceivetime, long buyreceivetime, long inventoryitemid, int status10) throws SQLException {
-        return mapped(m -> m.buyUpdateAuctionitems(status, bid, buyer, buyeraccid, buyername, buytime, sellreceivetime, buyreceivetime, inventoryitemid, status10));
+    public int refreshExpiredUpdateAuctionitems(int status, long buytime, long sellreceivetime, long buyreceivetime, int status5, long expiredate, long expiration) throws SQLException {
+        return mapped(m -> m.refreshExpiredUpdateAuctionitems(status, buytime, sellreceivetime, buyreceivetime, status5, expiredate, expiration));
     }
 
-    public int relistUpdateAuctionitems(int status, long starttime, long sellreceivetime, long buyreceivetime, long inventoryitemid, int accountid, int status7) throws SQLException {
-        return mapped(m -> m.relistUpdateAuctionitems(status, starttime, sellreceivetime, buyreceivetime, inventoryitemid, accountid, status7));
+    public List<StoreRow> requireSpaceSelectAuctionitems(int accountid) throws SQLException {
+        return mapped(m -> m.requireSpaceSelectAuctionitems(accountid));
     }
 
-    public int buyCountUpdateAuctionitems(int quantity, int status, long inventoryitemid, int status4, int quantity5) throws SQLException {
-        return mapped(m -> m.buyCountUpdateAuctionitems(quantity, status, inventoryitemid, status4, quantity5));
-    }
-
-    public int insertRelistHistoryInsertAuctionitems(int type, int characterid, int accountid, int itemid, int inventorytype, int position, int quantity, String owner, String gmlog, int petid, int flag, long expiration, String giftfrom, int uniqueid, int equiponlyid, int espos, int extended, long bid, long meso, long expiredate, boolean bargain, String ownername, int buyer, int buyeraccid, String buyername, long buytime, long sellreceivetime, long buyreceivetime, long starttime, int status, GeneratedId generated) throws SQLException {
-        return mapped(m -> m.insertRelistHistoryInsertAuctionitems(type, characterid, accountid, itemid, inventorytype, position, quantity, owner, gmlog, petid, flag, expiration, giftfrom, uniqueid, equiponlyid, espos, extended, bid, meso, expiredate, bargain, ownername, buyer, buyeraccid, buyername, buytime, sellreceivetime, buyreceivetime, starttime, status, generated));
-    }
-
-    public int updateStatusUpdateAuctionitems(long status, long buytime, long sellreceivetime, long buyreceivetime, int bid, long inventoryitemid) throws SQLException {
-        return mapped(m -> m.updateStatusUpdateAuctionitems(status, buytime, sellreceivetime, buyreceivetime, bid, inventoryitemid));
+    public int insertInsertAuctionitems(int type, int characterid, int accountid, int itemid, int inventorytype, int position, int quantity, String owner, String gmlog, int petid, int flag, long expiration, String giftfrom, int uniqueid, int equiponlyid, int espos, int extended, long bid, long meso, long expiredate, boolean bargain, String ownername, int buyer, int buyeraccid, String buyername, long buytime, long sellreceivetime, long buyreceivetime, long starttime, int status, GeneratedId generated) throws SQLException {
+        return mapped(m -> m.insertInsertAuctionitems(type, characterid, accountid, itemid, inventorytype, position, quantity, owner, gmlog, petid, flag, expiration, giftfrom, uniqueid, equiponlyid, espos, extended, bid, meso, expiredate, bargain, ownername, buyer, buyeraccid, buyername, buytime, sellreceivetime, buyreceivetime, starttime, status, generated));
     }
 
     public int insertEquipInsertAuctionequipment(long inventoryitemid, int upgradeslots, int level, int str, int dex, int fieldInt, int luk, int hp, int mp, int watk, int matk, int wdef, int mdef, int acc, int avoid, int hands, int speed, int jump, int vicious, long itemexp, int itemlevel, int flag, int potential1, int potential2, int potential3, int bonuspotential1, int bonuspotential2, int bonuspotential3, int potstate, int addstate, int ringid, long limitbreak, long addlimitpoint, int addlimitnum, int spark, int soul, int starforce, int anvilitemid) throws SQLException {
