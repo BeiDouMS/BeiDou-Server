@@ -1,7 +1,9 @@
 /*
  * ColoringPrismPackets - S->C 0x184 packets.
- * resp 0 OPEN; 1 DYE_LIST short count * {int tintKey,int hue,int chroma,int bright};
- * 2 DYE_MERGE int charId + same entries. MAX_ENTRIES=256; identity filtered.
+ *   resp 0 OPEN
+ *   resp 1 DYE_LIST   short count * {int tintKey,int hue,int chroma,int bright}
+ *   resp 2 DYE_MERGE  int charId + short count * {same entries}
+ *   resp 3 RESULT     byte code, string message
  */
 package org.gms.server.coloring;
 
@@ -15,6 +17,13 @@ public final class ColoringPrismPackets {
     public static final byte RESP_OPEN = 0;
     public static final byte RESP_DYE_LIST = 1;
     public static final byte RESP_DYE_MERGE = 2;
+    public static final byte RESP_RESULT = 3;
+
+    public static final byte RESULT_OK = 0;
+    public static final byte RESULT_NO_PRISM = 1;
+    public static final byte RESULT_INVALID_TARGET = 2;
+    public static final byte RESULT_INVALID_TINT = 3;
+    public static final byte RESULT_RESTORED = 4;
 
     private static final int MAX_ENTRIES = 256;
 
@@ -23,6 +32,14 @@ public final class ColoringPrismPackets {
     public static Packet open() {
         OutPacket p = OutPacket.create(SendOpcode.COLORING_PRISM);
         p.writeByte(RESP_OPEN);
+        return p;
+    }
+
+    public static Packet result(byte code, String message) {
+        OutPacket p = OutPacket.create(SendOpcode.COLORING_PRISM);
+        p.writeByte(RESP_RESULT);
+        p.writeByte(code);
+        p.writeString(message == null ? "" : message);
         return p;
     }
 

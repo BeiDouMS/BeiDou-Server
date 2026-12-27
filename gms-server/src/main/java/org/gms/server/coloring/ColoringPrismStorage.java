@@ -1,11 +1,13 @@
 /*
- * ColoringPrismStorage - Coloring Prism persistence (0x11D/0x184, full target space).
+ * ColoringPrismStorage - Coloring Prism persistence (0x11D/0x184, full 11-tab target space).
  *
- * Aligned with coloring-prism2: 18 tint columns from V1.11.72 plus skilltints
- * from V1.11.81. tintKey space: itemId, itemId+10M, 1/2/3 (hair/face/skin),
- * 5010000..5019999 (cash effect), skillId+30M.
- * Memory mirror indexed by (characterId, tintKey); SQL best-effort with
- * throttled WARN and automatic recovery.
+ * Persistence targets:
+ *   - characters (V1.11.72): 1=hair, 2=face, 3=skin
+ *   - inventoryequipment (V1.11.72): itemId (equip body), itemId+10M (equip effect)
+ *   - inventoryitems (V1.11.72): 5010000..5019999 (cash effect)
+ *   - skilltints (V1.11.81): skillId+30M (skill)
+ *   - character_extra_tints (V1.11.84): 4=weaponFX, 301xxxx=chair, 500xxxx=pet,
+ *       40000000+skinId=damageSkin, plus fallback for un-persisted equip/mount rows.
  */
 package org.gms.server.coloring;
 
@@ -15,6 +17,7 @@ import org.gms.service.persistence.ColoringPrismStorageDataService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -25,6 +28,14 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ColoringPrismStorage {
     private static final Logger log = LoggerFactory.getLogger(ColoringPrismStorage.class);
     private static final ColoringPrismStorage INSTANCE = new ColoringPrismStorage();
+
+    public static final int KEY_HAIR = 1;
+    public static final int KEY_FACE = 2;
+    public static final int KEY_SKIN = 3;
+    public static final int KEY_WEAPON_FX = 4;
+    public static final int EFFECT_BIAS = 10_000_000;
+    public static final int SKILL_BIAS = 30_000_000;
+    public static final int DAMAGE_SKIN_BIAS = 40_000_000;
 
     private final Map<Integer, Map<Integer, ColoringPrismDye>> byChar = new ConcurrentHashMap<>();
     private volatile boolean tableUsable = true;
@@ -47,28 +58,34 @@ public final class ColoringPrismStorage {
         return visible(cached);
     }
 
-    /** 写入/覆盖一条染色（内存立即生效，DB best-effort）。identity 视为清除。 */
+    /** 写入/覆盖一条染色（内存立即生效，DB 同步落盘）。identity 视为清除。 */
     public void upsert(ColoringPrismDye dye) {
         if (dye.isIdentity()) {
             delete(dye.characterId(), dye.tintKey());
             return;
         }
         byChar.computeIfAbsent(dye.characterId(), k -> new ConcurrentHashMap<>())
-               .put(dye.tintKey(), dye);
+                .put(dye.tintKey(), dye);
         if (!readyForDb("upsert")) return;
         try (var store = ColoringPrismStorageDataService.open()) {
-            if (isLook(dye.tintKey())) {
-                String col = lookPrefix(dye.tintKey());
+            int key = dye.tintKey();
+            if (isLook(key)) {
+                String col = lookPrefix(key);
                 store.upsertUpdateCharacters(col, dye.hue(), dye.chroma(), dye.bright(), dye.characterId());
-            } else if (isSkill(dye.tintKey())) {
-                store.upsertInsertSkilltints(dye.characterId(), dye.tintKey() - 30000000, dye.hue(), dye.chroma(), dye.bright());
-            } else if (isEffect(dye.tintKey())) {
-                int itemId = dye.tintKey() - 10000000;
-                store.upsertUpdateInventoryequipment(dye.hue(), dye.chroma(), dye.bright(), dye.characterId(), itemId);
-            } else if (isCashEffect(dye.tintKey())) {
-                store.upsertUpdateInventoryitems(dye.hue(), dye.chroma(), dye.bright(), dye.characterId(), dye.tintKey());
+            } else if (isSkill(key)) {
+                store.upsertInsertSkilltints(dye.characterId(), key - SKILL_BIAS, dye.hue(), dye.chroma(), dye.bright());
+            } else if (isExtra(key)) {
+                upsertExtra(store.connection(), dye);
+            } else if (isEffect(key)) {
+                int itemId = key - EFFECT_BIAS;
+                int rows = store.upsertUpdateInventoryequipment(dye.hue(), dye.chroma(), dye.bright(), dye.characterId(), itemId);
+                if (rows == 0) upsertExtra(store.connection(), dye);
+            } else if (isCashEffect(key)) {
+                int rows = store.upsertUpdateInventoryitems(dye.hue(), dye.chroma(), dye.bright(), dye.characterId(), key);
+                if (rows == 0) upsertExtra(store.connection(), dye);
             } else {
-                store.upsertUpdateInventoryequipment2(dye.hue(), dye.chroma(), dye.bright(), dye.characterId(), dye.tintKey());
+                int rows = store.upsertUpdateInventoryequipment2(dye.hue(), dye.chroma(), dye.bright(), dye.characterId(), key);
+                if (rows == 0) upsertExtra(store.connection(), dye);
             }
         } catch (SQLException e) {
             markDbDown("upsert", e);
@@ -85,14 +102,19 @@ public final class ColoringPrismStorage {
                 String col = lookPrefix(tintKey);
                 store.deleteUpdateCharacters(col, charId);
             } else if (isSkill(tintKey)) {
-                store.deleteDeleteSkilltints(charId, tintKey - 30000000);
+                store.deleteDeleteSkilltints(charId, tintKey - SKILL_BIAS);
+            } else if (isExtra(tintKey)) {
+                store.deleteDeleteCharacterExtraTints(charId, tintKey);
             } else if (isEffect(tintKey)) {
-                int itemId = tintKey - 10000000;
+                int itemId = tintKey - EFFECT_BIAS;
                 store.deleteUpdateInventoryequipment(charId, itemId);
+                store.deleteDeleteCharacterExtraTints(charId, tintKey);
             } else if (isCashEffect(tintKey)) {
                 store.deleteUpdateInventoryitems(charId, tintKey);
+                store.deleteDeleteCharacterExtraTints(charId, tintKey);
             } else {
                 store.deleteUpdateInventoryequipment2(charId, tintKey);
+                store.deleteDeleteCharacterExtraTints(charId, tintKey);
             }
         } catch (SQLException e) {
             markDbDown("delete", e);
@@ -104,37 +126,41 @@ public final class ColoringPrismStorage {
         byChar.remove(charId);
     }
 
+    private static void upsertExtra(Connection con, ColoringPrismDye dye) throws SQLException {
+        ColoringPrismStorageDataService.using(con).upsertExtraInsertCharacterExtraTints(dye.characterId(), dye.tintKey(), dye.hue(), dye.chroma(), dye.bright());
+    }
+
     private Map<Integer, ColoringPrismDye> loadFromDb(int charId) {
         Map<Integer, ColoringPrismDye> out = new ConcurrentHashMap<>();
         if (!readyForDb("loadFromDb")) return out;
         try (var store = ColoringPrismStorageDataService.open()) {
-            // 角色自身 发/眼/肤
+            // 1. 角色自身 发/眼/肤
             {
                 {
                     StoreRow rs = StoreRow.first(store.loadFromDbSelectCharacters(charId));
                     if (rs != null) {
-                        add(out, new ColoringPrismDye(charId, 1,
+                        add(out, new ColoringPrismDye(charId, KEY_HAIR,
                                 rs.getInt("hairtinthue"), rs.getInt("hairtintchroma"), rs.getInt("hairtintbright")));
-                        add(out, new ColoringPrismDye(charId, 2,
+                        add(out, new ColoringPrismDye(charId, KEY_FACE,
                                 rs.getInt("facetinthue"), rs.getInt("facetintchroma"), rs.getInt("facetintbright")));
-                        add(out, new ColoringPrismDye(charId, 3,
+                        add(out, new ColoringPrismDye(charId, KEY_SKIN,
                                 rs.getInt("skintinthue"), rs.getInt("skintintchroma"), rs.getInt("skintintbright")));
                     }
                 }
             }
-            // 已穿戴 + 背包装备本体与特效图层
+            // 2. 已穿戴 + 背包装备本体与特效图层
             {
                 {
                     for (StoreRow rs : store.loadFromDbSelectInventoryitems(charId)) {
                         int itemId = rs.getInt("itemid");
                         add(out, new ColoringPrismDye(charId, itemId,
                                 rs.getInt("tinthue"), rs.getInt("tintchroma"), rs.getInt("tintbright")));
-                        add(out, new ColoringPrismDye(charId, itemId + 10000000,
+                        add(out, new ColoringPrismDye(charId, itemId + EFFECT_BIAS,
                                 rs.getInt("tintfxhue"), rs.getInt("tintfxchroma"), rs.getInt("tintfxbright")));
                     }
                 }
             }
-            // 现金特效道具
+            // 3. 现金特效道具
             {
                 {
                     for (StoreRow rs : store.loadFromDbSelectInventoryitems2(charId)) {
@@ -143,11 +169,20 @@ public final class ColoringPrismStorage {
                     }
                 }
             }
-            // 技能
+            // 4. 技能
             {
                 {
                     for (StoreRow rs : store.loadFromDbSelectSkilltints(charId)) {
-                        add(out, new ColoringPrismDye(charId, rs.getInt("skillid") + 30000000,
+                        add(out, new ColoringPrismDye(charId, rs.getInt("skillid") + SKILL_BIAS,
+                                rs.getInt("tinthue"), rs.getInt("tintchroma"), rs.getInt("tintbright")));
+                    }
+                }
+            }
+            // 5. 扩展染色表（刀光/宠物/坐骑/伤害皮肤/椅子等）
+            {
+                {
+                    for (StoreRow rs : store.loadFromDbSelectCharacterExtraTints(charId)) {
+                        add(out, new ColoringPrismDye(charId, rs.getInt("tint_key"),
                                 rs.getInt("tinthue"), rs.getInt("tintchroma"), rs.getInt("tintbright")));
                     }
                 }
@@ -162,19 +197,26 @@ public final class ColoringPrismStorage {
         if (!d.isIdentity()) out.put(d.tintKey(), d);
     }
 
-    public static boolean isLook(int key) { return key >= 1 && key <= 3; }
-    public static boolean isEffect(int key) { return key >= 10000000 && key <= 11999999; }
-    public static boolean isCashEffect(int key) { return key >= 5010000 && key <= 5019999; }
-    public static boolean isSkill(int key) { return key >= 30000000 && key <= 39999999; }
+    public static boolean isLook(int key) { return key >= KEY_HAIR && key <= KEY_SKIN; }
+    public static boolean isWeaponFx(int key) { return key == KEY_WEAPON_FX; }
+    public static boolean isChair(int key) { return key >= 3_010_000 && key <= 3_019_999; }
+    public static boolean isPet(int key) { return key >= 5_000_000 && key <= 5_009_999; }
+    public static boolean isCashEffect(int key) { return key >= 5_010_000 && key <= 5_019_999; }
+    public static boolean isEffect(int key) { return key >= 10_000_000 && key <= 11_999_999; }
+    public static boolean isSkill(int key) { return key >= 30_000_000 && key <= 39_999_999; }
+    public static boolean isDamageSkin(int key) { return key >= 40_000_000 && key <= 49_999_999; }
+    public static boolean isExtra(int key) {
+        return isWeaponFx(key) || isChair(key) || isPet(key) || isDamageSkin(key);
+    }
 
     private static String lookPrefix(int key) {
-        return key == 1 ? "hairtint" : (key == 2 ? "facetint" : "skintint");
+        return key == KEY_HAIR ? "hairtint" : (key == KEY_FACE ? "facetint" : "skintint");
     }
 
     private boolean readyForDb(String op) {
         if (tableUsable) return true;
         try (var store = ColoringPrismStorageDataService.open()) {
-            store.readyForDbSelectSkilltints();
+            store.readyForDbSelectCharacterExtraTints();
             tableUsable = true;
             log.info("[ColorPrism] DB recovered, resuming persistence (op={})", op);
             return true;

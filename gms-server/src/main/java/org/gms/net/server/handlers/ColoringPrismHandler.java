@@ -1,8 +1,14 @@
 /*
- * ColoringPrismHandler - 0x11D C->S handler for the full Color Prism target space.
- * tintKey: itemId / itemId+10M / 1,2,3 / skillId+30M.
- * action 0 REQUEST; 1 CONFIRM(int tintKey,int hue,int chroma,int bright,short prismPos,byte layer);
- * 2 CLEAR(int tintKey,short prismPos,byte layer). Identity/clear consumes no prism.
+ * ColoringPrismHandler - 0x11D C->S handler for the full 11-tab Color Prism target space.
+ *   action 0 REQUEST
+ *   action 1 CONFIRM (int tintKey, int hue, int chroma, int bright, short prismPos, byte layer)
+ *   action 2 CLEAR   (int tintKey, short prismPos, byte layer)
+ *
+ * Rules (user confirmed 2026-12-23):
+ *   - Non-zero dye consumes 1 Coloring Prism (5782000).
+ *   - Identity (0/0/0) / CLEAR restores for FREE (consumes no prism).
+ *   - Broadcasts full character tint table via DYE_MERGE so remote players never lose prior dyes.
+ *   - Always replies with RESP_RESULT (i18n) + updated DYE_LIST.
  */
 package org.gms.net.server.handlers;
 
@@ -14,16 +20,16 @@ import org.gms.client.inventory.Equip;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
+import org.gms.client.inventory.Pet;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.net.PacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.server.coloring.ColoringPrismDye;
 import org.gms.server.coloring.ColoringPrismPackets;
 import org.gms.server.coloring.ColoringPrismStorage;
+import org.gms.util.I18nUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import java.util.List;
 
 public final class ColoringPrismHandler implements PacketHandler {
     private static final Logger log = LoggerFactory.getLogger(ColoringPrismHandler.class);
@@ -33,8 +39,6 @@ public final class ColoringPrismHandler implements PacketHandler {
     public static final byte ACTION_CLEAR = 2;
 
     private static final int PRISM_ITEM = 5782000;
-    private static final int EFFECT_BIAS = 10000000;
-    private static final int SKILL_BIAS = 30000000;
 
     @Override
     public void handlePacket(InPacket p, Client c) {
@@ -69,51 +73,70 @@ public final class ColoringPrismHandler implements PacketHandler {
         if (!validTint(hue, chroma, bright)) {
             log.warn("[ColoringPrism] CONFIRM rejected: invalid tint char={} key={} h={} c={} b={}",
                     player.getId(), tintKey, hue, chroma, bright);
+            player.sendPacket(ColoringPrismPackets.result(
+                    ColoringPrismPackets.RESULT_INVALID_TINT,
+                    I18nUtil.getMessage("ColoringPrism.invalidTint")));
+            player.sendPacket(ColoringPrismPackets.dyeList(player.getId()));
             return;
         }
         if (!isValidTarget(player, tintKey)) {
             log.warn("[ColoringPrism] CONFIRM rejected: invalid target char={} key={}", player.getId(), tintKey);
+            player.sendPacket(ColoringPrismPackets.result(
+                    ColoringPrismPackets.RESULT_INVALID_TARGET,
+                    I18nUtil.getMessage("ColoringPrism.invalidTarget")));
+            player.sendPacket(ColoringPrismPackets.dyeList(player.getId()));
             return;
         }
+
         final boolean identity = hue == 0 && chroma == 0 && bright == 0;
-        final ColoringPrismDye dye = new ColoringPrismDye(player.getId(), tintKey, hue, chroma, bright);
-        // 与 coloring-prism2 INTEGRATION.md:1210-1214 一致：每次 OK 都消耗一枚棱镜，
-        // 包括把已染色项归零还原；只有 CLEAR(action=2) 不消耗。
+        if (identity) {
+            // 还原/归零免费，不消耗七彩棱镜。
+            ColoringPrismStorage.get().delete(player.getId(), tintKey);
+            log.info("[ColoringPrism] RESTORE(free) char={} key={} layer={}", player.getId(), tintKey, layer);
+            player.sendPacket(ColoringPrismPackets.result(
+                    ColoringPrismPackets.RESULT_RESTORED,
+                    I18nUtil.getMessage("ColoringPrism.restored")));
+            broadcastFull(player);
+            return;
+        }
+
         short prism = findPrism(player, prismPos);
         if (prism == 0) {
-            player.dropMessage(1, "You need a Coloring Prism (5782000).");
+            String msg = I18nUtil.getMessage("ColoringPrism.needPrism");
+            player.sendPacket(ColoringPrismPackets.result(ColoringPrismPackets.RESULT_NO_PRISM, msg));
             player.sendPacket(ColoringPrismPackets.dyeList(player.getId()));
             return;
         }
         InventoryManipulator.removeFromSlot(c, InventoryType.CASH, prism, (short) 1, false);
 
-        if (identity) ColoringPrismStorage.get().delete(player.getId(), tintKey);
-        else ColoringPrismStorage.get().upsert(dye);
-        log.info("[ColoringPrism] {} char={} key={} h={} c={} b={} layer={}",
-                identity ? "CLEAR" : "CONFIRM", player.getId(), tintKey, hue, chroma, bright, layer);
+        final ColoringPrismDye dye = new ColoringPrismDye(player.getId(), tintKey, hue, chroma, bright);
+        ColoringPrismStorage.get().upsert(dye);
+        log.info("[ColoringPrism] CONFIRM char={} key={} h={} c={} b={} layer={}",
+                player.getId(), tintKey, hue, chroma, bright, layer);
 
-        broadcast(player, dye);
+        player.sendPacket(ColoringPrismPackets.result(
+                ColoringPrismPackets.RESULT_OK,
+                I18nUtil.getMessage("ColoringPrism.success")));
+        broadcastFull(player);
     }
 
     private void clear(Character player, int tintKey) {
         if (!isValidTarget(player, tintKey)) return;
         ColoringPrismStorage.get().delete(player.getId(), tintKey);
         log.info("[ColoringPrism] CLEAR char={} key={}", player.getId(), tintKey);
-        broadcast(player, null);
+        player.sendPacket(ColoringPrismPackets.result(
+                ColoringPrismPackets.RESULT_RESTORED,
+                I18nUtil.getMessage("ColoringPrism.restored")));
+        broadcastFull(player);
     }
 
-    private static void broadcast(Character player, ColoringPrismDye dye) {
+    /** 向本人发完整 DYE_LIST，并向同图他人广播该角色的完整 DYE_MERGE，防止覆盖旧染色。 */
+    private static void broadcastFull(Character player) {
         player.sendPacket(ColoringPrismPackets.dyeList(player.getId()));
-        List<ColoringPrismDye> merge = dye == null ? null : List.of(dye);
-        player.getMap().broadcastMessage(player,
-                merge == null ? ColoringPrismPackets.dyeMerge(player.getId())
-                        : ColoringPrismPackets.dyeMerge(player.getId(), merge), false);
-    }
-
-    private static boolean hasTint(int charId, int tintKey) {
-        for (ColoringPrismDye d : ColoringPrismStorage.get().loadByCharacter(charId))
-            if (d.tintKey() == tintKey) return true;
-        return false;
+        if (player.getMap() != null) {
+            player.getMap().broadcastMessage(player,
+                    ColoringPrismPackets.dyeMerge(player.getId()), false);
+        }
     }
 
     private static short findPrism(Character player, short hintPos) {
@@ -132,36 +155,49 @@ public final class ColoringPrismHandler implements PacketHandler {
         return 0;
     }
 
-    /** 校验目标确实属于该角色：背包/装备槽持有、角色自身外观或已学技能。 */
+    /** 校验目标确实属于该角色（覆盖全部 11 页签目标空间）。 */
     private static boolean isValidTarget(Character player, int key) {
-        if (ColoringPrismStorage.isLook(key)) return true;
+        if (ColoringPrismStorage.isLook(key) || ColoringPrismStorage.isWeaponFx(key)) return true;
+        if (ColoringPrismStorage.isDamageSkin(key)) return true;
         if (ColoringPrismStorage.isSkill(key)) {
-            Skill skill = SkillFactory.getSkill(key - SKILL_BIAS);
+            Skill skill = SkillFactory.getSkill(key - ColoringPrismStorage.SKILL_BIAS);
             return skill != null && player.getSkillLevel(skill) > 0;
         }
         if (ColoringPrismStorage.isEffect(key)) {
-            return ownsItem(player, key - EFFECT_BIAS, true);
+            return ownsItem(player, key - ColoringPrismStorage.EFFECT_BIAS, true, false);
         }
-        if (key >= 5010000 && key <= 5019999) {
-            return ownsItem(player, key, true);
+        if (ColoringPrismStorage.isCashEffect(key)) {
+            return ownsItem(player, key, true, false);
         }
-        return ownsItem(player, key, false);
+        if (ColoringPrismStorage.isPet(key)) {
+            for (Pet pet : player.getPets()) {
+                if (pet != null && pet.getItemId() == key) return true;
+            }
+            return ownsItem(player, key, true, false);
+        }
+        if (ColoringPrismStorage.isChair(key)) {
+            return ownsItem(player, key, false, true);
+        }
+        return ownsItem(player, key, false, false);
     }
 
-    private static boolean ownsItem(Character player, int itemId, boolean allowCash) {
+    private static boolean ownsItem(Character player, int itemId, boolean allowCash, boolean allowSetup) {
         for (InventoryType type : InventoryType.values()) {
-            if (type == InventoryType.EQUIPPED || type == InventoryType.EQUIP || (allowCash && type == InventoryType.CASH)) {
-                Inventory inv = player.getInventory(type);
-                inv.lockInventory();
-                try {
-                    for (Item item : inv.list()) {
-                        if (item == null || item.getItemId() != itemId) continue;
-                        if (type == InventoryType.CASH) return true; // 现金特效道具
-                        if (item instanceof Equip) return true;     // 任意装备（不设 isCash 门槛）
-                    }
-                } finally {
-                    inv.unlockInventory();
+            boolean check = type == InventoryType.EQUIPPED
+                    || type == InventoryType.EQUIP
+                    || (allowCash && type == InventoryType.CASH)
+                    || (allowSetup && type == InventoryType.SETUP);
+            if (!check) continue;
+            Inventory inv = player.getInventory(type);
+            inv.lockInventory();
+            try {
+                for (Item item : inv.list()) {
+                    if (item == null || item.getItemId() != itemId) continue;
+                    if (type == InventoryType.CASH || type == InventoryType.SETUP) return true;
+                    if (item instanceof Equip) return true;
                 }
+            } finally {
+                inv.unlockInventory();
             }
         }
         return false;

@@ -24,6 +24,10 @@ public class ColoringPrismStorageDataService extends MapperService<ColoringPrism
         return new ColoringPrismStorageDataService(DatabaseConnection.getConnection(), true);
     }
 
+    public static ColoringPrismStorageDataService using(Connection connection) {
+        return new ColoringPrismStorageDataService(connection, false);
+    }
+
     public int upsertUpdateCharacters(String prefix, int shue, int schroma, int sbright, int id) throws SQLException {
         return mapped(m -> m.upsertUpdateCharacters(prefix, shue, schroma, sbright, id));
     }
@@ -52,6 +56,10 @@ public class ColoringPrismStorageDataService extends MapperService<ColoringPrism
         return mapped(m -> m.deleteDeleteSkilltints(characterid, skillid));
     }
 
+    public int deleteDeleteCharacterExtraTints(Object characterid, Object tintKey) throws SQLException {
+        return mapped(m -> m.deleteDeleteCharacterExtraTints(characterid, tintKey));
+    }
+
     public int deleteUpdateInventoryequipment(Object characterid, Object itemid) throws SQLException {
         return mapped(m -> m.deleteUpdateInventoryequipment(characterid, itemid));
     }
@@ -62,6 +70,10 @@ public class ColoringPrismStorageDataService extends MapperService<ColoringPrism
 
     public int deleteUpdateInventoryequipment2(Object characterid, Object itemid) throws SQLException {
         return mapped(m -> m.deleteUpdateInventoryequipment2(characterid, itemid));
+    }
+
+    public int upsertExtraInsertCharacterExtraTints(Object characterid, Object tintKey, Object tinthue, Object tintchroma, Object tintbright) throws SQLException {
+        return mapped(m -> m.upsertExtraInsertCharacterExtraTints(characterid, tintKey, tinthue, tintchroma, tintbright));
     }
 
     public List<StoreRow> loadFromDbSelectCharacters(int id) throws SQLException {
@@ -80,7 +92,11 @@ public class ColoringPrismStorageDataService extends MapperService<ColoringPrism
         return mapped(m -> m.loadFromDbSelectSkilltints(characterid));
     }
 
-    public List<StoreRow> readyForDbSelectSkilltints() throws SQLException {
-        return mapped(m -> m.readyForDbSelectSkilltints());
+    public List<StoreRow> loadFromDbSelectCharacterExtraTints(int characterid) throws SQLException {
+        return mapped(m -> m.loadFromDbSelectCharacterExtraTints(characterid));
+    }
+
+    public List<StoreRow> readyForDbSelectCharacterExtraTints() throws SQLException {
+        return mapped(m -> m.readyForDbSelectCharacterExtraTints());
     }
 }
