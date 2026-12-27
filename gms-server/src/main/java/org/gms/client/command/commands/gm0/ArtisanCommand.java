@@ -15,8 +15,15 @@ public final class ArtisanCommand extends Command {
     public void execute(Client c, String[] params) {
         var chr=c.getPlayer();
         if (chr==null) return;
-        if (!ArtisanWorkshop.enabled() || !chr.isAlive() || chr.getEventInstance()!=null || c.getCM()!=null) {
+        if (!ArtisanWorkshop.enabled() || !chr.isAlive() || chr.getEventInstance()!=null || c.getCM()!=null
+                || chr.isChangingMaps() || chr.getTrade()!=null || !chr.isLoggedInWorld()) {
             chr.dropMessage(5,I18nUtil.getMessage("Artisan.busy"));
+            return;
+        }
+        if (params != null && params.length > 0 && "boss".equalsIgnoreCase(params[0])) {
+            if (!NPCScriptManager.getInstance().start(c,9031000,"9031006",chr)) {
+                chr.dropMessage(5,I18nUtil.getMessage("Artisan.busy"));
+            }
             return;
         }
         if (params != null && params.length > 0 && "element".equalsIgnoreCase(params[0])) {

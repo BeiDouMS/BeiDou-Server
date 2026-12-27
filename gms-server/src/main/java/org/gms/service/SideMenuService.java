@@ -221,7 +221,7 @@ public class SideMenuService {
     // 不接受 action、arg、enabled 等执行字段，不能借助手配置开放原本关闭的功能。
     private static final Set<String> HELPER_IDS = Set.of(
             "legacy.bestiary", "legacy.quests", "legacy.skills", "legacy.ranking", "legacy.market",
-            "legacy.fashion", "legacy.notices", "@artisan", "auction", "vmatrix", "dailycheckin",
+            "legacy.fashion", "legacy.notices", "@artisan", "boss", "event", "auction", "vmatrix", "dailycheckin",
             "dailygift", "monsterbook", "@artisan rune", "@artisan soul status", "battlestats",
             "@artisan element", "enchunified", "maker", "potionjar", "damagerank", "guildskill",
             "questlog", "worldmap", "beautysalon", "damageskin", "chatemoticon", "medal", "family");
@@ -283,7 +283,7 @@ public class SideMenuService {
      */
     public List<Map<String, Object>> bindableFeatures() {
         String[][] ids = {
-                {"dailygift", "每日礼物"},
+                {"boss", "首领大厅"}, {"event", "活动中心"}, {"dailygift", "每日礼物"},
                 {"damagerank", "伤害统计"}, {"dailycheckin", "每日签到"},
                 {"colorprism", "装备染色"}, {"witchforest", "魔女森林"},
                 {"breakthroughstone", "突破石"}, {"enhance", "强化"},

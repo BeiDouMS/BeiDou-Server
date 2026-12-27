@@ -39,32 +39,56 @@ public class JoinEventCommand extends Command {
     @Override
     public void execute(Client c, String[] params) {
         Character player = c.getPlayer();
-        if (!FieldLimit.CANNOTMIGRATE.check(player.getMap().getFieldLimit())) {
-            Event event = c.getChannelServer().getEvent();
-            if (event != null) {
-                if (event.getMapId() != player.getMapId()) {
-                    if (event.getLimit() > 0) {
-                        player.saveLocation("EVENT");
-
-                        if (event.getMapId() == MapId.EVENT_COCONUT_HARVEST || event.getMapId() == MapId.EVENT_SNOWBALL_ENTRANCE) {
-                            player.setTeam(event.getLimit() % 2);
-                        }
-
-                        event.minusLimit();
-
-                        player.saveLocationOnWarp();
-                        player.changeMap(event.getMapId());
-                    } else {
-                        player.dropMessage(5, I18nUtil.getMessage("JoinEventCommand.message2"));
-                    }
-                } else {
-                    player.dropMessage(5, I18nUtil.getMessage("JoinEventCommand.message3"));
-                }
-            } else {
-                player.dropMessage(5, I18nUtil.getMessage("JoinEventCommand.message4"));
-            }
-        } else {
+        if (player == null) return;
+        if (!ready(player) || c.getCM() != null || player.getMap().isEventMap()
+                || FieldLimit.CANNOTMIGRATE.check(player.getMap().getFieldLimit())) {
             player.dropMessage(5, I18nUtil.getMessage("JoinEventCommand.message5"));
+            return;
         }
+        Event event = c.getChannelServer().getEvent();
+        if (event == null) {
+            player.dropMessage(5, I18nUtil.getMessage("JoinEventCommand.message4"));
+            return;
+        }
+        if (player.channelActivity() != null || event.getMapId() == player.getMapId() || event.contains(player.getId())) {
+            player.dropMessage(5, I18nUtil.getMessage("JoinEventCommand.message3"));
+            return;
+        }
+        int remaining = event.reserve(player.getId());
+        if (remaining < 0) {
+            player.dropMessage(5, I18nUtil.getMessage("JoinEventCommand.message2"));
+            return;
+        }
+        if (!player.enterChannelActivity(event)) {
+            event.release(player.getId());
+            return;
+        }
+        int team = player.getTeam();
+        boolean saved = false;
+        try {
+            if (c.getChannelServer().getEvent() != event || !ready(player)) {
+                player.dropMessage(5, I18nUtil.getMessage("JoinEventCommand.message4"));
+                return;
+            }
+            player.saveLocation("EVENT");
+            saved = true;
+            if (event.getMapId() == MapId.EVENT_COCONUT_HARVEST || event.getMapId() == MapId.EVENT_SNOWBALL_ENTRANCE) {
+                player.setTeam(remaining % 2);
+            }
+            player.changeMap(event.getMapId());
+        } finally {
+            if (!saved || !event.includes(player.getMapId())) {
+                player.exitChannelActivity(event);
+                if (saved) {
+                    player.getSavedLocation("EVENT");
+                    player.setTeam(team);
+                }
+            }
+        }
+    }
+
+    static boolean ready(Character player) {
+        return player != null && player.isLoggedInWorld() && player.isAlive() && !player.isChangingMaps()
+                && player.getMap() != null && player.getTrade() == null && player.getEventInstance() == null;
     }
 }

@@ -27,26 +27,40 @@ package org.gms.server.events.gm;
  */
 public class Event {
     private final int mapid;
-    private int limit;
+    private final int capacity;
+    private final java.util.Set<Integer> members = new java.util.HashSet<>();
 
     public Event(int mapid, int limit) {
         this.mapid = mapid;
-        this.limit = limit;
+        this.capacity = Math.max(0, limit);
+    }
+
+    /** 只在同一小游戏的多张场景之间保留名额。 */
+    public boolean includes(int field) {
+        return mapid == field
+                || (mapid == 109060001 && field == 109060000)
+                || (mapid >= 109030000 && mapid < 109050000 && field / 10000 == mapid / 10000);
     }
 
     public int getMapId() {
         return mapid;
     }
 
-    public int getLimit() {
-        return limit;
+    public synchronized int getLimit() {
+        return capacity - members.size();
     }
 
-    public void minusLimit() {
-        this.limit--;
+    /** 同一场次、同一角色只能占一个位置。返回剩余名额用于分队，-1 表示本次未获名额。 */
+    public synchronized int reserve(int playerId) {
+        if (playerId <= 0 || getLimit() <= 0 || !members.add(playerId)) return -1;
+        return getLimit();
     }
 
-    public void addLimit() {
-        this.limit++;
+    public synchronized boolean contains(int playerId) {
+        return members.contains(playerId);
     }
-}  
+
+    public synchronized boolean release(int playerId) {
+        return members.remove(playerId);
+    }
+}

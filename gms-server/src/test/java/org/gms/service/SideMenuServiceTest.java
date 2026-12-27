@@ -39,6 +39,7 @@ class SideMenuServiceTest {
     @Test void editorStatesDoNotModifyBindingsOrHardPermissions() throws Exception {
         String states = """
                 [{"id":"legacy.bestiary","state":"disabled","reason":"维护中"},
+                 {"id":"boss","state":"hidden"},{"id":"event","state":"disabled"},
                  {"id":"@artisan element","state":"hidden"},{"id":"@artisan soul status","state":"disabled"},
                  {"id":"9031000:shop","state":"open"},{"id":"@demo alice","state":"open"},
                  {"id":"vmatrix","state":"open"},{"id":"legacy.notices","state":"hidden"}]

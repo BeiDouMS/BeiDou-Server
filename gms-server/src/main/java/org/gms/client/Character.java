@@ -1814,6 +1814,10 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void changeMap(final MapleMap target, Portal pto) {
+        if (target == null || (pto == null && target.getPortal(0) == null)) {
+            sendPacket(PacketCreator.enableActions());
+            return;
+        }
         canWarpCounter++;
 
         eventChangedMap(target.getId());    // player can be dropped from an event here, hence the new warping target.  //玩家可以从这里的事件中退出，因此成为新的扭曲目标。
@@ -1854,7 +1858,7 @@ public class Character extends AbstractCharacterObject {
 
     /** 目标实例接受入场后才退出原实例。缩地石等消耗品依据实际传送结果决定返还。 */
     public boolean tryForceChangeMap(final MapleMap target, Portal pto) {
-        if (target == null) return false;
+        if (target == null || (pto == null && target.getPortal(0) == null)) return false;
         EventInstanceManager mapEim = target.getEventInstance();
         if (mapEim != null) {
             if (mapEim == getEventInstance()) {
@@ -2148,6 +2152,22 @@ public class Character extends AbstractCharacterObject {
      * @param pos
      * @param warpPacket
      */
+    // 与频道公告分离，GM 停止报名后，已入场玩家仍能返回。不能把普通传送生成的 EVENT 当作报名。
+    private final java.util.concurrent.atomic.AtomicReference<org.gms.server.events.gm.Event> channelActivity =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    public boolean enterChannelActivity(org.gms.server.events.gm.Event event) {
+        return channelActivity.compareAndSet(null, event);
+    }
+
+    public org.gms.server.events.gm.Event channelActivity() {
+        return channelActivity.get();
+    }
+
+    public void exitChannelActivity(org.gms.server.events.gm.Event event) {
+        if (event != null && channelActivity.compareAndSet(event, null)) event.release(getId());
+    }
+
     private void changeMapInternal(final MapleMap to, final Point pos, Packet warpPacket) {
         if (!canWarpMap) {
             return;
@@ -2176,6 +2196,8 @@ public class Character extends AbstractCharacterObject {
         map.removePlayer(this);
         if (client.getChannelServer().getPlayerStorage().getCharacterById(getId()) != null) {
             map = to;
+            var activity = channelActivity();
+            if (activity != null && !activity.includes(to.getId())) exitChannelActivity(activity);
             setPosition(pos);
             map.addPlayer(this);
             visitMap(map);

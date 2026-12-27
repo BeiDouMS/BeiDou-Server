@@ -101,7 +101,7 @@ public final class Channel {
     private final Map<Integer, MiniDungeon> dungeons = new HashMap<>();
     private final List<ExpeditionType> expedType = new ArrayList<>();
     private final Set<MapleMap> ownedMaps = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
-    private Event event;
+    private volatile Event event;
     private final AtomicBoolean shutdownInProgress = new AtomicBoolean();
     private volatile boolean finishedShutdown = false;
     private final Set<Integer> usedMC = new HashSet<>();

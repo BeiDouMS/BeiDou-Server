@@ -876,6 +876,7 @@ public class Client extends ChannelInboundHandlerAdapter {
             log.error("账号卡住 (玩家清理)", t);
         }
 
+        player.exitChannelActivity(player.channelActivity());
         // 地图移除必须独立保证执行：即便上面的清理抛异常，也要把玩家从地图摘除并触发怪物 controller 重分配，
         // 否则会留下"PlayerStorage 已移除、MapleMap 仍持有"的幽灵玩家，导致该图怪物 controller 卡死、怪物不动。
         try {
@@ -1482,6 +1483,7 @@ public class Client extends ChannelInboundHandlerAdapter {
         //Cancelling mounts? Noty
 
         player.getInventory(InventoryType.EQUIPPED).checked(false); //test
+        player.exitChannelActivity(player.channelActivity());
         player.getMap().removePlayer(player);
         player.clearBanishPlayerData();
         player.getClient().getChannelServer().removePlayer(player);

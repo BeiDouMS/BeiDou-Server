@@ -47,8 +47,10 @@ function start() {
     items = [];
     var s = "#e匠人街 · 首领大厅#n\r\n查看挑战条件和战利品。前往入口不扣挑战次数。\r\n";
     for (var i=0; i<groups.length; i++) s += link(10+i,groups[i]);
-    cm.sendSimple(s+"\r\n"+link(1,"快速前往时间神殿 · 140 级")+
-        link(2,"快速前往世界树 · 125 级")+link(3,"查询古树钥匙与追货资格")+link(4,"返回工坊"));
+    if (street(cm.getPlayer())) {
+        s += "\r\n"+link(1,"快速前往时间神殿 · 140 级")+link(2,"快速前往世界树 · 125 级");
+    } else s += "\r\n#d当前可查看攻略、掉落与记录。前往报名处请先回匠人街。#k\r\n";
+    cm.sendSimple(s+link(3,"查询古树钥匙与追货资格")+link(4,"返回工坊"));
 }
 function list() {
     menu("list");
@@ -125,7 +127,7 @@ function loot() {
     var s = "#e"+rows[selected][2]+" · 常规掉落#n\r\n";
     var code = rows[selected][0];
     if (rows[selected][1] === 2 || code === "ZAKUM" || code === "PINKBEAN")
-        s += "额外掉落按战利品归属角色计算，每个首领每日限一次机会，凌晨 4 点重置。全队共享这次机会，原掉落不变。\r\n";
+        s += "额外掉落每日机会凌晨 4 点重置。分配按该场首领的共享、独立或混合配置执行。\r\n";
     if (code === "PIERRE" || code === "CQ")
         s += "含战后宝箱。击败首领后记得击破宝箱。\r\n";
     if (!items.length) s += "没有可展示的常规掉落数据。请查看工坊追货及原副本奖励。\r\n";
@@ -147,7 +149,7 @@ function records() {
         var fields = String(recent[i]).split("|");
         if (fields.length===3 && labels[fields[0]]) s += fields[1]+"　频道 "+fields[2]+"　"+labels[fields[0]]+"\r\n";
     }
-    cm.sendSimple(s+"多部件首领可能只记首个部件，未记录全员击杀。实际首胜以工坊结算为准。\r\n"+
+    cm.sendSimple(s+"战斗阶段与最终击杀分开判断，首胜以工坊结算为准。\r\n"+
         link(97,"刷新并返回详情"));
 }
 function action(mode,type,selection) {

@@ -36,25 +36,26 @@ public class LeaveEventCommand extends Command {
     @Override
     public void execute(Client c, String[] params) {
         Character player = c.getPlayer();
-        int returnMap = player.getSavedLocation("EVENT");
-        if (returnMap != -1) {
-            if (player.getOla() != null) {
-                player.getOla().resetTimes();
-                player.setOla(null);
-            }
-            if (player.getFitness() != null) {
-                player.getFitness().resetTimes();
-                player.setFitness(null);
-            }
-
-            player.saveLocationOnWarp();
-            player.changeMap(returnMap);
-            if (c.getChannelServer().getEvent() != null) {
-                c.getChannelServer().getEvent().addLimit();
-            }
-        } else {
+        if (player == null) return;
+        var event = player.channelActivity();
+        int destination = player.peekSavedLocation("EVENT");
+        // saveLocationOnWarp 会给所有位置填默认值，不能仅凭 EVENT 非空就允许传送。
+        if (!JoinEventCommand.ready(player) || c.getCM() != null || destination < 0 || destination == player.getMapId()
+                || event == null || !event.includes(player.getMapId()) || !event.contains(player.getId())) {
             player.dropMessage(5, I18nUtil.getMessage("LeaveEventCommand.message2"));
+            return;
         }
-
+        player.changeMap(destination);
+        if (player.getMapId() != destination) return;
+        player.getSavedLocation("EVENT");
+        player.exitChannelActivity(event);
+        if (player.getOla() != null) {
+            player.getOla().resetTimes();
+            player.setOla(null);
+        }
+        if (player.getFitness() != null) {
+            player.getFitness().resetTimes();
+            player.setFitness(null);
+        }
     }
 }

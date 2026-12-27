@@ -54,19 +54,10 @@ function action(mode, type, selection) {
             } else if (selection == 1) {
                 cm.sendSimple("这个活动有很多游戏。在玩游戏之前了解如何玩会对你有很大帮助。选择你想了解更多的游戏吧！#b\r\n#L0# 欧拉欧拉#l\r\n#L1# 冒险岛体能测试#l\r\n#L2# 雪球#l\r\n#L3# 椰子收获#l\r\n#L4# OX问答#l\r\n#L5# 寻宝#l#k");
             } else if (selection == 2) {
-                if (cm.getEvent() != null && cm.getEvent().getLimit() > 0) {
-                    cm.getPlayer().saveLocation("EVENT");
-                    if (cm.getEvent().getMapId() == 109080000 || cm.getEvent().getMapId() == 109060001) {
-                        cm.divideTeams();
-                    }
-
-                    cm.getEvent().minusLimit();
-                    cm.warp(cm.getEvent().getMapId(), 0);
-                    cm.dispose();
-                } else {
-                    cm.sendNext("要么活动还没有开始，你已经拥有了#b秘密卷轴#k，或者你在过去24小时内已经参与了这个活动。请稍后再试！");
-                    cm.dispose();
-                }
+                var client = cm.getClient();
+                cm.dispose();
+                var join = Java.type("org.gms.client.command.commands.gm0.JoinEventCommand");
+                new join().execute(client, null);
             }
         } else if (status == 4) {
             if (selection == 0) {
