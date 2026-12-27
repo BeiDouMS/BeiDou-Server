@@ -32,11 +32,14 @@ import java.util.concurrent.locks.ReentrantLock;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
 public class MapItem extends AbstractMapObject {
+    // 服务端专用标记，绝不写入 083 的掉落类型字段。
+    static final byte PERSONAL_BOSS = -1;
+
     protected Client ownerClient;
     protected Item item;
     protected MapObject dropper;
     protected int character_ownerid, party_ownerid, meso, questid = -1;
-    protected byte type;
+    protected final byte type;
     protected boolean pickedUp = false, playerDrop, partyDrop;
     protected long dropTime;
     private final Lock itemLock = new ReentrantLock();
@@ -46,7 +49,7 @@ public class MapItem extends AbstractMapObject {
         this.item = item;
         this.dropper = dropper;
         this.character_ownerid = owner.getId();
-        this.party_ownerid = owner.getPartyId();
+        this.party_ownerid = type == PERSONAL_BOSS ? -1 : owner.getPartyId();
         this.partyDrop = this.party_ownerid != -1;
         this.ownerClient = owner.getClient();
         this.meso = 0;
@@ -59,7 +62,7 @@ public class MapItem extends AbstractMapObject {
         this.item = item;
         this.dropper = dropper;
         this.character_ownerid = owner.getId();
-        this.party_ownerid = owner.getPartyId();
+        this.party_ownerid = type == PERSONAL_BOSS ? -1 : owner.getPartyId();
         this.partyDrop = this.party_ownerid != -1;
         this.ownerClient = owner.getClient();
         this.meso = 0;
@@ -73,7 +76,7 @@ public class MapItem extends AbstractMapObject {
         this.item = null;
         this.dropper = dropper;
         this.character_ownerid = owner.getId();
-        this.party_ownerid = owner.getPartyId();
+        this.party_ownerid = type == PERSONAL_BOSS ? -1 : owner.getPartyId();
         this.partyDrop = this.party_ownerid != -1;
         this.ownerClient = owner.getClient();
         this.meso = meso;
@@ -133,7 +136,7 @@ public class MapItem extends AbstractMapObject {
      * 与 {@link #setPartyOwnerId(int)} 语义相同,但要求调用方已持有 {@link #itemLock}。
      */
     public final void setPartyOwnerId(int partyid) {
-        party_ownerid = partyid;
+        if (!isPersonal()) party_ownerid = partyid;
     }
 
     /**
@@ -142,7 +145,7 @@ public class MapItem extends AbstractMapObject {
      * 路径上完成 owner 字段的读+写,避免锁外读写撕裂。
      */
     public final void setPartyOwnerIdLocked(int partyid) {
-        party_ownerid = partyid;
+        if (!isPersonal()) party_ownerid = partyid;
     }
 
     public final int getClientsideOwnerId() {   // thanks nozphex (RedHat) for noting an issue with collecting party items
@@ -153,7 +156,16 @@ public class MapItem extends AbstractMapObject {
         }
     }
 
+    public final boolean isPersonal() {
+        return type == PERSONAL_BOSS;
+    }
+
+    public final boolean visibleTo(Character player) {
+        return !isPersonal() || player != null && character_ownerid > 0 && player.getId() == character_ownerid;
+    }
+
     public final boolean hasClientsideOwnership(Character player) {
+        if (isPersonal()) return visibleTo(player);
         // -1 是无队伍标记，两个单人玩家不能因此在保护期内互相收到公共掉落标记。
         return character_ownerid <= 0 || character_ownerid == player.getId()
                 || party_ownerid != -1 && party_ownerid == player.getPartyId() || hasExpiredOwnershipTime();
@@ -164,7 +176,7 @@ public class MapItem extends AbstractMapObject {
     }
 
     public final boolean hasExpiredOwnershipTime() {
-        return System.currentTimeMillis() - dropTime >= SECONDS.toMillis(15);
+        return !isPersonal() && System.currentTimeMillis() - dropTime >= SECONDS.toMillis(15);
     }
 
     /**
@@ -177,6 +189,7 @@ public class MapItem extends AbstractMapObject {
      * 会出现字段撕裂。所有调用方已调整为先加锁再调用。
      */
     public final boolean canBePickedBy(Character chr) {
+        if (isPersonal()) return visibleTo(chr);
         if (character_ownerid <= 0 || isFFADrop()) {
             return true;
         }
@@ -229,7 +242,7 @@ public class MapItem extends AbstractMapObject {
     }
 
     public byte getDropType() {
-        return type;
+        return isPersonal() ? 0 : type;
     }
 
     public void lockItem() {
@@ -249,9 +262,10 @@ public class MapItem extends AbstractMapObject {
     public void sendSpawnData(final Client client) {
         Character chr = client.getPlayer();
 
-        if (chr.needQuestItem(questid, getItemId())) {
+        if (visibleTo(chr) && chr.needQuestItem(questid, getItemId())) {
             this.lockItem();
             try {
+                if (pickedUp) return;
                 client.sendPacket(PacketCreator.dropItemFromMapObject(chr, this, null, getPosition(), (byte) 2));
             } finally {
                 this.unlockItem();
@@ -261,6 +275,7 @@ public class MapItem extends AbstractMapObject {
 
     @Override
     public void sendDestroyData(final Client client) {
+        if (!visibleTo(client.getPlayer())) return;
         client.sendPacket(PacketCreator.removeItemFromMap(getObjectId(), 1, 0));
     }
 }

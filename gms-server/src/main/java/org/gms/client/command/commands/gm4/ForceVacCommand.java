@@ -35,7 +35,6 @@ import org.gms.server.maps.MapObjectType;
 import org.gms.util.I18nUtil;
 import org.gms.util.PacketCreator;
 
-import java.util.Arrays;
 import java.util.List;
 
 public class ForceVacCommand extends Command {
@@ -49,6 +48,8 @@ public class ForceVacCommand extends Command {
         List<MapObject> items = player.getMap().getMapObjectsInRange(player.getPosition(), Double.POSITIVE_INFINITY, List.of(MapObjectType.ITEM));
         for (MapObject item : items) {
             MapItem mapItem = (MapItem) item;
+            // GM 强制吸物不处理任何个人池，包含本人的也必须走常规拾取。
+            if (mapItem.isPersonal()) continue;
 
             mapItem.lockItem();
             try {
@@ -62,16 +63,20 @@ public class ForceVacCommand extends Command {
                 } else if (ItemId.isNxCard(mapItem.getItemId())) {
                     // Add NX to account, show effect and make item disappear
                     player.getCashShop().gainCash(1, mapItem.getItemId() == ItemId.NX_CARD_100 ? 100 : 250);
+                } else if (!InventoryManipulator.checkSpace(c, mapItem.getItemId(), mapItem.getItem().getQuantity(),
+                        mapItem.getItem().getOwner())) {
+                    c.sendPacket(PacketCreator.getInventoryFull());
+                    continue;
                 } else if (mapItem.getItem().getItemId() >= 5000000 && mapItem.getItem().getItemId() <= 5000100) {
                     int petId = Pet.createPet(mapItem.getItem().getItemId());
                     if (petId == -1) {
                         continue;
                     }
-                    InventoryManipulator.addById(c, mapItem.getItem().getItemId(), mapItem.getItem().getQuantity(), null, petId);
-                } else if (InventoryManipulator.addFromDrop(c, mapItem.getItem(), true)) {
-                    if (mapItem.getItemId() == ItemId.NX_CARD_100) {
-                        player.updateAriantScore();
-                    }
+                    if (!InventoryManipulator.addById(c, mapItem.getItemId(), mapItem.getItem().getQuantity(), null, petId)) continue;
+                } else if (!InventoryManipulator.addFromDrop(c, mapItem.getItem(), true)) {
+                    continue;
+                } else if (mapItem.getItemId() == ItemId.ARPQ_SPIRIT_JEWEL) {
+                    player.updateAriantScore();
                 }
 
                 player.getMap().pickItemDrop(PacketCreator.removeItemFromMap(mapItem.getObjectId(), 2, player.getId()), mapItem);

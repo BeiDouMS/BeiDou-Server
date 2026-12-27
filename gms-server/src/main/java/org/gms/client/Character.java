@@ -2512,7 +2512,7 @@ public class Character extends AbstractCharacterObject {
             }
 
             List<Character> mpcs = new LinkedList<>();
-            if (mapitem.getMeso() > 0 && !mapitem.isPickedUp()) {
+            if (!mapitem.isPersonal() && mapitem.getMeso() > 0 && !mapitem.isPickedUp()) {
                 mpcs = getPartyMembersOnSameMap();
             }
 
@@ -2526,6 +2526,11 @@ public class Character extends AbstractCharacterObject {
                 }
 
                 boolean isPet = petIndex > -1;
+                if (mapitem.isPersonal() && (!mapitem.canBePickedBy(this) || !isAlive() || isChangingMaps()
+                        || getMap() == null || !getMap().isCurrentPetDrop(mapitem))) {
+                    enableActions();
+                    return;
+                }
                 if (isPet) {
                     Pet picker = getPet(petIndex);
                     if (picker == null || !picker.isSummoned() || picker.getUniqueId() != petId

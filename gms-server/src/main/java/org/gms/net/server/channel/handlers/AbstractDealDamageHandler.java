@@ -339,7 +339,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     MapObject mapobject = map.getMapObject(oned);
                     if (mapobject != null && mapobject.getType() == MapObjectType.ITEM) {
                         final MapItem mapitem = (MapItem) mapobject;
-                        if (mapitem.getMeso() == 0) { //Maybe it is possible some how?
+                        if (mapitem.getMeso() == 0 || !mapitem.visibleTo(player)) {
                             return;
                         }
 

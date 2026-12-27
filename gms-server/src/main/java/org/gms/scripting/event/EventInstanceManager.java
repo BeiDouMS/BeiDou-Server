@@ -578,6 +578,12 @@ public class EventInstanceManager {
         }
     }
 
+    public Map<Integer, Long> bossDropContributions(Monster mob) {
+        Expedition run = expedition;
+        if (disposed || mob.getMap().getEventInstance() != this) return Map.of();
+        return run == null ? mob.getTakenDamageSnapshot() : run.bossDropContributions(mob);
+    }
+
     public Character getPlayerById(int id) {
         readLock.lock();
         try {

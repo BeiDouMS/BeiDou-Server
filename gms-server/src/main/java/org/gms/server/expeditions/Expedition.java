@@ -347,6 +347,16 @@ public class Expedition {
             phases.record(mob.getObjectId(), mob.getTakenDamageSnapshot());
     }
 
+    /** 分身和变身阶段只在本次远征最终本体并入，按角色去重，每人只抽一次。 */
+    public Map<Integer, Long> bossDropContributions(Monster mob) {
+        Map<Integer, Long> damage = mob.getTakenDamageSnapshot();
+        if ((type == ExpeditionType.PIERRE || type == ExpeditionType.CQ)
+                && isFinalBoss(type, mob.getMap().getId(), mob.getId())) {
+            damage = phases.combined(mob.getObjectId(), damage);
+        }
+        return damage;
+    }
+
     /** 只选通关本体。开场封印、变身、部件、奖励箱和普通副本怪不能产生远征击杀。 */
     static boolean isFinalBoss(ExpeditionType type, int field, int mob) {
         if (type.hasDedicatedBattle()) return field == type.getBattleMap() && mob == type.getFinalMob();

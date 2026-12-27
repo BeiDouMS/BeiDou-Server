@@ -56,6 +56,7 @@ import org.slf4j.LoggerFactory;
 import org.gms.scripting.event.EventInstanceManager;
 import org.gms.scripting.map.MapScriptManager;
 import org.gms.server.ItemInformationProvider;
+import org.gms.server.SoulBossDrops;
 import org.gms.server.StatEffect;
 import org.gms.server.TimerManager;
 import org.gms.server.events.gm.Coconut;
@@ -136,6 +137,9 @@ public class MapleMap {
     private final Map<Integer, Integer> backgroundTypes = new HashMap<>();
     private final Map<String, Integer> environment = new LinkedHashMap<>();
     private final Map<MapItem, Long> droppedItems = new LinkedHashMap<>();
+    // 个人池各自受原地图容量约束，共享掉落和其他角色的掉落不能被挤掉。与 droppedItems 共用对象锁。
+    private final Map<Integer, LinkedHashSet<MapItem>> personalDrops = new HashMap<>();
+    private final BossRewardChest rewardChest;
     private final LinkedList<WeakReference<MapObject>> registeredDrops = new LinkedList<>();
     private final Map<MobLootEntry, Long> mobLootEntries = new HashMap(20);
     private final List<Runnable> statUpdateRunnables = new ArrayList(50);
@@ -223,6 +227,7 @@ public class MapleMap {
 
     public MapleMap(int mapid, int world, int channel, int returnMapId, float monsterRate) {
         this.mapid = mapid;
+        this.rewardChest = BossRewardChest.forMap(mapid);
         this.channel = channel;
         this.world = world;
         this.returnMapId = returnMapId;
@@ -710,7 +715,7 @@ public class MapleMap {
         return maximum > minimum ? Randomizer.nextInt(maximum - minimum) + minimum : maximum;
     }
 
-    private byte dropItemsFromMonsterOnMap(List<MonsterDropEntry> dropEntry, Point pos, byte d, float chRate, byte droptype, int mobpos, Character chr, Monster mob) {
+    private int dropItemsFromMonsterOnMap(List<MonsterDropEntry> dropEntry, Point pos, int d, float chRate, byte droptype, int mobpos, Character chr, Monster mob, int spacing) {
         if (dropEntry.isEmpty()) {
             return d;
         }
@@ -725,11 +730,7 @@ public class MapleMap {
             int dropChance = (int) Math.min((float) de.chance * chRate * cardRate, Integer.MAX_VALUE);
 
             if (Randomizer.nextInt(999999) < dropChance) {
-                if (droptype == 3) {
-                    pos.x = mobpos + ((d % 2 == 0) ? (40 * ((d + 1) / 2)) : -(40 * (d / 2)));
-                } else {
-                    pos.x = mobpos + ((d % 2 == 0) ? (25 * ((d + 1) / 2)) : -(25 * (d / 2)));
-                }
+                pos.x = mobpos + (d % 2 == 0 ? spacing * (d / 2) : -spacing * (d / 2));
                 if (de.itemId == 0) { // meso
                     int mesos = rollDropQuantity(de.Minimum, de.Maximum);
 
@@ -759,7 +760,7 @@ public class MapleMap {
         return d;
     }
 
-    private byte dropGlobalItemsFromMonsterOnMap(List<MonsterGlobalDropEntry> globalEntry, Point pos, byte d, byte droptype, int mobpos, Character chr, Monster mob) {
+    private int dropGlobalItemsFromMonsterOnMap(List<MonsterGlobalDropEntry> globalEntry, Point pos, int d, byte droptype, int mobpos, Character chr, Monster mob, int spacing) {
         Collections.shuffle(globalEntry);
 
         Item idrop;
@@ -767,11 +768,7 @@ public class MapleMap {
 
         for (final MonsterGlobalDropEntry de : globalEntry) {
             if (Randomizer.nextInt(999999) < de.chance) {
-                if (droptype == 3) {
-                    pos.x = mobpos + (d % 2 == 0 ? (40 * (d + 1) / 2) : -(40 * (d / 2)));
-                } else {
-                    pos.x = mobpos + ((d % 2 == 0) ? (25 * (d + 1) / 2) : -(25 * (d / 2)));
-                }
+                pos.x = mobpos + (d % 2 == 0 ? spacing * (d + 1) / 2 : -spacing * (d / 2));
                 if (de.itemId != 0) {
                     if (ItemConstants.getInventoryType(de.itemId) == InventoryType.EQUIP) {
                         idrop = ii.randomizeStats((Equip) ii.getEquipById(de.itemId));
@@ -794,6 +791,47 @@ public class MapleMap {
 
         final byte droptype = (byte) (mob.getStats().isExplosiveReward() ? 3 : mob.getStats().isFfaLoot() ? 2 : chr.getParty() != null ? 1 : 0);
         final int mobpos = mob.getPosition().x;
+        final MonsterInformationProvider mi = MonsterInformationProvider.getInstance();
+        final List<MonsterGlobalDropEntry> global = mi.getRelevantGlobalDrops(getId());
+        boolean relevant = GameConfig.getServerBoolean("use_spawn_relevant_loot");
+        if (!useBaseRate && (mob.isBoss() || rewardChest != null)) {
+            var allocation = BossLootDistribution.resolve(this, mob, chr, rewardChest);
+            if (allocation == null) return;
+            if (!allocation.rule().sharedOnly()) {
+                var plan = BossLootDistribution.plan(allocation.rule(), getId(), mob.getId(), chr, allocation.players(),
+                        mi.retrieveDrop(mob.getId()), global, relevant, GameConfig.getServerBoolean("use_multiple_same_equip_drop"));
+                scheduleBossLoot(mob, mobpos, droptype, plan);
+                return;
+            }
+        }
+
+        List<MonsterDropEntry> loot = relevant ? mob.retrieveRelevantDrops() : mi.retrieveEffectiveDrop(mob.getId());
+        if (!useBaseRate) loot = SoulBossDrops.forKill(chr, getId(), mob.getId(), loot);
+        if (loot.isEmpty()) return;
+        var pool = new BossLootDistribution.Pool(chr, loot, global);
+        registerMobItemDrops(prepareLoot(mob, mobpos, droptype, pool, useBaseRate), mob);
+    }
+
+    void scheduleBossLoot(Monster mob, int mobpos, byte droptype, BossLootDistribution.Plan plan) {
+        if (plan.shared().local().isEmpty() && plan.shared().global().isEmpty() && plan.personal().isEmpty()) return;
+        // 共享和个人池只入队一次，死亡动画结束时先落共享，再从它的尾部为各人铺开。
+        MobLootEntry batch = prepareLoot(mob, mobpos, droptype, plan.shared(), false);
+        for (var pool : plan.personal()) {
+            batch.personal.add(prepareLoot(mob, mobpos, MapItem.PERSONAL_BOSS, pool, false));
+        }
+        registerMobItemDrops(batch, mob);
+    }
+
+    private MobLootEntry prepareLoot(Monster mob, int mobpos, byte type, BossLootDistribution.Pool pool, boolean useBaseRate) {
+        Character chr = pool.owner();
+        List<MonsterDropEntry> items = new ArrayList<>(), quests = new ArrayList<>(), otherQuests = new ArrayList<>();
+        sortDropEntries(pool.local(), items, quests, otherQuests, chr);
+        if (type == MapItem.PERSONAL_BOSS) otherQuests.clear();
+        return new MobLootEntry(type, mobpos, useBaseRate ? 1 : lootRate(chr, mob), new Point(0, mob.getPosition().y),
+                items, quests, otherQuests, pool.global(), chr, mob);
+    }
+
+    private float lootRate(Character chr, Monster mob) {
         float chRate = !mob.isBoss() ? chr.getDropRate() : chr.getBossDropRate();
         // 2026-11-29 天赋系统：道具掉落率乘区（天然渴望/潜能 incRewardProp →
         // CombatStatProfile.itemDropProp，经 TalentStatProvider 聚合）。独立于 dropRate 体系，
@@ -806,7 +844,6 @@ public class MapleMap {
         } catch (Throwable ignored) {
             // profile 未就绪时跳过，保持原有掉率
         }
-        Point pos = new Point(0, mob.getPosition().y);
 
         MonsterStatusEffect stati = mob.getStati(MonsterStatus.SHOWDOWN);
         if (stati != null) {
@@ -817,28 +854,7 @@ public class MapleMap {
             chRate *= chr.getFamilyDrop();
         }
 
-        if (useBaseRate) {
-            chRate = 1;
-        }
-
-        final MonsterInformationProvider mi = MonsterInformationProvider.getInstance();
-        final List<MonsterGlobalDropEntry> globalEntry = mi.getRelevantGlobalDrops(this.getId());
-
-        final List<MonsterDropEntry> dropEntry = new ArrayList<>();
-        final List<MonsterDropEntry> visibleQuestEntry = new ArrayList<>();
-        final List<MonsterDropEntry> otherQuestEntry = new ArrayList<>();
-
-        List<MonsterDropEntry> lootEntry = GameConfig.getServerBoolean("use_spawn_relevant_loot") ? mob.retrieveRelevantDrops() : mi.retrieveEffectiveDrop(mob.getId());
-        if (!useBaseRate) {
-            lootEntry = org.gms.server.SoulBossDrops.forKill(chr, getId(), mob.getId(), lootEntry);
-        }
-        sortDropEntries(lootEntry, dropEntry, visibleQuestEntry, otherQuestEntry, chr);     // thanks Articuno, Limit, Rohenn for noticing quest loots not showing up in only-quest item drops scenario
-
-        if (lootEntry.isEmpty()) {   // thanks resinate
-            return;
-        }
-
-        registerMobItemDrops(droptype, mobpos, chRate, pos, dropEntry, visibleQuestEntry, otherQuestEntry, globalEntry, chr, mob);
+        return chRate;
     }
 
     public void dropItemsFromMonster(List<MonsterDropEntry> list, final Character chr, final Monster mob) {
@@ -849,10 +865,9 @@ public class MapleMap {
         final byte droptype = (byte) (chr.getParty() != null ? 1 : 0);
         final int mobpos = mob.getPosition().x;
         int chRate = 1000000;   // guaranteed item drop
-        byte d = 1;
         Point pos = new Point(0, mob.getPosition().y);
 
-        dropItemsFromMonsterOnMap(list, pos, d, chRate, droptype, mobpos, chr, mob);
+        dropItemsFromMonsterOnMap(list, pos, 1, chRate, droptype, mobpos, chr, mob, 25);
     }
 
     public void dropFromFriendlyMonster(final Character chr, final Monster mob) {
@@ -964,6 +979,22 @@ public class MapleMap {
     }
 
     private void instantiateItemDrop(MapItem mdrop) {
+        if (mdrop.isPersonal()) {
+            MapItem oldest = null;
+            int limit = Math.max(1, GameConfig.getServerInt("item_limit_on_map"));
+            objectWLock.lock();
+            try {
+                var owned = personalDrops.computeIfAbsent(mdrop.getOwnerId(), id -> new LinkedHashSet<>());
+                registerItemDrop(mdrop);
+                owned.add(mdrop);
+                if (owned.size() > limit) oldest = owned.removeFirst();
+            } finally {
+                objectWLock.unlock();
+            }
+            if (oldest != null) makeDisappearItemFromMap(oldest);
+            return;
+        }
+
         if (droppedItemCount.get() >= GameConfig.getServerInt("item_limit_on_map")) {
             MapObject mapobj;
 
@@ -1015,6 +1046,10 @@ public class MapleMap {
         objectWLock.lock();
         try {
             droppedItems.remove(mdrop);
+            if (mdrop.isPersonal()) {
+                var owned = personalDrops.get(mdrop.getOwnerId());
+                if (owned != null && owned.remove(mdrop) && owned.isEmpty()) personalDrops.remove(mdrop.getOwnerId());
+            }
         } finally {
             objectWLock.unlock();
         }
@@ -1050,9 +1085,7 @@ public class MapleMap {
         }
     }
 
-    private void registerMobItemDrops(byte droptype, int mobpos, float chRate, Point pos, List<MonsterDropEntry> dropEntry, List<MonsterDropEntry> visibleQuestEntry, List<MonsterDropEntry> otherQuestEntry, List<MonsterGlobalDropEntry> globalEntry, Character chr, Monster mob) {
-        MobLootEntry mle = new MobLootEntry(droptype, mobpos, chRate, pos, dropEntry, visibleQuestEntry, otherQuestEntry, globalEntry, chr, mob);
-
+    private void registerMobItemDrops(MobLootEntry mle, Monster mob) {
         if (GameConfig.getServerBoolean("use_spawn_loot_on_animation")) {
             int animationTime = mob.getAnimationTime("die1");
 
@@ -1128,9 +1161,13 @@ public class MapleMap {
     }
 
     public void pickItemDrop(Packet pickupPacket, MapItem mdrop) { // mdrop must be already locked and not-pickedup checked at this point
-        broadcastMessage(pickupPacket, mdrop.getPosition());
-
-        droppedItemCount.decrementAndGet();
+        if (mdrop.isPersonal()) {
+            Character owner = getCharacterById(mdrop.getOwnerId());
+            if (owner != null && owner.getMap() == this) owner.sendPacket(pickupPacket);
+        } else {
+            broadcastMessage(pickupPacket, mdrop.getPosition());
+            droppedItemCount.decrementAndGet();
+        }
         this.removeMapObject(mdrop);
         mdrop.setPickedUp(true);
         unregisterItemDrop(mdrop);
@@ -1146,6 +1183,7 @@ public class MapleMap {
         Map<Character, List<Packet>> packetHolder = new HashMap<>();
 
         for (MapItem mdrop : getDroppedItems()) {
+            if (mdrop.isPersonal()) continue;
             mdrop.lockItem();
             try {
                 if (mdrop.isPickedUp()) {
@@ -1197,6 +1235,7 @@ public class MapleMap {
     public void updatePartyItemDropsToNewcomer(Character newcomer, List<MapItem> partyItems) {
         // 同样:itemLock 内只构造 packet,持锁期间不做 sendPacket。
         for (MapItem mdrop : partyItems) {
+            if (mdrop.isPersonal()) continue;
             Packet removePacket;
             Packet updatePacket;
 
@@ -1235,7 +1274,7 @@ public class MapleMap {
                     mdrop.unlockItem();
                 }
             }
-        }, null);
+        }, mdrop::visibleTo);
 
         instantiateItemDrop(mdrop);
         activateItemReactors(mdrop, chr.getClient());
@@ -1253,7 +1292,7 @@ public class MapleMap {
             } finally {
                 mdrop.unlockItem();
             }
-        }, null);
+        }, mdrop::visibleTo);
 
         instantiateItemDrop(mdrop);
     }
@@ -2406,6 +2445,7 @@ public class MapleMap {
     }
 
     private void activateItemReactors(final MapItem drop, final Client c) {
+        if (drop.isPersonal()) return;
         final Item item = drop.getItem();
 
         for (final MapObject o : getReactors()) {
@@ -2438,6 +2478,7 @@ public class MapleMap {
             }
 
             for (final MapItem drop : list) {
+                if (drop.isPersonal()) continue;
                 drop.lockItem();
                 try {
                     if (!drop.isPickedUp()) {
@@ -3377,6 +3418,7 @@ public class MapleMap {
 
         if (chr != null) {
             for (MapObject o : getMapObjectsInRange(chr.getPosition(), getRangedDistance(), rangedMapobjectTypes)) {
+                if (o instanceof MapItem drop && !drop.visibleTo(chr)) continue;
                 if (o.getType() == MapObjectType.REACTOR) {
                     if (((Reactor) o).isAlive()) {
                         o.sendSpawnData(chr.getClient());
@@ -3601,6 +3643,7 @@ public class MapleMap {
     }
 
     private static void updateMapObjectVisibility(Character chr, MapObject mo) {
+        if (mo instanceof MapItem drop && !drop.visibleTo(chr)) return;
         if (!chr.isMapObjectVisible(mo)) { // object entered view range
             if (mo.getType() == MapObjectType.SUMMON || mo.getPosition().distanceSq(chr.getPosition()) <= getRangedDistance()) {
                 chr.addVisibleMapObject(mo);
@@ -3654,6 +3697,7 @@ public class MapleMap {
         }
 
         for (MapObject mo : getMapObjectsInRange(player.getPosition(), getRangedDistance(), rangedMapobjectTypes)) {
+            if (mo instanceof MapItem drop && !drop.visibleTo(player)) continue;
             if (!player.isMapObjectVisible(mo)) {
                 mo.sendSpawnData(player.getClient());
                 player.addVisibleMapObject(mo);
@@ -3950,6 +3994,7 @@ public class MapleMap {
 
     private class MobLootEntry implements Runnable {
 
+        private final List<MobLootEntry> personal = new ArrayList<>(0);
         private final byte droptype;
         private final int mobpos;
         private final float chRate;
@@ -3976,17 +4021,22 @@ public class MapleMap {
 
         @Override
         public void run() {
-            byte d = 1;
+            // 爆炸式奖励的公共池和个人池必须使用同一间距，避免换池后向中心折返。
+            int spacing = droptype == 3 ? 40 : 25;
+            int next = roll(1, spacing);
+            for (MobLootEntry individual : personal) individual.roll(next, spacing);
+        }
 
+        private int roll(int d, int spacing) {
             // Normal Drops
-            d = dropItemsFromMonsterOnMap(dropEntry, pos, d, chRate, droptype, mobpos, chr, mob);
+            d = dropItemsFromMonsterOnMap(dropEntry, pos, d, chRate, droptype, mobpos, chr, mob, spacing);
 
             // Global Drops
-            d = dropGlobalItemsFromMonsterOnMap(globalEntry, pos, d, droptype, mobpos, chr, mob);
+            d = dropGlobalItemsFromMonsterOnMap(globalEntry, pos, d, droptype, mobpos, chr, mob, spacing);
 
             // Quest Drops
-            d = dropItemsFromMonsterOnMap(visibleQuestEntry, pos, d, chRate, droptype, mobpos, chr, mob);
-            dropItemsFromMonsterOnMap(otherQuestEntry, pos, d, chRate, droptype, mobpos, chr, mob);
+            d = dropItemsFromMonsterOnMap(visibleQuestEntry, pos, d, chRate, droptype, mobpos, chr, mob, spacing);
+            return dropItemsFromMonsterOnMap(otherQuestEntry, pos, d, chRate, droptype, mobpos, chr, mob, spacing);
         }
     }
 
@@ -4393,6 +4443,10 @@ public class MapleMap {
 
     public void clearDrops(Character player) {
         for (MapObject i : getMapObjectsInRange(player.getPosition(), Double.POSITIVE_INFINITY, Arrays.asList(MapObjectType.ITEM))) {
+            if (i instanceof MapItem drop && drop.isPersonal()) {
+                makeDisappearItemFromMap(drop);
+                continue;
+            }
             droppedItemCount.decrementAndGet();
             removeMapObject(i);
             this.broadcastMessage(PacketCreator.removeItemFromMap(i.getObjectId(), 0, player.getId()));
@@ -4401,6 +4455,10 @@ public class MapleMap {
 
     public void clearDrops() {
         for (MapObject i : getMapObjectsInRange(new Point(0, 0), Double.POSITIVE_INFINITY, Arrays.asList(MapObjectType.ITEM))) {
+            if (i instanceof MapItem drop && drop.isPersonal()) {
+                makeDisappearItemFromMap(drop);
+                continue;
+            }
             droppedItemCount.decrementAndGet();
             removeMapObject(i);
             this.broadcastMessage(PacketCreator.removeItemFromMap(i.getObjectId(), 0, 0));

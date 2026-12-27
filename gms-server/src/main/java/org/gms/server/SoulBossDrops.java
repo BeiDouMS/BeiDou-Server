@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntPredicate;
 import org.gms.client.Character;
 
 /** 083 增补表。只在正式战场最终怪死亡时追加一次抽取，既有掉落及其倍率保持原样。 */
@@ -58,10 +59,18 @@ public final class SoulBossDrops {
     }
 
     public static List<MonsterDropEntry> forKill(Character owner, int map, int boss, List<MonsterDropEntry> original) {
+        return forKill(owner, map, boss, original, id -> true);
+    }
+
+    /** 先筛本角色有资格抽取的增补项，混合模式下同一角色的共享和个人项合并占一次日限。 */
+    public static List<MonsterDropEntry> forKill(Character owner, int map, int boss,
+                                                  List<MonsterDropEntry> original, IntPredicate eligible) {
         var source = source(boss);
         if (source == null || source.map() != map || owner == null || owner.getId() <= 0) return original;
         var entries = preview(boss, original);
         if (entries == original) return original;
+        entries.subList(original.size(), entries.size()).removeIf(entry -> !eligible.test(entry.itemId));
+        if (entries.size() == original.size()) return original;
         synchronized (owner) {
             var data = owner.getAreaInfos();
             String update = claim(data.get(AREA), source.bit(), Instant.now());
