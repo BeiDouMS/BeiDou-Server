@@ -162,7 +162,9 @@ public class MapFactory {
         map.setMobInterval((short) DataTool.getInt(infoData.getChildByPath("createMobInterval"), 5000));
         PortalFactory portalFactory = new PortalFactory();
         for (Data portal : FieldDataResolver.children(mapData, "portal")) {
-            map.addPortal(portalFactory.makePortal(DataTool.getInt(portal.getChildByPath("pt")), portal));
+            Portal gate = portalFactory.makePortal(DataTool.getInt(portal.getChildByPath("pt")), portal);
+            if (event == null) FieldDoorRecovery.restore(mapid, gate, mapSource::getData);
+            map.addPortal(gate);
         }
         Data timeMob = infoData.getChildByPath("timeMob");
         if (timeMob != null) {
