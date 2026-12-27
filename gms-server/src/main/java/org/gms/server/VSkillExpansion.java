@@ -10,7 +10,6 @@ import org.gms.client.ZeroTimeForce;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.manipulator.InventoryManipulator;
 import org.gms.constants.inventory.ItemConstants;
-import org.gms.constants.skills.NightWalker;
 import org.gms.server.life.Element;
 import org.gms.server.life.Monster;
 import org.gms.server.maps.FieldLimit;
@@ -128,7 +127,7 @@ final class VSkillExpansion {
     static void ownerHit(Character player, int skill, Map<Integer, Integer> hits) {
         if (hits.isEmpty()) return;
         var session = SESSIONS.get(player);
-        boolean throwing = ShadowBat.throwing(player, skill) && player.getSummonByKey(NightWalker.DARKNESS) != null;
+        boolean throwing = ShadowBat.throwing(player, skill);
         if (session == null) {
             Job job = player.getJob();
             if (!throwing && job != Job.THUNDERBREAKER4 && job != Job.SHADOWER && job != Job.BLADE_MASTER
@@ -223,8 +222,7 @@ final class VSkillExpansion {
     }
 
     private static Session batSession(Character owner) {
-        if (!ShadowBat.nightWalker(owner) || owner.getMap() == null || !owner.isLoggedInWorld()
-                || owner.getSummonByKey(NightWalker.DARKNESS) == null) return null;
+        if (!ShadowBat.nightWalker(owner) || owner.getMap() == null || !owner.isLoggedInWorld()) return null;
         return SESSIONS.computeIfAbsent(owner, player -> new Session(player, CLOCK, System.currentTimeMillis()));
     }
 
@@ -232,8 +230,21 @@ final class VSkillExpansion {
         var session = batSession(owner);
         if (session == null) return -1;
         synchronized (session) {
-            return session.bats.mode(requested);
+            return session.bats.select(requested);
         }
+    }
+
+    static boolean toggleBat(Character owner, int desired) {
+        var session = batSession(owner);
+        if (session == null) return false;
+        synchronized (session) {
+            return session.bats.toggle(desired);
+        }
+    }
+
+    static int markIgnore(Character owner, Monster mob) {
+        var session = SESSIONS.get(owner);
+        return session != null && session.map == owner.getMap() ? session.bats.marks.ignore(mob) : 0;
     }
 
     // 每枚实际打中的投掷物只计一次，不能按目标数或段数复制蝙蝠。

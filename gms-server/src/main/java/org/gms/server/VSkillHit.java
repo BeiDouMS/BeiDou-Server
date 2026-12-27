@@ -214,7 +214,7 @@ final class VSkillHit {
             if (amount <= 0) continue;
             if (pattern == VSkillPattern.SALAMANDER) amount *= 1 + embers / 100.0;
             boolean holy = special ? impact.element() == Element.HOLY : pattern == VSkillPattern.CROSS || pattern == VSkillPattern.DIVINE;
-            amount *= VSkillAuras.multiplier(owner, mob, special ? impact.element()
+            amount *= VSkillAuras.skillMultiplier(owner, mob, special ? impact.element()
                     : holy ? Element.HOLY : attribute.toElement(), magic, special ? impact.id() : effect.getSourceId());
             var main = ElementalDamageResolver.resolve(snapshot, attribute, charge, 0,
                     code -> mob.getElementalEffectiveness(code.toElement()), config);
@@ -322,6 +322,7 @@ final class VSkillHit {
         var stats = mob.getStats();
         int rate = magic ? stats.getMdr() : stats.getPdr();
         int ignore = impact != null ? impact.ignore() : pattern.ignoreDefense() + CannonBurst.ignoreDefense(pattern, level);
+        if (!magic) ignore += VSkillExpansion.markIgnore(owner, mob);
         double amount = base * (skillRate / 100.0);
         if (profile != null) {
             ignore += magic ? profile.ignoreMDR : profile.ignorePDR;

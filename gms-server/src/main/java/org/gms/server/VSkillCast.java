@@ -445,6 +445,11 @@ public final class VSkillCast {
         return VSkillExpansion.batMode(owner, -1);
     }
 
+    /** 快捷键与技能菜单共用同一个召唤会话；只有快捷键重按才关闭。动作解锁由入口负责。 */
+    public static boolean toggleBat(Character owner, int desired) {
+        return VSkillExpansion.toggleBat(owner, desired);
+    }
+
     public static boolean setBatMode(Character owner, int mode) {
         return mode >= 0 && mode <= 2 && VSkillExpansion.batMode(owner, mode) == mode;
     }

@@ -1,6 +1,7 @@
 package org.gms.server;
 
 import org.gms.client.Character;
+import org.gms.combat.damage.DefenseCalculator;
 import org.gms.server.life.Element;
 import org.gms.server.life.Monster;
 
@@ -156,6 +157,16 @@ public final class VSkillAuras {
     }
 
     public static double multiplier(Character owner, Monster mob, Element element, boolean magic, int skill) {
+        double result = skillMultiplier(owner, mob, element, magic, skill);
+        // 普通飞镖已结算面板无视，仅补本人的标记差值。VSkillHit 则在原防御项中直接相加。
+        int extra = magic ? 0 : VSkillExpansion.markIgnore(owner, mob);
+        if (extra == 0) return result;
+        var profile = owner.getCombatStatProfile();
+        int remaining = DefenseCalculator.effectiveDefenseRate(mob.getStats().getPdr(), profile == null ? 0 : profile.ignorePDR);
+        return result * DefenseCalculator.ignoreDefenseCorrection(remaining, extra);
+    }
+
+    static double skillMultiplier(Character owner, Monster mob, Element element, boolean magic, int skill) {
         double result = VSkillExpansion.multiplier(owner, mob, element, magic, skill);
         Aura peace = PEACE.get(owner);
         if (peace != null && peace.valid(owner)) result *= 1 + peace.value / 100.0;

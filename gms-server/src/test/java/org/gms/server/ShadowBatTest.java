@@ -2,6 +2,7 @@ package org.gms.server;
 
 import org.gms.client.Character;
 import org.gms.client.Job;
+import org.gms.client.Disease;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
 import org.gms.client.inventory.Inventory;
@@ -11,6 +12,7 @@ import org.gms.client.status.MonsterStatus;
 import org.gms.constants.skills.NightWalker;
 import org.gms.net.opcodes.SendOpcode;
 import org.gms.net.packet.Packet;
+import org.gms.server.life.Element;
 import org.gms.server.life.Monster;
 import org.gms.server.life.MonsterHit;
 import org.gms.server.life.MonsterStats;
@@ -60,6 +62,9 @@ public class ShadowBatTest {
     private MockedStatic<VCoreEvents> cores;
     private MockedStatic<SkillFactory> skills;
     private MockedStatic<TimerManager> timers;
+    private MockedStatic<Randomizer> rolls;
+    private final List<Callback> pulses = new ArrayList<>();
+    private final List<ByteBuffer> receipts = new ArrayList<>();
 
     @BeforeEach
     void setup() {
@@ -74,6 +79,21 @@ public class ShadowBatTest {
             queue.add(step);
             return step.task();
         }).when(timer).schedule(any(Runnable.class), anyLong());
+        rolls = mockStatic(Randomizer.class);
+        rolls.when(() -> Randomizer.nextInt(10_000)).thenReturn(9_999);
+        doAnswer(call -> {
+            var step = new Callback(call.getArgument(2), call.getArgument(0), mock(ScheduledFuture.class));
+            pulses.add(step);
+            return step.task();
+        }).when(timer).register(any(Runnable.class), eq(1000L), eq(1000L));
+        doAnswer(call -> {
+            byte[] bytes = call.<Packet>getArgument(0).getBytes();
+            if (bytes.length == 14) {
+                var p = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+                if (p.getInt(6) == 14001027) receipts.add(p);
+            }
+            return null;
+        }).when(owner).sendPacket(any(Packet.class));
         OfflineHitFeedback.install(field);
         when(owner.getJob()).thenReturn(Job.NIGHTWALKER4);
         when(owner.getId()).thenReturn(16);
@@ -109,6 +129,7 @@ public class ShadowBatTest {
         try {
             VSkillCast.leave(owner);
         } finally {
+            rolls.close();
             timers.close();
             skills.close();
             cores.close();
@@ -230,7 +251,8 @@ public class ShadowBatTest {
         assertFalse(VSkillCast.setBatMode(owner, 1));
         toss(5);
         summon();
-        for (int child : new int[]{14001027, 14000027, 14000028, 14000029, 14121016, 14120017, 14120018, 14120019, 14120020}) {
+        for (int child : new int[]{14001027, 14000027, 14000028, 14000029, 14121016, 14120017, 14120018, 14120019, 14120020,
+                14110033, 14110034, 14110035, 14111036, 14001021, 14100026, 14100027, 14110028, 14110029, 14120007, 14120008}) {
             assertTrue(VSkillCast.handles(child));
             VSkillCast.use(owner, child, 0);
             VSkillCast.ownerAttacked(owner, child, Map.of(101, 15));
@@ -389,7 +411,9 @@ public class ShadowBatTest {
         verify(field).hitMonster(owner, target, 14400L);
         verify(owner, times(4)).addHP(50);
         verify(owner).addHP(250);
-        assertEquals(5, effects(14120018));
+        assertEquals(4, effects(14120018));
+        assertEquals(1, effects(14120019));
+        assertTrue(packets.stream().filter(p -> p.getInt(6) == 14120019).allMatch(p -> p.get(10) == 30));
     }
 
     @Test
@@ -397,12 +421,10 @@ public class ShadowBatTest {
         var next = monster(102, 151);
         var far = monster(103, 610);
         when(field.getMonsters()).thenReturn(List.of(target, next, far));
-        try (var rolls = mockStatic(Randomizer.class)) {
-            rolls.when(() -> Randomizer.nextInt(100)).thenReturn(50, 49);
-            toss(4);
-            assertTrue(packets.isEmpty());
-            toss(1);
-        }
+        rolls.when(() -> Randomizer.nextInt(100)).thenReturn(50, 49);
+        toss(4);
+        assertTrue(packets.isEmpty());
+        toss(1);
         assertEquals(1, packets.size());
         var first = queue.element();
         advance(239);
@@ -541,5 +563,211 @@ public class ShadowBatTest {
         VSkillExpansion.rapidThrow(owner, Map.of(101, 5));
         advance(60_480);
         assertEquals(1, effects(14120018));
+    }
+
+    @Test
+    void keyMenuAndExpirationAcknowledgeOnlyTheOwner() {
+        assertEquals(1, VSkillCast.batMode(owner));
+        assertTrue(VSkillCast.toggleBat(owner, 2));
+        assertTrue(VSkillCast.toggleBat(owner, 2));
+        assertTrue(VSkillCast.setBatMode(owner, 1));
+        assertFalse(VSkillCast.toggleBat(owner, 99));
+        when(owner.hasActiveBuff(NightWalker.DARKNESS)).thenReturn(false);
+        var pulse = pulses.getFirst();
+        pulse.action().run();
+        pulse.action().run();
+        verify(pulse.task()).cancel(false);
+        assertEquals(List.of(1, 2, 0, 1, 1, 0), receipts.stream().map(p -> (int) p.get(10)).toList());
+        for (var p : receipts) {
+            assertEquals(SendOpcode.SKILL_EFFECT.getValue(), Short.toUnsignedInt(p.getShort(0)));
+            assertEquals(16, p.getInt(2));
+            assertEquals(0x42, p.get(11));
+            assertEquals(4, p.get(12));
+            assertEquals(0, p.get(13));
+        }
+        assertTrue(packets.isEmpty());
+    }
+
+    @Test
+    void mappedSkillsRequireRealRanksAndDoNotOverrideExistingTemplates() {
+        assertEquals(0, ShadowBat.project(owner, 14110029, NightWalker.SHADOW_PARTNER, 30, 20));
+        when(owner.getSkillLevel(NightWalker.SHADOW_PARTNER)).thenReturn(16);
+        assertEquals(11, ShadowBat.project(owner, 14110029, NightWalker.SHADOW_PARTNER, 30, 20));
+        var template = mock(Skill.class);
+        skills.when(() -> SkillFactory.getSkill(14110029)).thenReturn(template);
+        assertEquals(0, ShadowBat.project(owner, 14110029, NightWalker.SHADOW_PARTNER, 30, 20));
+        when(owner.getSkillLevel(14110029)).thenReturn(3);
+        assertEquals(3, ShadowBat.project(owner, 14110029, NightWalker.SHADOW_PARTNER, 30, 20));
+    }
+
+    @Test
+    void thirdJobFifthBatBouncesThenBlastsOnlyThreeAndHalvesRepeatDamage() {
+        when(owner.getSkillLevel(NightWalker.CLAW_MASTERY)).thenReturn(10);
+        when(owner.getSkillLevel(NightWalker.SHADOW_PARTNER)).thenReturn(30);
+        when(owner.getSkillLevel(ShadowBat.AFFINITY)).thenReturn(30);
+        when(target.isBoss()).thenReturn(true);
+        toss(13);
+        advance(240);
+        verify(field, times(4)).hitMonster(owner, target, 5800L);
+        Monster next = monster(102, 140);
+        Monster third = monster(103, 180);
+        Monster fourth = monster(104, 270);
+        for (Monster mob : List.of(next, third, fourth)) when(mob.isBoss()).thenReturn(true);
+        when(field.getMonsters()).thenReturn(List.of(fourth, third, next, target));
+        toss(3);
+        assertEquals(1, packets.stream().filter(p -> p.getInt(6) == 14110034 && p.getInt(18) == 360).count());
+        advance(480);
+        verify(field).hitMonster(owner, target, 6200L);
+        verify(field).hitMonster(owner, target, 6000L);
+        verify(field).hitMonster(owner, next, 6000L);
+        verify(field).hitMonster(owner, third, 6000L);
+        advance(720);
+        verify(field).hitMonster(owner, next, 6200L);
+        verify(field).hitMonster(owner, target, 3000L);
+        verify(field).hitMonster(owner, next, 3000L);
+        verify(field, never()).hitMonster(eq(owner), eq(fourth), anyLong());
+        verify(owner, times(5)).addHP(50);
+        assertEquals(1, effects(14110034));
+        assertEquals(1, effects(14110035));
+        assertEquals(2, packets.stream().filter(p -> p.getInt(6) == 14111036 && p.get(22) == 3
+                && p.getInt(18) == 120 && p.get(10) == 20).count());
+    }
+
+    @Test
+    void affinityChanceAndJobRequirementAreSeparateFromOrdinaryClawDamage() {
+        when(owner.getJob()).thenReturn(Job.NIGHTWALKER2);
+        when(owner.getSkillLevel(NightWalker.CLAW_MASTERY)).thenReturn(20);
+        when(owner.getSkillLevel(NightWalker.SHADOW_PARTNER)).thenReturn(30);
+        when(owner.getSkillLevel(ShadowBat.AFFINITY)).thenReturn(30);
+        rolls.when(() -> Randomizer.nextInt(100)).thenReturn(70, 69);
+        toss(4);
+        assertTrue(packets.isEmpty());
+        toss(1);
+        advance(240);
+        verify(field).hitMonster(owner, target, 3640L);
+    }
+
+    @Test
+    void passiveStacksOnPositiveThrowsOnlyEvenWhenBatsAreOff() {
+        VSkillCast.use(owner, VSkillRule.SHADOW_BITE.id, 12345, time::get);
+        when(owner.getSummonByKey(NightWalker.DARKNESS)).thenReturn(null);
+        when(owner.getSkillLevel(NightWalker.VAMPIRE)).thenReturn(20);
+        when(owner.getSkillLevel(NightWalker.VENOM)).thenReturn(20);
+        when(owner.getSkillLevel(14120007)).thenReturn(10);
+        when(target.getStats().getPdr()).thenReturn(50);
+        rolls.when(() -> Randomizer.nextInt(10_000)).thenReturn(3500, 3499);
+        VSkillCast.ownerAttacked(owner, NightWalker.LUCKY_SEVEN, Map.of(101, 0));
+        toss(1);
+        assertTrue(pulses.isEmpty());
+        toss(1);
+        assertEquals(7, VSkillExpansion.markIgnore(owner, target));
+        toss(8);
+        assertEquals(35, VSkillExpansion.markIgnore(owner, target));
+        assertEquals(1.7, VSkillAuras.multiplier(owner, target, Element.DARKNESS, false), 0.0001);
+        assertEquals(1, pulses.size());
+        assertTrue(packets.isEmpty());
+        var mark = pulses.getFirst();
+        time.set(1000);
+        mark.action().run();
+        verify(field).hitMonster(owner, target, 9350L); // 220% × 5 × (1 - 15%)
+        var replacement = monster(101, 110);
+        assertEquals(0, VSkillExpansion.markIgnore(owner, replacement));
+        mark.action().run();
+        verify(mark.task()).cancel(false);
+        verify(field, times(1)).hitMonster(eq(owner), any(), anyLong());
+        assertEquals(0, VSkillExpansion.markIgnore(owner, target));
+    }
+
+    @Test
+    void markedTargetTriggersExtraBatAndNoLateMarkDamageAfterLeave() {
+        rolls.when(() -> Randomizer.nextInt(10_000)).thenReturn(0);
+        rolls.when(() -> Randomizer.nextInt(100)).thenReturn(99);
+        toss(5);
+        assertEquals(2, packets.size());
+        assertEquals(8, VSkillExpansion.markIgnore(owner, target));
+        advance(240);
+        verify(field, times(2)).hitMonster(owner, target, 2020L);
+        VSkillCast.leave(owner);
+        for (var callback : pulses) callback.action().run();
+        verify(field, times(2)).hitMonster(eq(owner), any(), anyLong());
+        assertEquals(0, VSkillExpansion.markIgnore(owner, target));
+    }
+
+    @Test
+    void overdueMarkDoesNotCatchUpOrBorrowTheNextMarksFirstTick() {
+        VSkillCast.use(owner, VSkillRule.SHADOW_BITE.id, 12345, time::get);
+        when(owner.getSummonByKey(NightWalker.DARKNESS)).thenReturn(null);
+        rolls.when(() -> Randomizer.nextInt(10_000)).thenReturn(0);
+        toss(1);
+        var first = pulses.getFirst();
+        time.set(4400);
+        for (int i = 0; i < 4; ++i) first.action().run();
+        verify(field).hitMonster(owner, target, 800L);
+        time.set(15_200);
+        toss(1);
+        var next = pulses.getLast();
+        assertNotSame(first, next);
+        first.action().run();
+        next.action().run();
+        verify(field).hitMonster(owner, target, 800L);
+        time.set(16_200);
+        next.action().run();
+        verify(field, times(2)).hitMonster(owner, target, 800L);
+        time.set(16_350);
+        toss(1);
+        time.set(32_200);
+        next.action().run();
+        verify(field, times(2)).hitMonster(eq(owner), any(), anyLong());
+        verify(next.task()).cancel(false);
+    }
+
+    @Test
+    void sealBlocksBothActivationPathsButDoesNotTrapTheCurrentMode() {
+        assertEquals(1, VSkillCast.batMode(owner));
+        when(owner.hasDisease(Disease.SEAL)).thenReturn(true);
+        assertFalse(VSkillCast.setBatMode(owner, 2));
+        assertFalse(VSkillCast.toggleBat(owner, 2));
+        assertEquals(1, VSkillCast.batMode(owner));
+        assertTrue(VSkillCast.toggleBat(owner, 1));
+        assertFalse(VSkillCast.setBatMode(owner, 1));
+        assertEquals(0, VSkillCast.batMode(owner));
+    }
+
+    @Test
+    void explosionUsesTheRealRectangularSkillAndNotTheBounceRadius() {
+        when(owner.getSkillLevel(NightWalker.SHADOW_PARTNER)).thenReturn(30);
+        toss(13);
+        advance(240);
+        var edge = monster(102, 220);
+        var outside = monster(103, 221);
+        when(edge.getPosition()).thenReturn(new Point(220, 130));
+        when(field.getMonsters()).thenReturn(List.of(target, edge, outside));
+        toss(3);
+        advance(480);
+        verify(field).hitMonster(owner, edge, 5670L);
+        verify(field, never()).hitMonster(eq(owner), eq(outside), anyLong());
+        verify(owner, times(2)).dptOnDamage(14111036, 5670L);
+        assertEquals(1, packets.stream().filter(p -> p.getInt(6) == 14111036 && p.get(22) == 2).count());
+    }
+
+    @Test
+    void lethalMarkCreditsActualDamageAndStopsOnRemoval() {
+        VSkillCast.use(owner, VSkillRule.SHADOW_BITE.id, 12345, time::get);
+        when(owner.getSummonByKey(NightWalker.DARKNESS)).thenReturn(null);
+        rolls.when(() -> Randomizer.nextInt(10_000)).thenReturn(0);
+        var removed = new AtomicBoolean();
+        when(target.isAlive()).thenAnswer(call -> !removed.get());
+        when(field.hitMonster(eq(owner), eq(target), anyLong())).thenAnswer(call -> {
+            removed.set(true);
+            return MonsterHit.applied(9, true);
+        });
+        toss(1);
+        var tick = pulses.getFirst();
+        time.set(1000);
+        tick.action().run();
+        tick.action().run();
+        verify(owner).dptOnDamage(14001021, 9L);
+        verify(tick.task()).cancel(false);
+        assertEquals(0, VSkillExpansion.markIgnore(owner, target));
     }
 }
