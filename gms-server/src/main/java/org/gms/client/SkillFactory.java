@@ -181,6 +181,7 @@ public class SkillFactory {
         }
 
         NightWalkerTraining.register(loadedSkills);
+        VSkillPrerequisites.register(loadedSkills);
         skills = loadedSkills;
     }
 
