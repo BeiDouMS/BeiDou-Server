@@ -185,7 +185,9 @@ def main():
     available = getattr(os, "process_cpu_count", os.cpu_count)() or 1
     budget = args.server_cpus if args.server_cpus is not None else server_budget(available, bool(args.bundle))
     require(1 <= budget <= available, "server-cpus must fit the available logical processors")
-    print(f"CPU_BUDGET available={available} server={budget}", flush=True)
+    # The independent verifier has its own bounded CPU workers during the login burst.
+    auth_budget = max(1, min(20, available - min(4, max(1, available // 4))))
+    print(f"CPU_BUDGET available={available} server={budget} authCPUs={auth_budget}", flush=True)
     require(os.name == "nt", "This launcher checks process ownership on Windows")
     mvn = shutil.which("mvn.cmd")
     require(mvn, "Maven is missing")
@@ -205,6 +207,7 @@ def main():
     for skip in ([True, False] if args.compare else [False]):
         cmd = [mvn, "-B", "-ntp", "-o", "-Dtest=SplitCombatScratchTest", "-DreuseForks=false",
                "-Dmaple.split=true", "-Dmaple.diagnose=true", client,
+               f"-Dmaple.loginWorkerCpus={auth_budget}", "-Dmaple.loginInProcess=false",
                "-Dmaple.preciseDispatch=" + str(args.precise_dispatch).lower(),
                "-Dmaple.skipPreparation=" + str(skip).lower(), "-Dmaple.login=" + str(not args.compare).lower(),
                f"-Dmaple.active={active}", f"-Dmaple.rounds={rounds}", f"-Dmaple.passes={passes}",
@@ -214,7 +217,8 @@ def main():
             props = {node.get("name"): node.get("value") for node in suite.findall("./properties/property")}
             for option in cmd:
                 if option.startswith(("-Dmaple.active=", "-Dmaple.rounds=", "-Dmaple.passes=", "-Dmaple.login=",
-                                      "-Dmaple.skipPreparation=", "-Dmaple.slow=", "-Dmaple.preciseDispatch=")):
+                                      "-Dmaple.skipPreparation=", "-Dmaple.slow=", "-Dmaple.preciseDispatch=",
+                                      "-Dmaple.loginWorkerCpus=", "-Dmaple.loginInProcess=")):
                     key, value = option[2:].split("=", 1)
                     require(props.get(key) == value, f"Unexpected test configuration for {key}")
             require(suite.get("tests") == "1" and all(suite.get(k) == "0" for k in ("failures", "errors", "skipped")),

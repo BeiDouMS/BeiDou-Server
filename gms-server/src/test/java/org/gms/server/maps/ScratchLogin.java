@@ -418,6 +418,14 @@ final class ScratchLogin implements AutoCloseable {
             assertFalse(rows.next());
         }
         var poolStats = LoginVerification.stats();
+        var service = LoginVerification.serviceStats();
+        System.out.printf(Locale.ROOT, "AUTH_SERVICE authPid=%d authStarts=%d authReplies=%d%n",
+                service.pid(), service.starts(), service.replies());
+        if (!Boolean.getBoolean("maple.loginInProcess")) {
+            assertTrue(service.pid() > 0 && service.pid() != ProcessHandle.current().pid());
+            assertEquals(1, service.starts());
+            assertEquals(stats.approved(), service.replies());
+        }
         var unavailable = LoginVerification.outcomes();
         System.out.printf(Locale.ROOT, "AUTH_GUARD limit=%d processors=%d timedOut=%d rejected=%d cancelled=%d failed=%d%n",
                 LoginVerification.parallelism(), Runtime.getRuntime().availableProcessors(),
