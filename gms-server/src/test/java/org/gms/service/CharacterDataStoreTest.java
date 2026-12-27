@@ -25,6 +25,25 @@ import static org.mockito.Mockito.*;
 class CharacterDataStoreTest {
     private final CharacterSaveMapper mapper = mock(CharacterSaveMapper.class);
 
+    @Test void cooldownDeadlockRetryIsBoundedAndCannotReplayOtherFailures() throws Exception {
+        var snapshot = List.of(new CharacterSaveRows.Cooldown(1141500, 900, 360000));
+        for (int code : List.of(1213, 1205, 1062)) {
+            var con = mock(Connection.class);
+            var failure = new SQLException("write failed", code == 1213 ? "40001" : "HY000", code);
+            when(con.prepareStatement(anyString())).thenThrow(failure);
+            assertSame(failure, assertThrows(SQLException.class,
+                    () -> CharacterDataStore.effects(con, 3, snapshot, List.of())));
+            verify(con, times(code == 1213 ? 3 : 1)).prepareStatement(anyString());
+            verify(con, never()).commit();
+            verify(con, never()).close();
+        }
+        var auto = mock(Connection.class);
+        when(auto.getAutoCommit()).thenReturn(true);
+        when(auto.prepareStatement(anyString())).thenThrow(new SQLException("deadlock", "40001", 1213));
+        assertThrows(SQLException.class, () -> CharacterDataStore.effects(auto, 3, snapshot, List.of()));
+        verify(auto).prepareStatement(anyString());
+    }
+
     @Test void rollbackFailureOnErrorNeverEnablesImplicitCommit() throws Exception {
         var con = mock(Connection.class);
         when(con.getAutoCommit()).thenReturn(true);

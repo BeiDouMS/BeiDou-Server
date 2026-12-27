@@ -21,6 +21,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -52,9 +55,64 @@ public class CharacterSaveScratchMysqlTest {
                 setup(con);
                 ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.12.109__equipment_instance.sql"));
                 ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.12.110__equipment_listing.sql"));
+                verifyConcurrentCooldowns(ds, con);
                 verifySnapshots(con);
             } finally {
                 sql.execute("DROP DATABASE " + schema);
+            }
+        }
+    }
+
+    private static long deadlocks(Connection con) throws SQLException {
+        try (var statement = con.createStatement();
+             var row = statement.executeQuery("SELECT COUNT FROM information_schema.innodb_metrics WHERE NAME = 'lock_deadlocks'")) {
+            assertTrue(row.next());
+            return row.getLong(1);
+        }
+    }
+
+    // Only called on the verified local scratch database above. Force both
+    // disconnects to hold compatible gap locks before either attempts INSERT.
+    private static void verifyConcurrentCooldowns(UnpooledDataSource ds, Connection con) throws Exception {
+        ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.0.7__create_cooldowns.sql"));
+        ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V1.0.30__create_playerdiseases.sql"));
+        long before = deadlocks(con);
+        var ready = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var tasks = List.of(2, 3).stream().map(id -> pool.submit(() -> {
+                try (var session = ds.getConnection(); var sql = session.createStatement()) {
+                    session.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+                    session.setAutoCommit(false);
+                    try {
+                        sql.executeUpdate("DELETE FROM cooldowns WHERE charid=" + id);
+                        ready.await(10, TimeUnit.SECONDS);
+                        CharacterDataStore.effects(session, id,
+                                List.of(new CharacterSaveRows.Cooldown(1141500, 1000L + id, 360000L)),
+                                List.of(new CharacterSaveRows.Disease(id, 120, 1, 10000)));
+                        session.commit();
+                    } catch (Exception error) {
+                        session.rollback();
+                        throw error;
+                    }
+                }
+                return id;
+            })).toList();
+            for (var task : tasks) task.get(30, TimeUnit.SECONDS);
+        }
+        assertTrue(deadlocks(con) > before, "The two disconnects must actually contend");
+        for (String table : List.of("cooldowns", "playerdiseases")) {
+            try (var sql = con.createStatement();
+                 var rows = sql.executeQuery("SELECT * FROM " + table + " ORDER BY charid")) {
+                for (int id : List.of(2, 3)) {
+                    assertTrue(rows.next());
+                    assertEquals(id, rows.getInt("charid"));
+                    if (table.equals("cooldowns")) {
+                        assertEquals(1141500, rows.getInt("SkillID"));
+                        assertEquals(1000L + id, rows.getLong("StartTime"));
+                        assertEquals(360000L, rows.getLong("length"));
+                    } else assertEquals(id, rows.getInt("disease"));
+                }
+                assertFalse(rows.next());
             }
         }
     }

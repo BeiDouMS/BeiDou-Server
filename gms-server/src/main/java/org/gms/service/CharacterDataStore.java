@@ -346,6 +346,30 @@ public final class CharacterDataStore {
 
     public static void effects(Connection con, int id, List<CharacterSaveRows.Cooldown> cooldowns,
                                List<CharacterSaveRows.Disease> diseases) throws SQLException {
+        // Character.saveCooldowns owns a dedicated transaction containing only
+        // this snapshot. InnoDB 1213 aborts the entire transaction. Reopen the
+        // mapper and replay both lists, never retry a commit or a lock timeout.
+        for (int attempt = 1; ; attempt++) {
+            try {
+                writeEffects(con, id, cooldowns, diseases);
+                return;
+            } catch (SQLException failure) {
+                if (attempt >= 3 || failure.getErrorCode() != 1213 || !"40001".equals(failure.getSQLState())
+                        || Thread.currentThread().isInterrupted()) throw failure;
+                try {
+                    if (con.getAutoCommit()) throw failure;
+                    Thread.sleep(java.util.concurrent.ThreadLocalRandom.current().nextLong(5, 20L * attempt));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    failure.addSuppressed(interrupted);
+                    throw failure;
+                }
+            }
+        }
+    }
+
+    private static void writeEffects(Connection con, int id, List<CharacterSaveRows.Cooldown> cooldowns,
+                                     List<CharacterSaveRows.Disease> diseases) throws SQLException {
         BorrowedMapper.call(con, CharacterSaveMapper.class, mapper -> {
             if (!cooldowns.isEmpty()) {
                 mapper.deleteCooldowns(id);
