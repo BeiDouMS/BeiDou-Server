@@ -22,6 +22,7 @@ import org.mockito.MockedStatic;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -51,6 +52,7 @@ class PetNameTagSyncTest {
         when(owner.getInventory(InventoryType.EQUIP)).thenReturn(bag);
         when(owner.getInventory(InventoryType.EQUIPPED)).thenReturn(worn);
         when(owner.hasPetNameTag(anyByte())).thenCallRealMethod();
+        when(owner.hasPetChatballoon(anyByte())).thenCallRealMethod();
     }
 
     @AfterEach
@@ -62,19 +64,23 @@ class PetNameTagSyncTest {
     private void summon(int index) {
         var pet = mock(Pet.class);
         when(pet.getName()).thenReturn("Pet" + index);
+        when(pet.isSummoned()).thenReturn(true);
+        when(pet.getUniqueId()).thenReturn(101 + index);
         when(owner.getPet(index)).thenReturn(pet);
     }
 
     private void assertUpdate(int index, boolean visible) {
         var move = ArgumentCaptor.forClass(Packet.class);
-        var update = ArgumentCaptor.forClass(Packet.class);
+        ArgumentCaptor<List<Packet>> update = ArgumentCaptor.captor();
         var order = inOrder(client, map);
         order.verify(client).sendPacket(move.capture());
-        order.verify(map).broadcastMessage(eq(owner), update.capture(), eq(true));
+        order.verify(map).broadcastPetUpdate(eq(owner), update.capture());
         verifyNoMoreInteractions(map);
         assertEquals(SendOpcode.INVENTORY_OPERATION.getValue(),
                 ByteBuffer.wrap(move.getValue().getBytes()).order(ByteOrder.LITTLE_ENDIAN).getShort());
-        var payload = ByteBuffer.wrap(update.getValue().getBytes()).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(2, update.getValue().size());
+        var payload = ByteBuffer.wrap(update.getValue().get(0).getBytes()).order(ByteOrder.LITTLE_ENDIAN);
+        assertGear(update.getValue().get(1), index, 0, visible, false);
         assertEquals(SendOpcode.PET_NAMECHANGE.getValue(), payload.getShort());
         assertEquals(owner.getId(), payload.getInt());
         assertEquals(index, payload.get());
@@ -122,13 +128,54 @@ class PetNameTagSyncTest {
         verifyNoInteractions(map);
     }
 
+    private void assertGear(Packet packet, int index, int body, boolean label, boolean balloon) {
+        var data = ByteBuffer.wrap(packet.getBytes()).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(0x37AB, data.getShort());
+        assertEquals(1, data.get());
+        assertEquals(605, data.getInt());
+        assertEquals(index, data.get());
+        assertEquals(101 + index, data.getLong());
+        assertEquals(body, data.getInt());
+        assertEquals(label ? 1 : 0, data.get());
+        assertEquals(balloon ? 1 : 0, data.get());
+        assertFalse(data.hasRemaining());
+    }
+
     @ParameterizedTest
-    @CsvSource({"1822000,-121,false", "1832000,-129,true"})
-    void absentPetOrChatBalloonDoesNotSendNameChanges(int item, short slot, boolean active) {
-        if (active) summon(0);
-        worn.addItemFromDB(new Equip(item, slot));
-        InventoryManipulator.unequip(client, slot, BAG_SLOT);
+    @CsvSource({"0,1802771,-114", "1,1802771,-130", "2,1802771,-138",
+            "0,1832000,-129", "1,1832000,-132", "2,1832000,-140"})
+    void bodyAndBalloonReplacementAndUnequipAreBroadcastAfterInventory(int index, int item, short slot) {
+        summon(index);
+        var next = new Equip(item, BAG_SLOT);
+        var previous = new Equip(item == 1802771 ? 1802900 : item, slot);
+        worn.addItemFromDB(previous);
+        bag.addItemFromDB(next);
+        when(info.canWearEquipment(owner, next, slot)).thenReturn(true);
+        when(owner.getPetEquipItemId((byte) index)).thenAnswer(ignored ->
+                item == 1802771 && worn.getItem(slot) != null ? worn.getItem(slot).getItemId() : 0);
+        InventoryManipulator.equip(client, BAG_SLOT, slot);
+        assertSame(next, worn.getItem(slot));
+        InventoryManipulator.unequip(client, slot, (short) 2);
         assertNull(worn.getItem(slot));
+
+        var order = inOrder(client, map);
+        ArgumentCaptor<List<Packet>> frames = ArgumentCaptor.captor();
+        for (int i = 0; i < 2; i++) {
+            order.verify(client).sendPacket(any(Packet.class));
+            order.verify(map).broadcastPetUpdate(eq(owner), frames.capture());
+        }
+        verifyNoMoreInteractions(map);
+        assertEquals(1, frames.getAllValues().get(0).size());
+        assertEquals(1, frames.getAllValues().get(1).size());
+        assertGear(frames.getAllValues().get(0).getFirst(), index, item == 1802771 ? item : 0, false, item == 1832000);
+        assertGear(frames.getAllValues().get(1).getFirst(), index, 0, false, false);
+    }
+
+    @Test
+    void absentPetDoesNotSendNameChanges() {
+        worn.addItemFromDB(new Equip(LABEL, (short) -121));
+        InventoryManipulator.unequip(client, (short) -121, BAG_SLOT);
+        assertNull(worn.getItem((short) -121));
         verifyNoInteractions(map);
     }
 }

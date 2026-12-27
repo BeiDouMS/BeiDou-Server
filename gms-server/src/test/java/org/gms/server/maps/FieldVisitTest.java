@@ -65,11 +65,11 @@ class FieldVisitTest {
     // 每次构包均在发起线程上模拟，不能让 Mockito 的线程局部设置跨到另一个访问者。
     private static MockedStatic<PacketCreator> packets(Runnable beforeSpawn) {
         var scope = mockStatic(PacketCreator.class);
-        scope.when(() -> PacketCreator.spawnPlayerMapObject(any(), any(), anyBoolean())).thenAnswer(call -> {
+        scope.when(() -> PacketCreator.spawnPlayerWithPetGear(any(), any(), anyBoolean())).thenAnswer(call -> {
             if (beforeSpawn != null) beforeSpawn.run();
             Character player = call.getArgument(1);
             boolean entering = call.getArgument(2);
-            return new Event(entering ? JOIN : PRESENT, player.getId()).packet();
+            return List.of(new Event(entering ? JOIN : PRESENT, player.getId()).packet());
         });
         scope.when(() -> PacketCreator.removePlayerFromMap(anyInt()))
                 .thenAnswer(call -> new Event(REMOVE, call.getArgument(0)).packet());
@@ -132,6 +132,70 @@ class FieldVisitTest {
             if (!(boolean) publish.invoke(map, tickets[index])) return false;
             placement.invoke(map, receivers[index]);
             return true;
+        }
+    }
+
+    @Test void gearOnlyFollowsPublishedOwnersAndNeverCrossesALeave() throws Exception {
+        var scene = new Scene(3);
+        var owner = scene.receivers[0].getPlayer();
+        var gear = new Event(7, owner.getId()).packet();
+        try (var scope = packets(null)) {
+            assertTrue(scene.enter(0));
+            assertTrue(scene.enter(1));
+            scene.map.broadcastPetUpdate(owner, List.of(gear));
+            assertEquals(List.of(7), scene.receivers[0].from(owner.getId()));
+            assertEquals(List.of(PRESENT, 7), scene.receivers[1].from(owner.getId()));
+            assertTrue(scene.receivers[2].from(owner.getId()).isEmpty());
+            assertTrue(scene.enter(2));
+            scene.map.beginFieldTransfer(scene.receivers[1].getPlayer());
+            scene.map.broadcastPetUpdate(owner, List.of(gear));
+            assertEquals(List.of(PRESENT, 7), scene.receivers[1].from(owner.getId()));
+            assertEquals(List.of(PRESENT, 7), scene.receivers[2].from(owner.getId()));
+            scene.map.beginFieldTransfer(owner);
+            scene.map.broadcastPetUpdate(owner, List.of(gear));
+            assertEquals(List.of(PRESENT, 7), scene.receivers[2].from(owner.getId()));
+        }
+    }
+
+    @Test void gearChangedDuringSpawnIsResampledInsteadOfSentBeforeThePlayer() throws Exception {
+        var scene = new Scene(2);
+        var owner = scene.receivers[0].getPlayer();
+        var gear = new Event(7, owner.getId()).packet();
+        AtomicBoolean changed = new AtomicBoolean();
+        try (var scope = packets(() -> {
+            if (changed.compareAndSet(false, true)) scene.map.broadcastPetUpdate(owner, List.of(gear));
+        })) {
+            assertTrue(scene.enter(0));
+            assertTrue(scene.enter(1));
+            assertTrue(changed.get());
+            assertEquals(List.of(7), scene.receivers[0].from(owner.getId()));
+            assertEquals(List.of(PRESENT), scene.receivers[1].from(owner.getId()));
+            scope.verify(() -> PacketCreator.spawnPlayerWithPetGear(any(), eq(owner), eq(false)), times(2));
+        }
+    }
+
+    @Test void revealResamplesGearBeforeReleasingUpdatesToTheObserver() throws Exception {
+        var scene = new Scene(2);
+        var owner = scene.receivers[0].getPlayer();
+        owner.setGMLevel(2);
+        field(Character.class, "hidden").setBoolean(owner, true);
+        var gear = new Event(7, owner.getId()).packet();
+        try (var ignored = packets(null)) {
+            assertTrue(scene.enter(0));
+            assertTrue(scene.enter(1));
+            scene.map.broadcastPetUpdate(owner, List.of(gear));
+            assertTrue(scene.receivers[1].from(owner.getId()).isEmpty());
+        }
+        scene.map.beginPetReveal(owner);
+        field(Character.class, "hidden").setBoolean(owner, false);
+        AtomicBoolean changed = new AtomicBoolean();
+        try (var scope = packets(() -> {
+            if (changed.compareAndSet(false, true)) scene.map.broadcastPetUpdate(owner, List.of(gear));
+        })) {
+            scene.map.broadcastSpawnPlayerMapObjectMessage(owner, owner, false);
+            scope.verify(() -> PacketCreator.spawnPlayerWithPetGear(any(), eq(owner), eq(false)), times(2));
+            scene.map.broadcastPetUpdate(owner, List.of(gear));
+            assertEquals(List.of(PRESENT, 7), scene.receivers[1].from(owner.getId()));
         }
     }
 

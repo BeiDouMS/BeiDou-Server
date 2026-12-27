@@ -30,6 +30,7 @@ import org.gms.client.inventory.InventoryType;
 import org.gms.client.inventory.Item;
 import org.gms.client.inventory.ModifyInventory;
 import org.gms.client.inventory.Pet;
+import org.gms.net.packet.Packet;
 import org.gms.model.pojo.NewYearCardRecord;
 import org.gms.config.GameConfig;
 import org.gms.constants.id.ItemId;
@@ -790,22 +791,27 @@ public class InventoryManipulator {
 
         mods.add(new ModifyInventory(2, source, src));
         c.sendPacket(PacketCreator.modifyInventory(true, mods));
-        syncPetNameTag(chr, dst);
+        syncPetGear(chr, dst);
         chr.equipChanged();
         // 换装后统一同步机器人/心脏装备状态（197 此处为 setAndroid/checkHearts 广播；s9 仅状态+日志）
         chr.refreshAndroidHeartState();
         org.gms.reincarnation.ReincarnationSupport.onEquipped(chr, source.getItemId());
     }
 
-    // 名牌开关随宠物名字包下发。换装回执之后只广播一次最终状态，包含主人本人。
-    private static void syncPetNameTag(Character chr, short slot) {
-        int index = ItemConstants.PETS_NAME_TAG.indexOf(slot);
-        if (index < 0) {
+    // 先回执背包，再把最终状态一次性广播给主人和已看到该宠物的玩家。
+    private static void syncPetGear(Character chr, short slot) {
+        for (byte i = 0; i < ItemConstants.PET_EQUIP_SLOTS.size(); i++) {
+            var slots = ItemConstants.PET_EQUIP_SLOTS.get(i);
+            if (slot != slots.nameTag() && slot != slots.equip() && slot != slots.chatBalloon()) continue;
+            Pet pet = chr.getPet(i);
+            if (pet == null || !pet.isSummoned()) return;
+            Packet gear = PacketCreator.petGear(chr, pet, i);
+            if (slot == slots.nameTag()) {
+                chr.getMap().broadcastPetUpdate(chr, List.of(PacketCreator.changePetName(chr, pet.getName(), i), gear));
+            } else {
+                chr.getMap().broadcastPetUpdate(chr, List.of(gear));
+            }
             return;
-        }
-        Pet pet = chr.getPet(index);
-        if (pet != null) {
-            chr.getMap().broadcastMessage(chr, PacketCreator.changePetName(chr, pet.getName(), (byte) index), true);
         }
     }
 
@@ -920,7 +926,7 @@ public class InventoryManipulator {
                     chr.getName(), src);
         }
         c.sendPacket(PacketCreator.modifyInventory(true, Collections.singletonList(new ModifyInventory(2, source, src))));
-        syncPetNameTag(chr, src);
+        syncPetGear(chr, src);
         chr.equipChanged();
         // 换装后统一同步机器人/心脏装备状态（清除已卸下的 itemId；197 为 broadcast 移除，s9 仅状态+日志）
         chr.refreshAndroidHeartState();

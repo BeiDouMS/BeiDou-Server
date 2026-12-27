@@ -496,6 +496,7 @@ public enum SendOpcode implements Opcode {
     MARKET_ITEM_DETAIL(0x37A4),  // int itemId + short channel + long price + long avg7d + int stock + int mapId + string mapName + string ownerName
     GAME_HELPER_DROP_INFO(0x37A5), // int mobId + int minQty + int maxQty + int chance(万分比) + int dropRate×100 + int mesoRate×100
     GAME_NOTICE_LIST(0x37A6),    // short count + ×{int id, string title, string publishDate}
+    PET_GEAR_UPDATE(0x37AB),     // version, ownerId, slot, petUID, bodyItemId, nameTag, chatBalloon
     PET_PICKUP_RULES(0x37AA),    // version + count + itemId, kind, flags, radius, maxDy
     GAME_NOTICE_DETAIL(0x37A7),  // int id + string title + string content
     GAME_QUEST_INFO(0x37A8),     // int questId + int startNpc + int endNpc + byte canStart + byte canComplete

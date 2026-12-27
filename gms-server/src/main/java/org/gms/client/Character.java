@@ -1071,6 +1071,7 @@ public class Character extends AbstractCharacterObject {
     public void hide(boolean hide, boolean login) {
         if (isGM() && hide != this.hidden) {
             if (!hide) {
+                getMap().beginPetReveal(this);
                 this.hidden = false;
                 sendPacket(PacketCreator.getGMEffect(0x10, (byte) 0));
                 List<BuffStat> dsstat = Collections.singletonList(BuffStat.DARKSIGHT);
@@ -10020,10 +10021,14 @@ public class Character extends AbstractCharacterObject {
             Pet shifted = roster[slot];
             if (shifted == null || !shifted.isSummoned()) continue;
             byte previous = (byte) (shiftedRight ? slot - 1 : slot + 1);
-            if (hasPetNameTag(previous) == hasPetNameTag(slot)
-                    && hasPetChatballoon(previous) == hasPetChatballoon(slot)) continue;
-            // 改名包只含名牌位，完整外观包才能同时刷新气泡。
-            getMap().broadcastMessage(this, PacketCreator.showPet(this, shifted, false, false), true);
+            if (hasPetNameTag(previous) != hasPetNameTag(slot)
+                    || hasPetChatballoon(previous) != hasPetChatballoon(slot)) {
+                // 旧端只从召唤包更新已移位宠物的名牌和气泡。
+                getMap().broadcastPetUpdate(this, PacketCreator.showPetWithGear(this, shifted));
+            } else {
+                // 插入和收回已在客户端移动队列，仅更新外观以保留动作与发言。
+                getMap().broadcastPetUpdate(this, List.of(PacketCreator.petGear(this, shifted, slot)));
+            }
         }
     }
 
@@ -10048,7 +10053,7 @@ public class Character extends AbstractCharacterObject {
         chrPet.saveToDb();
 
         this.getClient().getWorldServer().unregisterPetHunger(this, petIdx);
-        getMap().broadcastMessage(this, PacketCreator.showPet(this, pet, true, hunger), true);
+        getMap().broadcastPetUpdate(this, List.of(PacketCreator.showPet(this, pet, true, hunger)));
 
         removePet(pet, shift_left);
         if (shift_left) refreshShiftedPetGear(petIdx, false);
@@ -10362,11 +10367,10 @@ public class Character extends AbstractCharacterObject {
         Character observer = client.getPlayer();
         boolean hidden = isHidden();
         if (observer == null || (hidden && !observer.isGM())) return List.of();
-        Packet spawn = PacketCreator.spawnPlayerMapObject(client, this, enteringField);
+        List<Packet> spawn = PacketCreator.spawnPlayerWithPetGear(client, this, enteringField);
         boolean chair = !enteringField && buffEffects.containsKey(getJobMapChair(job));
-        if (!chair && !hidden) return List.of(spawn);
-        List<Packet> packets = new ArrayList<>(3);
-        packets.add(spawn);
+        if (!chair && !hidden) return spawn;
+        List<Packet> packets = new ArrayList<>(spawn);
         if (chair) packets.add(PacketCreator.giveForeignChairSkillEffect(id));
         if (hidden) {
             List<Pair<BuffStat, Integer>> dsstat = Collections.singletonList(new Pair<>(BuffStat.DARKSIGHT, 0));

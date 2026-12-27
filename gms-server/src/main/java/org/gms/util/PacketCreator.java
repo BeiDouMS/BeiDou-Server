@@ -2450,6 +2450,22 @@ public class PacketCreator {
      * @return The spawn player packet.
      */
     public static Packet spawnPlayerMapObject(Client target, Character chr, boolean enteringField) {
+        return spawnPlayerMapObject(target, chr, enteringField, chr.getPets());
+    }
+
+    /** 两类包使用同一份宠物快照，观察者先得角色和宠物，再得每只宠物的当前外观。 */
+    public static List<Packet> spawnPlayerWithPetGear(Client target, Character chr, boolean enteringField) {
+        Pet[] roster = chr.getPets();
+        var result = new ArrayList<Packet>(4);
+        result.add(spawnPlayerMapObject(target, chr, enteringField, roster));
+        for (byte slot = 0; slot < roster.length; slot++) {
+            Pet pet = roster[slot];
+            if (pet != null && pet.isSummoned()) result.add(petGear(chr, pet, slot));
+        }
+        return result;
+    }
+
+    private static Packet spawnPlayerMapObject(Client target, Character chr, boolean enteringField, Pet[] pet) {
         OutPacket p = OutPacket.create(SendOpcode.SPAWN_PLAYER);
         p.writeInt(chr.getId());
         p.writeShort(chr.getLevel()); //v83（等级上限 999 需 2 字节，原 writeByte 在 >255 时溢出）
@@ -2499,7 +2515,6 @@ public class PacketCreator {
 
         p.writeShort(0);//chr.getFh()
         p.writeByte(0);
-        Pet[] pet = chr.getPets();
         for (byte i = 0; i < 3; i++) {
             if (pet[i] != null) {
                 addPetInfo(p, pet[i], false, chr.hasPetNameTag(i), chr.hasPetChatballoon(i));
@@ -5378,8 +5393,30 @@ public class PacketCreator {
         p.writeBool(hasChatBalloon);
     }
 
+    /** 装备状态不插入旧包。客户端同时核对角色、槽位和 UID，零值也必须发送以清空旧外观。 */
+    public static Packet petGear(Character chr, Pet pet, byte slot) {
+        OutPacket p = OutPacket.create(SendOpcode.PET_GEAR_UPDATE);
+        p.writeByte(1);
+        p.writeInt(chr.getId());
+        p.writeByte(slot);
+        p.writeLong(pet.getUniqueId());
+        p.writeInt(chr.getPetEquipItemId(slot));
+        p.writeBool(chr.hasPetNameTag(slot));
+        p.writeBool(chr.hasPetChatballoon(slot));
+        return p;
+    }
+
+    public static List<Packet> showPetWithGear(Character chr, Pet pet) {
+        byte slot = chr.getPetIndex(pet);
+        if (!ItemConstants.isValidPetIndex(slot) || !pet.isSummoned()) return List.of();
+        return List.of(showPet(chr, pet, false, false, slot), petGear(chr, pet, slot));
+    }
+
     public static Packet showPet(Character chr, Pet pet, boolean remove, boolean hunger) {
-        byte petIndex = chr.getPetIndex(pet);
+        return showPet(chr, pet, remove, hunger, chr.getPetIndex(pet));
+    }
+
+    private static Packet showPet(Character chr, Pet pet, boolean remove, boolean hunger, byte petIndex) {
         OutPacket p = OutPacket.create(SendOpcode.SPAWN_PET);
         p.writeInt(chr.getId());
         p.writeByte(petIndex);

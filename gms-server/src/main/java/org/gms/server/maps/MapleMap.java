@@ -2591,7 +2591,13 @@ public class MapleMap {
         }
     }
 
+    // 只在地图锁内短暂保护配对发布和发送顺序，不在这里读取角色装备或加载模板。
+    private final Object petPublication = new Object();
+
     private final class FieldVisit {
+        Set<FieldVisit> pendingPeers;
+        Set<FieldVisit> revealingTo;
+        volatile long petRevision;
         final Character player;
         final Client client;
         volatile boolean visible;
@@ -2622,6 +2628,7 @@ public class MapleMap {
             objectWLock.lock();
             try {
                 putObjectLocked(player.getObjectId(), player);
+                visit.pendingPeers = new HashSet<>(before);
                 visit.visible = true;
             } finally {
                 objectWLock.unlock();
@@ -2640,7 +2647,10 @@ public class MapleMap {
                 chrRLock.unlock();
             }
         }
-        for (FieldVisit other : before) {
+        for (int pair = 0; pair < before.size(); pair++) {
+            FieldVisit other = before.get(pair);
+            long ownerVersion = visit.petRevision;
+            long otherVersion = other.petRevision;
             if (!visit.visible || !visit.current()) return false;
             if (!other.visible || !other.current()) continue;
             List<Packet> entering;
@@ -2661,15 +2671,26 @@ public class MapleMap {
             try {
                 if (!presentLocked(visit)) return false;
                 if (!presentLocked(other)) continue;
-                if (!player.isHidden() || other.player.isGM()) {
-                    for (Packet packet : entering) other.client.sendPacket(packet);
-                }
-                if (!other.player.isHidden() || player.isGM()) {
-                    for (Packet packet : present) visit.client.sendPacket(packet);
+                synchronized (petPublication) {
+                    // 构包期间收到换装或收放宠物，重新获取这一对的快照，不能在出生前发外观。
+                    if (ownerVersion != visit.petRevision || otherVersion != other.petRevision) {
+                        pair--;
+                        continue;
+                    }
+                    if (!player.isHidden() || other.player.isGM()) {
+                        for (Packet packet : entering) other.client.sendPacket(packet);
+                    }
+                    if (!other.player.isHidden() || player.isGM()) {
+                        for (Packet packet : present) visit.client.sendPacket(packet);
+                    }
+                    visit.pendingPeers.remove(other);
                 }
             } finally {
                 chrRLock.unlock();
             }
+        }
+        synchronized (petPublication) {
+            visit.pendingPeers = Set.of();
         }
         return visit.visible && visit.current();
     }
@@ -2809,7 +2830,7 @@ public class MapleMap {
         for (Pet pet : pets) {
             if (pet != null) {
                 positionPet(pet, chr.getPosition());
-                chr.sendPacket(PacketCreator.showPet(chr, pet, false, false));
+                for (Packet frame : PacketCreator.showPetWithGear(chr, pet)) chr.sendPacket(frame);
             } else {
                 break;
             }
@@ -3336,16 +3357,83 @@ public class MapleMap {
         broadcastSpawnPlayerMapObjectMessage(source, player, enteringField, true);
     }
 
-    private void broadcastSpawnPlayerMapObjectMessage(Character source, Character player, boolean enteringField, boolean gmBroadcast) {
+    /** 成组入队，换图、隐身或尚未互发出生包的接收端不会拿到孤立的宠物更新。 */
+    public void broadcastPetUpdate(Character owner, List<Packet> frames) {
+        if (frames.isEmpty()) return;
         chrRLock.lock();
         try {
-            for (Character chr : recipientsLocked()) {
-                if (!chrDisconnected(chr) && chr != source && (!gmBroadcast || chr.isGM())) {
-                    chr.sendPacket(PacketCreator.spawnPlayerMapObject(chr.getClient(), player, enteringField));
+            FieldVisit from = visits.get(owner);
+            if (from == null || !presentLocked(from)) return;
+            synchronized (petPublication) {
+                from.petRevision++;
+                for (FieldVisit to : visits.values()) {
+                    if (!presentLocked(to)) continue;
+                    if (to != from && (owner.isHidden() && !to.player.isGM()
+                            || from.pendingPeers.contains(to) || to.pendingPeers.contains(from)
+                            || from.revealingTo != null && from.revealingTo.contains(to))) continue;
+                    for (Packet frame : frames) to.client.sendPacket(frame);
                 }
             }
         } finally {
-            finishBroadcast();
+            chrRLock.unlock();
+        }
+    }
+
+    /** 解除隐身前登记还没收到角色出生的观察者。 */
+    public void beginPetReveal(Character owner) {
+        chrRLock.lock();
+        try {
+            FieldVisit from = visits.get(owner);
+            if (from == null || !presentLocked(from)) return;
+            synchronized (petPublication) {
+                from.revealingTo = new HashSet<>(visits.values());
+                from.petRevision++;
+            }
+        } finally {
+            chrRLock.unlock();
+        }
+    }
+
+    private void broadcastSpawnPlayerMapObjectMessage(Character source, Character player, boolean enteringField, boolean gmBroadcast) {
+        FieldVisit from;
+        List<FieldVisit> recipients;
+        chrRLock.lock();
+        try {
+            from = visits.get(player);
+            if (from == null || !presentLocked(from)) return;
+            recipients = List.copyOf(visits.values());
+        } finally {
+            chrRLock.unlock();
+        }
+        try {
+            for (int i = 0; i < recipients.size(); i++) {
+                FieldVisit to = recipients.get(i);
+                if (to.player == source || !to.visible || !to.current() || (gmBroadcast && !to.player.isGM())) continue;
+                long version = from.petRevision;
+                var frames = PacketCreator.spawnPlayerWithPetGear(to.client, player, enteringField);
+                chrRLock.lock();
+                try {
+                    if (!presentLocked(from)) return;
+                    if (!presentLocked(to) || ((gmBroadcast || player.isHidden()) && !to.player.isGM())) continue;
+                    synchronized (petPublication) {
+                        if (from.pendingPeers.contains(to) || to.pendingPeers.contains(from)) continue;
+                        if (version != from.petRevision) {
+                            i--;
+                            continue;
+                        }
+                        for (Packet frame : frames) to.client.sendPacket(frame);
+                        if (!gmBroadcast && from.revealingTo != null) from.revealingTo.remove(to);
+                    }
+                } finally {
+                    chrRLock.unlock();
+                }
+            }
+        } finally {
+            if (!gmBroadcast) {
+                synchronized (petPublication) {
+                    from.revealingTo = null;
+                }
+            }
         }
     }
 
