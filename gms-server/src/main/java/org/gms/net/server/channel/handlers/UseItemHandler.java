@@ -33,10 +33,11 @@ import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.server.ItemInformationProvider;
+import org.gms.server.mobvac.MobVacManager;
+import org.gms.service.VCoreService;
 import org.gms.server.SoulCollection;
 import org.gms.server.StatEffect;
 import org.gms.util.I18nUtil;
-import org.gms.service.VCoreService;
 import org.gms.util.PacketCreator;
 
 /**
@@ -66,7 +67,13 @@ public final class UseItemHandler extends AbstractPacketHandler {
             c.sendPacket(PacketCreator.enableActions());
             return;
         }
-        if (itemId / 10000 == 259 || HighVersionEnhanceItems.specialScroll(itemId)) {
+        if (ItemRewardHandler.toolGift(itemId)) {
+            ItemRewardHandler.open(c, new ItemRewardHandler.Request(slot, itemId));
+            return;
+        }
+        // 卷轴、白卷、配方、能手册和灵魂碎片不能走喝药分支。礼包已在上方独立结算。
+        if (itemId / 10000 == 204 || itemId == 2340000 || itemId / 10000 == 251
+                || itemId / 10000 == 229 || itemId / 10000 == 259 || FusionUse.shard(itemId)) {
             c.sendPacket(PacketCreator.enableActions());
             return;
         }
@@ -81,22 +88,17 @@ public final class UseItemHandler extends AbstractPacketHandler {
         if (toUse != null && toUse.getQuantity() > 0 && toUse.getItemId() == itemId) {
             // 轮回石碑（2026-12-07，道具 2430023）：消耗品形态，无技能，效果与装备形态统一走 setDbg。
             // 本人重复用=重置续 1 小时并再扣 1 个；他人占用/特殊图拒绝且不消耗。
-            // 2026-12-23 V 矩阵核心宝石（2435719）：消耗 1 个产出随机核心 + 下发 VCORE_LIST(0x3771)。
             if (itemId == 2435719) {
-                var inventory = chr.getInventory(InventoryType.USE);
-                inventory.lockInventory();
-                try {
-                    if (inventory.getItem(slot) != toUse || toUse.getQuantity() < 1
-                            || toUse.getItemId() != itemId
-                            || VCoreService.openGemstone(chr) != VCoreService.CODE_OK) {
-                        c.sendPacket(PacketCreator.enableActions());
-                        return;
-                    }
-                    remove(c, slot);
-                } finally {
-                    inventory.unlockInventory();
-                }
-                c.sendPacket(VCoreHandler.listPacket(chr.getId()));
+                // VCoreService 校验原格并结算，成功也不能再次 remove。
+                boolean applied = VCoreService.openGemstone(chr, slot, itemId) == VCoreService.CODE_OK;
+                if (applied) c.sendPacket(VCoreHandler.listPacket(chr));
+                chr.dropMessage(5, I18nUtil.getMessage(applied ? "VCore.gem.applied" : "VCore.gem.unavailable"));
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
+            if (itemId == ItemId.MOB_VAC_ORB) {
+                // 聚灵磁珠（2430099）：不消耗道具，由 MobVacManager 统一裁决策略/地图准入/开关切换。
+                MobVacManager.handleUseItem(c, chr, slot);
                 return;
             }
             if (itemId == ItemId.REINCARNATION_STONE) {

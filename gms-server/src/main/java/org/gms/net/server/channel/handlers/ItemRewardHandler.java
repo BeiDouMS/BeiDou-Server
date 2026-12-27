@@ -83,9 +83,16 @@ public final class ItemRewardHandler extends AbstractPacketHandler {
 
     @Override
     public void handlePacket(InPacket packet, Client client) {
+        open(client, read(packet));
+    }
+
+    static boolean toolGift(int id) {
+        return id == 2028093 || id == 2290803 || (id >= 2028158 && id <= 2028160);
+    }
+
+    static void open(Client client, Request request) {
         boolean acquired = false;
         try {
-            Request request = read(packet);
             if (request == null || !(acquired = client.tryacquireClient())) return;
             Character chr = client.getPlayer();
             if (chr == null || !chr.isAlive()) return;
@@ -105,6 +112,9 @@ public final class ItemRewardHandler extends AbstractPacketHandler {
             RewardItem reward = draw.reward();
             if (draw.result() == Result.FULL) {
                 client.sendPacket(PacketCreator.getShowInventoryFull());
+            } else if (draw.result() == Result.GRANTED && toolGift(request.itemId())) {
+                EnhanceHandler.persistInventory(chr, (byte) 0);
+                chr.message("获得 " + info.getName(reward.itemid) + " ×" + reward.quantity + "。");
             } else if (draw.result() == Result.GRANTED && reward.worldmsg != null && !reward.worldmsg.isBlank()) {
                 int id = reward.itemid;
                 String message = reward.worldmsg.replace("/name", chr.getName()).replace("/item", info.getName(id));
@@ -129,6 +139,7 @@ public final class ItemRewardHandler extends AbstractPacketHandler {
     private static boolean validSource(Inventory use, Request request, Item box) {
         return box != null && request.slot() > 0 && request.slot() <= use.getSlotLimit()
                 && box.getPosition() == request.slot() && box.getItemId() == request.itemId() && box.getQuantity() > 0
+                && (!toolGift(request.itemId()) || AnvilUse.usable(box, System.currentTimeMillis()))
                 && (box.getExpiration() <= 0 || box.getExpiration() > System.currentTimeMillis());
     }
 

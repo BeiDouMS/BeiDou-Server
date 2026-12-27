@@ -47,14 +47,31 @@ public final class UseSummonBagHandler extends AbstractPacketHandler {
         p.readInt();
         short slot = p.readShort();
         int itemId = p.readInt();
-        Item toUse = c.getPlayer().getInventory(InventoryType.USE).getItem(slot);
-        if (toUse != null && toUse.getQuantity() > 0 && toUse.getItemId() == itemId) {
+        if (itemId / 10000 != 210 || slot <= 0) {
+            c.enableActions();
+            return;
+        }
+        int[][] toSpawn = ItemInformationProvider.getInstance().getSummonMobs(itemId);
+        if (toSpawn == null || toSpawn.length == 0) {
+            c.enableActions();
+            return;
+        }
+        var use = c.getPlayer().getInventory(InventoryType.USE);
+        use.lockInventory();
+        try {
+            Item toUse = use.getItem(slot);
+            if (toUse == null || toUse.getItemId() != itemId || toUse.getPosition() != slot
+                    || !AnvilUse.usable(toUse, System.currentTimeMillis())) {
+                c.enableActions();
+                return;
+            }
             InventoryManipulator.removeFromSlot(c, InventoryType.USE, slot, (short) 1, false);
-            int[][] toSpawn = ItemInformationProvider.getInstance().getSummonMobs(itemId);
-            for (int[] toSpawnChild : toSpawn) {
-                if (Randomizer.nextInt(100) < toSpawnChild[1]) {
-                    c.getPlayer().getMap().spawnMonsterOnGroundBelow(LifeFactory.getMonster(toSpawnChild[0]), c.getPlayer().getPosition());
-                }
+        } finally {
+            use.unlockInventory();
+        }
+        for (int[] toSpawnChild : toSpawn) {
+            if (Randomizer.nextInt(100) < toSpawnChild[1]) {
+                c.getPlayer().getMap().spawnMonsterOnGroundBelow(LifeFactory.getMonster(toSpawnChild[0]), c.getPlayer().getPosition());
             }
         }
         c.sendPacket(PacketCreator.enableActions());
