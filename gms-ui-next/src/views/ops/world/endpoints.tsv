@@ -18,6 +18,9 @@ expeditionboss	list	POST	/expeditionBoss/v1/getKillLog
 expeditionboss	list	POST	/expeditionBoss/v1/getEvents
 expeditionboss	list	POST	/expeditionBoss/v1/getOps
 expeditionboss	edit	POST	/expeditionBoss/v1/setDailyLimit
+expeditionboss	list	GET	/expeditionBoss/v1/getDropRules
+expeditionboss	edit	POST	/expeditionBoss/v1/setDropRule
+expeditionboss	remove	POST	/expeditionBoss/v1/resetDropRule
 expeditionboss	remove	POST	/expeditionBoss/v1/resetUsage
 weather	list	GET	/weather/v1/quick/status
 weather	list	GET	/weather/v1/intensity/get

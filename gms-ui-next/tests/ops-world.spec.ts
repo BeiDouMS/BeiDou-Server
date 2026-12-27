@@ -25,7 +25,7 @@ async function mock(page: Page, data: Record<string, unknown>, permissions = ['*
     const ok = (payload: unknown) => route.fulfill({ json: { code: 20000, data: payload } })
     if (path.startsWith('/game-assets/')) return route.fulfill({ status: 404 })
     if (request.headers().authorization !== 'Bearer world-test') issues.push('Unexpected identity ' + path)
-    if (path === '/account/v1/info') return ok({ id: 1, name: 'staff', webadmin: 1, permissions, menus: ['/dashboard/workplace','/game/weather','/game/wildBoss'] })
+    if (path === '/account/v1/info') return ok({ id: 1, name: 'staff', webadmin: 1, permissions, menus: ['/dashboard/workplace','/game/weather','/game/wildBoss','/game/expeditionBoss'] })
     if (path === '/server/v1/version') return ok('083')
     if (path === '/server/v1/online') return ok(true)
     const body = request.postData() ? request.postDataJSON() : {}
@@ -186,6 +186,72 @@ test('expedition separates configured from effective limits and resets the retur
   await button(page, '重置次数').click()
   await confirm(page)
   await expect.poll(() => calls.find(c => c.path.endsWith('/resetUsage'))?.body.data).toEqual({ cid: 83, bossType: 'TEST', weekly: true })
+})
+
+const dropsBase = '/expeditionBoss/v1/'
+function dropsFixture() {
+  const global = { mobId: 0, mapId: 0, mode: 'SHARED', personalItems: [], sharedItems: [] }
+  const settings = { revision: 'v1', global, globalConfigured: false, overrides: [
+    { ...global, mobId: 8910100, mode: 'INDEPENDENT' }
+  ] }
+  return {
+    [dropsBase + 'getTypes']: [
+      { type: 'CLOCK', nameZh: '半半', bossMobId: 8910100, mapId: 105200111, dailyLimit: 1 },
+      { type: 'HORNTAIL', nameZh: '暗黑龙王', mapId: 240060000, dailyLimit: 1, dropTargets: [{ mobId: 8810018, mapId: 240060200 }] }
+    ],
+    [dropsBase + 'getMissingBosses']: [], [dropsBase + 'getDropRules']: settings,
+    [dropsBase + 'setDropRule']: true, [dropsBase + 'resetDropRule']: true
+  }
+}
+
+test('expedition drop rules save an explicit global, validate exceptions and reset one scope', async ({ page }) => {
+  const fixture = dropsFixture()
+  const calls = await mock(page, fixture)
+  await go(page, 'expeditionBoss')
+  await tab(page, '掉落分配')
+  const posts = () => calls.filter(c => c.method === 'POST').map(c => c.body.data)
+  await expect(page.locator('.default-rule .el-tag')).toHaveText('共享')
+  await expect(page.locator('.el-table .el-tag')).toHaveText('独立')
+  await expect(button(page, '新增首领规则')).toBeEnabled()
+  await button(page, '修改全局').click()
+  const dialog = page.locator('.el-dialog:visible')
+  await dialog.getByText('独立', { exact: true }).click()
+  await button(page, '保存规则').click()
+  await confirm(page, false)
+  expect(posts()).toEqual([])
+  await button(page, '保存规则').click()
+  await confirm(page)
+  await expect.poll(posts).toEqual([{ revision: 'v1', mobId: 0, mapId: 0, mode: 'INDEPENDENT', personalItems: [], sharedItems: [] }])
+  await expect(dialog).toHaveCount(0)
+  await button(page, '新增首领规则').click()
+  await dialog.locator('.el-select').click()
+  await expect(page.locator('.el-select-dropdown__item:visible').filter({ hasText: '8810018' })).toContainText('240060200')
+  await page.locator('.el-select-dropdown__item:visible').filter({ hasText: '8910100' }).click()
+  await dialog.getByText('混合', { exact: true }).click()
+  await dialog.getByPlaceholder('独立物品 ID').fill('0，1002001')
+  await dialog.getByPlaceholder('共享物品 ID').fill('0')
+  await expect(button(page, '保存规则')).toBeDisabled()
+  await dialog.getByPlaceholder('共享物品 ID').fill('4000000')
+  await expect(dialog).toContainText('半半 · 8910100 · 独立')
+  await button(page, '保存规则').click()
+  await confirm(page)
+  await expect.poll(() => posts()[1]).toEqual({ revision: 'v1', mobId: 8910100, mapId: 105200111,
+    mode: 'MIXED', personalItems: [0, 1002001], sharedItems: [4000000] })
+  await expect(dialog).toHaveCount(0)
+  await button(page, '恢复继承').click()
+  await expect(page.locator('.el-message-box:visible')).toContainText('全局默认 · 共享')
+  await confirm(page)
+  await expect.poll(() => posts()[2]).toEqual({ revision: 'v1', mobId: 8910100, mapId: 0 })
+  expect(calls.filter(c => c.method === 'POST').map(c => c.path)).toEqual(['setDropRule', 'setDropRule', 'resetDropRule'].map(key => dropsBase + key))
+})
+
+test('expedition drop rules are read only without edit and remove grants', async ({ page }) => {
+  const calls = await mock(page, dropsFixture(), ['game:expeditionboss:list'])
+  await go(page, 'expeditionBoss')
+  await tab(page, '掉落分配')
+  await expect(page.getByText('半半 · 8910100', { exact: true })).toBeVisible()
+  for (const label of ['新增首领规则', '修改全局', '恢复继承', '编辑']) await expect(button(page, label)).toHaveCount(0)
+  expect(calls.filter(c => c.method === 'POST')).toHaveLength(0)
 })
 
 for (const slug of ['dailyCheckinConfig','dailyGiftConfig']) {

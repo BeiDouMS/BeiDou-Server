@@ -39,6 +39,9 @@ drop	remove	DELETE	/drop/v1/deleteDropData/{id}	/game/drop
 elemental	edit	POST	/elemental/v1/config	/game/elemental
 elemental	list	GET	/elemental/v1/config	/game/elemental
 expeditionboss	edit	POST	/expeditionBoss/v1/setDailyLimit	/game/expeditionBoss
+expeditionboss	list	GET	/expeditionBoss/v1/getDropRules	/game/expeditionBoss
+expeditionboss	edit	POST	/expeditionBoss/v1/setDropRule	/game/expeditionBoss
+expeditionboss	remove	POST	/expeditionBoss/v1/resetDropRule	/game/expeditionBoss
 expeditionboss	list	GET	/expeditionBoss/v1/getMissingBosses	/game/expeditionBoss
 expeditionboss	list	GET	/expeditionBoss/v1/getStats	/game/expeditionBoss
 expeditionboss	list	GET	/expeditionBoss/v1/getTypes	/game/expeditionBoss

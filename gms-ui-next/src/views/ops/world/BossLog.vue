@@ -74,7 +74,8 @@ const eventTypes = computed<Record<string, string>>(() => ({
   TIMEOUT: t('超时','Timeout'), FAIL: t('失败','Fail')
 }))
 const opTypes = computed<Record<string, string>>(() => ({
-  SET_LIMIT: t('修改上限','Change limit'), RESET_USAGE: t('重置次数','Reset usage'), ADD_USAGE: t('增加次数','Add usage')
+  SET_LIMIT: t('修改上限','Change limit'), RESET_USAGE: t('重置次数','Reset usage'), ADD_USAGE: t('增加次数','Add usage'),
+  SET_DROP: t('设置掉落分配','Set drop rule'), RESET_DROP: t('恢复掉落继承','Reset drop rule')
 }))
 const keys = {
   getKillList: 'defKey worldId channelId killerCid killerName partyId',

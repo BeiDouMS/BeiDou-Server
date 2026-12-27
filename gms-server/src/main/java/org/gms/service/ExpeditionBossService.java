@@ -4,6 +4,7 @@ import org.gms.service.persistence.ExpeditionBossDataService;
 
 import lombok.AllArgsConstructor;
 import org.gms.config.GameConfig;
+import org.gms.constants.id.MobId;
 import org.gms.dao.entity.GameConfigDO;
 import org.gms.exception.BizException;
 import org.gms.server.expeditions.ExpeditionBossLog;
@@ -81,6 +82,23 @@ public class ExpeditionBossService {
     }
     public static boolean isPartyQuest(String type) { return PQ_TYPES.contains(type); }
 
+    public record DropTarget(int mobId, int mapId) {}
+
+    /** Final body and actual settlement room. Some entry maps differ, and Scarga has two bosses. */
+    static List<DropTarget> dropTargets(ExpeditionType type) {
+        if (type.hasDedicatedBattle()) return List.of(new DropTarget(type.getFinalMob(), type.getBattleMap()));
+        return switch (type) {
+            case ZAKUM, CHAOS_ZAKUM -> List.of(new DropTarget(MobId.ZAKUM_3, 280030000));
+            case HORNTAIL, CHAOS_HORNTAIL -> List.of(new DropTarget(MobId.HORNTAIL, 240060200));
+            case PINKBEAN -> List.of(new DropTarget(MobId.PINK_BEAN, 270050100));
+            case SCARGA -> List.of(new DropTarget(MobId.FURIOUS_TARGA, 551030200),
+                    new DropTarget(MobId.FURIOUS_SCARLION, 551030200));
+            case SCARLION -> List.of(new DropTarget(MobId.FURIOUS_SCARLION, 551010000));
+            case KREXEL -> List.of(new DropTarget(9420520, 541000300));
+            default -> List.of();
+        };
+    }
+
     /** 区分保存的日限和总开关下实际执行的日限。 */
     public List<Map<String, Object>> getTypes() {
         List<Map<String, Object>> out = new ArrayList<>();
@@ -91,6 +109,7 @@ public class ExpeditionBossService {
             m.put("type", t.name());
             m.put("nameZh", typeName(t.name()));
             m.put("group", isPartyQuest(t.name()) ? "PQ" : "BOSS");
+            m.put("dropTargets", dropTargets(t));
             int[] mid = t.hasDedicatedBattle() ? new int[]{t.getBattleMap()} : TYPE_MAP.get(t.name());
             if (t.hasDedicatedBattle()) {
                 m.put("lobbyMapId", t.getLobbyMap());

@@ -4,13 +4,15 @@ defineOptions({ name: 'MapleOpsExpeditionboss' })
 import { computed, onMounted, ref, watch } from 'vue'
 import { useWorld, type Row } from './world'
 import BossLog from './BossLog.vue'
+import BossDrops from './BossDrops.vue'
 
 type Expedition = {
   type: string; nameZh: string; group: string; dailyLimit: number; limitEnabled: boolean; effectiveDailyLimit: number
+  bossMobId?: number; mapId?: number; mapName?: string
 }
 const { t, api, can, writing, query, write } = useWorld('expeditionboss')
 const base = '/expeditionBoss/v1/'
-const tab = ref<'types' | 'getUsage' | 'getKillLog' | 'getStats' | 'getEvents' | 'getOps'>('types')
+const tab = ref<'types' | 'drops' | 'getUsage' | 'getKillLog' | 'getStats' | 'getEvents' | 'getOps'>('types')
 const { result, load, loading, failed } = query(() => api.get<Expedition[]>(base + 'getTypes'))
 const missing = query(() => api.get<Row[]>(base + 'getMissingBosses'))
 const draft = ref<Record<string, number>>({})
@@ -37,6 +39,7 @@ onMounted(refresh)
   <section class="page-panel world-ops">
     <el-tabs v-model="tab">
       <el-tab-pane name="types" :label="t('远征配置','Expeditions')" />
+      <el-tab-pane name="drops" :label="t('掉落分配','Drops')" />
       <el-tab-pane name="getUsage" :label="t('已用次数','Usage')" />
       <el-tab-pane name="getKillLog" :label="t('击杀记录','Kills')" />
       <el-tab-pane name="getStats" :label="t('统计','Statistics')" />
@@ -86,6 +89,7 @@ onMounted(refresh)
         <p v-for="boss in missing.result.value" :key="String(boss.name)" class="world-hint">{{ boss.name }} {{ boss.mobId }} · {{ boss.note }}</p>
       </template>
     </template>
+    <BossDrops v-else-if="tab === 'drops'" :bosses="result ?? []" />
     <BossLog v-else :key="tab" :mode="tab" :types="options" />
   </section>
 </template>

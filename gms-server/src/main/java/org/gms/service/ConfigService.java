@@ -54,12 +54,16 @@ public class ConfigService {
     private final LangResourceService langResourceService;
 
     public List<GameConfigDO> loadGameConfigs() {
-        return gameConfigMapper.selectAll();
+        // BossDropSettings owns its own immutable, transactionally published snapshot.
+        return gameConfigMapper.selectAll().stream()
+                .filter(row -> !BossDropSettings.TYPE.equalsIgnoreCase(row.getConfigType())).toList();
     }
 
     public ConfigTypeDTO getConfigTypeList() {
-        List<GameConfigDO> typeDOList = gameConfigMapper.selectListByQuery(QueryWrapper.create().select(distinct(GAME_CONFIG_D_O.CONFIG_TYPE)));
-        List<GameConfigDO> subTypeDOList = gameConfigMapper.selectListByQuery(QueryWrapper.create().select(distinct(GAME_CONFIG_D_O.CONFIG_SUB_TYPE)));
+        List<GameConfigDO> typeDOList = gameConfigMapper.selectListByQuery(QueryWrapper.create().select(distinct(GAME_CONFIG_D_O.CONFIG_TYPE))
+                .where(GAME_CONFIG_D_O.CONFIG_TYPE.ne(BossDropSettings.TYPE)));
+        List<GameConfigDO> subTypeDOList = gameConfigMapper.selectListByQuery(QueryWrapper.create().select(distinct(GAME_CONFIG_D_O.CONFIG_SUB_TYPE))
+                .where(GAME_CONFIG_D_O.CONFIG_TYPE.ne(BossDropSettings.TYPE)));
         return ConfigTypeDTO.builder()
                 .types(typeDOList.stream().map(GameConfigDO::getConfigType).toList())
                 .subTypes(subTypeDOList.stream().map(GameConfigDO::getConfigSubType).toList())
@@ -75,7 +79,8 @@ public class ConfigService {
                 .from(GAME_CONFIG_D_O)
                 .leftJoin(LANG_RESOURCES_D_O).on(LANG_RESOURCES_D_O.LANG_CODE.eq(GAME_CONFIG_D_O.CONFIG_DESC)
                         .and(LANG_RESOURCES_D_O.LANG_TYPE.eq(serviceProperty.getLanguage()))
-                        .and(LANG_RESOURCES_D_O.LANG_BASE.eq("game_config")));
+                        .and(LANG_RESOURCES_D_O.LANG_BASE.eq("game_config")))
+                .where(GAME_CONFIG_D_O.CONFIG_TYPE.ne(BossDropSettings.TYPE));
         if (!RequireUtil.isEmpty(condition.getType()))
             queryWrapper.and(GAME_CONFIG_D_O.CONFIG_TYPE.eq(condition.getType()));
         if (!RequireUtil.isEmpty(condition.getSubType()))
@@ -89,6 +94,7 @@ public class ConfigService {
 
     @Transactional(rollbackFor = Exception.class)
     public void addConfig(GameConfigDO condition) {
+        BossDropSettings.guardGeneralConfig(condition);
         requireValidValue(condition.getConfigClazz(), condition.getConfigValue());
         PetPickupRules.validate(condition.getConfigType(), condition.getConfigCode(), condition.getConfigValue());
         RequireUtil.requireNotEmpty(condition.getConfigType(), I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_EMPTY", "configType"));
@@ -122,6 +128,7 @@ public class ConfigService {
         RequireUtil.requireNotEmpty(condition.getConfigValue(), I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_EMPTY", "configValue"));
         GameConfigDO gameConfigDO = gameConfigMapper.selectOneById(condition.getId());
         if (gameConfigDO == null) throw new BizException(I18nUtil.getExceptionMessage("adminweb.invalid"));
+        BossDropSettings.guardGeneralConfig(gameConfigDO);
         requireValidValue(gameConfigDO.getConfigClazz(), condition.getConfigValue());
         PetPickupRules.validate(gameConfigDO.getConfigType(), gameConfigDO.getConfigCode(), condition.getConfigValue());
         langResourceService.insertOrUpdateI18n(LangResourcesDO.builder()
@@ -158,6 +165,7 @@ public class ConfigService {
     public void deleteConfig(Long id) {
         RequireUtil.requireNotNull(id, I18nUtil.getExceptionMessage("PARAMETER_SHOULD_NOT_NULL", "id"));
         GameConfigDO gameConfigDO = gameConfigMapper.selectOneById(id);
+        BossDropSettings.guardGeneralConfig(gameConfigDO);
         langResourceService.deleteI18n(LangResourcesDO.builder()
                 .langBase("game_config")
                 .langCode(gameConfigDO.getConfigCode())
