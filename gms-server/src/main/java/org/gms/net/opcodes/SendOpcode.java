@@ -501,6 +501,7 @@ public enum SendOpcode implements Opcode {
     PET_PICKUP_RULES(0x37AA),    // version + count + itemId, kind, flags, radius, maxDy
     GAME_NOTICE_DETAIL(0x37A7),  // int id + string title + string content
     GAME_QUEST_INFO(0x37A8),     // int questId + int startNpc + int endNpc + byte canStart + byte canComplete
+    HUNT_ASSIST(0x37AC),        // 在线挂机 v1，本人准入回执及撤销
     ;
     private int code = -2;
 
