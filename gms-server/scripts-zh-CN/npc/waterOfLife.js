@@ -73,9 +73,9 @@ function action(mode, type, selection) {
 
             cm.sendSimple(talkStr + listStr);
         } else if (status == 2) {
-            var sPet = dList.get(selection);
+            var sPet = selection >= 0 && selection < dList.size() ? dList.get(selection) : null;
 
-            if (sPet != null) {
+            if (sPet != null && cm.canRevivePet(sPet)) {
                 cm.sendNext("你的玩偶现在已经苏醒，成为了你的宠物！不过，我的魔法并不完美，所以我不能保证你的宠物会永生……请在生命之水干涸之前好好照顾你的宠物。那么，再见……");
 
                 const InventoryType = Java.type('org.gms.client.inventory.InventoryType');

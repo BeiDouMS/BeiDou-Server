@@ -73,9 +73,9 @@ function action(mode, type, selection) {
 
             cm.sendSimple(talkStr + listStr);
         } else if (status == 2) {
-            var sPet = dList.get(selection);
+            var sPet = selection >= 0 && selection < dList.size() ? dList.get(selection) : null;
 
-            if (sPet != null) {
+            if (sPet != null && cm.canRevivePet(sPet)) {
                 cm.sendNext("Your doll has now reawaken as your pet! However, my magic isn't perfect, so I can't promise an eternal life for your pet... Please take care of that pet before the Water of Life dries. Well then, good bye...");
 
                 const InventoryType = Java.type('org.gms.client.inventory.InventoryType');
