@@ -1,0 +1,240 @@
+diff --git a/gms-server/src/main/java/org/gms/server/SoulRules.java b/gms-server/src/main/java/org/gms/server/SoulRules.java
+--- a/gms-server/src/main/java/org/gms/server/SoulRules.java
++++ b/gms-server/src/main/java/org/gms/server/SoulRules.java
+@@ -60,7 +60,11 @@
+     public static Marble marble(int id) { return MARBLES.get(id); }
+ 
+     public static boolean acceptsScroll(int id, int weapon, int requiredLevel) {
+-        if (!SoulWeaponService.isSoulScroll(id) || requiredLevel < 75 || !ItemConstants.isWeapon(weapon)) return false;
++        return requiredLevel >= 75 && fitsWeapon(id, weapon);
++    }
++
++    private static boolean fitsWeapon(int id, int weapon) {
++        if (!SoulWeaponService.isSoulScroll(id) || !ItemConstants.isWeapon(weapon)) return false;
+         return switch (id) {
+             case 2590016 -> ANNIVERSARY_10.contains(weapon);
+             case 2590017 -> ANNIVERSARY_11.contains(weapon);
+@@ -77,10 +81,56 @@
+         return old;
+     }
+ 
++    private static boolean socket(Equip weapon, long now) {
++        return weapon != null && fitsWeapon(weapon.getSoulEnchanter(), weapon.getItemId())
++                && (weapon.getExpiration() == -1 || weapon.getExpiration() > now);
++    }
++
++    /** Legacy random options used a truncated item id and a synthetic skill 100..107.
++     * Keep these bonuses, but never resolve them as a 282 active or vice versa. */
++    static boolean legacy(Equip weapon) {
++        if (weapon == null || weapon.getSoul() == 0) return false;
++        int old = weapon.getSoul();
++        boolean legacyId = old >= (short) 2591000 && old <= (short) 2591999
++                || old == (short) 5062101 || old == (short) 5062113;
++        var opt = SoulWeaponService.getOption(weapon.getSoulOption());
++        return legacyId && opt != null && opt.skillId() == weapon.getSoulSkill();
++    }
++
++    /** Includes passive marbles. Only a documented Lotus migration may change the skill id. */
++    public static Marble binding(Equip weapon) {
++        if (weapon == null) return null;
++        int item = 2590999 + wire(weapon);
++        Marble m = marble(item);
++        if (m == null) return null;
++        int stored = weapon.getSoulSkill();
++        if (stored != m.skill()
++                && !(item >= 2591419 && item <= 2591427 && stored == 80001684)
++                && !(item >= 2591460 && item <= 2591467 && stored == 80011173)) return null;
++        int option = weapon.getSoulOption();
++        if (m.option() != 0) return option == m.option() ? m : null;
++        for (int roll : RANDOM_POOL) if (roll == option) return m;
++        return null;
++    }
++
++    /** Cheap checks under the payment lock. An empty socket may gain charge, but cannot cast. */
++    static boolean equippedSocket(Equip weapon, long now) {
++        if (!socket(weapon, now) || weapon.getPosition() != -11) return false;
++        if (wire(weapon) == SOCKET_ONLY)
++            return weapon.getSoulOption() == 0 && weapon.getSoulSkill() == 0;
++        return binding(weapon) != null || legacy(weapon);
++    }
++
++    public static boolean usable(Equip weapon, long now) {
++        if (!equippedSocket(weapon, now)) return false;
++        var stats = ItemInformationProvider.getInstance().getEquipStats(weapon.getItemId());
++        return stats != null && stats.getOrDefault("cash", 0) == 0
++                && stats.getOrDefault("reqLevel", 0) >= 75;
++    }
++
+     public static boolean attach(Equip weapon, int id, Random random) {
+         Marble m = marble(id);
+-        if (m == null || weapon == null || !ItemConstants.isWeapon(weapon.getItemId())
+-                || weapon.getSoulEnchanter() <= 0) return false;
++        if (m == null || !socket(weapon, System.currentTimeMillis())) return false;
+         int option = m.option() != 0 ? m.option() : RANDOM_POOL[random.nextInt(RANDOM_POOL.length)];
+         weapon.setSoulOption(option);
+         weapon.setSoulSkill(m.skill());
+diff --git a/gms-server/src/main/java/org/gms/server/SoulActive.java b/gms-server/src/main/java/org/gms/server/SoulActive.java
+--- a/gms-server/src/main/java/org/gms/server/SoulActive.java
++++ b/gms-server/src/main/java/org/gms/server/SoulActive.java
+@@ -2,7 +2,6 @@
+ 
+ import org.gms.client.Character;
+ import org.gms.client.Job;
+-import org.gms.constants.inventory.ItemConstants;
+ import org.gms.client.Skill;
+ import org.gms.client.SkillFactory;
+ import org.gms.client.inventory.Equip;
+@@ -96,22 +95,16 @@
+     }
+ 
+     public static Rule equipped(Equip weapon, long now) {
+-        if (weapon == null || !ItemConstants.isWeapon(weapon.getItemId()) || weapon.getSoulEnchanter() <= 0 ||
+-                weapon.getExpiration() != -1 && weapon.getExpiration() <= now) return null;
+-        int item = 2590999 + SoulRules.wire(weapon);
+-        var marble = SoulRules.marble(item);
+-        if (marble == null) return null;
+-        // Keep old Lotus equipment usable without rewriting an item's persistent identity.
+-        // An unrelated marble cannot opt into this exception by setting a skill alone.
+-        int stored = weapon.getSoulSkill();
+-        boolean legacy = (item >= 2591419 && item <= 2591427 && stored == 80001684)
+-                || (item >= 2591460 && item <= 2591467 && stored == 80011173);
+-        return stored == marble.skill() || legacy ? RULES.get(marble.skill()) : null;
++        if (!SoulRules.equippedSocket(weapon, now)) return null;
++        var marble = SoulRules.binding(weapon);
++        return marble == null || marble.skill() == 0 ? null : RULES.get(marble.skill());
+     }
+ 
+     private boolean valid(Cast cast) {
+         Character c = cast.owner;
+-        return epoch == cast.epoch && c.isAlive() && c.getMap() == cast.field && c.getClient() != null
++        return epoch == cast.epoch && c.isAlive() && !c.isChangingMaps()
++                && c.getMap() == cast.field && c.getClient() != null
++                && cast.field.getCharacterById(c.getId()) == c
+                 && c.getInventory(InventoryType.EQUIPPED).getItem((short)-11) == cast.weapon
+                 && equipped(cast.weapon,System.currentTimeMillis()) == cast.rule;
+     }
+@@ -119,10 +112,10 @@
+     /** Called under the existing per-client operation lock. The packet supplies no skill, cost or damage. */
+     public void use(Character c) {
+         var field = c.getMap();
+-        if (field == null || field.getCharacterById(c.getId()) != c) return;
++        if (field == null || !c.isAlive() || c.isChangingMaps() || field.getCharacterById(c.getId()) != c) return;
+         if (!(c.getInventory(InventoryType.EQUIPPED).getItem((short)-11) instanceof Equip e)) return;
+-        if (ItemInformationProvider.getInstance().isCash(e.getItemId())) return;
+-        Rule r = equipped(e,System.currentTimeMillis());
++        long now = System.currentTimeMillis();
++        Rule r = SoulRules.usable(e, now) ? equipped(e, now) : null;
+         long token = epoch;
+         Payment paid = r == null ? Payment.INVALID : c.payForSoul(field,e,r);
+         if (paid != Payment.OK) {
+diff --git a/gms-server/src/main/java/org/gms/server/SoulWeaponService.java b/gms-server/src/main/java/org/gms/server/SoulWeaponService.java
+--- a/gms-server/src/main/java/org/gms/server/SoulWeaponService.java
++++ b/gms-server/src/main/java/org/gms/server/SoulWeaponService.java
+@@ -165,14 +165,23 @@
+      * 由 Monster.giveExpToCharacter 在击杀经验结算处调用。
+      */
+     public static void chargeOnMobKill(Character chr, Monster mob) {
+-        if (chr == null) return;
+-        var item = chr.getInventory(InventoryType.EQUIPPED).getItem((short) -11);
+-        if (!(item instanceof Equip eq) || eq.getSoulEnchanter() <= 0 || !ItemConstants.isWeapon(eq.getItemId())) return;
+-        int old = chr.getSoulCharge();
+-        if (old >= SOUL_CHARGE_MAX) return;
+-        int delta = CHARGE_PER_MOB * (mob != null && mob.getStats().isBoss() ? BOSS_CHARGE_MULTIPLIER : 1);
+-        chr.gainSoulCharge(delta);
+-        if (chargeAttackBonus(old) != chargeAttackBonus(chr.getSoulCharge())) chr.reapplyLocalStats();
++        if (chr == null || mob == null || !chr.isAlive() || chr.isChangingMaps()) return;
++        var inventory = chr.getInventory(InventoryType.EQUIPPED);
++        int delta = CHARGE_PER_MOB * (mob.getStats().isBoss() ? BOSS_CHARGE_MULTIPLIER : 1);
++        var item = inventory.getItem((short) -11);
++        if (!(item instanceof Equip eq) || !SoulRules.usable(eq, System.currentTimeMillis())) return;
++        boolean refresh;
++        inventory.lockInventory();
++        try {
++            if (inventory.getItem((short) -11) != eq || !SoulRules.equippedSocket(eq, System.currentTimeMillis())) return;
++            int old = chr.getSoulCharge();
++            if (old >= SOUL_CHARGE_MAX) return;
++            chr.gainSoulCharge(delta);
++            refresh = chargeAttackBonus(old) != chargeAttackBonus(chr.getSoulCharge());
++        } finally {
++            inventory.unlockInventory();
++        }
++        if (refresh) chr.reapplyLocalStats();
+     }
+ 
+     /** 满 1000 充能时提供的固定攻魔加成（20 × charge / 1000，最大 +20）。 */
+@@ -198,13 +207,13 @@
+             return 0;
+         }
+         Item main = chr.getInventory(InventoryType.EQUIPPED).getItem((short)-11);
+-        if (!(main instanceof Equip eq) || !ItemConstants.isWeapon(eq.getItemId())
+-                || eq.getSoulEnchanter() <= 0) return 0;
++        if (!(main instanceof Equip eq) || !SoulRules.legacy(eq)
++                || !SoulRules.equippedSocket(eq, System.currentTimeMillis())) return 0;
+         int soulSkill = eq.getSoulSkill();
+         if (soulSkill <= 0 || (skillId > 0 && skillId != soulSkill)) {
+             return 0;
+         }
+-        chr.setSoulCharge(chr.getSoulCharge() - SOUL_SKILL_COST);
++        if (!chr.tryConsumeSoul(SOUL_SKILL_COST)) return 0;
+         chr.reapplyLocalStats();
+         return soulSkill;
+     }
+diff --git a/gms-server/src/main/java/org/gms/combat/provider/SoulStatProvider.java b/gms-server/src/main/java/org/gms/combat/provider/SoulStatProvider.java
+--- a/gms-server/src/main/java/org/gms/combat/provider/SoulStatProvider.java
++++ b/gms-server/src/main/java/org/gms/combat/provider/SoulStatProvider.java
+@@ -15,7 +15,7 @@
+ import org.gms.combat.stat.CombatStatSource;
+ import org.gms.combat.stat.CombatStatType;
+ import org.gms.constants.inventory.ItemConstants;
+-import org.gms.server.SoulWeaponService;
++import org.gms.server.SoulRules;
+ import org.gms.server.SoulWeaponService.SoulOption;
+ 
+ import java.util.ArrayList;
+@@ -34,10 +34,10 @@
+             if (!(item instanceof Equip eq) || !ItemConstants.isWeapon(eq.getItemId())) {
+                 continue;
+             }
+-            if (eq.getPosition() != -11 || eq.getSoulEnchanter() <= 0 || eq.getSoulOption() <= 0) {
++            if (eq.getSoulOption() <= 0 || !SoulRules.usable(eq, System.currentTimeMillis())) {
+                 continue;
+             }
+-            SoulOption opt = org.gms.server.SoulRules.option(eq);
++            SoulOption opt = SoulRules.option(eq);
+             if (opt == null || opt.value() <= 0) {
+                 continue;
+             }
+diff --git a/gms-server/src/main/java/org/gms/client/Character.java b/gms-server/src/main/java/org/gms/client/Character.java
+--- a/gms-server/src/main/java/org/gms/client/Character.java
++++ b/gms-server/src/main/java/org/gms/client/Character.java
+@@ -8330,7 +8330,7 @@
+                     equipmagic += sfStats.getMagic();
+                     equipmagic += sfStats.getInt_();
+                 }
+-                if (equip.getPosition() == -11 && ItemConstants.isWeapon(equip.getItemId()) && equip.getSoulEnchanter() > 0) {
++                if (equip.getPosition() == -11 && SoulRules.usable(equip, System.currentTimeMillis())) {
+                     soulWeapon = equip;
+                     soulBonus = org.gms.server.SoulRules.option(equip);
+                 }
+diff --git a/gms-server/src/test/java/org/gms/server/SoulVisualFlowTest.java b/gms-server/src/test/java/org/gms/server/SoulVisualFlowTest.java
+--- a/gms-server/src/test/java/org/gms/server/SoulVisualFlowTest.java
++++ b/gms-server/src/test/java/org/gms/server/SoulVisualFlowTest.java
+@@ -19,6 +19,7 @@
+ import java.util.ArrayDeque;
+ import java.util.ArrayList;
+ import java.util.List;
++import java.util.Map;
+ import java.util.Random;
+ 
+ import static org.junit.jupiter.api.Assertions.*;
+@@ -94,7 +95,9 @@
+              var items=mockStatic(ItemInformationProvider.class);
+              var messages=mockStatic(I18nUtil.class)) {
+             clock.when(TimerManager::getInstance).thenReturn(timer);
+-            items.when(ItemInformationProvider::getInstance).thenReturn(mock(ItemInformationProvider.class));
++            var templates = mock(ItemInformationProvider.class);
++            items.when(ItemInformationProvider::getInstance).thenReturn(templates);
++            when(templates.getEquipStats(equip.getItemId())).thenReturn(Map.of("reqLevel", 100));
+             var service=new SoulActive();
+             service.use(chr);
+             service.use(chr);
