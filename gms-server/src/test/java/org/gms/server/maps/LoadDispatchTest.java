@@ -39,14 +39,14 @@ class LoadDispatchTest {
         for (int i = 0; i < 16; i++) {
             handle.reset(config);
             int size = handle.guess();
-            assertTrue(size >= 512 && size <= 8192);
+            assertTrue(size >= 512 && size <= 16384);
             handle.attemptedBytesRead(size);
             handle.lastBytesRead(size);
             handle.incMessagesRead(1);
             assertFalse(handle.continueReading());
             handle.readComplete();
         }
-        assertEquals(8192, handle.guess());
+        assertEquals(16384, handle.guess());
     }
 
     @Test void onlyExplicitOneMillisecondSlotsUsePreciseDispatch() {

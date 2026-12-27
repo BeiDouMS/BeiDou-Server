@@ -135,7 +135,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
     // 同一事件循环负责解码和兑现施法写操作。大积压时限制一次就绪事件的读取量，
     // 让轮询能及时回到写任务。保留 TCP 余下字节，跨块帧由已有解码器累积处理。
     static AdaptiveRecvByteBufAllocator fairReads() {
-        var allocator = new AdaptiveRecvByteBufAllocator(512, 2048, 8192);
+        var allocator = new AdaptiveRecvByteBufAllocator(512, 2048, 16384);
         allocator.maxMessagesPerRead(1);
         return allocator;
     }
@@ -239,10 +239,10 @@ public final class EncryptedLoadClient implements AutoCloseable {
     private void run() throws Exception {
         Thread.ofPlatform().daemon().name("load-control").start(this::readControl);
         open();
+        boolean exact = LoadDispatch.usePreciseClock(Boolean.getBoolean("maple.preciseDispatch"), players, divisor * SECOND);
         System.out.printf(Locale.ROOT, "LOAD_READY players=%d slow=%d rounds=%d rateDivisor=%d warmup=%d readerThreads=%d observers=1 precise=%s %s%n",
-                players, slow, rounds, divisor, warmup, threads,
-                LoadDispatch.usePreciseClock(Boolean.getBoolean("maple.preciseDispatch"), players, divisor * SECOND),
-                LoadDispatch.PROFILE);
+                players, slow, rounds, divisor, warmup, group.executorCount(), exact,
+                exact ? LoadDispatch.PROFILE : "readPolicy=default");
         System.out.flush();
         String go = control();
         if (!go.startsWith("GO_AFTER ")) throw new IOException("Missing start time");

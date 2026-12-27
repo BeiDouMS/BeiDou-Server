@@ -31,7 +31,7 @@ final class LoadDispatch {
     // 首次归还一批时仍有 832 帧，覆盖 16 + 400 ms / 0.5 ms，环容量小于每轮千帧。
     static final int REFILL_BATCH = 64;
     static final int LOOKAHEAD = 14 * REFILL_BATCH;
-    static final String PROFILE = "quota=" + CAPACITY + " refillNs=" + REFILL + " lookahead=" + LOOKAHEAD;
+    static final String PROFILE = "quota=" + CAPACITY + " refillNs=" + REFILL + " lookahead=" + LOOKAHEAD + " readMax=16384 readChunks=1";
     private static final long SPIN = TimeUnit.MICROSECONDS.toNanos(20);
 
     private final int players;
