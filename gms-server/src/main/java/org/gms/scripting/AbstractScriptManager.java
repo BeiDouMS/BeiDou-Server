@@ -64,12 +64,17 @@ public abstract class AbstractScriptManager {
         // 语言脚本目录只放已本地化的脚本文件，不要求复制完整 scripts 目录。
         Path scriptLangPath = RuntimePaths.getScriptsHome(serviceProperty.getLanguage()).resolve(path);
 
-        // 按文件级别选择脚本：先找语言文件，找不到再回退到英文原版文件。
+        // 按文件级别选择脚本：先找语言文件，找不到再回退到英文原版文件；
+        // 2026-12-24: 最后回退到 ref079/ 隔离命名空间，承载 079MAX4 完整玩法脚本树，
+        // 不覆盖任何 BeiDou 原生脚本，保证道具发放/消耗全流程成对不同时缺失。
         Path actualPath;
+        Path ref079Path = RuntimePaths.getScriptsHome().resolve("ref079").resolve(path);
         if (Files.exists(scriptLangPath)) {
             actualPath = scriptLangPath;
         } else if (Files.exists(scriptPath)) {
             actualPath = scriptPath;
+        } else if (Files.exists(ref079Path)) {
+            actualPath = ref079Path;
         } else {
             return null;
         }
@@ -127,5 +132,7 @@ public abstract class AbstractScriptManager {
     protected void resetContext(String path, Client c) {
         // 重置时使用同一个缓存 key，确保能清掉上面 setScriptEngine 写入的脚本引擎。
         c.removeScriptEngine(SCRIPT_DIRECTORY + "/" + path);
+        // 2026-12-24: 若实际命中 ref079 回退，清缓存时也要清对应 key。
+        c.removeScriptEngine(SCRIPT_DIRECTORY + "/ref079/" + path);
     }
 }
