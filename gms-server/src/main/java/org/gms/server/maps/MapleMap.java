@@ -812,6 +812,8 @@ public class MapleMap {
 
         List<MonsterDropEntry> loot = relevant ? mob.retrieveRelevantDrops() : mi.retrieveEffectiveDrop(mob.getId());
         if (!useBaseRate) loot = SoulBossDrops.forKill(chr, getId(), mob.getId(), loot);
+        if (!useBaseRate && mob.getId() == 9410004 && chr != null && chr.getMap() == this)
+            loot = NightMarketDrops.forRider(chr, getId(), getFieldLimit(), loot, mi);
         if (loot.isEmpty()) return;
         var pool = new BossLootDistribution.Pool(chr, loot, global);
         registerMobItemDrops(prepareLoot(mob, mobpos, droptype, pool, useBaseRate), mob);
