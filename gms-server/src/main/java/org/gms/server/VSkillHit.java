@@ -280,6 +280,7 @@ final class VSkillHit {
             }
             owner.dptOnDamage(special ? impact.id() : effect.getSourceId(), total);
             VCoreEvents.attack(owner, landed);
+            if (pattern == VSkillPattern.RAPID && end) VSkillExpansion.rapidFinish(owner, landed);
             if (pattern == VSkillPattern.SONIC || pattern == VSkillPattern.SOUL || pattern == VSkillPattern.FIXED_SOUL) {
                 VSkillExpansion.linked(owner, pattern.id, landed);
             }

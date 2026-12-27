@@ -170,7 +170,12 @@ final class VSkillSeries extends VSkillArea {
                 var box = rect(anchor, -450, -450, 450, 150);
                 strike(6, anchor, 1233 + 48 * level, lines(), targets(), box.and(Monster::isBoss));
                 int rest = targets() - landed.size();
-                if (rest > 0) strike(1, anchor, damage(), lines(), rest, box.and(m -> !m.isBoss()));
+                var spear = session.active.get(SPEAR);
+                if (spear != null) landed.forEach(spear::shadowSpear);
+                if (rest > 0) {
+                    strike(1, anchor, damage(), lines(), rest, box.and(m -> !m.isBoss()));
+                    if (spear != null) landed.forEach(spear::shadowSpear);
+                }
             }
             case LIGHTNING -> bonus = 12 + level / 2;
             case SHARK -> shark();
@@ -573,15 +578,10 @@ final class VSkillSeries extends VSkillArea {
             case ELYSION -> elysion();
             case WIND_WALL -> whirlwinds();
             case SPEAR -> {
+                if (skill == 14121003 || skill == 400040008 || skill == 400041019 || skill == 400041094) return;
                 var ref = SkillFactory.getSkill(skill);
                 if (!throwing(skill) && (ref == null || ref.getElement() != Element.DARKNESS)) return;
-                boolean giant = ++count % 6 == 0;
-                var area = rect(point, -150, -250, 150, 100);
-                int rate = giant ? 828 + 34 * level : damage();
-                if (present(target) && !target.isBoss()) rate = rate * 125 / 100;
-                strike(giant ? 6 : 1, point, rate, giant ? 6 : 2, 1,
-                        area.and(m -> stacks.getOrDefault(m.getObjectId(), 0) < 75));
-                for (Monster enemy : landed) stacks.merge(enemy.getObjectId(), 1, Integer::sum);
+                shadowSpears(hits);
             }
             case SERVANT -> {
                 if (!throwing(skill)) return;
@@ -609,6 +609,27 @@ final class VSkillSeries extends VSkillArea {
                 strike(1, point, 640 + level * 25, 4 + layers, 15, rect(point, -250, -200, 250, 100));
             }
             default -> { }
+        }
+    }
+
+    void shadowSpears(Map<Integer, Integer> hits) {
+        hits.forEach((oid, lines) -> {
+            if (lines > 0) shadowSpear(map.getMonsterByOid(oid));
+        });
+    }
+
+    // 282 的 400041094.skillList 含暗影吞噬和暗影投掷收尾。
+    // 每只仍在场的实际受击怪物各触发一次，不按伤害段数累加，也不重新选中附近的首领。
+    private void shadowSpear(Monster target) {
+        if (rule != SPEAR || !valid() || map.isTown() || !present(target)) return;
+        int oid = target.getObjectId();
+        if (stacks.getOrDefault(oid, 0) >= 75) return;
+        boolean giant = (count + 1) % 6 == 0;
+        int rate = giant ? 828 + 34 * level : damage();
+        if (!target.isBoss()) rate = rate * 125 / 100;
+        if (jump(giant ? 6 : 1, new Point(target.getPosition()), target, rate, giant ? 6 : 2) != null) {
+            count++;
+            stacks.merge(oid, 1, Integer::sum);
         }
     }
 

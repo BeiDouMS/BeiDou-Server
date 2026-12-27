@@ -218,6 +218,16 @@ final class VSkillExpansion {
         }
     }
 
+    // 暗影投掷的连续段只吃加成，唯有 400041060 收尾的有效命中能生成影枪。
+    static void rapidFinish(Character owner, Map<Integer, Integer> landed) {
+        var session = SESSIONS.get(owner);
+        if (session == null || landed.isEmpty()) return;
+        synchronized (session) {
+            var spear = session.active.get(SPEAR);
+            if (spear != null) spear.shadowSpears(landed);
+        }
+    }
+
     static boolean shadowSpearActive(Character owner) {
         var session = SESSIONS.get(owner);
         if (session == null) return false;

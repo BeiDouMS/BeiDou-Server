@@ -471,10 +471,13 @@ class VSkillCastTest {
         assertEquals(2_000L, previous - hp.get());
         when(owner.getSkillLevel(VSkillRule.SPEAR.id)).thenReturn(30);
         advance(1320);
+        assertTrue(events(VSkillRule.SPEAR, 1).isEmpty());
         previous = hp.get();
         advance(1500);
-        assertEquals(2_000L, previous - hp.get());
-        assertEquals(10, phases(VSkillCast.ATTACK));
+        // Only the giant throwing star (400041060) can produce a separate two-line shadow spear.
+        assertEquals(2_000L + 19_800L, previous - hp.get());
+        assertEquals(1, events(VSkillRule.SPEAR, 1).size());
+        assertEquals(11, phases(VSkillCast.ATTACK));
         assertTrue(events(VSkillRule.SPEAR, 6).isEmpty());
     }
 
@@ -1766,6 +1769,72 @@ class VSkillCastTest {
         advance(2000);
         assertEquals(2, phases(6));
         assertEquals(1, phases(1));
+    }
+
+    @Test
+    void shadowSpearsKeepEveryActualVictimWithoutRedirectingToNearbyBosses() {
+        equipRule(VSkillRule.SPEAR);
+        var boss = enemy(790, -89, 21);
+        when(boss.isBoss()).thenReturn(true);
+        var other = enemy(791, -390, 110);
+        when(field.getMonsters()).thenReturn(List.of(mob, boss, other));
+        castRule(VSkillRule.SPEAR);
+        VSkillCast.ownerAttacked(owner, NightWalker.LUCKY_SEVEN, Map.of(789, 5, 791, 3));
+        var strikes = events(VSkillRule.SPEAR, 1);
+        assertEquals(2, strikes.size());
+        assertTrue(strikes.stream().anyMatch(p -> pointAt(p, 14).equals(mob.getPosition())));
+        assertTrue(strikes.stream().anyMatch(p -> pointAt(p, 14).equals(other.getPosition())));
+        for (var strike : strikes) {
+            assertEquals(1, strike.get(22));
+            assertEquals(pointAt(strike, 14), pointAt(strike, 23));
+        }
+        verify(field, never()).hitMonster(eq(owner), eq(boss), anyLong());
+        verify(field).hitMonster(owner, mob, 19_800L);
+        verify(field).hitMonster(owner, other, 19_800L);
+    }
+
+    @Test
+    void shadowBiteCanTriggerSpearsOnBothArtVariantsButNotOnImmuneTargets() {
+        equipRule(VSkillRule.SPEAR);
+        equipRule(VSkillRule.SHADOW_BITE);
+        when(owner.getSkillLevel(14120008)).thenReturn(30);
+        var boss = enemy(790, -110, 21);
+        when(boss.isBoss()).thenReturn(true);
+        var immune = enemy(791, -140, 21);
+        when(immune.isBuffed(MonsterStatus.WEAPON_IMMUNITY)).thenReturn(true);
+        when(field.getMonsters()).thenReturn(List.of(mob, immune, boss));
+        castRule(VSkillRule.SPEAR);
+        castRule(VSkillRule.SHADOW_BITE);
+        assertEquals(1, events(VSkillRule.SHADOW_BITE, 6).size());
+        assertEquals(1, events(VSkillRule.SHADOW_BITE, 1).size());
+        var strikes = events(VSkillRule.SPEAR, 1);
+        assertEquals(2, strikes.size());
+        assertEquals(boss.getPosition(), pointAt(strikes.getFirst(), 23));
+        assertEquals(mob.getPosition(), pointAt(strikes.getLast(), 23));
+        verify(field).hitMonster(owner, boss, 15_840L);
+        verify(field).hitMonster(owner, mob, 19_800L);
+        verify(field, never()).hitMonster(eq(owner), eq(immune), anyLong());
+    }
+
+    @Test
+    void shadowSpearIgnoresTownAndGoneTargetsAndKeepsTheSixthAndSeventyFifthLimits() {
+        equipRule(VSkillRule.SPEAR);
+        castRule(VSkillRule.SPEAR);
+        when(field.isTown()).thenReturn(true);
+        VSkillCast.ownerAttacked(owner, NightWalker.LUCKY_SEVEN, Map.of(789, 5));
+        when(field.isTown()).thenReturn(false);
+        VSkillCast.ownerAttacked(owner, NightWalker.LUCKY_SEVEN, Map.of(999, 5));
+        VSkillCast.ownerAttacked(owner, NightWalker.LUCKY_SEVEN, Map.of(789, 0));
+        assertTrue(events(VSkillRule.SPEAR, 1).isEmpty());
+        for (int i = 0; i < 76; i++) VSkillCast.ownerAttacked(owner, NightWalker.LUCKY_SEVEN, Map.of(789, 5));
+        assertEquals(63, events(VSkillRule.SPEAR, 1).size());
+        assertEquals(12, events(VSkillRule.SPEAR, 6).size());
+        var other = enemy(791, -99, 21);
+        VSkillCast.ownerAttacked(owner, NightWalker.LUCKY_SEVEN, Map.of(791, 5));
+        verify(field).hitMonster(owner, other, 19_800L);
+        VSkillCast.leave(owner);
+        VSkillExpansion.rapidFinish(owner, Map.of(791, 1));
+        assertEquals(64, events(VSkillRule.SPEAR, 1).size());
     }
 
     @Test
