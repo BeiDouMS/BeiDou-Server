@@ -189,6 +189,7 @@ public class MapleMap {
     private int fieldType;
     private int fieldLimit = 0;
     private int mobCapacity = -1;
+    private boolean explicitMobCapacity;
     private MonsterAggroCoordinator aggroMonitor = null;   // aggroMonitor activity in sync with itemMonitor
     private ScheduledFuture<?> itemMonitor = null;
     private ScheduledFuture<?> expireItemsTask = null;
@@ -4022,7 +4023,17 @@ public class MapleMap {
     }
 
     public void setMobCapacity(int capacity) {
-        this.mobCapacity = capacity;
+        setLoadedMobCapacity(capacity);
+    }
+
+    // 缺省 500 是原有刷怪保护上限。只有地图显式配置的容量参与野外图准入。
+    void setLoadedMobCapacity(Integer fixedCapacity) {
+        explicitMobCapacity = fixedCapacity != null;
+        mobCapacity = explicitMobCapacity ? fixedCapacity : 500;
+    }
+
+    public int getFixedMobCapacity() {
+        return explicitMobCapacity ? mobCapacity : -1;
     }
 
     public void setBackgroundTypes(HashMap<Integer, Integer> backTypes) {
