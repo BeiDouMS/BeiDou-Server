@@ -64,6 +64,12 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         p.readInt();
         chr.getAutoBanManager().setTimestamp(4, Server.getInstance().getCurrentTimestamp(), 28);
         int skillid = p.readInt();
+        // 战神的学习前置与斗气延长均为被动。斗气爆发由服务端满连击触发，旧键位不能主动施放。
+        if (skillid == 21100019 || skillid == 21101004 || skillid == 21110016
+                || skillid == 21110031 || skillid == 21120064) {
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
         if (skillid == 14001027 || skillid == 14121016) {
             if (p.available() == 1 && p.readByte() == 1 && chr.isAlive()) {
                 VSkillCast.toggleBat(chr, skillid == 14001027 ? 1 : 2);
