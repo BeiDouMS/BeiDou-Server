@@ -21,6 +21,7 @@
  */
 package org.gms.provider.wz;
 
+import lombok.Synchronized;
 import org.gms.constants.game.GameConstants;
 import org.w3c.dom.Document;
 import org.w3c.dom.NamedNodeMap;
@@ -36,6 +37,7 @@ import javax.xml.parsers.ParserConfigurationException;
 import java.awt.*;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -43,13 +45,19 @@ import java.util.List;
 
 public class XMLDomMapleData implements Data {
     private final Node node;
-    private Path imageDataDir;
+    // Xerces 即使只读也会更新同一文档的 NodeList 缓存，所有父子节点和别名共用文档锁。
+    private final Document document;
+    private final Path imageDataDir;
 
     public XMLDomMapleData(FileInputStream fis, Path imageDataDir) {
+        this((InputStream) fis, imageDataDir);
+    }
+
+    XMLDomMapleData(InputStream fis, Path imageDataDir) {
         try {
             DocumentBuilderFactory documentBuilderFactory = DocumentBuilderFactory.newInstance();
             DocumentBuilder documentBuilder = documentBuilderFactory.newDocumentBuilder();
-            Document document = documentBuilder.parse(fis);
+            this.document = documentBuilder.parse(fis);
             this.node = document.getFirstChild();
         } catch (ParserConfigurationException e) {
             throw new RuntimeException(e);
@@ -61,12 +69,15 @@ public class XMLDomMapleData implements Data {
         this.imageDataDir = imageDataDir;
     }
 
-    private XMLDomMapleData(Node node) {
+    private XMLDomMapleData(Node node, Path imageDataDir) {
         this.node = node;
+        this.document = node.getOwnerDocument();
+        this.imageDataDir = imageDataDir;
     }
 
     @Override
-    public synchronized Data getChildByPath(String path) {  // the whole XML reading system seems susceptible to give nulls on strenuous read scenarios
+    @Synchronized("document")
+    public Data getChildByPath(String path) {
         String[] segments = path.split("/");
         if (segments[0].equals("..")) {
             return ((Data) getParent()).getChildByPath(path.substring(path.indexOf("/") + 1));
@@ -91,22 +102,19 @@ public class XMLDomMapleData implements Data {
             }
         }
 
-        XMLDomMapleData ret = new XMLDomMapleData(myNode);
-        ret.imageDataDir = imageDataDir.resolve(getName().trim()).resolve(path).getParent();
-        return ret;
+        return new XMLDomMapleData(myNode, imageDataDir.resolve(getName().trim()).resolve(path).getParent());
     }
 
     @Override
-    public synchronized List<Data> getChildren() {
+    @Synchronized("document")
+    public List<Data> getChildren() {
         List<Data> ret = new ArrayList<>();
 
         NodeList childNodes = node.getChildNodes();
         for (int i = 0; i < childNodes.getLength(); i++) {
             Node childNode = childNodes.item(i);
             if (childNode.getNodeType() == Node.ELEMENT_NODE) {
-                XMLDomMapleData child = new XMLDomMapleData(childNode);
-                child.imageDataDir = imageDataDir.resolve(getName().trim());
-                ret.add(child);
+                ret.add(new XMLDomMapleData(childNode, imageDataDir.resolve(getName().trim())));
             }
         }
 
@@ -114,7 +122,8 @@ public class XMLDomMapleData implements Data {
     }
 
     @Override
-    public synchronized Object getData() {
+    @Synchronized("document")
+    public Object getData() {
         NamedNodeMap attributes = node.getAttributes();
         DataType type = getType();
         switch (type) {
@@ -159,7 +168,8 @@ public class XMLDomMapleData implements Data {
     }
 
     @Override
-    public synchronized DataType getType() {
+    @Synchronized("document")
+    public DataType getType() {
         String nodeName = node.getNodeName();
 
         switch (nodeName) {
@@ -192,24 +202,24 @@ public class XMLDomMapleData implements Data {
     }
 
     @Override
-    public synchronized DataEntity getParent() {
+    @Synchronized("document")
+    public DataEntity getParent() {
         Node parentNode;
         parentNode = node.getParentNode();
         if (parentNode.getNodeType() == Node.DOCUMENT_NODE) {
             return null;
         }
-        XMLDomMapleData parentData = new XMLDomMapleData(parentNode);
-        parentData.imageDataDir = imageDataDir.getParent();
-        return parentData;
+        return new XMLDomMapleData(parentNode, imageDataDir.getParent());
     }
 
     @Override
-    public synchronized String getName() {
+    @Synchronized("document")
+    public String getName() {
         return node.getAttributes().getNamedItem("name").getNodeValue();
     }
 
     @Override
-    public synchronized Iterator<Data> iterator() {
+    public Iterator<Data> iterator() {
         return getChildren().iterator();
     }
 
@@ -217,7 +227,8 @@ public class XMLDomMapleData implements Data {
      * 获取指定节点属性值
      * @return
      */
-    public synchronized String getAttributeValue(String name) {
+    @Synchronized("document")
+    public String getAttributeValue(String name) {
         Node attr = node.getAttributes().getNamedItem(name);
         return attr == null ? null : attr.getNodeValue();
     }
