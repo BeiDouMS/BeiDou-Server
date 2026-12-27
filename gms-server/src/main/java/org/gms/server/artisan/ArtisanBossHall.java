@@ -25,6 +25,7 @@ public final class ArtisanBossHall {
     // TMS282.5 BossPartyType 的同首领多难度按行拆开。只列 S9 已有的正式报名路径。
     // entry 为正时核实 NPC，否则核实传送门脚本。扎昆和黑龙分别停在试炼门、变身门之前。
     enum Route {
+        BALROG_EASY(ExpeditionType.BALROG_EASY, "BalrogBattle_Easy", 105100100, 1061014, null, 8830007, 8830010),
         BALROG_NORMAL(ExpeditionType.BALROG_NORMAL, "BalrogBattle", 105100100, 1061014, null, 8830000, 8830003),
         ZAKUM(ExpeditionType.ZAKUM, "ZakumBattle", 211042300, 0, "Zakum05", 8800002),
         HORNTAIL(ExpeditionType.HORNTAIL, "HorntailBattle", 240040700, 2081005, null, 8810018),

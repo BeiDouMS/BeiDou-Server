@@ -23,7 +23,7 @@ import static org.mockito.Mockito.*;
 
 class ArtisanBossHallTest {
     @Test void catalogueAllowsOnlyRealEntryPointsAndNoFieldOrPartyQuestNames() {
-        assertEquals(Set.of("BALROG_NORMAL", "ZAKUM", "HORNTAIL", "PINKBEAN", "SCARGA", "PAPULATUS",
+        assertEquals(Set.of("BALROG_EASY", "BALROG_NORMAL", "ZAKUM", "HORNTAIL", "PINKBEAN", "SCARGA", "PAPULATUS",
                 "LATANICA", "AKAYRUM", "VONBON", "PIERRE", "CQ", "VELLUM"),
                 Set.copyOf(Arrays.stream(Route.values()).map(Enum::name).toList()));
         var hunts = EnumSet.noneOf(Hunt.class);

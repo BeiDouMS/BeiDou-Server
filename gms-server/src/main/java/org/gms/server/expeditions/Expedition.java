@@ -351,8 +351,6 @@ public class Expedition {
     static boolean isFinalBoss(ExpeditionType type, int field, int mob) {
         if (type.hasDedicatedBattle()) return field == type.getBattleMap() && mob == type.getFinalMob();
         return switch (type) {
-            case BALROG_NORMAL -> field == 105100300 && mob == 8830000;
-            case BALROG_EASY -> field == 105100400 && mob == 8830007;
             case ZAKUM, CHAOS_ZAKUM -> field == 280030000 && mob == MobId.ZAKUM_3;
             case HORNTAIL, CHAOS_HORNTAIL -> field == 240060200 && mob == MobId.HORNTAIL;
             case PINKBEAN -> field == 270050100 && mob == MobId.PINK_BEAN;

@@ -117,7 +117,14 @@ function getEligibleParty(party) {      //selects, from the given party, the tea
 }
 
 function setup(level, lobbyid) {
+    // 远征传一个频道号，旧组队事件仍传难度和房间号。
+    var expedition = arguments.length == 1;
+    if (expedition) {
+        lobbyid = level;
+        level = 1;
+    }
     var eim = em.newInstance("Balrog" + lobbyid);
+    if (expedition) eim.setProperty("canJoin", 1);
     eim.setProperty("level", level);
     eim.setProperty("boss", "0");
 
@@ -153,6 +160,7 @@ function spawnBalrog(eim) {
 }
 
 function spawnSealedBalrog(eim) {
+    const LifeFactory = Java.type('org.gms.server.life.LifeFactory');
     const Point = Java.type('java.awt.Point');
     eim.getInstanceMap(entryMap).spawnMonsterOnGroundBelow(LifeFactory.getMonster(bossMobId), new Point(412, 258));
 }
@@ -160,6 +168,8 @@ function spawnSealedBalrog(eim) {
 function playerEntry(eim, player) {
     var map = eim.getMapInstance(entryMap);
     player.changeMap(map, map.getPortal(0));
+    // 只记录本场实际进图者，避免未入场的报名者在开战后绕过扣次。
+    if (player.getMapId() == entryMap) eim.setIntProperty("admitted_" + player.getId(), 1);
 }
 
 function scheduledTimeout(eim) {
@@ -247,30 +257,34 @@ function isBalrogBody(mob) {
     return mob.getId() == minMobId;
 }
 
-function monsterKilled(mob, eim) {
-    if (isUnsealedBalrog(mob)) {
-        var count = eim.getIntProperty("boss");
-
-        if (count == 2) {
-            eim.showClearEffect();
-            eim.clearPQ();
-
-            eim.dispatchRaiseQuestMobCount(bossMobId, entryMap);
-            eim.dispatchRaiseQuestMobCount(9101003, entryMap); // thanks Atoot for noticing quest not getting updated after boss kill
-            mob.getMap().broadcastBalrogVictory(eim.getLeader().getName());
-        } else {
-            if (count == 1) {
-                var mapobj = eim.getInstanceMap(entryMap);
-                mapobj.makeMonsterReal(mapobj.getMonsterById(8830000));
-            }
-
-            eim.setIntProperty("boss", count + 1);
+function monsterKilled(mob, eim, hasKiller) {
+    // 清场也会收到死亡回调。只接收本场结束前由玩家击杀的怪物。
+    if (!hasKiller || eim.isEventDisposed() || eim.isEventCleared() || eim.getTimeLeft() <= 0 || mob.isAlive()) return;
+    var field = mob.getMap();
+    if (field == null || field.getId() != entryMap || field.getEventInstance() != eim) return;
+    if (!isUnsealedBalrog(mob)) return;
+    if (!isBalrogBody(mob)) {
+        // 两爪分别记账。重复回调不会提前解除本体保护。
+        if (eim.setProperty("claw_" + mob.getId(), "1", true) != null) return;
+        var other = mob.getId() == 8830001 ? 8830002 : 8830001;
+        if (eim.getIntProperty("claw_" + other) != 1) {
+            eim.setIntProperty("boss", 1);
+            return;
         }
-
-        if (isBalrogBody(mob)) {
-            eim.schedule("spawnSealedBalrog", 10 * 1000);
-        }
+        if (eim.setProperty("bodyReleased", "1", true) != null) return;
+        eim.setIntProperty("boss", 2);
+        var body = field.getMonsterById(8830000);
+        if (body != null) field.makeMonsterReal(body);
+        return;
     }
+    if (eim.getIntProperty("bodyReleased") != 1 || eim.setProperty("victoryClaimed", "1", true) != null) return;
+    eim.showClearEffect();
+    eim.clearPQ();
+    eim.dispatchRaiseQuestMobCount(bossMobId, entryMap);
+    eim.dispatchRaiseQuestMobCount(9101003, entryMap);
+    eim.schedule("spawnSealedBalrog", 10 * 1000);
+    var leader = eim.getLeader();
+    if (leader != null) field.broadcastBalrogVictory(leader.getName());
 }
 
 function allMonstersDead(eim) {}

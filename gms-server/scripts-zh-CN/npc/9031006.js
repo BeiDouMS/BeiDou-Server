@@ -4,7 +4,7 @@ var workshop = Java.type("org.gms.server.artisan.ArtisanWorkshop");
 var phase, group, selected, actions, page, items;
 var groups = ["经典远征", "经典组队战", "时空与鲁塔", "尚未开放"];
 // v1.3 的推荐等级不覆盖 S9 的原生准入条件。
-var recommended = {BALROG_NORMAL:50,LATANICA:65,PAPULATUS:80,ZAKUM:100,SCARGA:105,HORNTAIL:130,PINKBEAN:150};
+var recommended = {BALROG_EASY:50,BALROG_NORMAL:50,LATANICA:65,PAPULATUS:80,ZAKUM:100,SCARGA:105,HORNTAIL:130,PINKBEAN:150};
 var rows = [
     ["BALROG_NORMAL",0,"B01 巨魔蝙蝠怪","普通","蝙蝠怪之墓前找 #p1061014# 报名。"],
     ["ZAKUM",0,"B04 扎昆","普通","先过祭坛门。任务 100200 已接或完成，100201 已完成，携带 #t4001017#。进门后找 #p2030013#。"],
@@ -18,7 +18,7 @@ var rows = [
     ["PIERRE",2,"H12 皮埃尔","普通","世界树第二扇门。任务 30010 进行中会先进入剧情。","小丑布片","鲁塔裤装"],
     ["CQ",2,"H13 血腥女王","普通","世界树第三扇门。任务 30011 进行中会先进入剧情。","王冠饰片","鲁塔职业帽"],
     ["VELLUM",2,"H14 贝伦","普通","世界树第四扇门。任务 30012 进行中会先进入剧情。","龙牙","法弗纳武器"],
-    ["",3,"巨魔蝙蝠怪","简单","目前报名员只接受普通难度。"],
+    ["BALROG_EASY",0,"B01 巨魔蝙蝠怪","简单","蝙蝠怪之墓前找 #p1061014#，选择简单难度。"],
     ["",3,"扎昆、暗黑龙王","混沌","当前仅有远征类型，缺独立战场与报名入口。"],
     ["",3,"B07 克雷塞尔、独立狮王","普通","缺正式报名路径。可到经典远征参加主题公园联合战。"],
     ["",3,"H16 戴米安","普通","战斗阶段与结算尚未接通，暂不接受报名。"],

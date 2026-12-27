@@ -186,7 +186,7 @@ public class ExpeditionBossLog {
     static boolean admitBattle(Expedition expedition, String eventName, List<Character> team,
                                BooleanSupplier register) {
         ExpeditionType type = expedition.getType();
-        if (!type.hasDedicatedBattle() || !(type.name() + "Battle").equals(eventName)) return false;
+        if (!type.hasDedicatedBattle() || !type.battleScript().equals(eventName)) return false;
         var lobby = expedition.getRecruitingMap();
         if (lobby == null || lobby.getId() != type.getLobbyMap()) return false;
         var registered = expedition.getMembers().keySet();
@@ -197,7 +197,7 @@ public class ExpeditionBossLog {
                     || member.getMap() != lobby || member.getEventInstance() != null
                     || member.getLevel() < type.getMinLevel() || member.getLevel() > type.getMaxLevel()) return false;
             // 30027 开始时已发钥匙。任务记录永久有效，遗失道具不补发、不重复扣除。
-            if (type != ExpeditionType.AKAYRUM) {
+            if (type.requiresRootAbyssKey()) {
                 byte status = member.getQuestStatus(30027);
                 if (status != 1 && status != 2) return false;
             }

@@ -29,8 +29,8 @@ import org.gms.config.GameConfig;
  */
 
 public enum ExpeditionType {
-    BALROG_EASY(3, 30, 50, 999, 5),
-    BALROG_NORMAL(6, 30, 50, 999, 5),
+    BALROG_EASY(3, 30, 50, 999, 5, 105100100, 105100400, 8830007),
+    BALROG_NORMAL(6, 30, 50, 999, 5, 105100100, 105100300, 8830000),
     SCARGA(6, 30, 100, 999, 5),
     SHOWA(3, 30, 100, 999, 5),
     ZAKUM(6, 30, 50, 999, 5),
@@ -83,6 +83,27 @@ public enum ExpeditionType {
     }
 
     public boolean hasDedicatedBattle() { return battleMap != 0; }
+    /** 旧蝙蝠怪脚本的名字和实例键不遵循鲁塔命名规则。 */
+    public String battleScript() {
+        return switch (this) {
+            case BALROG_NORMAL -> "BalrogBattle";
+            case BALROG_EASY -> "BalrogBattle_Easy";
+            default -> name() + "Battle";
+        };
+    }
+
+    public String battleInstance(int channel) {
+        return switch (this) {
+            case BALROG_NORMAL -> "Balrog" + channel;
+            case BALROG_EASY -> "BalrogEasy" + channel;
+            default -> name() + channel;
+        };
+    }
+
+    public boolean requiresRootAbyssKey() {
+        return this == VONBON || this == PIERRE || this == CQ || this == VELLUM;
+    }
+
     public int getLobbyMap() { return lobbyMap; }
     public int getBattleMap() { return battleMap; }
     public int getFinalMob() { return finalMob; }

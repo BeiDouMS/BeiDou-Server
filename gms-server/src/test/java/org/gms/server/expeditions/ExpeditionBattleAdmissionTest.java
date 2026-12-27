@@ -20,6 +20,44 @@ import static org.mockito.Mockito.*;
 /** 使用模拟数据服务和事务连接，不启动数据库或服务进程。 */
 @org.junit.jupiter.api.extension.ExtendWith(org.gms.support.OfflineGameContext.class)
 class ExpeditionBattleAdmissionTest {
+    @Test
+    void balrogRequiresSameLiveRosterWithoutRootAbyssQuest() {
+        for (var type : List.of(ExpeditionType.BALROG_NORMAL, ExpeditionType.BALROG_EASY)) {
+            boolean easy = type == ExpeditionType.BALROG_EASY;
+            String name = easy ? "BalrogBattle_Easy" : "BalrogBattle";
+            assertEquals(easy ? "BalrogEasy2" : "Balrog2", type.battleInstance(2));
+            assertEquals(easy ? 105100400 : 105100300, type.getBattleMap());
+            var team = mock(Expedition.class);
+            var leader = mock(Character.class);
+            var lobby = mock(MapleMap.class);
+            var other = mock(MapleMap.class);
+            when(lobby.getId()).thenReturn(105100100);
+            when(other.getId()).thenReturn(105100100);
+            when(team.getType()).thenReturn(type);
+            when(team.getLeader()).thenReturn(leader);
+            when(team.getRecruitingMap()).thenReturn(lobby);
+            when(team.getMembers()).thenReturn(Map.of(2, "leader"));
+            when(leader.getId()).thenReturn(2);
+            when(leader.getLevel()).thenReturn(50);
+            when(leader.isLoggedInWorld()).thenReturn(true);
+            when(leader.isAlive()).thenReturn(true);
+            when(leader.getMap()).thenReturn(lobby);
+            try (var config = mockStatic(GameConfig.class)) {
+                assertEquals(easy ? 3 : 6, type.getMinSize());
+                assertFalse(ExpeditionBossLog.admitBattle(team, name, List.of(leader), () -> fail("short")));
+                config.when(() -> GameConfig.getServerBoolean("use_enable_solo_expeditions")).thenReturn(true);
+                assertTrue(ExpeditionBossLog.admitBattle(team, name, List.of(leader), () -> true));
+                assertFalse(ExpeditionBossLog.admitBattle(team, "0_EXAMPLE", List.of(leader), () -> fail("fallback")));
+                when(leader.getMap()).thenReturn(other);
+                assertFalse(ExpeditionBossLog.admitBattle(team, name, List.of(leader), () -> fail("channel")));
+                when(leader.getMap()).thenReturn(lobby);
+                when(team.getMembers()).thenReturn(Map.of(2, "leader", 3, "offline"));
+                assertFalse(ExpeditionBossLog.admitBattle(team, name, List.of(leader), () -> fail("offline")));
+                verify(leader, never()).getQuestStatus(30027);
+            }
+        }
+    }
+
     private static List<StoreRow> count(int attempts) {
         var row = new StoreRow();
         row.put("attempts", attempts);
