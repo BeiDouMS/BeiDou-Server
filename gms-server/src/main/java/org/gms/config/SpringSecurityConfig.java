@@ -81,6 +81,8 @@ public class SpringSecurityConfig {
                         .requestMatchers("/game-assets/**").permitAll()
                         .requestMatchers("/icon/" + ApiConstant.LATEST + "/resolve/**",
                                 "/icon/" + ApiConstant.LATEST + "/info").permitAll()
+                        // 启动器公开聚合与补丁静态资源免鉴权（仅开放只读 GET）
+                        .requestMatchers(HttpMethod.GET, "/public/launcher/**", "/public/patch/**").permitAll()
                         .anyRequest().hasRole("ADMIN"))
                 .authenticationProvider(authenticationProvider())
                 .addFilterBefore(authenticationJwtTokenFilter(), UsernamePasswordAuthenticationFilter.class);

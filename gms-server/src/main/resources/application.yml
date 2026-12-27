@@ -71,6 +71,12 @@ spring:
     date-format: yyyy-MM-dd HH:mm:ss
 
 gms:
+  launcher:
+    # 启动器本地补丁托管根目录（含 staging / objects / manifests / base / banners）
+    patch-root: client-patch
+    public-path-prefix: /public/patch
+    ed25519-private-key-file: ""
+    verify-img-magic: true
   assets:
     http-timeout-seconds: 15
     # 客户端 .img 解析密钥版本：GMS / CMS / LATEST / AUTO(默认，逐个 IV 自动探测)
