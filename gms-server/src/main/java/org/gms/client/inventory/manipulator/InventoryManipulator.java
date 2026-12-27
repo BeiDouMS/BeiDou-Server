@@ -506,6 +506,7 @@ public class InventoryManipulator {
             }
 
             announceModifyInventory(c, item, fromDrop, allowZero);
+            syncPetGear(chr, slot);
         } else {
             int petid = item.getPetId();
             if (petid > -1) { // thanks Vcoc for finding a d/c issue with equipped pets and pets remaining on DB here
@@ -804,12 +805,13 @@ public class InventoryManipulator {
             var slots = ItemConstants.PET_EQUIP_SLOTS.get(i);
             if (slot != slots.nameTag() && slot != slots.equip() && slot != slots.chatBalloon()) continue;
             Pet pet = chr.getPet(i);
-            if (pet == null || !pet.isSummoned()) return;
+            MapleMap map = chr.getMap();
+            if (map == null || pet == null || !pet.isSummoned()) return;
             Packet gear = PacketCreator.petGear(chr, pet, i);
             if (slot == slots.nameTag()) {
-                chr.getMap().broadcastPetUpdate(chr, List.of(PacketCreator.changePetName(chr, pet.getName(), i), gear));
+                map.broadcastPetUpdate(chr, List.of(PacketCreator.changePetName(chr, pet.getName(), i), gear));
             } else {
-                chr.getMap().broadcastPetUpdate(chr, List.of(gear));
+                map.broadcastPetUpdate(chr, List.of(gear));
             }
             return;
         }
@@ -1026,6 +1028,7 @@ public class InventoryManipulator {
 
             c.sendPacket(PacketCreator.modifyInventory(true, Collections.singletonList(new ModifyInventory(3, source))));
             if (src < 0) {
+                syncPetGear(chr, src);
                 chr.equipChanged();
                 org.gms.reincarnation.ReincarnationSupport.onUnequipped(chr, itemId);
             } else if (ItemConstants.isNewYearCardEtc(itemId)) {

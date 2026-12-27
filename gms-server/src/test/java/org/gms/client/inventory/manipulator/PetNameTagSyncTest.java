@@ -11,9 +11,11 @@ import org.gms.net.opcodes.SendOpcode;
 import org.gms.net.packet.Packet;
 import org.gms.server.ItemInformationProvider;
 import org.gms.server.maps.MapleMap;
+import org.gms.support.OfflineGameContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
@@ -27,6 +29,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@ExtendWith(OfflineGameContext.class)
 class PetNameTagSyncTest {
     private static final short BAG_SLOT = 1;
     private static final int LABEL = 1822000;
@@ -169,6 +172,37 @@ class PetNameTagSyncTest {
         assertEquals(1, frames.getAllValues().get(1).size());
         assertGear(frames.getAllValues().get(0).getFirst(), index, item == 1802771 ? item : 0, false, item == 1832000);
         assertGear(frames.getAllValues().get(1).getFirst(), index, 0, false, false);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0,1802771,-114,true", "1,1832000,-132,true", "2,1802771,-138,false", "0,1832000,-129,false"})
+    void expirationAndDirectDropClearTheAppearance(int index, int item, short slot, boolean expiry) {
+        summon(index);
+        var current = new Equip(item, slot);
+        worn.addItemFromDB(current);
+        when(owner.getPosition()).thenReturn(new java.awt.Point(13, 8));
+        when(info.isDropRestricted(item)).thenReturn(true);
+        if (expiry) {
+            InventoryManipulator.removeFromSlot(client, InventoryType.EQUIPPED, slot, (short) 1, true);
+        } else {
+            InventoryManipulator.drop(client, InventoryType.EQUIPPED, slot, (short) 1);
+        }
+        assertNull(worn.getItem(slot));
+        ArgumentCaptor<List<Packet>> frames = ArgumentCaptor.captor();
+        var order = inOrder(client, map);
+        order.verify(client).sendPacket(any(Packet.class));
+        order.verify(map).broadcastPetUpdate(eq(owner), frames.capture());
+        assertGear(frames.getValue().getFirst(), index, 0, false, false);
+    }
+
+    @Test
+    void expirationBeforeEnteringTheMapDoesNotSendAStandaloneUpdate() {
+        summon(0);
+        when(owner.getMap()).thenReturn(null);
+        worn.addItemFromDB(new Equip(1802771, (short) -114));
+        InventoryManipulator.removeFromSlot(client, InventoryType.EQUIPPED, (short) -114, (short) 1, true);
+        assertNull(worn.getItem((short) -114));
+        verifyNoInteractions(map);
     }
 
     @Test
