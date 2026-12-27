@@ -624,7 +624,7 @@ public class LifeFactory {
     }
 
     public static String getNPCDefaultTalk(int nid) {
-        return DataTool.getString(nid + "/d0", npcStringData, "(...)");
+        return FormosaTalk.resolve(nid, DataTool.getString(nid + "/d0", npcStringData, "(...)"));
     }
 
     public static class BanishInfo {
