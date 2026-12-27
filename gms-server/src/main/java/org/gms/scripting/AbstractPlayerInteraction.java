@@ -457,6 +457,7 @@ public class AbstractPlayerInteraction {
         if (qs != null) {
             qs.resetAllProgress();
             getPlayer().announceUpdateQuest(DelayedQuestUpdate.UPDATE, qs, false);
+            NpcVisibility.refresh(getPlayer(), id);
         }
     }
 
@@ -465,6 +466,7 @@ public class AbstractPlayerInteraction {
         if (qs != null) {
             qs.resetProgress(infoNumber);
             getPlayer().announceUpdateQuest(DelayedQuestUpdate.UPDATE, qs, false);
+            NpcVisibility.refresh(getPlayer(), id);
         }
     }
 
@@ -1073,7 +1075,7 @@ public class AbstractPlayerInteraction {
             npc.setRx1(pos.x - 50);
             npc.setFh(map.getFootholds().findBelow(pos).getId());
             map.addMapObject(npc);
-            map.broadcastMessage(PacketCreator.spawnNPC(npc));
+            map.broadcastNpcSpawn(npc);
         }
     }
 

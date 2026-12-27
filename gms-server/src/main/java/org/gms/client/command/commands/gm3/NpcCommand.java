@@ -29,7 +29,6 @@ import org.gms.client.command.Command;
 import org.gms.server.life.LifeFactory;
 import org.gms.server.life.NPC;
 import org.gms.util.I18nUtil;
-import org.gms.util.PacketCreator;
 
 public class NpcCommand extends Command {
     {
@@ -51,7 +50,7 @@ public class NpcCommand extends Command {
             npc.setRx1(player.getPosition().x - 50);
             npc.setFh(player.getMap().getFootholds().findBelow(c.getPlayer().getPosition()).getId());
             player.getMap().addMapObject(npc);
-            player.getMap().broadcastMessage(PacketCreator.spawnNPC(npc));
+            player.getMap().broadcastNpcSpawn(npc);
         }
     }
 }

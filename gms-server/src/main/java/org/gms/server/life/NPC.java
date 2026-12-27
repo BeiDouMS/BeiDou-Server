@@ -82,8 +82,18 @@ public class NPC extends AbstractLoadedLife {
         return result;
     }
 
+    public boolean conditionalAppearance() {
+        return NpcVisibility.conditional(getId());
+    }
+
+    public boolean visibleTo(org.gms.client.Character viewer) {
+        return !conditionalAppearance() || (!isHidden()
+                && NpcVisibility.visible(getId(), viewer, java.time.LocalDateTime.now()));
+    }
+
     @Override
     public void sendSpawnData(Client client) {
+        if (!visibleTo(client.getPlayer())) return;
         client.sendPacket(PacketCreator.spawnNPC(this));
         client.sendPacket(PacketCreator.spawnNPCRequestController(this, true));
     }

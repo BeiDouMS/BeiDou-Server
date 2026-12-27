@@ -4742,7 +4742,18 @@ public class MapleMap {
         return timeMob;
     }
 
+    public void broadcastNpcSpawn(NPC npc) {
+        if (!npc.conditionalAppearance()) {
+            broadcastMessage(PacketCreator.spawnNPC(npc));
+            return;
+        }
+        for (Character viewer : getCharacters()) {
+            if (viewer.getMap() == this && !viewer.isChangingMaps()) npc.sendSpawnData(viewer.getClient());
+        }
+    }
+
     public void toggleHiddenNPC(int id) {
+        List<NPC> personal = new ArrayList<>();
         chrRLock.lock();
         objectRLock.lock();
         try {
@@ -4751,7 +4762,9 @@ public class MapleMap {
                     NPC npc = (NPC) obj;
                     if (npc.getId() == id) {
                         npc.setHide(!npc.isHidden());
-                        if (!npc.isHidden()) //Should only be hidden upon changing maps
+                        if (npc.conditionalAppearance()) {
+                            personal.add(npc);
+                        } else if (!npc.isHidden()) //Should only be hidden upon changing maps
                         {
                             broadcastMessage(PacketCreator.spawnNPC(npc));
                         }
@@ -4761,6 +4774,14 @@ public class MapleMap {
         } finally {
             objectRLock.unlock();
             chrRLock.unlock();
+        }
+        // Check player quest state after releasing both map locks.
+        for (NPC npc : personal) {
+            for (Character player : getCharacters()) {
+                if (player.getMap() != this || player.isChangingMaps()) continue;
+                if (npc.visibleTo(player)) npc.sendSpawnData(player.getClient());
+                else npc.sendDestroyData(player.getClient());
+            }
         }
     }
 

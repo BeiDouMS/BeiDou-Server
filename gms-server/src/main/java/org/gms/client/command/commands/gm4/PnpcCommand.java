@@ -33,7 +33,6 @@ import org.gms.server.life.LifeFactory;
 import org.gms.server.life.NPC;
 import org.gms.server.maps.MapleMap;
 import org.gms.util.I18nUtil;
-import org.gms.util.PacketCreator;
 
 import java.awt.*;
 import java.sql.SQLException;
@@ -80,7 +79,7 @@ public class PnpcCommand extends Command {
 
                     MapleMap map = ch.getMapFactory().getMap(mapId);
                     map.addMapObject(npc);
-                    map.broadcastMessage(PacketCreator.spawnNPC(npc));
+                    map.broadcastNpcSpawn(npc);
                 }
 
                 player.yellowMessage(I18nUtil.getMessage("PnpcCommand.message4"));

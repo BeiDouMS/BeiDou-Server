@@ -6531,6 +6531,14 @@ public class Character extends AbstractCharacterObject {
         }
     }
 
+    // Reading an NPC condition must never create or start a quest.
+    public String peekQuestFlag(int quest, int key) {
+        synchronized (quests) {
+            QuestStatus status = quests.get((short) quest);
+            return status == null ? "" : status.getProgress(key);
+        }
+    }
+
     public final QuestStatus getQuestNoAdd(final Quest quest) {
         synchronized (quests) {
             return quests.get(quest.getId());
@@ -10329,6 +10337,7 @@ public class Character extends AbstractCharacterObject {
         if (qs.getInfoNumber() > 0) {
             announceUpdateQuest(DelayedQuestUpdate.UPDATE, qs, true);
         }
+        NpcVisibility.refresh(this, id);
     }
 
     public void awardQuestPoint(int awardedPoints) {
@@ -10424,6 +10433,7 @@ public class Character extends AbstractCharacterObject {
             }
             // reminder: do not reset quest progress of infoNumbers, some quests cannot backtrack
         }
+        NpcVisibility.refresh(this, qs.getQuestID());
     }
 
     public void cancelQuestExpirationTask() {
