@@ -74,6 +74,41 @@ public final class WeatherElementDamage {
         return best;
     }
 
+    /**
+     * 物理/无属性及全职业攻击倍率（天气系统 3.0）。
+     *
+     * @param mapId      当前地图 ID
+     * @param visibleSky 是否室外可见天空
+     * @param ranged     是否远程攻击（弓手/飞侠飞镖/海盗火枪等）
+     * @param facingDir  玩家朝向（>0 朝右，<0 朝左，0 不计风向）
+     */
+    public static double physicalAttackMultiplier(int mapId, boolean visibleSky, boolean ranged, int facingDir) {
+        if (!visibleSky) {
+            return 1.0;
+        }
+        WeatherBehaviorManager.EffectiveBehavior eff = WeatherBehaviorManager.effectiveForMap(mapId);
+        if (!eff.outdoor()) {
+            return 1.0;
+        }
+        double base = ranged ? eff.physRangedMul() : eff.physMeleeMul();
+        // 远程攻击在强风天气受顺/逆风轻微影响：根据 skyToken 确定性推导出与客户端一致的风向符号
+        if (ranged && eff.windRangedDelta() > 0.001 && facingDir != 0) {
+            int windDir = (WeatherService.skyTokenForMap(mapId) & 1) == 0 ? 1 : -1;
+            double delta = (facingDir * windDir > 0) ? eff.windRangedDelta() : -eff.windRangedDelta();
+            base += delta;
+        }
+        return Math.max(0.75, Math.min(1.35, base));
+    }
+
+    /** 玩家在室外承受怪物伤害的天气/昼夜综合倍率（如深夜激化 +10%，晴朗暖阳 -5%）。 */
+    public static double playerDamageTakenMultiplier(int mapId, boolean visibleSky) {
+        if (!visibleSky) {
+            return 1.0;
+        }
+        WeatherBehaviorManager.EffectiveBehavior eff = WeatherBehaviorManager.effectiveForMap(mapId);
+        return eff.outdoor() ? eff.playerDmgTakenMul() : 1.0;
+    }
+
     /** 缩放并保底：正数结果至少 1（0 被当 MISS），保留负数暴击标志，夹到 int 上限。 */
     private static long scaleSigned(long damage, double m) {
         boolean negative = damage < 0;

@@ -16,7 +16,7 @@ import java.util.Map;
  * <pre>
  *   short  opcode             0x374A
  *   short  version            配置版本号
- *   byte   flags              bit0=室外 bit1=夜行激化 bit2=打滑 bit3=风偏 bit4=待机动作 bit5=落雷预警 bit6=保留 bit7=暴雪步行速度减10点
+ *   byte   flags              bit0=室外 bit1=夜行激化 bit2=打滑 bit3=风偏 bit4=待机动作 bit5=落雷预警 bit6=允许服务端落雷 bit7=暴雪步行速度减10点
  *   short  physMeleeMul       近战物理倍率 ×1000
  *   short  physRangedMul      远程物理倍率 ×1000
  *   short  windRangedDelta    顺逆风远程修正 ×1000
@@ -30,6 +30,7 @@ import java.util.Map;
  * </pre>
  */
 public final class WeatherEffectPackets {
+    public static final int SERVER_LIGHTNING = 0x40;
     public static final int BLIZZARD_SLOW = 0x80;
 
     private WeatherEffectPackets() {
@@ -47,6 +48,9 @@ public final class WeatherEffectPackets {
         p.writeShort(WeatherBehaviorManager.version());
         // 旧版临时 SPEED 道具会与加速争用增益槽。改成只读天气状态，换图和雪停即时解除。
         int flags = eff.flags();
+        if (WeatherLightning.enabled(mapId, townSafe, sky)) {
+            flags |= SERVER_LIGHTNING;
+        }
         if (eff.outdoor() && sky == WeatherProfile.BLIZZARD.id()) {
             flags |= BLIZZARD_SLOW;
         }
@@ -75,7 +79,7 @@ public final class WeatherEffectPackets {
         p.writeByte(WeatherService.forecastForMap(mapId, 1));
         p.writeByte(townSafe ? 1 : 0);
         p.writeShort(WeatherClimate.spawnIntervalDeltaPct(sky, night));
-        p.writeShort(0); // 未变更普通刷怪密度
+        p.writeShort(WeatherClimate.spawnDensityDeltaPct(sky, night));
         p.writeString(WeatherClimate.biomeName(region));
         p.writeString(WeatherBehaviorManager.buildBuffSummary(mapId, eff));
         p.writeString(WeatherBehaviorManager.buildNerfSummary(mapId, eff));
@@ -123,6 +127,17 @@ public final class WeatherEffectPackets {
                 // 单连接异常不影响全服广播
             }
         }
+    }
+
+    static Packet lightning(int mapId, int seq, int kind, int x, int y, int damage) {
+        OutPacket p = OutPacket.create(SendOpcode.WEATHER_LIGHTNING);
+        p.writeInt(mapId);
+        p.writeInt(seq);
+        p.writeByte(kind);
+        p.writeShort(x);
+        p.writeShort(y);
+        p.writeInt(kind == WeatherLightning.IMPACT ? damage : 0);
+        return p;
     }
 
     private static int toMilli(double mul) {

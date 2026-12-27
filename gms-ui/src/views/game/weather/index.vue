@@ -2,74 +2,84 @@
   <div class="container">
     <Breadcrumb />
     <a-card class="general-card" :title="$t('menu.game.weather')">
-      <!-- 当前状态条 + 手动 reload -->
+      <!-- 顶部实时气象仪表盘条（极简清晰，一眼看懂） -->
       <div class="status-bar">
-        <a-space wrap :size="12">
-          <a-tag color="arcoblue">{{ $t('weather.status.clock') }}:
-            {{ state?.clock ?? '-' }}</a-tag>
-          <a-tag color="cyan">{{ $t('weather.wallClock') }}:
-            {{ state?.wallClock ?? '-' }}</a-tag>
-          <a-tag color="green">{{ $t('weather.status.sky') }}:
-            {{ state?.sky ?? '-' }}</a-tag>
-          <a-tag color="lime">{{ $t('weather.nightLevel') }}:
-            {{ state?.nightLevel == null ? '-' : Math.round(state.nightLevel * 100) + '%' }}</a-tag>
-          <a-typography-text code v-if="state?.equivalentCommand">
-            {{ state.equivalentCommand }}</a-typography-text>
-          <a-tag color="orange">{{ $t('weather.status.season') }}:
-            {{ state?.season ? $t(`weather.season.${state.season}`) : '-'
-            }}</a-tag>
+        <a-space wrap :size="10">
+          <a-tag color="arcoblue" size="medium">
+            {{ $t('weather.status.clock') }}: {{ state?.clock ?? '-' }}
+          </a-tag>
+          <a-tag color="green" size="medium">
+            {{ $t('weather.status.sky') }}: {{ state?.sky ?? '-' }}
+          </a-tag>
+          <a-tag color="orange" size="medium">
+            {{ $t('weather.status.season') }}:
+            {{ state?.season ? $t(`weather.season.${state.season}`) : '-' }}
+          </a-tag>
+          <a-tag color="lime" size="medium">
+            {{ $t('weather.nightLevel') }}:
+            {{ state?.nightLevel == null ? '-' : Math.round(state.nightLevel * 100) + '%' }}
+          </a-tag>
           <a-tag v-if="state?.skyOverridden" color="red">
             {{ $t('weather.status.skyOverridden') }}
           </a-tag>
           <a-tag v-if="state?.timeOverridden" color="purple">
             {{ $t('weather.status.timeOverridden') }}
           </a-tag>
-          <a-tag v-if="state?.bareSky" color="gray">
-            {{ $t('weather.status.bareSky') }}
-          </a-tag>
         </a-space>
         <a-space>
-          <a-button :loading="stateLoading" @click="refreshState">
+          <a-button size="small" :loading="stateLoading" @click="refreshState">
             {{ $t('weather.button.refreshState') }}
           </a-button>
-          <a-button type="primary" status="warning" :loading="reloading" @click="reloadClick">
+          <a-button type="primary" status="warning" size="small" :loading="reloading" @click="reloadClick">
             {{ $t('weather.button.reload') }}
           </a-button>
         </a-space>
       </div>
 
-      <a-tabs
-        lazy-load
-        type="card-gutter"
-        :default-active-key="'quick'"
-        @change="tabChange"
-      >
-        <a-tab-pane key="climate" title="气候总览 V2">
-          <weather-climate-tab v-if="visited.climate" />
+      <!-- 2026-12-23 Phase 4 重构：10 个零散 Tab 收拢为 3 大高内聚工作台 -->
+      <a-tabs v-model:active-key="workspace" type="rounded" size="large" @change="onWorkspaceChange">
+        <!-- 工作台 1：实时控制台（快速切换 + 强度/现象微调） -->
+        <a-tab-pane key="live" title="实时控制台">
+          <div class="sub-bar">
+            <a-radio-group v-model="liveSub" type="button" size="small">
+              <a-radio value="quick">即时切换与重置</a-radio>
+              <a-radio value="intensity">强度档调节</a-radio>
+              <a-radio value="element">现象与元素规则</a-radio>
+            </a-radio-group>
+          </div>
+          <weather-quick-tab v-show="liveSub === 'quick'" @refresh-state="refreshState" />
+          <weather-intensity-tab v-if="liveSub === 'intensity'" />
+          <weather-element-tab v-if="liveSub === 'element'" />
         </a-tab-pane>
-        <a-tab-pane key="quick" :title="$t('weather.tab.quick')">
-          <weather-quick-tab v-if="visited.quick" @refresh-state="refreshState" />
+
+        <!-- 工作台 2：战斗与生态规则（行为/战斗/刷怪生态 + 气候总览） -->
+        <a-tab-pane key="rules" title="战斗与生态规则">
+          <div class="sub-bar">
+            <a-radio-group v-model="rulesSub" type="button" size="small">
+              <a-radio value="behavior">行为、物理与全职业战斗 V3</a-radio>
+              <a-radio value="climate">气候与节气总览</a-radio>
+            </a-radio-group>
+          </div>
+          <weather-behavior-tab v-if="rulesSub === 'behavior'" />
+          <weather-climate-tab v-if="rulesSub === 'climate'" />
         </a-tab-pane>
-        <a-tab-pane key="region" :title="$t('weather.tab.region')">
-          <weather-region-tab v-if="visited.region" />
-        </a-tab-pane>
-        <a-tab-pane key="seasonWeight" :title="$t('weather.tab.seasonWeight')">
-          <weather-season-weight-tab v-if="visited.seasonWeight" />
-        </a-tab-pane>
-        <a-tab-pane key="mapRegion" :title="$t('weather.tab.mapRegion')">
-          <weather-map-region-tab v-if="visited.mapRegion" />
-        </a-tab-pane>
-        <a-tab-pane key="override" :title="$t('weather.tab.override')">
-          <weather-override-tab v-if="visited.override" :state="state" @refresh-state="refreshState" />
-        </a-tab-pane>
-        <a-tab-pane key="timing" :title="$t('weather.tab.timing')">
-          <weather-timing-tab v-if="visited.timing" />
-        </a-tab-pane>
-        <a-tab-pane key="intensity" :title="$t('weather.tab.intensity')">
-          <weather-intensity-tab v-if="visited.intensity" />
-        </a-tab-pane>
-        <a-tab-pane key="element" title="现象强度 / 元素规则">
-          <weather-element-tab v-if="visited.element" />
+
+        <!-- 工作台 3：区域与时钟高级设置 -->
+        <a-tab-pane key="advanced" title="区域与时钟设置">
+          <div class="sub-bar">
+            <a-radio-group v-model="advSub" type="button" size="small">
+              <a-radio value="timing">{{ $t('weather.tab.timing') }}</a-radio>
+              <a-radio value="override">{{ $t('weather.tab.override') }}</a-radio>
+              <a-radio value="region">{{ $t('weather.tab.region') }}</a-radio>
+              <a-radio value="seasonWeight">{{ $t('weather.tab.seasonWeight') }}</a-radio>
+              <a-radio value="mapRegion">{{ $t('weather.tab.mapRegion') }}</a-radio>
+            </a-radio-group>
+          </div>
+          <weather-timing-tab v-if="advSub === 'timing'" />
+          <weather-override-tab v-if="advSub === 'override'" :state="state" @refresh-state="refreshState" />
+          <weather-region-tab v-if="advSub === 'region'" />
+          <weather-season-weight-tab v-if="advSub === 'seasonWeight'" />
+          <weather-map-region-tab v-if="advSub === 'mapRegion'" />
         </a-tab-pane>
       </a-tabs>
     </a-card>
@@ -77,7 +87,7 @@
 </template>
 
 <script lang="ts" setup>
-  import { reactive, ref, onMounted, onUnmounted } from 'vue';
+  import { ref, onMounted, onUnmounted } from 'vue';
   import { Message } from '@arco-design/web-vue';
   import { useI18n } from 'vue-i18n';
   import { getWeatherState, reloadWeather, WeatherStateResult } from '@/api/weather';
@@ -90,26 +100,20 @@
   import WeatherIntensityTab from './intensityTab.vue';
   import WeatherClimateTab from './climateTab.vue';
   import WeatherElementTab from './elementTab.vue';
+  import WeatherBehaviorTab from './behaviorTab.vue';
 
   const { t } = useI18n();
   const state = ref<WeatherStateResult | null>(null);
   const stateLoading = ref(false);
   const reloading = ref(false);
 
-  // lazy-load + 访问过才保持挂载（切回不重复请求首屏由子组件自行处理）
-  const visited = reactive<Record<string, boolean>>({
-    climate: false,
-    quick: true,
-    region: true,
-    seasonWeight: false,
-    mapRegion: false,
-    override: false,
-    timing: false,
-    intensity: false,
-    element: false,
-  });
-  const tabChange = (key: string | number) => {
-    visited[String(key)] = true;
+  const workspace = ref<'live' | 'rules' | 'advanced'>('live');
+  const liveSub = ref<'quick' | 'intensity' | 'element'>('quick');
+  const rulesSub = ref<'behavior' | 'climate'>('behavior');
+  const advSub = ref<'timing' | 'override' | 'region' | 'seasonWeight' | 'mapRegion'>('timing');
+
+  const onWorkspaceChange = (key: string | number) => {
+    workspace.value = String(key) as 'live' | 'rules' | 'advanced';
   };
 
   const refreshState = async () => {
@@ -133,7 +137,6 @@
     }
   };
 
-  // 状态条 10s 轮询（override 倒计时等以子组件自身的 1s tick 处理）
   let timer: number | undefined;
   onMounted(() => {
     refreshState();
@@ -157,9 +160,13 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 8px;
-    margin-bottom: 12px;
-    padding: 8px 12px;
-    border-radius: 4px;
+    margin-bottom: 14px;
+    padding: 10px 14px;
+    border-radius: 6px;
     background: var(--color-fill-2);
+  }
+
+  .sub-bar {
+    margin-bottom: 12px;
   }
 </style>

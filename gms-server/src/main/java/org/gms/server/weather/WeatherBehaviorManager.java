@@ -171,15 +171,14 @@ public final class WeatherBehaviorManager {
         final Rule base = snapshot.getOrDefault(sky, Rule.NEUTRAL);
         final Rule nightRule = night ? snapshot.getOrDefault(SKY_NIGHT_OVERLAY, Rule.NEUTRAL) : Rule.NEUTRAL;
 
-        // 本版本仅开放地图状态、夜行怪与仇恨。未接入物理结算及奖励的字段沿用中性倍率。
-        final double physMelee = Rule.NEUTRAL.physMeleeMul();
-        final double physRanged = Rule.NEUTRAL.physRangedMul();
-        final double windDelta = Rule.NEUTRAL.windRangedDelta();
+        final double physMelee = clampVal(base.physMeleeMul() * nightRule.physMeleeMul(), 0.75, 1.35);
+        final double physRanged = clampVal(base.physRangedMul() * nightRule.physRangedMul(), 0.75, 1.35);
+        final double windDelta = clampVal(base.windRangedDelta(), 0.0, 0.20);
         final double mobSpeed = clampVal(base.mobSpeedMul() * nightRule.mobSpeedMul(), 0.80, 1.25);
         final double mobAggro = aggroScale(base, nightRule);
-        final double dmgTaken = Rule.NEUTRAL.playerDmgTakenMul();
-        final double expMul = Rule.NEUTRAL.expMul();
-        final double dropMul = Rule.NEUTRAL.dropMul();
+        final double dmgTaken = clampVal(base.playerDmgTakenMul() * nightRule.playerDmgTakenMul(), 0.75, 1.35);
+        final double expMul = clampVal(base.expMul() * nightRule.expMul(), 0.80, 1.50);
+        final double dropMul = clampVal(base.dropMul() * nightRule.dropMul(), 0.80, 1.50);
         final double slipScale = clampVal(base.slipScale() * nightRule.slipScale(), 0.0, 1.50);
         final double windScale = clampVal(base.windScale() * nightRule.windScale(), 0.0, 1.50);
 
@@ -275,11 +274,18 @@ public final class WeatherBehaviorManager {
     /** 2026-12-23 参考图同款：怪物移速与行为修正摘要。 */
     public static String buildMobModSummary(int sky, boolean night, EffectiveBehavior eff) {
         List<String> parts = new ArrayList<>();
-        if (Math.abs(eff.mobSpeedMul() - 1.0) >= 0.02) {
+        if (sky == 2 || sky == 5) {
+            int pct = (int) Math.round((eff.mobSpeedMul() - 1.0) * 100.0);
+            parts.add("非冰怪移速" + (pct >= 0 ? "+" : "") + pct + "%");
+        } else if (sky == 1 || sky == 4) {
+            parts.add("火怪萎靡/雷水怪活跃");
+        } else if (sky == 8) {
+            parts.add("视野缩窄/怪物移速" + fmtPct(eff.mobSpeedMul()));
+        } else if (Math.abs(eff.mobSpeedMul() - 1.0) >= 0.02) {
             parts.add("怪物移速" + fmtPct(eff.mobSpeedMul()));
         }
-        if (eff.nocturnal()) {
-            parts.add("夜行激化");
+        if (night) {
+            parts.add("夜行激化 经验" + fmtPct(eff.expMul()));
         }
         return String.join("; ", parts);
     }
