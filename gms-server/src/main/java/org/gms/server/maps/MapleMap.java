@@ -2961,8 +2961,9 @@ public class MapleMap {
                 spawnPoints.add(portal);
             }
         }
-        Portal portal = spawnPoints.get(new Random().nextInt(spawnPoints.size()));
-        return portal != null ? portal : getPortal(0);
+        // Some scripted rooms only define portal 0, with a real target.
+        if (spawnPoints.isEmpty()) return getPortal(0);
+        return spawnPoints.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(spawnPoints.size()));
     }
 
     public Portal findClosestTeleportPortal(Point from) {

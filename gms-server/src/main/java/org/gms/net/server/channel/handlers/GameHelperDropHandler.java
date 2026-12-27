@@ -72,8 +72,10 @@ public final class GameHelperDropHandler extends AbstractPacketHandler {
         out.writeInt(Math.round(mesoRate * 100));
         // 追加：出没地区各地图刷怪数量（客户端据此显示 ×N）。
         Map<Integer, Integer> mapCounts = org.gms.service.MobMapCountService.countsFor(mobId);
-        out.writeShort((short) Math.min(300, mapCounts.size()));
+        int remainingMaps = Math.min(300, mapCounts.size());
+        out.writeShort((short) remainingMaps);
         for (Map.Entry<Integer, Integer> en : mapCounts.entrySet()) {
+            if (remainingMaps-- == 0) break;
             out.writeInt(en.getKey());
             out.writeInt(en.getValue());
         }

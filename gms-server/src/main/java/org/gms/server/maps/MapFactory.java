@@ -37,7 +37,6 @@ import org.gms.server.life.PlayerNPC;
 import org.gms.server.partyquest.GuardianSpawnPoint;
 import org.gms.server.weather.WeatherMapVisibility;
 import org.gms.util.NumberTool;
-import org.gms.util.StringUtil;
 
 import java.awt.*;
 import java.sql.SQLException;
@@ -52,10 +51,10 @@ public class MapFactory {
     private static final DataProvider mapSource = DataProviderFactory.getDataProvider(WZFiles.MAP);
 
     private static void loadLifeFromWz(MapleMap map, Data mapData) {
-        for (Data life : mapData.getChildByPath("life")) {
-            life.getName();
-            String id = DataTool.getString(life.getChildByPath("id"));
-            String type = DataTool.getString(life.getChildByPath("type"));
+        for (Data life : FieldDataResolver.children(mapData, "life")) {
+            String id = FieldDataResolver.text(life.getChildByPath("id"));
+            String type = FieldDataResolver.text(life.getChildByPath("type"));
+            if (!("m".equals(type) || "n".equals(type)) || !id.matches("[0-9]{1,9}")) continue;
             int team = DataTool.getInt("team", life, -1);
             if (map.isCPQMap2() && type.equals("m")) {
                 if ((Integer.parseInt(life.getName()) % 2) == 0) {
@@ -144,24 +143,10 @@ public class MapFactory {
     public static MapleMap loadMapFromWz(int mapid, int world, int channel, EventInstanceManager event) {
         MapleMap map;
 
-        String mapName = getMapName(mapid);
-        Data mapData = mapSource.getData(mapName);    // source.getData issue with giving nulls in rare ocasions found thanks to MedicOP
-        // 2026-12-06: mapData为null时抛受控异常,避免裸NPE在exceptionCaught二次抛出。
-        if (mapData == null) {
-            throw new IllegalStateException("Map data missing for mapid=" + mapid + " name=" + mapName);
-        }
-        Data infoData = mapData.getChildByPath("info");
-
-        String link = DataTool.getString(infoData.getChildByPath("link"), "");
-        if (!link.equals("")) { //nexon made hundreds of dojo maps so to reduce the size they added links.
-            mapName = getMapName(Integer.parseInt(link));
-            mapData = mapSource.getData(mapName);
-        }
-        float monsterRate = 0;
-        Data mobRate = infoData.getChildByPath("mobRate");
-        if (mobRate != null) {
-            monsterRate = (Float) mobRate.getData();
-        }
+        var field = FieldDataResolver.resolve(mapid, mapSource::getData);
+        Data infoData = field.info();
+        Data mapData = field.scene();
+        float monsterRate = FieldDataResolver.decimal(infoData.getChildByPath("mobRate"), 0);
         map = new MapleMap(mapid, world, channel, DataTool.getInt("returnMap", infoData), monsterRate);
         map.setEventInstance(event);
 
@@ -174,7 +159,7 @@ public class MapFactory {
         map.setFieldLimit(DataTool.getInt(infoData.getChildByPath("fieldLimit"), 0));
         map.setMobInterval((short) DataTool.getInt(infoData.getChildByPath("createMobInterval"), 5000));
         PortalFactory portalFactory = new PortalFactory();
-        for (Data portal : mapData.getChildByPath("portal")) {
+        for (Data portal : FieldDataResolver.children(mapData, "portal")) {
             map.addPortal(portalFactory.makePortal(DataTool.getInt(portal.getChildByPath("pt")), portal));
         }
         Data timeMob = infoData.getChildByPath("timeMob");
@@ -209,7 +194,7 @@ public class MapFactory {
         List<Foothold> allFootholds = new LinkedList<>();
         Point lBound = new Point();
         Point uBound = new Point();
-        for (Data footRoot : mapData.getChildByPath("foothold")) {
+        for (Data footRoot : FieldDataResolver.children(mapData, "foothold")) {
             for (Data footCat : footRoot) {
                 for (Data footHold : footCat) {
                     int x1 = DataTool.getInt(footHold.getChildByPath("x1"));
@@ -292,8 +277,8 @@ public class MapFactory {
 
         if (mapData.getChildByPath("reactor") != null) {
             for (Data reactor : mapData.getChildByPath("reactor")) {
-                String id = DataTool.getString(reactor.getChildByPath("id"));
-                if (id != null) {
+                String id = FieldDataResolver.text(reactor.getChildByPath("id"));
+                if (id.matches("[0-9]{1,9}")) {
                     Reactor newReactor = loadReactor(reactor, id, (byte) DataTool.getInt(reactor.getChildByPath("f"), 0));
                     map.spawnReactor(newReactor);
                 }
@@ -316,12 +301,12 @@ public class MapFactory {
 
         Data recData = infoData.getChildByPath("recovery");
         if (recData != null) {
-            map.setRecovery(DataTool.getFloat(recData));
+            map.setRecovery(FieldDataResolver.decimal(recData, 1));
         }
 
         HashMap<Integer, Integer> backTypes = new HashMap<>();
         try {
-            for (Data layer : mapData.getChildByPath("back")) { // yolo
+            for (Data layer : FieldDataResolver.children(mapData, "back")) { // yolo
                 int layerNum = Integer.parseInt(layer.getName());
                 int btype = DataTool.getInt(layer.getChildByPath("type"), 0);
 
@@ -343,6 +328,7 @@ public class MapFactory {
 
     private static AbstractLoadedLife loadLife(int id, String type, int cy, int f, int fh, int rx0, int rx1, int x, int y, int hide) {
         AbstractLoadedLife myLife = LifeFactory.getLife(id, type);
+        if (myLife == null) throw new IllegalStateException("Missing map life " + type + " id=" + id);
         myLife.setCy(cy);
         myLife.setF(f);
         myLife.setFh(fh);
@@ -365,18 +351,6 @@ public class MapFactory {
         myReactor.setName(DataTool.getString(reactor.getChildByPath("name"), ""));
         myReactor.resetReactorActions(0);
         return myReactor;
-    }
-
-    private static String getMapName(int mapid) {
-        String mapName = StringUtil.getLeftPaddedStr(Integer.toString(mapid), '0', 9);
-        StringBuilder builder = new StringBuilder("Map/Map");
-        int area = mapid / 100000000;
-        builder.append(area);
-        builder.append("/");
-        builder.append(mapName);
-        builder.append(".img");
-        mapName = builder.toString();
-        return mapName;
     }
 
     private static String getMapStringName(int mapid) {
