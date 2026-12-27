@@ -211,6 +211,7 @@ test('expedition drop rules save an explicit global, validate exceptions and res
   await tab(page, '掉落分配')
   const posts = () => calls.filter(c => c.method === 'POST').map(c => c.body.data)
   await expect(page.locator('.default-rule .el-tag')).toHaveText('共享')
+  await expect(page.locator('.world-hint')).toContainText('总产出会随合格人数增加')
   await expect(page.locator('.el-table .el-tag')).toHaveText('独立')
   await expect(button(page, '新增首领规则')).toBeEnabled()
   await button(page, '修改全局').click()

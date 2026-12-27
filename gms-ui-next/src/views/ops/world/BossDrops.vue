@@ -131,7 +131,7 @@ onMounted(load)
         <el-button v-if="result.globalConfigured && can('remove')" link :disabled="!ready" @click="reset(result.global)">{{ t('恢复默认共享', 'Restore shared') }}</el-button>
       </div>
       <p class="world-hint">
-        {{ t('共享只结算一份。独立按符合条件的参战角色分别抽取，个人金币不再平分。混合默认装备与金币共享，其余物品独立。', 'Shared rolls once. Independent rolls per eligible participant, with no party split on personal mesos. Mixed shares equipment and mesos by default.') }}<br>
+        {{ t('共享只结算一份。独立按合格参战角色分别抽取，个人金币不平分。个人掉落的总产出会随合格人数增加。混合默认装备与金币共享，其余物品独立。', 'Shared rolls once. Independent rolls per eligible participant, with no party split on personal mesos. Total personal rewards scale with eligible players. Mixed shares equipment and mesos by default.') }}<br>
         {{ t('地图专属规则优先，其次是首领全部地图，最后使用全局默认。只调整分配方式，沿用原掉落表和概率。', 'Map rules take priority over boss rules, then the global default. Drop tables and rates are unchanged.') }}<br>
         {{ t('蝙蝠怪、皮埃尔和血腥女王的战后宝箱沿用击杀时的本体规则。难度共用首领和地图 ID 时，分配规则也共用。', 'Balrog, Pierre and Bloody Queen reward chests follow the rule at the boss kill. Difficulties with the same boss and map IDs share one rule.') }}
       </p>
