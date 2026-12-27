@@ -64,6 +64,13 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         p.readInt();
         chr.getAutoBanManager().setTimestamp(4, Server.getInstance().getCurrentTimestamp(), 28);
         int skillid = p.readInt();
+        if (skillid == 14001027 || skillid == 14121016) {
+            if (p.available() == 1 && p.readByte() == 1 && chr.isAlive()) {
+                VSkillCast.toggleBat(chr, skillid == 14001027 ? 1 : 2);
+            }
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
         // 二段跳只有等级字节，实际位移随后走 MOVE_PLAYER，不接收客户端指定落点。
         if (skillid == MercedesTraining.SPIRIT_JUMP) {
             Skill jump = SkillFactory.getSkill(skillid);
@@ -186,7 +193,9 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         if (chr.isAlive()) {
             if (skill.getId() != Priest.MYSTIC_DOOR) {
                 if (skill.getId() % 10000000 != 1005) {
-                    skill.getEffect(skillLevel).applyTo(chr, pos);
+                    if (skill.getEffect(skillLevel).applyTo(chr, pos)) {
+                        if (skillid == 14001005) VSkillCast.batMode(chr);
+                    }
                 } else {
                     skill.getEffect(skillLevel).applyEchoOfHero(chr);
                 }

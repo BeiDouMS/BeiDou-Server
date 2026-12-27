@@ -43,6 +43,12 @@ public final class KeymapChangeHandler extends AbstractPacketHandler {
                     int action = p.readInt();
 
                     if (type == 1) {
+                        if (action == 14001027 || action == 14121016) {
+                            int job = c.getPlayer().getJob().getId();
+                            if ((job != 1400 && job != 1410 && job != 1411 && job != 1412)
+                                    || (action == 14121016 && job != 1412)
+                                    || c.getPlayer().getSkillLevel(14001005) <= 0) continue;
+                        }
                         Skill skill = SkillFactory.getSkill(action);
                         boolean isBanndedSkill;
                         if (skill != null) {
