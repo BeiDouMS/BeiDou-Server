@@ -393,9 +393,20 @@ public class MapFactory {
         return builder.toString();
     }
 
+    private static Data fieldName(int id) {
+        Data preferred = nameData.getChildByPath(getMapStringName(id));
+        if (preferred != null && !DataTool.getString("mapName", preferred, "").isBlank()) return preferred;
+        String key = Integer.toString(id);
+        for (Data category : nameData) {
+            Data entry = category.getChildByPath(key);
+            if (entry != null && !DataTool.getString("mapName", entry, "").isBlank()) return entry;
+        }
+        return preferred;
+    }
+
     public static String loadPlaceName(int mapid) {
         try {
-            return DataTool.getString("mapName", nameData.getChildByPath(getMapStringName(mapid)), "");
+            return DataTool.getString("mapName", fieldName(mapid), "");
         } catch (Exception e) {
             return "";
         }
@@ -403,7 +414,7 @@ public class MapFactory {
 
     public static String loadStreetName(int mapid) {
         try {
-            return DataTool.getString("streetName", nameData.getChildByPath(getMapStringName(mapid)), "");
+            return DataTool.getString("streetName", fieldName(mapid), "");
         } catch (Exception e) {
             return "";
         }

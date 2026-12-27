@@ -8709,6 +8709,103 @@ public class Character extends AbstractCharacterObject {
         }
     }
 
+    public int worldTourFare(int destination) {
+        return (int) Math.min(50000, 5000 + Math.abs((long) destination - getMapId()) / 25000);
+    }
+
+    private final AtomicBoolean worldTourBusy = new AtomicBoolean();
+
+    private boolean canTakeTour(int from) {
+        return getMapId() == from && isLoggedInWorld() && isAlive() && !isChangingMaps()
+                && getEventInstance() == null && channelActivity() == null && getTrade() == null;
+    }
+
+    private enum TourMode { BUY, RETURN, MALAYSIA }
+
+    public boolean travelMalaysia(int from, int destination, int portalId, int fare) {
+        return beginTour(from, destination, portalId, fare, TourMode.MALAYSIA);
+    }
+
+    /** Reserve once, without holding a wallet lock during the map callbacks. */
+    public boolean travelWorldTour(int from, int destination, int portalId, int fare, boolean returning) {
+        return beginTour(from, destination, portalId, fare, returning ? TourMode.RETURN : TourMode.BUY);
+    }
+
+    private boolean beginTour(int from, int destination, int portalId, int fare, TourMode mode) {
+        if (!worldTourBusy.compareAndSet(false, true)) return false;
+        try {
+            return performWorldTour(from, destination, portalId, fare, mode);
+        } finally {
+            worldTourBusy.set(false);
+        }
+    }
+
+    private boolean performWorldTour(int from, int destination, int portalId, int fare, TourMode mode) {
+        if (!canTakeTour(from) || destination == from || destination < 0 || destination >= 999999999
+                || fare < 0 || fare > 50000) return false;
+        var ticket = SavedLocationType.fromString("WORLDTOUR");
+        var previous = savedLocations[ticket.ordinal()];
+        boolean returning = mode == TourMode.RETURN;
+        boolean issueTicket = mode == TourMode.BUY;
+        if (mode == TourMode.MALAYSIA) {
+            boolean valid = switch (from) {
+                case 540000000 -> destination == 550000000 && portalId == 0 && fare == 42000;
+                case 550000000 -> (destination == 551000000 && portalId == 2 && fare == 10000)
+                        || (destination == 541000000 && portalId == 4 && fare == 0 && previous == null);
+                case 551000000 -> destination == 550000000 && portalId == 4 && fare == 10000;
+                default -> false;
+            };
+            if (!valid) return false;
+            issueTicket = from == 540000000;
+        } else if (issueTicket) {
+            int arrival = switch (destination) {
+                case 701000000 -> 1;
+                case 702000000 -> 8;
+                case 541000000, 550000000 -> 4;
+                case 800000000 -> 5;
+                case 740000000 -> 0;
+                default -> -1;
+            };
+            if (arrival < 0 || portalId != arrival || fare != worldTourFare(destination)) return false;
+        } else if (portalId != 0) return false;
+        if (returning && (fare != 0 || destination != (previous != null && previous.getMapId() > 0
+                && previous.getMapId() < 999999999 ? previous.getMapId() : 100000000))) return false;
+
+        MapleMap target;
+        try {
+            target = getWarpMap(destination);
+        } catch (RuntimeException unavailable) {
+            log.warn("World tour destination {} unavailable from {}", destination, from, unavailable);
+            return false;
+        }
+        if (target == null || target.getId() != destination) return false;
+        var landing = target.getPortal(portalId);
+        if (landing == null || landing.getPosition() == null || !landing.getPortalStatus()
+                || !canTakeTour(from) || savedLocations[ticket.ordinal()] != previous) return false;
+        var origin = issueTicket ? getMap().findClosestPortal(getPosition()) : null;
+        var nextTicket = issueTicket ? new SavedLocation(from, origin == null ? 0 : origin.getId())
+                : returning ? null : previous;
+        if (fare > 0) {
+            synchronized (this) {
+                if (!settleMeso(-fare, () -> true, false)) return false;
+            }
+        }
+        try {
+            changeMap(target, landing);
+        } finally {
+            if (getMap() == target) {
+                savedLocations[ticket.ordinal()] = nextTicket;
+                if (fare > 0) {
+                    updateSingleStat(Stat.MESO, getMeso(), false);
+                    sendPacket(PacketCreator.getShowMesoGain(-fare, true));
+                }
+            } else if (fare > 0) {
+                gainMeso(fare, false);
+            }
+        }
+        return getMap() == target;
+    }
+
     public void saveLocation(String type) {
         Portal closest = map.findClosestPortal(getPosition());
         savedLocations[SavedLocationType.fromString(type).ordinal()] = new SavedLocation(getMapId(), closest != null ? closest.getId() : 0);

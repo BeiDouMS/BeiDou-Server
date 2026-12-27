@@ -26,6 +26,7 @@ import org.gms.config.GameConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.scripting.AbstractScriptManager;
+import org.gms.server.maps.FieldPassage;
 import org.gms.server.maps.Portal;
 
 import javax.script.Invocable;
@@ -73,11 +74,14 @@ public class PortalScriptManager extends AbstractScriptManager {
                 c.getPlayer().dropMessage("您已建立与传送门脚本: " + strPortalName + ".js 的关联。");
             }
             PortalScript script = getPortalScript(strPortalName);
-            if (script != null) {
-                //portal脚本全局共享GraalVM context，按script实例串行化，避免多线程并发进入
-                synchronized (script) {
-                    return script.enter(new PortalPlayerInteraction(c, portal));
-                }
+            if (script == null) {
+                // A present but invalid script still owns this gate. Never bypass its prerequisites.
+                return resolveScriptPath("portal/" + strPortalName + ".js") == null
+                        && FieldPassage.missingScript(c.getPlayer(), portal);
+            }
+            // Shared Graal context, serialize each script independently.
+            synchronized (script) {
+                return script.enter(new PortalPlayerInteraction(c, portal));
             }
         } catch (Exception e) {
 

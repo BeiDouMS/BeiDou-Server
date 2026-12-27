@@ -55,7 +55,7 @@ public abstract class AbstractScriptManager {
     protected AbstractScriptManager() {
     }
 
-    protected ScriptEngine getInvocableScriptEngine(String path) {
+    protected Path resolveScriptPath(String path) {
         // 读取当前服务端语言配置，用于拼出 scripts-语言 目录名，例如 scripts-zh-CN。
         ServiceProperty serviceProperty = ServerManager.getApplicationContext().getBean(ServiceProperty.class);
 
@@ -73,6 +73,13 @@ public abstract class AbstractScriptManager {
         } else {
             return null;
         }
+
+        return actualPath;
+    }
+
+    protected ScriptEngine getInvocableScriptEngine(String path) {
+        Path actualPath = resolveScriptPath(path);
+        if (actualPath == null) return null;
 
         // 2026-12-13 NPC 对话提速：共享 polyglot Engine，每个脚本独立 Context。
         // GraalJSScriptEngine.create(sharedEngine, null) 复用同一个 VM，

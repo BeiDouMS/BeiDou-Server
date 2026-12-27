@@ -19,114 +19,83 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-var inMap = [540000000, 550000000, 551000000];
-var toMap = [550000000, [551000000, 541000000], 550000000];
-var cost = [42000, [10000, 0], 10000];
-var toMapSp = [0, [2, 4], 4];
+// The local shuttle has its own prices and portals. Only a world-tour
+// return can consume a saved ticket, after arrival on the quoted map.
+var origin = -1, ticket = -1, selected = null, finished = false;
+var routes = [];
 
-var location;
-var text;
+function finish(note) {
+    finished = true;
+    if (note) cm.sendOk(note);
+    cm.dispose();
+}
 
-var travelCost;
-var travelMap;
-var travelSp;
-
-var startedTravel = false;
-
-var status = 0;
+function saved() {
+    return Number(cm.getPlayer().peekSavedLocation("WORLDTOUR"));
+}
 
 function start() {
-    if (cm.getPlayer().getMap().getId() != 540000000) {
-        text = "Hey I'm #p9201135#, your tour guide here in #rMalaysia#k. Where would you like to travel?\n\n";
-    } else {
-        text = "Hey I'm #p9201135#, a tour guide on #rMalaysia#k. Since you're not registered in our special travel package with our partner #bMaple Travel Agency#k, the ride will be significantly more expensive. So, would you like to ride now?\n\n";
-        startedTravel = true;
-    }
-
-    for (var i = 0; i < toMap.length; i++) {
-        if (inMap[i] == cm.getPlayer().getMap().getId()) {
-            if (inMap[i] == 550000000) {
-                toMap[1][1] = cm.getPlayer().peekSavedLocation("WORLDTOUR");
-                if (toMap[1][1] == -1) {
-                    toMap[1][1] = 541000000;
-                }
-            }
-
-            location = i;
-            break;
+    origin = cm.getMapId();
+    ticket = saved();
+    if (origin === 540000000) {
+        routes = [{map: 550000000, portal: 0, fare: 42000}];
+    } else if (origin === 550000000) {
+        routes = [{map: 551000000, portal: 2, fare: 10000}];
+        if (ticket === -1) {
+            routes.push({map: 541000000, portal: 4, fare: 0});
+        } else if (Number.isInteger(ticket) && ticket > 0 && ticket < 999999999 && ticket !== origin) {
+            routes.push({map: ticket, portal: 0, fare: 0, returning: true});
         }
-    }
-
-    if (toMap[location] instanceof Array) {
-        var maps = toMap[location];
-        var costs = cost[location];
-
-        for (var i = 0; i < maps.length; i++) {
-            text += "\t\r\n#b#L" + i + "##m" + maps[i] + "# " + (costs[i] > 0 ? "(" + costs[i] + "mesos)" : "") + "#l";
-        }
+    } else if (origin === 551000000) {
+        routes = [{map: 550000000, portal: 4, fare: 10000}];
     } else {
-        text += "\t\r\n#b#L0##m" + toMap[location] + "# " + (cost[location] > 0 ? "(" + cost[location] + "mesos)" : "") + "#l";
+        finish("There are no Malaysia tours from this map.");
+        return;
     }
-
-    text += "#k";
-
+    var text = "Hello! I'm #b#p9201135##k, your guide to Malaysia. Where would you like to go?";
+    for (var i = 0; i < routes.length; ++i) {
+        var r = routes[i];
+        var cost = r.fare ? cm.numberWithCommas(r.fare) + " mesos" : (r.returning ? "Free return with your ticket" : "Free transfer");
+        text += "\r\n#b#L" + i + "##m" + r.map + "#  (" + cost + ")#l#k";
+    }
     cm.sendSimple(text);
 }
 
 function action(mode, type, selection) {
-    if (mode == -1) {
-        cm.dispose();
+    if (finished) return;
+    if (mode !== 1 || origin !== cm.getMapId() || ticket !== saved()) {
+        finish();
         return;
-    } else if (mode == 0) {
-        cm.sendNext("You know where to come if you need a ride!");
-        cm.dispose();
-        return;
-    } else {
-        status++;
     }
-    if (status == 1) {
-        if (toMap[location] == null) {
-            cm.dispose();
+    if (selected === null) {
+        if (type !== 4 || !Number.isInteger(selection) || selection < 0 || selection >= routes.length) {
+            finish();
             return;
         }
-
-        if (toMap[location] instanceof Array) {
-            var maps = toMap[location];
-            var costs = cost[location];
-            var sps = toMapSp[location];
-
-            travelCost = costs[selection];
-            travelMap = maps[selection];
-            travelSp = sps[selection];
+        selected = routes[selection];
+        if (selected.fare > 0) {
+            cm.sendYesNo("Travel to #b#m" + selected.map + "##k for #r" + cm.numberWithCommas(selected.fare) + " mesos#k now?");
         } else {
-            travelCost = cost[location];
-            travelMap = toMap[location];
-            travelSp = toMapSp[location];
+            cm.sendNext("Have a safe trip back to #b#m" + selected.map + "##k!");
         }
-
-        if (travelCost > 0) {
-            cm.sendYesNo("Would you like to travel to #b#m" + travelMap + "##k? To head over to #b#m" + travelMap + "##k, it'll cost you #r" + cm.numberWithCommas(travelCost) + " mesos#k. Would you like to go right now?");
-        } else {
-            cm.sendNext("Had a great time in #rMalaysia#k? I hope so, have a safe travel back!");
-        }
-    } else if (status == 2) {
-        if (cm.getMeso() < travelCost) {
-            cm.sendNext("You do not seem to have enough mesos.");
-        } else {
-            if (travelCost > 0) {
-                cm.gainMeso(-travelCost);
-                if (startedTravel) {
-                    cm.getPlayer().saveLocation("WORLDTOUR");
-                }
-            } else {
-                travelMap = cm.getPlayer().getSavedLocation("WORLDTOUR");
-                if (travelMap == -1) {
-                    travelMap = toMap[1][1];
-                }
-            }
-
-            cm.warp(travelMap, travelSp);
-        }
+        return;
+    }
+    if (type !== (selected.fare ? 1 : 0)) {
+        finish();
+        return;
+    }
+    if (selected.fare && cm.getMeso() < selected.fare) {
+        finish("You don't have enough mesos for this trip.");
+        return;
+    }
+    finished = true;
+    var p = cm.getPlayer();
+    try {
+        var arrived = selected.returning
+            ? p.travelWorldTour(origin, selected.map, 0, 0, true)
+            : p.travelMalaysia(origin, selected.map, selected.portal, selected.fare);
+        if (!arrived) cm.sendOk("Travel is unavailable right now. Your balance and return ticket are unchanged.");
+    } finally {
         cm.dispose();
     }
 }

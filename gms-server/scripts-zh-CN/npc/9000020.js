@@ -26,8 +26,10 @@ var status = -1;
 var selected = -1;
 var travelStatus = -1;
 var travelAgency = "北斗航旅";
-var feeMin = 5000;
-var feeMax = 50000;
+var origin = -1;
+var quotedFare = -1;
+var finished = false;
+var returnOffer = -1;
 
 var travelMaps = [
     {
@@ -69,16 +71,29 @@ var travelMaps = [
         portal: 5,
         desc1: "如果你想感受日本的精髓，没有什么比参观古代神社更合适了。这里是一个充满神话气息的地方。",
         desc2: "看看为古代神服务的女巫，也别忘了尝试街头出售的章鱼烧、烤肉和其他美味食物。"
+    },
+    {
+        area: "宝岛",
+        name: "西门町",
+        mapId: 740000000,
+        portal: 0,
+        desc1: "到西门町后，从车站左侧上台阶，或跳上站口平台。站在入口处按 #b↑#k 就能进站。",
+        desc2: "记好返程的路。回到西门町找佩里，就能免费返回出发地。"
     }
 ];
 
 function start() {
-    travelStatus = getTravelingStatus(cm.getMapId());
+    origin = cm.getMapId();
+    travelStatus = getTravelingStatus(origin);
     action(1, 0, 0);
 }
 
 function action(mode, type, selection) {
-    if (mode != 1) {
+    if (finished) return;
+    var menuStep = travelStatus === -1 ? 1 : 0;
+    if (mode !== 1 || origin !== cm.getMapId() || (status >= 0 && type !== (status === menuStep ? 4 : 0)) ||
+            (travelStatus !== -1 && status >= 0 && returnOffer !== peekSavedMap())) {
+        finished = true;
         cm.dispose();
         return;
     }
@@ -94,28 +109,32 @@ function action(mode, type, selection) {
 
 function handleReturn(selection) {
     if (status == 0) {
-        var saved = peekSavedMap();
-        var targetText = saved > 0 ? "#m" + saved + "#" : "最近的城镇";
+        var saved = returnOffer = peekSavedMap();
+        var targetText = saved > 0 ? "#m" + saved + "#" : "射手村";
         cm.sendSimple("旅行怎么样？你喜欢吗？\r\n#b#L0#是的，我已经旅行完了，要回到" + targetText + "。#l\r\n#L1#不，我想继续探索这个地方。#l");
     } else if (status == 1) {
         selected = selection;
         if (selected == 0) {
-            var savedMap = peekSavedMap();
+            var savedMap = returnOffer;
             if (savedMap <= 0) {
                 cm.sendNext("我这里没有记录到你来之前的位置，我会先送你回到射手村。下次通过导游出发，就能返回原来的地方了。");
             } else {
                 cm.sendNext("好的，我这就送你回到 #b#m" + savedMap + "##k。以后想旅行的话，随时再来找我吧！");
             }
         } else {
+            finished = true;
             cm.sendOk("好的。如果你想回去了，可以随时来找我。祝你旅途愉快！");
             cm.dispose();
         }
     } else if (status == 2) {
-        var map = getSavedMap();
+        finished = true;
+        var map = returnOffer;
         if (map <= 0) {
             map = 100000000;
         }
-        cm.warp(map, 0);
+        if (!cm.getPlayer().travelWorldTour(origin, map, 0, 0, true)) {
+            cm.sendOk("返程暂时无法完成。你的返程地点已保留。");
+        }
         cm.dispose();
     }
 }
@@ -133,6 +152,7 @@ function handleTravel(selection) {
     } else if (status == 2) {
         selected = selection;
         if (!isValidSelection(selected)) {
+            finished = true;
             cm.sendOk("请选择有效的旅行地点。非法的旅行路线无法受理。希望你能理解。");
             cm.dispose();
             return;
@@ -142,9 +162,10 @@ function handleTravel(selection) {
         cm.sendNext("你选择的是 #b" + dest.area + " - " + dest.name + "#k。\r\n\r\n" + dest.desc1);
     } else if (status == 3) {
         var dest2 = travelMaps[selected];
-        var fee = getFee(dest2.mapId);
+        var fee = quotedFare = getFee(dest2.mapId);
         cm.sendNextPrev(dest2.desc2 + "\r\n\r\n这次旅行需要 #b" + formatMeso(fee) + " 金币#k。确认后我就会送你出发。");
     } else if (status == 4) {
+        finished = true;
         var dest3 = travelMaps[selected];
         var travelFee = getFee(dest3.mapId);
         if (cm.getMeso() < travelFee) {
@@ -153,9 +174,9 @@ function handleTravel(selection) {
             return;
         }
 
-        cm.getPlayer().saveLocation("WORLDTOUR");
-        cm.gainMeso(-travelFee);
-        cm.warp(dest3.mapId, dest3.portal);
+        if (travelFee !== quotedFare || !cm.getPlayer().travelWorldTour(origin, dest3.mapId, dest3.portal, quotedFare, false)) {
+            cm.sendOk("这次旅行未能成行，未收取金币。请稍后重新选择路线。");
+        }
         cm.dispose();
     }
 }
@@ -170,17 +191,11 @@ function getTravelingStatus(mapId) {
 }
 
 function isValidSelection(index) {
-    return index >= 0 && index < travelMaps.length;
+    return Number.isInteger(index) && index >= 0 && index < travelMaps.length;
 }
 
 function getFee(targetMapId) {
-    var distanceFactor = 0.00004;
-    var fee = feeMin + Math.abs(targetMapId - cm.getMapId()) * distanceFactor;
-    fee = Math.floor(fee);
-    if (fee > feeMax) {
-        return feeMax;
-    }
-    return fee;
+    return Number(cm.getPlayer().worldTourFare(targetMapId));
 }
 
 function formatMeso(value) {
@@ -192,17 +207,12 @@ function peekSavedMap() {
     return normalizeMapId(map);
 }
 
-function getSavedMap() {
-    var map = cm.getPlayer().getSavedLocation("WORLDTOUR");
-    return normalizeMapId(map);
-}
-
 function normalizeMapId(map) {
     if (map === null || map === undefined) {
         return -1;
     }
     map = Number(map);
-    if (isNaN(map) || map <= 0 || map == 999999999) {
+    if (isNaN(map) || map <= 0 || map >= 999999999) {
         return -1;
     }
     return map;
