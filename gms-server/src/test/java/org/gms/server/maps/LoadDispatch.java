@@ -27,8 +27,10 @@ final class LoadDispatch {
     private static final long POLL = TimeUnit.MILLISECONDS.toNanos(25);
     static final long REFILL = TimeUnit.MICROSECONDS.toNanos(500);
     static final int CAPACITY = 16;
-    static final int LOOKAHEAD = 128;
-    private static final int REFILL_BATCH = LOOKAHEAD / 2;
+    // 观测到最大发送迟到 376.7 ms。按满桶补发为编码线程留出 400 ms 调度余量：
+    // 首次归还一批时仍有 832 帧，覆盖 16 + 400 ms / 0.5 ms，环容量小于每轮千帧。
+    static final int REFILL_BATCH = 64;
+    static final int LOOKAHEAD = 14 * REFILL_BATCH;
     static final String PROFILE = "quota=" + CAPACITY + " refillNs=" + REFILL + " lookahead=" + LOOKAHEAD;
     private static final long SPIN = TimeUnit.MICROSECONDS.toNanos(20);
 
@@ -43,8 +45,8 @@ final class LoadDispatch {
     private final LongConsumer wait;
     private final Semaphore writable = new Semaphore(MAX_WRITES);
     private volatile int submitted;
-    // 每个方向固定一个线程。按半个环批量归还容量，不让生产者每毫秒醒一次。
-    private final AtomicReferenceArray<ByteBuf> prepared = new AtomicReferenceArray<>(LOOKAHEAD);
+    // 每个方向固定一个线程。按原来的 64 帧归还容量，扩大储备不改变稳态唤醒频率。
+    private final AtomicReferenceArray<ByteBuf> prepared;
     private final Semaphore space = new Semaphore(LOOKAHEAD), available = new Semaphore(0);
     private volatile boolean closed;
     // 报告线程每 30 秒读取独立的累计指标，超时也需要能看到最晚一次采样。
@@ -105,7 +107,7 @@ final class LoadDispatch {
     void closePrepared() {
         closed = true;
         // 与正在交接的发送者、生产者竞争同一个槽，只有实际取走帧的一方负责释放。
-        for (int slot = 0; slot < LOOKAHEAD; slot++) discard(slot);
+        for (int slot = 0; slot < prepared.length(); slot++) discard(slot);
     }
 
     String waitMetrics() {
@@ -132,6 +134,7 @@ final class LoadDispatch {
                 || writes != null && writes.length() != lag.length) throw new IllegalArgumentException();
         this.players = players;
         this.precise = usePreciseClock(requested, players, period);
+        this.prepared = new AtomicReferenceArray<>(precise ? LOOKAHEAD : 0);
         this.start = start;
         this.nextSlot = start;
         this.period = period;

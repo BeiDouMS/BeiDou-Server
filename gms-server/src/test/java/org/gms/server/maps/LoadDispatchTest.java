@@ -41,15 +41,25 @@ class LoadDispatchTest {
                 null, failure, stopped::get, () -> clock.getAndAdd(10_000), nanos -> fail("Unexpected park"), true);
     }
 
-    @Test void encoderCannotRunPastTheRingAndWrapsWithoutSubmittingEarly() throws Exception {
+    @Test void boundedRingCoversEncoderStallDuringRecoveryAndWrapsWithoutSubmittingEarly() throws Exception {
         int count = LoadDispatch.LOOKAHEAD * 4 + 1;
         var dispatch = precise(count);
         var full = new CountDownLatch(1);
+        var refilling = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
         var encoded = new AtomicInteger();
         var channel = new EmbeddedChannel();
         try (var worker = Executors.newSingleThreadExecutor()) {
             var producer = worker.submit(() -> {
                 dispatch.encodeAhead(index -> {
+                    if (index == LoadDispatch.LOOKAHEAD) {
+                        refilling.countDown();
+                        try {
+                            assertTrue(resume.await(5, SECONDS));
+                        } catch (InterruptedException interrupted) {
+                            throw new AssertionError(interrupted);
+                        }
+                    }
                     ByteBuf frame = Unpooled.buffer(4).writeInt(index);
                     if (encoded.incrementAndGet() == LoadDispatch.LOOKAHEAD) full.countDown();
                     return frame;
@@ -60,8 +70,25 @@ class LoadDispatchTest {
                 assertTrue(full.await(3, SECONDS));
                 assertEquals(LoadDispatch.LOOKAHEAD, encoded.get());
                 assertEquals(0, dispatch.submitted());
+                assertTrue(LoadDispatch.LOOKAHEAD < 1000);
+                assertEquals(64, LoadDispatch.REFILL_BATCH);
+                assertTrue(LoadDispatch.LOOKAHEAD - LoadDispatch.REFILL_BATCH >= LoadDispatch.CAPACITY
+                        + Math.ceilDiv(MILLISECONDS.toNanos(400), LoadDispatch.REFILL));
                 clock.addAndGet(MILLISECONDS.toNanos(120));
                 for (int i = 0; i < count; i++) {
+                    if (i == LoadDispatch.REFILL_BATCH) {
+                        // 此时前 64 帧已提交，编码者持有新额度，但尚未生成第一个补充帧。
+                        assertTrue(refilling.await(3, SECONDS));
+                        clock.set(dispatch.due(i) + MILLISECONDS.toNanos(377));
+                    }
+                    if (i == LoadDispatch.LOOKAHEAD) {
+                        long pausedAt = dispatch.due(LoadDispatch.REFILL_BATCH) + MILLISECONDS.toNanos(377);
+                        assertTrue(clock.get() - pausedAt >= MILLISECONDS.toNanos(400));
+                        assertEquals(LoadDispatch.LOOKAHEAD, encoded.get());
+                        assertTrue(dispatch.pipelineMetrics().contains(" prepareWaits=0 "));
+                        resume.countDown();
+                    }
+                    assertEquals(START + MILLISECONDS.toNanos(i), dispatch.due(i));
                     dispatch.submit(i, channel, dispatch.nextFrame(i));
                     ByteBuf sent = channel.readOutbound();
                     try {
@@ -75,10 +102,32 @@ class LoadDispatchTest {
                 assertEquals(count, dispatch.submitted());
                 assertEquals(count, encoded.get());
             } finally {
+                resume.countDown();
                 dispatch.closePrepared();
             }
         } finally {
             channel.finishAndReleaseAll();
+        }
+    }
+
+    @Test void stoppingBeforeFirstSubmissionReleasesFullRingAndUnblocksProducer() throws Exception {
+        var dispatch = precise(LoadDispatch.LOOKAHEAD + 1);
+        var frames = new ByteBuf[LoadDispatch.LOOKAHEAD];
+        var full = new CountDownLatch(1);
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var producer = worker.submit(() -> assertThrows(IOException.class, () -> dispatch.encodeAhead(index -> {
+                frames[index] = Unpooled.buffer(4).writeInt(index);
+                if (index == frames.length - 1) full.countDown();
+                return frames[index];
+            })));
+            try {
+                assertTrue(full.await(3, SECONDS));
+                assertEquals(0, dispatch.submitted());
+            } finally {
+                dispatch.closePrepared();
+            }
+            producer.get(3, SECONDS);
+            for (var frame : frames) assertEquals(0, frame.refCnt());
         }
     }
 
