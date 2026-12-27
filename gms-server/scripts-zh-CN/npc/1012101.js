@@ -6,7 +6,7 @@ function start() {
         cm.sendDefault();
         return;
     }
-    cm.sendYesNo("是燕姿寄来的信吗？我一直替她保管着这把钥匙。\r\n要把 #i4031295# #b#t4031295##k 交给我，换取 #i4031303# #b#t4031303##k 吗？");
+    cm.sendYesNo("是 #b#p9330005##k 寄来的信吗？我一直替她保管着这把钥匙。\r\n要把 #i4031295# #b#t4031295##k 交给我，换取 #i4031303# #b#t4031303##k 吗？");
 }
 
 function action(mode, type, selection) {
