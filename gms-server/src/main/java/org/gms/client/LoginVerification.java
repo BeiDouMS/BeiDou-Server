@@ -28,7 +28,7 @@ public final class LoginVerification {
     private static final int THREADS = budget(ISOLATED, PROCESSORS,
             CPU_PLAN.requestedWorkers(Integer.getInteger("maple.loginWorkerCpus", 0)),
             Integer.getInteger("maple.loginVerificationThreads", 0));
-    private static final LoginWorkerProcess SERVICE = ISOLATED ? new LoginWorkerProcess(THREADS, CPU_PLAN.worker()) : null;
+    private static final LoginWorkerProcess SERVICE = ISOLATED ? new LoginWorkerProcess(THREADS, CPU_PLAN) : null;
 
     static {
         CPU_PLAN.install(ISOLATED);
@@ -113,6 +113,14 @@ public final class LoginVerification {
         return processors >= 12 ? Math.min(processors - 2, limit) : limit;
     }
 
+    public static long lendFailures() {
+        return SERVICE == null ? 0 : SERVICE.lendFailures();
+    }
+
+    public static boolean idleCoresLent() {
+        return SERVICE != null && SERVICE.idleCoresLent();
+    }
+
     public static int parallelism() {
         return THREADS;
     }
@@ -120,7 +128,14 @@ public final class LoginVerification {
     static ThreadPoolExecutor create(int threads, int queued) {
         var executor = new ThreadPoolExecutor(threads, threads, 30, TimeUnit.SECONDS,
                 new PendingQueue(queued), Thread.ofPlatform().daemon()
-                .inheritInheritableThreadLocals(false).name("083-login-verify-", 0).factory());
+                .inheritInheritableThreadLocals(false).name("083-login-verify-", 0).factory()) {
+            @Override protected void afterExecute(Runnable job, Throwable error) {
+                // 取消和排队逾期的任务可能不进入校验体。在平台工作线程统一检查最后一项。
+                if (this == WORKERS && CPU_PLAN.lend() != 0 && running.get() == 0 && getQueue().isEmpty()) {
+                    SERVICE.lendIfIdle();
+                }
+            }
+        };
         executor.allowCoreThreadTimeOut(true);
         return executor;
     }
@@ -266,7 +281,9 @@ public final class LoginVerification {
         } finally {
             // 在途纯校验不持有连接。仅短队列直接移除，大队列由消费者跳过或在满载时批量回收。
             if (!task.isDone()) task.cancel(false);
-            if (task.isCancelled() && task.submitted && (task.queue == null || task.queue.size() <= THREADS)) {
+            // 开启借核时由工作线程跳过已取消任务，让最后一项仍触发 afterExecute。
+            if ((pool != WORKERS || CPU_PLAN.lend() == 0) && task.isCancelled() && task.submitted
+                    && (task.queue == null || task.queue.size() <= THREADS)) {
                 pool.remove(task);
             }
             active = input == null || input.finishLoginVerification(task);

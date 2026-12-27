@@ -33,14 +33,21 @@ final class LoginWorkerProcess implements AutoCloseable {
     private boolean closed;
     private long lastAttempt;
 
-    private final long mask;
+    private final LoginCpuPlan cpu;
+    private boolean lending;
+    private boolean lent;
+    private long lendFailures;
 
-    LoginWorkerProcess(int workers) {
-        this(workers, 0);
+    synchronized long lendFailures() {
+        return lendFailures;
     }
 
-    LoginWorkerProcess(int workers, long mask) {
-        this.mask = mask;
+    LoginWorkerProcess(int workers) {
+        this(workers, new LoginCpuPlan(0, 0));
+    }
+
+    LoginWorkerProcess(int workers, LoginCpuPlan cpu) {
+        this.cpu = cpu;
         if (workers < 1 || workers > LoginWorker.MAX_WORKERS) throw new IllegalArgumentException();
         this.workers = workers;
         slots = new Semaphore(workers);
@@ -75,8 +82,38 @@ final class LoginWorkerProcess implements AutoCloseable {
         return builder;
     }
 
+    // 与 acquire 共享短锁。检查名额后到达的新请求也要先在 acquire 归还借核，
+    // 才能接触工作进程。未应答的管道请求和已取消但仍在计算的请求都不允许交接。
+    synchronized boolean idleCoresLent() {
+        return lent;
+    }
+
+    synchronized void lendIfIdle() {
+        if (cpu.lend() == 0 || closed || lending || current == null || !current.alive()
+                || slots.availablePermits() != workers || !current.pending.isEmpty()) return;
+        lending = true;
+        try {
+            WindowsCpuAffinity.bind(current.process.toHandle(), cpu.worker() & ~cpu.lend());
+            WindowsCpuAffinity.bind(ProcessHandle.current(), cpu.game() | cpu.lend());
+            lent = true;
+        } catch (RuntimeException failure) {
+            // 已完成的请求不因空闲调度失败而改变结果。下一次请求仍须先恢复并验证原分配。
+            lent = false;
+            lendFailures++;
+        }
+    }
+
     private synchronized Session acquire() throws IOException {
         if (closed) throw new IOException();
+        if (lending) {
+            lent = false;
+            // 工作进程异常退出也必须先收回游戏服的借核，再绑定替代进程。
+            WindowsCpuAffinity.bind(ProcessHandle.current(), cpu.game());
+            if (current != null && current.alive()) {
+                WindowsCpuAffinity.bind(current.process.toHandle(), cpu.worker());
+            }
+            lending = false;
+        }
         if (current != null && current.alive()) return current;
         if (current != null && current.process.isAlive()) throw new IOException();
         long now = System.nanoTime();
@@ -85,7 +122,7 @@ final class LoginWorkerProcess implements AutoCloseable {
         Process child = builder(workers).start();
         try {
             // 进程启动和重启都必须在发送首个请求前绑定并读回。
-            if (mask != 0) WindowsCpuAffinity.bind(child.toHandle(), mask);
+            if (cpu.worker() != 0) WindowsCpuAffinity.bind(child.toHandle(), cpu.worker());
             current = new Session(child);
         } catch (RuntimeException | Error failure) {
             child.destroyForcibly();
@@ -200,6 +237,8 @@ final class LoginWorkerProcess implements AutoCloseable {
             }
             // 已发送的任务保留计算名额直到收到回复，外层 FutureTask 在调用方截止点独立返回。
             var reply = response.get(31, TimeUnit.SECONDS);
+            // get 可能先于读取线程的 whenComplete 回调返回，确保最后一个等待者能准确判断空闲。
+            pending.remove(id, response);
             if (cancelled.getAsBoolean() || deadline - System.nanoTime() <= 0) throw new IOException();
             return reply;
         }

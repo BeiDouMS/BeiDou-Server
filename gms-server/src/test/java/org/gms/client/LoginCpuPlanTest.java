@@ -1,5 +1,6 @@
 package org.gms.client;
 
+import org.gms.util.BCrypt;
 import org.gms.util.WindowsCpuAffinity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
@@ -21,6 +22,8 @@ class LoginCpuPlanTest {
         assertThrows(IllegalArgumentException.class, () -> new LoginCpuPlan(0, 2));
         assertThrows(IllegalArgumentException.class, () -> new LoginCpuPlan(3, 6));
         assertThrows(IllegalArgumentException.class, () -> new LoginCpuPlan(1, 2).install(false));
+        assertThrows(IllegalArgumentException.class, () -> new LoginCpuPlan(1, 6, 8));
+        assertThrows(IllegalArgumentException.class, () -> new LoginCpuPlan(1, 6, 6));
         assertEquals(7, new LoginCpuPlan(0, 0).requestedWorkers(7));
         var plan = new LoginCpuPlan(3, 60);
         assertEquals(4, plan.requestedWorkers(0));
@@ -30,11 +33,40 @@ class LoginCpuPlanTest {
     }
 
     @Test @EnabledOnOs(OS.WINDOWS)
+    void idleCoresReturnBeforeTheNextRequest() throws Exception {
+        long allowed = WindowsCpuAffinity.current();
+        assumeTrue(Long.bitCount(allowed) >= 3);
+        long retained = Long.lowestOneBit(allowed);
+        long spare = Long.lowestOneBit(allowed ^ retained);
+        var cpu = new LoginCpuPlan(allowed ^ retained ^ spare, retained | spare, spare);
+        try (var service = new LoginWorkerProcess(2, cpu)) {
+            cpu.install(true);
+            service.prepare();
+            var child = ProcessHandle.of(service.pid()).orElseThrow();
+            var hash = BCrypt.hashpw("test", BCrypt.gensalt(4));
+            for (int cycle = 0; cycle < 3; cycle++) {
+                assertFalse(service.idleCoresLent());
+                service.lendIfIdle();
+                assertTrue(service.idleCoresLent());
+                assertEquals(0, service.lendFailures());
+                assertEquals(retained, WindowsCpuAffinity.read(child));
+                assertEquals(allowed ^ retained, WindowsCpuAffinity.current());
+                assertTrue(service.check("test", hash, TimeUnit.SECONDS.toNanos(10)).matched());
+                assertFalse(service.idleCoresLent());
+                assertEquals(cpu.game(), WindowsCpuAffinity.current());
+                assertEquals(cpu.worker(), WindowsCpuAffinity.read(child));
+            }
+        } finally {
+            WindowsCpuAffinity.bind(ProcessHandle.current(), allowed);
+        }
+    }
+
+    @Test @EnabledOnOs(OS.WINDOWS)
     void childUsesOneAllowedCpuBeforeAnyRequestAndParentIsUnchanged() throws Exception {
         long allowed = WindowsCpuAffinity.current();
         assumeTrue(Long.bitCount(allowed) > 1);
         long one = Long.lowestOneBit(allowed);
-        try (var service = new LoginWorkerProcess(1, one)) {
+        try (var service = new LoginWorkerProcess(1, new LoginCpuPlan(allowed ^ one, one))) {
             service.prepare();
             var child = ProcessHandle.of(service.pid()).orElseThrow();
             assertEquals(one, WindowsCpuAffinity.read(child));

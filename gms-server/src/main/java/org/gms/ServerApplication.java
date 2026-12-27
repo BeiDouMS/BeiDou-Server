@@ -24,7 +24,8 @@ import java.util.LinkedHashMap;
 @Slf4j
 public class ServerApplication {
     public static void main(String[] args) {
-        if (System.getProperty("maple.gameCpuMask") != null || System.getProperty("maple.loginCpuMask") != null) {
+        if (System.getProperty("maple.gameCpuMask") != null || System.getProperty("maple.loginCpuMask") != null
+                || System.getProperty("maple.loginLendMask") != null) {
             LoginVerification.prepareIsolated();
         }
         try {
