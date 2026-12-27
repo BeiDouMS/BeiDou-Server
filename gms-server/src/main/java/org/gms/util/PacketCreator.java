@@ -79,6 +79,7 @@ import org.gms.net.server.channel.handlers.PlayerInteractionHandler;
 import org.gms.net.server.channel.handlers.SummonDamageHandler.SummonAttackEntry;
 import org.gms.net.server.channel.handlers.WhisperHandler;
 import org.gms.net.server.guild.Alliance;
+import org.gms.net.server.handlers.login.CreationAvailability;
 import org.gms.net.server.guild.Guild;
 import org.gms.net.server.guild.GuildSummary;
 import org.gms.net.server.world.Party;
@@ -1314,6 +1315,22 @@ public class PacketCreator {
 
         p.writeByte(GameConfig.getServerBoolean("enable_pic") && !c.canBypassPic() ? (c.getPic() == null || c.getPic().equals("") ? 0 : 1) : 2);
         p.writeInt(GameConfig.getServerBoolean("collective_chr_slot") ? chars.size() + c.getAvailableCharacterSlots() : c.getCharacterSlots());
+        writeCreationAvailability(p, CreationAvailability.classicMask());
+        return p;
+    }
+
+    // Optional trailer. Older clients discard it after the standard fields.
+    static void writeCreationAvailability(OutPacket p, int mask) {
+        p.writeInt(0x31424F4A); // JOB1 in little-endian order
+        p.writeInt(mask);
+    }
+
+    /** Creation rejected after the menu was shown. Preserve the cid=0 failure layout. */
+    public static Packet creationUnavailable() {
+        final OutPacket p = OutPacket.create(SendOpcode.DELETE_CHAR_RESPONSE);
+        p.writeInt(0);
+        p.writeByte(9);
+        writeCreationAvailability(p, CreationAvailability.classicMask());
         return p;
     }
 

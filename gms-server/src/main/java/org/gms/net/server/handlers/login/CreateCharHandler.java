@@ -24,10 +24,6 @@ package org.gms.net.server.handlers.login;
 import lombok.extern.slf4j.Slf4j;
 import org.gms.client.Character;
 import org.gms.client.Client;
-import org.gms.client.MercedesTraining;
-import org.gms.client.PathfinderTraining;
-import org.gms.client.SkillFactory;
-import org.gms.server.ItemInformationProvider;
 import org.gms.client.creator.MakeCharInfoValidator;
 import org.gms.client.creator.JobType;
 import org.gms.client.creator.novice.JobTypeCreator;
@@ -36,11 +32,9 @@ import org.gms.client.creator.novice.DualBladeCreator;
 import org.gms.client.creator.novice.EvanCreator;
 import org.gms.client.creator.novice.LegendCreator;
 import org.gms.client.creator.novice.NoblesseCreator;
-import org.gms.config.GameConfig;
 import org.gms.constants.inventory.ItemConstants;
 import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
-import org.gms.util.I18nUtil;
 import org.gms.util.PacketCreator;
 
 @Slf4j
@@ -50,24 +44,6 @@ public final class CreateCharHandler extends AbstractPacketHandler {
         // 083 火炮手、古迹猎人、双弩精灵共用冒险家外观，仍需经过默认池及 MakeCharInfo 双重校验。
         return packetJob == JobType.CANNONEER.getType() || packetJob == JobType.PATHFINDER.getType()
                 || packetJob == JobType.WIND_ARCHER.getType() ? 1 : packetJob;
-    }
-
-    private static boolean mercedesAvailable() {
-        if (!Boolean.TRUE.equals(GameConfig.getServerObject("enable_mercedes", Boolean.TRUE))) return false;
-        var items = ItemInformationProvider.getInstance();
-        return MercedesTraining.ready(id -> {
-            var skill = SkillFactory.getSkill(id);
-            return skill == null ? 0 : skill.getMaxLevel();
-        }, id -> items.itemExists(id) && items.getEquipLevelReq(id) <= 10);
-    }
-
-    private static boolean pathfinderAvailable() {
-        if (!GameConfig.getServerBoolean("enable_adventurers")) return false;
-        var items = ItemInformationProvider.getInstance();
-        return PathfinderTraining.ready(id -> {
-            var skill = SkillFactory.getSkill(id);
-            return skill == null ? 0 : skill.getMaxLevel();
-        }, id -> items.itemExists(id) && items.getEquipLevelReq(id) <= 10);
     }
 
     @Override
@@ -88,20 +64,12 @@ public final class CreateCharHandler extends AbstractPacketHandler {
 
         // 192 模式 job 字段 = 100000 + JobType.type。083 支持 0..5、火炮手 13、古迹猎人 22。
         JobType type192 = JobType.fromPacketJob(job);
-        if (type192 == JobType.WIND_ARCHER && !mercedesAvailable()) {
-            rejectCreation(c, name, -3);
+        // 职业选择页只是快照，提交时重新读取配置并核对模板。
+        if (!CreationAvailability.canCreate(job, type192)) {
+            c.sendPacket(PacketCreator.creationUnavailable());
             return;
         }
-        if (type192 == JobType.PATHFINDER && !pathfinderAvailable()) {
-            rejectCreation(c, name, -3);
-            return;
-        }
-        if (type192 == JobType.CANNONEER && !GameConfig.getServerBoolean("enable_adventurers")) {
-            rejectCreation(c, name, -3);
-            return;
-        }
-        if (type192 != null)
-        {
+        if (type192 != null) {
             handle192(c, name, type192, face, hair, hairColor, skinColor, top, bottom, shoes, weapon, gender);
             return;
         }
@@ -149,56 +117,38 @@ public final class CreateCharHandler extends AbstractPacketHandler {
         }
 
         int status;
-        /**
-         * 创建角色职业
-         * 将禁止创建指定职业群的判断挪到此处进行统一判断，并且向客户端发出禁止创建的提示信息
-         */
         switch (job) {
-            case 0: // Knights of Cygnus #骑士团
-                //先判断是否禁止创建该职业，再进行角色创建
-                status = !GameConfig.getServerBoolean("enable_knights_of_cygnus") ? -3 : NoblesseCreator.createCharacter(c, name, face, hair + hairColor, skinColor, top, bottom, shoes, weapon, gender);
+            case 0:
+                status = NoblesseCreator.createCharacter(c, name, face, hair + hairColor, skinColor,
+                        top, bottom, shoes, weapon, gender);
                 break;
-            case 1: // Adventurer #冒险家
-                status = !GameConfig.getServerBoolean("enable_adventurers") ? -3 : BeginnerCreator.createCharacter(c, name, face, hair + hairColor, skinColor, top, bottom, shoes, weapon, gender);
+            case 1:
+                status = BeginnerCreator.createCharacter(c, name, face, hair + hairColor, skinColor,
+                        top, bottom, shoes, weapon, gender);
                 break;
-            case 2: // Aran #战神
-                status = !GameConfig.getServerBoolean("enable_the_lord_of_war") ? -3 : LegendCreator.createCharacter(c, name, face, hair + hairColor, skinColor, top, bottom, shoes, weapon, gender);
+            case 2:
+                status = LegendCreator.createCharacter(c, name, face, hair + hairColor, skinColor,
+                        top, bottom, shoes, weapon, gender);
                 break;
-            case 3: // Evan #龙神（本端扩展 CREATE_CHAR job=3）
-                // 缺配置键时默认 true（V1.11.8 迁移前也能创角）
-                status = !Boolean.TRUE.equals(GameConfig.getServerObject("enable_evan", Boolean.TRUE)) ? -3
-                        : EvanCreator.createCharacter(c, name, face, hair + hairColor, skinColor, top, bottom, shoes, weapon, gender);
+            case 3:
+                status = EvanCreator.createCharacter(c, name, face, hair + hairColor, skinColor,
+                        top, bottom, shoes, weapon, gender);
                 break;
-            case 4: // Dual Blade #双刀（本端扩展 CREATE_CHAR job=4）
-                status = !Boolean.TRUE.equals(GameConfig.getServerObject("enable_dual_blade", Boolean.TRUE)) ? -3
-                        : DualBladeCreator.createCharacter(c, name, face, hair + hairColor, skinColor, top, bottom, shoes, weapon, gender);
+            case 4:
+                status = DualBladeCreator.createCharacter(c, name, face, hair + hairColor, skinColor,
+                        top, bottom, shoes, weapon, gender);
                 break;
-            case 5:
-                status = !mercedesAvailable() ? -3
-                        : JobTypeCreator.createCharacter(c, name, JobType.WIND_ARCHER, face, hair + hairColor,
+            case 5, 13, 22:
+                // 这三组与 192 使用相同的编号和出生规格，但不能跳过上面的 083 外观校验。
+                status = JobTypeCreator.createCharacter(c, name, JobType.getByType(job), face, hair + hairColor,
                         skinColor, top, bottom, shoes, weapon, gender);
-                break;
-            case 22:
-                status = !pathfinderAvailable() ? -3
-                        : JobTypeCreator.createCharacter(c, name, JobType.PATHFINDER, face, hair + hairColor,
-                        skinColor, top, bottom, shoes, weapon, gender);
-                break;
-            case 13: // 火炮手，与 192 的 100013 共用出生规格，不跳过 083 校验。
-                status = !GameConfig.getServerBoolean("enable_adventurers") ? -3
-                        : JobTypeCreator.createCharacter(c, name, JobType.CANNONEER, face, hair + hairColor,
-                                skinColor, top, bottom, shoes, weapon, gender);
                 break;
             default:
                 c.sendPacket(PacketCreator.deleteCharResponse(0, 9));
                 return;
         }
 
-        if(status == -3) {
-            String jobname = I18nUtil.getMessage("CreateCharHandler.handlePacket.job." + job );
-            String message = I18nUtil.getMessage("CreateCharHandler.handlePacket.serverNotice.disableJob", jobname);
-            c.sendPacket(PacketCreator.serverNotice(1,message));    //由于未找到不弹窗结束客户端请求等待，所以先发出未知错误的提示，再发送弹窗提示，这样不会被未知错误窗口挡住
-            c.sendPacket(PacketCreator.getLoginFailed(1));       //断开客户端请求，避免客户端假死
-        } else if (status != 0) {
+        if (status != 0) {
             rejectCreation(c, name, status);
         }
     }
@@ -231,7 +181,6 @@ public final class CreateCharHandler extends AbstractPacketHandler {
             return;
         }
 
-        // 按 197 惯例：enable 开关缺省开放（192 职业逐个开关留待后续，先保证可创建）。
         // 192 外观 id 不在 s9 的 083 MakeCharInfo 池内，标记 validator 跳过 083 池校验；
         // try/finally 保证标记不泄漏到后续 083 建角请求。
         MakeCharInfoValidator.begin192();
