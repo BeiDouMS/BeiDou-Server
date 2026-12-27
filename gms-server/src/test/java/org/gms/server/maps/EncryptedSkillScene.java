@@ -268,8 +268,27 @@ final class EncryptedSkillScene implements AutoCloseable {
                 }
             }
         }
-        if (((round & 1) == 0 && packet.getInt() != charge(round)) || packet.hasRemaining()) {
-            throw new AssertionError("Invalid MAGIC_ATTACK trailer");
+        if ((round & 1) == 0 && (packet.remaining() < Integer.BYTES || packet.getInt() != charge(round))) {
+            throw new AssertionError("Invalid MAGIC_ATTACK charge");
+        }
+        verifyAppearance(packet, round);
+    }
+
+    // 083 原段及蓄力字段之后是 XY12。夹具使用默认皮肤、普通抗性，大爆炸无属性、连环闪电为雷。
+    // 纯压测端不引入游戏资源或服务端元素系统，逐目标检查，禁止跳过未知尾字节。
+    void verifyAppearance(ByteBuffer packet, int round) {
+        if (packet.remaining() != 9 + 6 * TARGETS || packet.getInt() != 0x32315958
+                || packet.getInt() != 0 || packet.get() != TARGETS) {
+            throw new AssertionError("Invalid XY12 header");
+        }
+        int seen = 0;
+        int element = (round & 1) == 0 ? 0 : 3;
+        for (int i = 0; i < TARGETS; i++) {
+            int bit = 1 << target(packet.getInt());
+            if ((seen & bit) != 0 || packet.get() != element || packet.get() != 0) {
+                throw new AssertionError("Invalid XY12 target for round " + round);
+            }
+            seen |= bit;
         }
     }
 
