@@ -3,6 +3,7 @@ package org.gms.server.maps;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelConfig;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.Test;
@@ -28,6 +29,25 @@ class LoadDispatchTest {
     private final AtomicLong clock = new AtomicLong(START);
     private final AtomicReference<Throwable> failure = new AtomicReference<>();
     private final AtomicBoolean stopped = new AtomicBoolean();
+
+    @Test void aBackloggedReaderYieldsAfterOneChunkAndRemainsBounded() {
+        var allocator = EncryptedLoadClient.fairReads();
+        assertEquals(1, allocator.maxMessagesPerRead());
+        var handle = allocator.newHandle();
+        var config = mock(ChannelConfig.class);
+        when(config.isAutoRead()).thenReturn(true);
+        for (int i = 0; i < 16; i++) {
+            handle.reset(config);
+            int size = handle.guess();
+            assertTrue(size >= 512 && size <= 8192);
+            handle.attemptedBytesRead(size);
+            handle.lastBytesRead(size);
+            handle.incMessagesRead(1);
+            assertFalse(handle.continueReading());
+            handle.readComplete();
+        }
+        assertEquals(8192, handle.guess());
+    }
 
     @Test void onlyExplicitOneMillisecondSlotsUsePreciseDispatch() {
         assertTrue(LoadDispatch.usePreciseClock(true, 1000, SECONDS.toNanos(1)));

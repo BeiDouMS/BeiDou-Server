@@ -1,6 +1,7 @@
 package org.gms.server.maps;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.channel.AdaptiveRecvByteBufAllocator;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.EventLoop;
 import io.netty.channel.nio.NioEventLoopGroup;
@@ -131,6 +132,14 @@ public final class EncryptedLoadClient implements AutoCloseable {
         }
     }
 
+    // 同一事件循环负责解码和兑现施法写操作。大积压时限制一次就绪事件的读取量，
+    // 让轮询能及时回到写任务。保留 TCP 余下字节，跨块帧由已有解码器累积处理。
+    static AdaptiveRecvByteBufAllocator fairReads() {
+        var allocator = new AdaptiveRecvByteBufAllocator(512, 2048, 8192);
+        allocator.maxMessagesPerRead(1);
+        return allocator;
+    }
+
     private void openChannels(ScratchLoginPeer login) throws Exception {
         var endpoint = new InetSocketAddress("127.0.0.1", port);
         long began = System.nanoTime();
@@ -150,6 +159,9 @@ public final class EncryptedLoadClient implements AutoCloseable {
             var peer = new Receiver(id, wire, new NioSocketChannel(socket.getChannel()),
                     login == null ? null : new ScratchLoginPeer.Field(id, players));
             peers.add(peer);
+            if (LoadDispatch.usePreciseClock(Boolean.getBoolean("maple.preciseDispatch"), players, divisor * SECOND)) {
+                peer.channel.config().setRecvByteBufAllocator(fairReads());
+            }
             peer.channel.pipeline().addLast(peer);
             group.register(peer.channel).sync();
             peer.byTime = windows.computeIfAbsent(peer.channel.eventLoop(), ignored -> {
