@@ -178,6 +178,8 @@ def main():
     workload = parser.add_mutually_exclusive_group()
     workload.add_argument("--smoke", action="store_true", help="8 users, 8 rounds, 2 saves before the full run")
     workload.add_argument("--compare", action="store_true", help="local only, 31 rounds, paired startup comparison")
+    workload.add_argument("--compare-login", action="store_true",
+                          help="local only, real login and field entry, compare in-process and isolated CPU budgets")
     parser.add_argument("--server-cpus", type=int, help="server JVM processor budget (use 10 to repeat the previous budget)")
     parser.add_argument("--precise-dispatch", action="store_true",
                         help="dedicate up to one load-client CPU to 1 ms dispatch slots")
@@ -187,7 +189,7 @@ def main():
     require(1 <= budget <= available, "server-cpus must fit the available logical processors")
     # The independent verifier has its own bounded CPU workers during the login burst.
     auth_budget = max(1, min(20, available - min(4, max(1, available // 4))))
-    print(f"CPU_BUDGET available={available} server={budget} authCPUs={auth_budget}", flush=True)
+    require(not args.compare_login or args.bundle is not None, "Login comparison requires a local load client")
     require(os.name == "nt", "This launcher checks process ownership on Windows")
     mvn = shutil.which("mvn.cmd")
     require(mvn, "Maven is missing")
@@ -203,22 +205,34 @@ def main():
                 "Expected a trusted SSH alias for an authenticated run")
         client = "-Dmaple.clientSsh=" + args.ssh_alias
     active, rounds, passes, slow = (8, 8, 2, 0) if args.smoke else (
-        (1000, 31, 3, 5) if args.compare else (1000, 1861, 31, 5))
-    for skip in ([True, False] if args.compare else [False]):
+        (1000, 31, 3, 5) if args.compare or args.compare_login else (1000, 1861, 31, 5))
+    profiles = [(skip, False, auth_budget) for skip in ([True, False] if args.compare else [False])]
+    if args.compare_login:
+        # Compare the same worker count first, then measure the extra CPU budget separately.
+        # Each pass starts a fresh test JVM and scratch database, keeping all authentication work.
+        shared = max(1, min(16, auth_budget, budget - (2 if budget >= 12 else 1)))
+        profiles = [(False, True, shared), (False, False, shared)]
+        if auth_budget != shared:
+            profiles.append((False, False, auth_budget))
+    for skip, local_auth, cpus in profiles:
+        print(f"CPU_BUDGET available={available} server={budget} authCPUs={cpus} "
+              f"localAuth={str(local_auth).lower()}", flush=True)
         cmd = [mvn, "-B", "-ntp", "-o", "-Dtest=SplitCombatScratchTest", "-DreuseForks=false",
                "-Dmaple.split=true", "-Dmaple.diagnose=true", client,
-               f"-Dmaple.loginWorkerCpus={auth_budget}", "-Dmaple.loginInProcess=false",
+               f"-Dmaple.loginWorkerCpus={cpus}", "-Dmaple.loginInProcess=" + str(local_auth).lower(),
                "-Dmaple.preciseDispatch=" + str(args.precise_dispatch).lower(),
                "-Dmaple.skipPreparation=" + str(skip).lower(), "-Dmaple.login=" + str(not args.compare).lower(),
                f"-Dmaple.active={active}", f"-Dmaple.rounds={rounds}", f"-Dmaple.passes={passes}",
                f"-Dmaple.slow={slow}"]
+        if args.compare_login:
+            cmd.append(f"-Dmaple.loginVerificationThreads={cpus}")
         with scratch(args.mysql_home) as (env, children):
             suite = run_surefire(cmd, module, env, children, budget)
             props = {node.get("name"): node.get("value") for node in suite.findall("./properties/property")}
             for option in cmd:
                 if option.startswith(("-Dmaple.active=", "-Dmaple.rounds=", "-Dmaple.passes=", "-Dmaple.login=",
                                       "-Dmaple.skipPreparation=", "-Dmaple.slow=", "-Dmaple.preciseDispatch=",
-                                      "-Dmaple.loginWorkerCpus=", "-Dmaple.loginInProcess=")):
+                                      "-Dmaple.loginWorkerCpus=", "-Dmaple.loginInProcess=", "-Dmaple.loginVerificationThreads=")):
                     key, value = option[2:].split("=", 1)
                     require(props.get(key) == value, f"Unexpected test configuration for {key}")
             require(suite.get("tests") == "1" and all(suite.get(k) == "0" for k in ("failures", "errors", "skipped")),
