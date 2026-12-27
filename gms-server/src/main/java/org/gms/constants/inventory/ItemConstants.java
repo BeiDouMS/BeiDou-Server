@@ -107,7 +107,7 @@ public final class ItemConstants {
     }
 
     public static boolean isPet(int itemId) {
-        return itemId / 1000 == 5000;
+        return itemId / 10000 == 500;
     }
 
     // ===== 2026-11-25 P0：机器人/心脏号段判定（197 逻辑参考；与 ItemInformationProvider 的 WZ 分类一致） =====

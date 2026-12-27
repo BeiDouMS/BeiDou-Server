@@ -7,6 +7,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import org.gms.constants.inventory.ItemConstants;
 import org.gms.dao.mapper.PlayerGrantMapper;
 import org.gms.dao.mapper.PlayerGrantMapper.Row;
 import org.gms.exception.BizException;
@@ -148,7 +149,7 @@ public class PlayerGrantService {
         Float rate = grant.getRate();
         boolean valid = switch (type) {
             case 0, 1, 2, 3, 4 -> quantity != null && quantity != 0;
-            case 5 -> item != null && item >= 2000000 && item <= 5999999 && (!all || item / 1000 != 5000)
+            case 5 -> item != null && item >= 2000000 && item <= 5999999 && (!all || !ItemConstants.isPet(item))
                     && quantity != null && quantity > 0 && quantity <= Short.MAX_VALUE;
             case 6 -> item != null && item >= 1000000 && item <= 1999999 && grant.getUpgradeSlot() != null
                     && grant.getUpgradeSlot() >= 0 && grant.getExpire() != null

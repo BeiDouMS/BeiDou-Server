@@ -2,6 +2,7 @@ package org.gms.management;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.gms.constants.inventory.ItemConstants;
 import org.gms.dao.mapper.InventoryAdminMapper;
 import org.gms.dao.mapper.InventoryAdminMapper.CharacterRow;
 import org.gms.dao.mapper.InventoryAdminMapper.Member;
@@ -113,7 +114,7 @@ public class InventoryAdminService {
         boolean valid = TABS.contains(tab) && itemId / 1_000_000 == Math.abs(tab)
                 && (tab == -1 ? position < 0 : position > 0) && quantity >= 0 && quantity <= Short.MAX_VALUE
                 && gearTab == hasGear && (!hasGear || (quantity == 1 && gear.get("ringId") == -1))
-                && petId == -1 && itemId / 1000 != 5000
+                && petId == -1 && !ItemConstants.isPet(itemId)
                 && (expiration == Long.MAX_VALUE || expiration >= -1 && expiration <= MAX_SAFE_INTEGER);
         return new Item(Long.toString(number(row, "bagid")), integer(row, "characterid"), itemId, name, tab,
                 position, quantity, Objects.toString(row.get("owner"), ""), petId, flag,

@@ -190,7 +190,7 @@ public class ItemId {
     public static final int ITEM_IGNORE = 1812007;
 
     public static boolean isPet(int itemId) {
-        return itemId / 1000 == 5000;
+        return itemId / 10000 == 500;
     }
 
     // Expirable pet
