@@ -3334,6 +3334,18 @@ public class Character extends AbstractCharacterObject {
     private final Object setPacketLock = new Object();
 
     private long setSnapshotRevision;
+    private transient volatile SoulPanelStats soulPanel = SoulPanelStats.NONE;
+    private transient volatile SoulPanelStats sentSoulPanel = SoulPanelStats.NONE;
+    private transient boolean soulPanelReady;
+
+    private void flushSoulPanel() {
+        synchronized (setPacketLock) {
+            SoulPanelStats current = soulPanel;
+            if (!soulPanelReady || current.equals(sentSoulPanel)) return;
+            sendPacket(current.packet());
+            sentSoulPanel = current;
+        }
+    }
 
     public long beginSetSnapshot(boolean full) {
         synchronized (setPacketLock) {
@@ -3346,11 +3358,17 @@ public class Character extends AbstractCharacterObject {
         synchronized (setPacketLock) {
             if (revision != setSnapshotRevision) return;
             for (Packet packet : frames) sendPacket(packet);
+            soulPanelReady = true;
+            flushSoulPanel();
         }
     }
 
     /** 读档期间可能已计算过装备缓存，宠物恢复后需要重新核实有效宠装。 */
     public void restoreWornStats() {
+        synchronized (setPacketLock) {
+            soulPanelReady = false;
+            sentSoulPanel = SoulPanelStats.NONE;
+        }
         equipchanged = true;
         reapplyLocalStats();
     }
@@ -8234,6 +8252,12 @@ public class Character extends AbstractCharacterObject {
             localchairrate = -1;
 
             recalcEquipStats();
+            // 装备缓存已含星力、火花和工坊，另计宝珠词条、充能、武公的实际增量。
+            // 在套装、潜能百分比与技能加入前取差，避免在客户端重复乘算。
+            soulPanel = SoulPanelStats.delta(localstr - getStr() - equipstr, localdex - getDex() - equipdex,
+                    localint_ - getInt() - equipint_, localluk - getLuk() - equipluk,
+                    localMaxHp - getMaxHp() - equipmaxhp, localMaxMp - getMaxMp() - equipmaxmp,
+                    localwatk - equipwatk, localmagic - getInt() - equipmagic);
 
             // 固定属性与各套装裸属性百分比在此结算一次；战斗百分比只交给 CombatStatProfile。
             SetBonus sbForProfile = SetItemManager.getTotalSetBonus(this);
@@ -8404,6 +8428,8 @@ public class Character extends AbstractCharacterObject {
             chrLock.unlock();
             effLock.unlock();
         }
+        // 不在本层属性锁内发包，变化时才补一帧；登录由首个套装快照开启。
+        if (!soulPanel.equals(sentSoulPanel)) flushSoulPanel();
     }
 
     public List<Pair<Stat, Integer>> recalcLocalStats() {
