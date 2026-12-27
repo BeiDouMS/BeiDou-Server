@@ -20,6 +20,7 @@ record SetWearing(SetCatalog catalog, Map<Integer, Map<Integer, Integer>> active
         for (Pet pet : pets) {
             if (pet != null) view.credit(pet.getItemId());
         }
+        view.resolveSharedPetSkills();
         Inventory worn = chr.getInventory(InventoryType.EQUIPPED);
         if (worn != null) {
             for (Item item : worn.list()) {
@@ -63,6 +64,21 @@ record SetWearing(SetCatalog catalog, Map<Integer, Map<Integer, Integer>> active
         if (index < 0 || index >= pets.length || pets[index] == null) return false;
         return id / 10000 != 180 || id == 1802100
                 || EquipCompatibility.isPetEquipCompatible(id, pets[index].getItemId());
+    }
+
+    /** 同名同技能的单件宠物套装保留各自编号，只把最小的已召唤套号记为生效。 */
+    private void resolveSharedPetSkills() {
+        if (active.size() < 2) return;
+        Map<Integer, Integer> winners = new HashMap<>();
+        for (int set : active.keySet()) {
+            int skill = catalog.definitions().get(set).sharedPetSkill;
+            if (skill != 0) winners.merge(skill, set, Math::min);
+        }
+        if (winners.isEmpty()) return;
+        active.keySet().removeIf(set -> {
+            int skill = catalog.definitions().get(set).sharedPetSkill;
+            return skill != 0 && !set.equals(winners.get(skill));
+        });
     }
 
     private void credit(int itemId) {

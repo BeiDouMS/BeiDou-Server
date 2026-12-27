@@ -75,6 +75,17 @@ class SetItemPacketTest {
         assertEquals(10, current.get("2:MAGIC"));
         assertEquals(18, current.get("3:WATK"));
         assertEquals(0, rows.get(813).get("0:COUNT"));
+        assertEquals(1, rows.get(135).get("0:GROUP:5000240"));
+        assertEquals(1, rows.get(135).get("0:GROUP:5000452"));
+        assertEquals(3, rows.get(135).get("0:COMPLETE"));
+        assertEquals(4, rows.get(512).get("0:COMPLETE"));
+        for (int id : List.of(512, 743)) {
+            var partial = rows.get(id);
+            assertFalse(partial.containsKey("0:EXACT"));
+            assertEquals(3, partial.get("1:WATK"));
+            assertEquals(2, partial.get("2:WATK"));
+            assertFalse(partial.containsKey("3:WATK"));
+        }
         assertEquals(1, rows.get(416).get("0:GROUP:5001006"));
         assertEquals(1, rows.get(416).get("0:GROUP:5001007"));
     }

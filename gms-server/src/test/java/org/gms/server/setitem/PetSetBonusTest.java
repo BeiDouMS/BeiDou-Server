@@ -119,6 +119,35 @@ class PetSetBonusTest {
     }
 
     @Test
+    void independentSourceSetsSharingTheSameGrantCountOnceRegardlessOfSlotOrder() throws IOException {
+        var catalog = SetCatalog.read(List.of());
+        Pet a = pet(5001000, 11), b = pet(5001001, 12), c = pet(5001002, 13);
+        var view = capture(catalog, c, b, a);
+        assertEquals(3, view.total().pad);
+        assertEquals(3, capture(catalog, a, b, c).total().mad);
+        assertEquals(1, view.parts(392).size());
+        assertTrue(view.parts(397).isEmpty());
+        assertTrue(view.parts(399).isEmpty());
+        assertEquals(1, capture(catalog, c, b).parts(397).size());
+        assertEquals(1, capture(catalog, c).parts(399).size());
+        Pet d = pet(5001003, 14), e = pet(5001004, 15), f = pet(5001005, 16);
+        assertEquals(5, capture(catalog, d, f, e).total().pad);
+        assertEquals(8, capture(catalog, b, e, f).total().mad);
+        when(e.isSummoned()).thenReturn(false);
+        assertEquals(1, capture(catalog, e, f).parts(400).size());
+    }
+
+    @Test
+    void alternativesDoNotUnlockUnreachableRanksAndIncompleteSeriesRetainOnlyConfirmedStats() throws IOException {
+        var catalog = SetCatalog.read(List.of());
+        assertEquals(3, capture(catalog, pet(5000239, 1), pet(5000239, 2), pet(5000239, 3)).total().pad);
+        assertEquals(3, capture(catalog, pet(5000240, 4), pet(5000452, 5)).total().pad);
+        assertEquals(5, capture(catalog, pet(5000430, 6), pet(5000431, 7), pet(5000432, 8)).total().pad);
+        assertEquals(5, capture(catalog, pet(5000961, 9), pet(5000962, 10), pet(5000960, 11)).total().mad);
+        assertEquals(3, capture(catalog, pet(5000759, 12), pet(5000760, 13), pet(5000761, 14)).total().mad);
+    }
+
+    @Test
     void reconnectInvalidatesCachedGearAndSupersededSnapshotsCannotOverwriteNewerSlots() throws Exception {
         var ctor = Character.class.getDeclaredConstructor();
         ctor.setAccessible(true);

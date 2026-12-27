@@ -15,6 +15,7 @@ public class SetDefinition {
     public boolean fromDb;
     public boolean exactTier;
     public int lunarGroup;
+    int sharedPetSkill;
     public final Map<Integer, Integer> parts = new TreeMap<>();
 
     int partOf(int itemId) {

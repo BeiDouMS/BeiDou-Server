@@ -39,6 +39,8 @@ record SetCatalog(Map<Integer, Integer> items, Map<Integer, SetDefinition> defin
             for (String line; (line = in.readLine()) != null;) {
                 if (line.isBlank() || line.startsWith("#")) continue;
                 SetDefinition def = petSet(line);
+                // 仅为成员完全不同的旧服 102 留出兼容编号。停用、改组、同物品或新编号被占都不覆盖。
+                if (def.setId == 102 && separateLegacy102(defs.get(102))) def.setId = 2820102;
                 if (defs.containsKey(def.setId) || !Collections.disjoint(def.itemIds, reserved)) continue;
                 defs.put(def.setId, def);
                 for (int id : def.itemIds) {
@@ -89,12 +91,17 @@ record SetCatalog(Map<Integer, Integer> items, Map<Integer, SetDefinition> defin
         return def;
     }
 
+    private static boolean separateLegacy102(SetDefinition legacy) {
+        return legacy != null && legacy.fromDb && legacy.enabled && legacy.completeCount == 3
+                && legacy.itemIds.equals(Set.of(5000234, 5000235, 5000236));
+    }
+
     private static SetDefinition petSet(String line) {
-        String[] columns = line.split("\t");
+        String[] columns = line.split("\t", -1);
+        if (columns.length < 5 || columns.length > 7) throw new IllegalArgumentException(line);
         SetDefinition def = new SetDefinition();
         def.setId = Integer.parseInt(columns[0]);
         def.setName = columns[1];
-        def.exactTier = true;
         // LunarPetBuff 的名单与对应套装相同。仅记来源，空 buffSkill 不产生第二份属性。
         def.lunarGroup = Integer.parseInt(columns[4]);
         for (String group : columns[2].split(";")) {
@@ -106,13 +113,32 @@ record SetCatalog(Map<Integer, Integer> items, Map<Integer, SetDefinition> defin
                 if (alternatives.length > 1) def.parts.put(id, index);
             }
         }
-        String[] skills = columns[3].split(",");
-        if (skills.length != def.completeCount || skills.length > 3) throw new IllegalArgumentException(line);
+        // 原生数据可只列一组候选宠物而有三档效果。保留档位，不把同一模板或替代组拆为多件。
+        int possible = def.completeCount;
+        if (columns.length >= 6) def.completeCount = Integer.parseInt(columns[5]);
+        String[] skills = columns[3].split(",", -1);
+        // 512 仅有两档，743 第三档数值缺失。把已知总值转成累积差值，第三只不会让已知加成消失。
+        boolean keep = columns.length == 7 && "keep".equals(columns[6]);
+        if (def.completeCount < 1 || def.completeCount > 4 || skills.length > def.completeCount
+                || skills.length > 3 || (columns.length == 7 && !keep)
+                || keep != (Math.min(possible, 3) > skills.length)) throw new IllegalArgumentException(line);
+        def.exactTier = !keep;
+        int previous = 0;
         for (int i = 0; i < skills.length; i++) {
             SetBonus tier = new SetBonus(i + 1);
-            // activeSkill 编号用于溯源，不授予技能或叠加低档。
-            tier.pad = tier.mad = Integer.parseInt(skills[i].split(":")[1]);
+            // 只取已核实的常驻属性，不教会角色 activeSkill 本身。
+            String[] source = skills[i].split(":", -1);
+            if (source.length != 2) throw new IllegalArgumentException(line);
+            int skillId = Integer.parseInt(source[0]);
+            if (skillId <= 0) throw new IllegalArgumentException(line);
+            int total = Integer.parseInt(source[1]);
+            tier.pad = tier.mad = keep ? total - previous : total;
+            previous = total;
             if (tier.pad <= 0) throw new IllegalArgumentException(line);
+            // 392/397/399 和 393/398/400 各自使用同一个一阶技能。跨套重复时只结一次。
+            if (def.completeCount == 1 && (skillId == 80000305 || skillId == 80000306)) {
+                def.sharedPetSkill = skillId;
+            }
             def.tiers.put(tier.requiredCount, tier);
         }
         return def;
