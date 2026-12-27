@@ -26,6 +26,7 @@ package org.gms.client.command.commands.gm0;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.command.Command;
+import org.gms.server.events.park.ParkCourse;
 import org.gms.server.maps.FieldLimit;
 import org.gms.server.maps.MapleMap;
 import org.gms.server.maps.MiniDungeonInfo;
@@ -39,6 +40,16 @@ public class MapWarpCommand extends Command {
 
     {
         setDescription(I18nUtil.getMessage("MapWarpCommand.message1"));
+    }
+
+    // A public map template does not perform the course, quest or expedition admission checks.
+    // Keep this on the direct travel path; NPCs, legitimate exits and GM tools use other entry points.
+    static boolean requiresAdmission(int mapId) {
+        return switch (mapId) {
+            case 741020101, 741020102, 741020110, // Night Market trial and rematch
+                 105100300, 105100301, 105100400, 105100401 -> true; // Balrog battles and rewards
+            default -> ParkCourse.isField(mapId);
+        };
     }
 
     @Override
@@ -57,9 +68,18 @@ public class MapWarpCommand extends Command {
             return;
         }
 
+        // Reject before loading a restricted public copy, charging mesos or saving return locations.
+        if (!player.isGM() && requiresAdmission(mapId)) {
+            player.dropMessage(1, I18nUtil.getMessage("UseCashItemHandler.handlePacket.message2"));
+            return;
+        }
         MapleMap target = c.getChannelServer().getMapFactory().getMap(mapId);
         if (target == null) {
             player.yellowMessage(I18nUtil.getMessage("MapWarpCommand.message4", params[0]));
+            return;
+        }
+        if (!player.isGM() && requiresAdmission(target.getId())) {
+            player.dropMessage(1, I18nUtil.getMessage("UseCashItemHandler.handlePacket.message2"));
             return;
         }
 
