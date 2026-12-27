@@ -205,6 +205,17 @@ final class VSkillExpansion {
         }
     }
 
+    // 玛哈与芬里尔只把实扣目标传给极冰风暴，不重复计连击或推进比耀德。
+    static void blizzardHit(Character owner, MapleMap map, int id, Map<Integer, Integer> hits) {
+        if (id != VSkillPattern.MAHA.id && id != TIGER.id) return;
+        var session = SESSIONS.get(owner);
+        if (session == null || session.map != map || hits.isEmpty()) return;
+        synchronized (session) {
+            var storm = session.active.get(BLIZZARD);
+            if (storm != null && session.ready()) storm.direct(id, null, hits);
+        }
+    }
+
     /** 只从旧技能真实伤害回执接收命中。避免普通攻击和追击互相触发。 */
     static void linked(Character owner, int id, Map<Integer, Integer> targets) {
         if (id == 400041039) {

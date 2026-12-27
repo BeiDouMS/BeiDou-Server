@@ -295,6 +295,9 @@ final class VSkillHit {
             VCoreEvents.attack(owner, landed);
             if (pattern == VSkillPattern.RAPID && end) VSkillExpansion.rapidFinish(owner, landed);
             else if (pattern == VSkillPattern.RAPID) VSkillExpansion.rapidThrow(owner, landed);
+            if (pattern == VSkillPattern.MAHA || special && impact.id() == VSkillRule.TIGER.id) {
+                VSkillExpansion.blizzardHit(owner, map, skillId, landed);
+            }
             if (pattern == VSkillPattern.SONIC || pattern == VSkillPattern.SOUL || pattern == VSkillPattern.FIXED_SOUL) {
                 VSkillExpansion.linked(owner, pattern.id, landed);
             }

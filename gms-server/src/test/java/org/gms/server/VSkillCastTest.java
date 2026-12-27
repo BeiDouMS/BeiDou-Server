@@ -1413,6 +1413,7 @@ class VSkillCastTest {
                 case SPREAD, THROWING_TALISMAN -> 4121007;
                 case SERVANT, SPEAR -> NightWalker.LUCKY_SEVEN;
                 case ICE_AGE -> 2221006;
+                case BLIZZARD -> 21001010;
                 default -> 1121008;
             };
             VSkillCast.ownerAttacked(owner, source, Map.of(789, 2));
@@ -1712,6 +1713,146 @@ class VSkillCastTest {
         verify(cost).applyTo(owner);
         advance(15001);
         assertEquals(500, combo.get());
+    }
+
+    @Test
+    void blizzardRequires282DirectSkillsAndActualLivingCursedHits() {
+        var storm = VSkillRule.BLIZZARD;
+        equipRule(storm);
+        castRule(storm);
+        for (int id : new int[]{0, 1121008, 21120002, 21120003, 400011121, 400011122, 400011123}) {
+            assertFalse(VSkillSeries.blizzardSource(id));
+            VSkillCast.ownerAttacked(owner, id, Map.of(789, 1));
+        }
+        var newcomer = enemy(790, -27, 21);
+        when(field.getMonsters()).thenReturn(List.of(mob, newcomer));
+        VSkillCast.ownerAttacked(owner, 21001010, Map.of(789, 0, 790, 1));
+        assertTrue(events(storm, 1).isEmpty());
+        var hits = new LinkedHashMap<Integer, Integer>();
+        hits.put(791, 1); // removed
+        hits.put(790, 1); // alive but not marked
+        hits.put(789, 2);
+        VSkillCast.ownerAttacked(owner, 21001010, hits);
+        assertEquals(1, events(storm, 1).size());
+        assertEquals(mob.getPosition(), pointAt(events(storm, 1).getFirst(), 14));
+        advance(399);
+        VSkillCast.ownerAttacked(owner, 21001010, hits);
+        assertEquals(1, events(storm, 1).size());
+        advance(400);
+        VSkillCast.ownerAttacked(owner, 21001010, hits);
+        assertEquals(2, events(storm, 1).size());
+    }
+
+    @Test
+    void blizzardBeyondCommandsLinkEveryActualLegAndTigerWithoutBreakingTheChain() {
+        var storm = VSkillRule.BLIZZARD;
+        var cost = equipRule(storm);
+        var tiger = equipRule(VSkillRule.TIGER);
+        learn(21110031, 20);
+        learn(21121022, 30);
+        register(21121016, 0, 0);
+        register(21121017, 0, 0);
+        castRule(storm);
+        for (int i = 0; i < 4; i++) {
+            advance(i * 400L);
+            press(21121022);
+            assertEquals(i + 1, events(storm, 1).size());
+        }
+        verify(cost).applyTo(owner);
+        verify(tiger).applyTo(owner);
+        assertEquals(1, events(VSkillRule.TIGER, 1).size());
+        verify(owner, times(4)).dptOnDamage(eq(storm.id), anyLong());
+    }
+
+    @Test
+    void blizzardMahaLinksPaidHitsWithoutRecursionOrSecondCharge() {
+        var storm = VSkillRule.BLIZZARD;
+        var cost = equipRule(storm);
+        var maha = equip(MAHA);
+        castRule(storm);
+        use(MAHA);
+        advance(1000);
+        verify(cost).applyTo(owner);
+        verify(maha).applyTo(owner);
+        verify(owner, times(4)).dptOnDamage(eq(MAHA.id), anyLong());
+        assertEquals(2, events(storm, 1).size());
+        VSkillCast.leave(owner);
+        VSkillExpansion.blizzardHit(owner, field, MAHA.id, Map.of(789, 2));
+        assertEquals(2, events(storm, 1).size());
+    }
+
+    @Test
+    void blizzardSortsByMaximumHpAndUsesDistinctOpeningAndAuraBounds() {
+        var storm = VSkillRule.BLIZZARD;
+        equipRule(storm);
+        var high = enemy(790, -487, -379); // (-500,-400)
+        var aura = enemy(791, 563, 221); // (+550,+200)
+        var out = enemy(792, 564, 221);
+        when(high.getMaxHp()).thenReturn(100000L);
+        when(mob.getMaxHp()).thenReturn(1000L);
+        when(out.getMaxHp()).thenReturn(200000L);
+        when(field.getMonsters()).thenReturn(List.of(mob, high, aura, out));
+        castRule(storm);
+        var first = events(storm, 6).getFirst();
+        assertEquals(2, first.get(22));
+        assertEquals(high.getPosition(), pointAt(first, 23));
+        advance(1000);
+        var next = events(storm, 6).getLast();
+        assertEquals(2, next.get(22));
+        assertEquals(aura.getPosition(), pointAt(next, 27));
+        VSkillCast.ownerAttacked(owner, 21001010, Map.of(792, 1));
+        assertTrue(events(storm, 1).isEmpty());
+        VSkillCast.ownerAttacked(owner, 21001010, Map.of(789, 1, 790, 1));
+        assertEquals(high.getPosition(), pointAt(events(storm, 1).getFirst(), 14));
+    }
+
+    @Test
+    void blizzardDoesNotInheritMarksByObjectIdOrAfterExpiry() {
+        var storm = VSkillRule.BLIZZARD;
+        equipRule(storm);
+        castRule(storm);
+        var replacement = enemy(789, -90, 21);
+        when(field.getMonsters()).thenReturn(List.of(replacement));
+        VSkillCast.ownerAttacked(owner, 21001010, Map.of(789, 1));
+        assertTrue(events(storm, 1).isEmpty());
+        advance(1000);
+        when(replacement.getPosition()).thenReturn(new Point(620, 21));
+        advance(16000);
+        VSkillCast.ownerAttacked(owner, 21001010, Map.of(789, 1));
+        assertTrue(events(storm, 1).isEmpty());
+        when(replacement.getPosition()).thenReturn(new Point(-90, 21));
+        advance(17000);
+        VSkillCast.ownerAttacked(owner, 21001010, Map.of(789, 1));
+        assertEquals(1, events(storm, 1).size());
+        advance(20000);
+        VSkillCast.ownerAttacked(owner, 21001010, Map.of(789, 1));
+        assertEquals(1, events(storm, 1).size());
+    }
+
+    @Test
+    void blizzardIceBlockUsesChildBoundsAndCannotReflectOrBypassImmunity() {
+        var storm = VSkillRule.BLIZZARD;
+        equipRule(storm);
+        var inside = enemy(790, -840, -729);
+        var outside = enemy(791, 661, 421);
+        when(field.getMonsters()).thenReturn(List.of(mob, inside, outside));
+        var counter = mock(org.gms.server.life.MobSkill.class);
+        when(counter.getType()).thenReturn(org.gms.server.life.MobSkillType.PHYSICAL_AND_MAGIC_COUNTER);
+        when(counter.getX()).thenReturn(400);
+        var active = mock(org.gms.client.status.MonsterStatusEffect.class);
+        when(active.getMobSkill()).thenReturn(counter);
+        when(mob.getStati(MonsterStatus.WEAPON_REFLECT)).thenReturn(active);
+        when(mob.isBuffed(MonsterStatus.WEAPON_REFLECT)).thenReturn(true);
+        castRule(storm);
+        VSkillCast.ownerAttacked(owner, 21001010, Map.of(789, 1));
+        assertEquals(2, events(storm, 1).getFirst().get(22));
+        verify(field).hitMonster(eq(owner), eq(inside), anyLong());
+        verify(field, never()).hitMonster(eq(owner), eq(outside), anyLong());
+        advance(400);
+        when(mob.isBuffed(MonsterStatus.WEAPON_IMMUNITY)).thenReturn(true);
+        VSkillCast.ownerAttacked(owner, 21001010, Map.of(789, 1));
+        verify(field).hitMonster(eq(owner), eq(mob), anyLong());
+        verify(owner, never()).addHP(-400);
     }
 
     @Test

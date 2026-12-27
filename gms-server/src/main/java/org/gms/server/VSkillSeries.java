@@ -22,7 +22,8 @@ import static org.gms.server.VSkillRule.*;
 
 /** 对照 282 common / extraSkillInfo / multiAttackInfo，区分按下、再次按下、持续和命中触发。 */
 final class VSkillSeries extends VSkillArea {
-    private final Map<Integer, Long> curseUntil = new HashMap<>();
+    private record Curse(Monster monster, long until, int layers) {}
+    private final Map<Integer, Curse> curses = new HashMap<>();
     private long arrowsUntil;
     private long fireReady;
     private int orbs;
@@ -191,8 +192,8 @@ final class VSkillSeries extends VSkillArea {
             case BOLT_COMBO -> boltCombo();
             case BLIZZARD -> {
                 owner.setCombo((short) Math.min(Short.MAX_VALUE, owner.getCombo() + 200));
-                curse(10);
-                series(1000, 1000, 19, i -> curse(5));
+                curse(true);
+                series(1000, 1000, 19, i -> curse(false));
             }
             case BREAK -> dragon();
             case ICE_AGE, MAGAZINE, SPREAD, THROWING_TALISMAN, ELYSION, SPEAR, SERVANT -> { }
@@ -429,10 +430,52 @@ final class VSkillSeries extends VSkillArea {
         }
     }
 
-    private void curse(int max) {
-        var marked = nearby(here(), 700, max, rect(here(), -500, -400, 500, 250));
-        for (var target : marked) curseUntil.putIfAbsent(target.getObjectId(), now() + 15000);
-        if (!marked.isEmpty()) send(6, here(), marked.stream().map(Monster::getPosition).toList());
+    // 282 的 400011122.skillList。普通攻击、超摆和冰块自身不在名单中。
+    static boolean blizzardSource(int id) {
+        return switch (id) {
+            case 21001010, 21000006, 21000007, 21001012, 21001013, 21101004, 21111032, 21111033,
+                    21111017, 21121022, 21121016, 21121017, 21121030, 21121006, 21121054, 21121055,
+                    21121056, 400011031, 400010070, 21141000, 21141001, 21141002, 21141003, 21141008,
+                    21141500, 21141502, 21141009, 21141010, 21141011 -> true;
+            default -> false;
+        };
+    }
+
+    private void curse(boolean opening) {
+        long at = now();
+        Point origin = here();
+        var area = opening ? rect(origin, -500, -400, 500, 250) : rect(origin, -550, -350, 550, 200);
+        // 光环再次选中到期目标时重新施加，已有有效标记只由真正的命中延长。
+        curses.values().removeIf(c -> c.until() <= at || !present(c.monster()));
+        var marked = map.getMonsters().stream().filter(Monster.class::isInstance).map(Monster.class::cast)
+                .filter(this::present).filter(area)
+                .sorted(Comparator.comparingLong(Monster::getMaxHp).reversed()
+                        .thenComparingDouble(m -> origin.distanceSq(m.getPosition())).thenComparingInt(Monster::getObjectId))
+                .limit(opening ? 10 : 5).toList();
+        for (var target : marked) {
+            curses.putIfAbsent(target.getObjectId(), new Curse(target, Math.min(end, at + 15000), 0));
+        }
+        if (!marked.isEmpty()) send(6, origin, marked.stream().map(Monster::getPosition).toList());
+    }
+
+    private void iceBlock(int skill, Map<Integer, Integer> hits) {
+        if (!blizzardSource(skill)) return;
+        long at = now();
+        Curse best = null;
+        for (var hit : hits.entrySet()) {
+            if (hit.getValue() <= 0) continue;
+            Curse curse = curses.get(hit.getKey());
+            if (curse == null || curse.until() <= at || !present(curse.monster())) continue;
+            if (best == null || curse.monster().getMaxHp() > best.monster().getMaxHp()) best = curse;
+        }
+        if (best == null) return;
+        // 只选实际受击且仍带标记的同一怪物实例。整次命中共享 400ms 冰块冷却。
+        var target = best.monster();
+        var center = new Point(target.getPosition());
+        int layers = Math.min(6, best.layers() + 1);
+        fireReady = at + 400;
+        curses.put(target.getObjectId(), new Curse(target, Math.min(end, at + 20000), layers));
+        strike(1, center, 640 + level * 25, 4 + layers, 15, rect(center, -750, -750, 750, 400));
     }
 
     private void elysion() {
@@ -606,13 +649,7 @@ final class VSkillSeries extends VSkillArea {
                 gauge.lightningFired(now(), false);
                 lightningChains(found);
             }
-            case BLIZZARD -> {
-                if (!present(target) || curseUntil.getOrDefault(target.getObjectId(), 0L) <= now()) return;
-                fireReady = now() + 400;
-                curseUntil.put(target.getObjectId(), Math.min(end, now() + 20000));
-                int layers = Math.min(6, stacks.merge(target.getObjectId(), 1, Integer::sum));
-                strike(1, point, 640 + level * 25, 4 + layers, 15, rect(point, -250, -200, 250, 100));
-            }
+            case BLIZZARD -> iceBlock(skill, hits);
             default -> { }
         }
     }
