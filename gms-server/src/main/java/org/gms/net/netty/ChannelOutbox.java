@@ -8,6 +8,7 @@ import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.EventLoop;
 import io.netty.util.concurrent.ScheduledFuture;
 import org.gms.net.encryption.PacketCodec;
+import org.gms.net.opcodes.SendOpcode;
 import org.gms.net.packet.ByteBufOutPacket;
 import org.gms.net.packet.Packet;
 
@@ -45,6 +46,11 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
 
         @Override public byte[] getBytes() { return content.clone(); }
         private int bytes() { return content.length + 4; }
+
+        private boolean playerSpawn() {
+            return content.length >= 6 && ((content[0] & 255) | (content[1] & 255) << 8)
+                    == SendOpcode.SPAWN_PLAYER.getValue();
+        }
     }
 
     // 首次广播直接进入轮转，只有连续广播才等合并窗口。积累到四分之一批即可提前排队。
@@ -352,7 +358,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
     private final LongSupplier clock;
     private volatile boolean deferred;
     // 首次排期写入后经 Window.enqueue 发布，事件循环仅计一次等待，续写不重复计时。
-    private long previousBroadcast, waitingSince;
+    private long previousBroadcast, previousSpawn, waitingSince;
     private boolean privatePending;
     /** 一次网络写入中的多个有序独立封包。只交给支持该类型的 083 pipeline。 */
     public static final class Batch {
@@ -408,7 +414,11 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                 overload();
             } else {
                 pending.addLast(frame);
-                if (!(packet instanceof Frame)) privatePending = true;
+                // 进图时同一接收者短时间看到大量角色。只合并调度，内容仍逐人构建、逐帧编码。
+                // SET_FIELD、宠物外观及其他私包仍立即提速，不能越过已入队的出场包。
+                boolean spawn = canBatch && packet.getClass() == ByteBufOutPacket.class && frame.playerSpawn();
+                boolean merge = spawn || packet instanceof Frame;
+                if (!merge) privatePending = true;
                 bytes += frame.bytes();
                 accepted++;
                 peakPackets = Math.max(peakPackets, pending.size());
@@ -416,7 +426,7 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                 if (paused) return true;
                 if (scheduled) {
                     // 私人回包必须排在本连接已有消息之后，但无需等合并窗口耗尽。
-                    if (!deferred || packet instanceof Frame && pending.size() < EARLY_PACKETS && bytes < EARLY_BYTES) {
+                    if (!deferred || merge && pending.size() < EARLY_PACKETS && bytes < EARLY_BYTES) {
                         return true;
                     }
                     deferred = false;
@@ -425,10 +435,13 @@ public final class ChannelOutbox extends ChannelInboundHandlerAdapter {
                 } else {
                     scheduled = true;
                     start = true;
-                    if (packet instanceof Frame && window != null) {
+                    if (merge && window != null) {
                         long now = clock.getAsLong();
-                        deferred = previousBroadcast != 0 && now - previousBroadcast < BURST_NANOS && bytes < EARLY_BYTES;
-                        previousBroadcast = waitingSince = now;
+                        long previous = spawn ? previousSpawn : previousBroadcast;
+                        deferred = previous != 0 && now - previous < BURST_NANOS && bytes < EARLY_BYTES;
+                        if (spawn) previousSpawn = now;
+                        else previousBroadcast = now;
+                        waitingSince = now;
                         broadcasts = window;
                     }
                 }

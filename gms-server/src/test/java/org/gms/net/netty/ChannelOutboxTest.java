@@ -7,6 +7,8 @@ import io.netty.channel.ChannelPipeline;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.gms.net.encryption.PacketCodec;
+import org.gms.net.opcodes.SendOpcode;
+import org.gms.net.packet.OutPacket;
 import org.gms.net.packet.Packet;
 import org.junit.jupiter.api.Test;
 
@@ -120,6 +122,51 @@ class ChannelOutboxTest {
 
     private static ChannelOutbox.Frame frame(int value) {
         return ChannelOutbox.Frame.of(() -> new byte[]{(byte) value});
+    }
+
+    private static Packet spawn(int id) {
+        var packet = OutPacket.create(SendOpcode.SPAWN_PLAYER);
+        packet.writeInt(id);
+        return packet;
+    }
+
+    @Test void spawnBurstKeepsIndividualFramesAndPrivateReplyPromotesTheWholeFifo() {
+        try (var probe = new WindowProbe()) {
+            var codec = mock(PacketCodec.class);
+            when(probe.context.pipeline().get(PacketCodec.class)).thenReturn(codec);
+            var future = mock(ChannelFuture.class);
+            var written = new ArrayList<byte[]>();
+            doAnswer(call -> {
+                Object value = call.getArgument(0);
+                if (value instanceof ChannelOutbox.Batch batch) {
+                    for (int i = 0; i < batch.count(); i++) written.add(batch.packet(i).getBytes());
+                } else written.add(((Packet) value).getBytes());
+                return future;
+            }).when(probe.channel).write(any());
+            var box = probe.connect();
+            assertTrue(box.offer(spawn(1)));
+            probe.pump();
+            assertEquals(1, written.size());
+            assertTrue(box.offer(spawn(2)));
+            assertTrue(box.offer(spawn(3)));
+            probe.pump();
+            assertEquals(1, written.size());
+            assertEquals(1, probe.timers.size());
+            var field = OutPacket.create(SendOpcode.SET_FIELD);
+            assertTrue(box.offer(field));
+            probe.pump();
+            assertEquals(4, written.size());
+            for (int id = 1; id <= 3; id++) assertArrayEquals(spawn(id).getBytes(), written.get(id - 1));
+            assertArrayEquals(field.getBytes(), written.getLast());
+            probe.timers.removeFirst().run();
+            probe.pump();
+            assertEquals(2, box.stats().flushes());
+            assertEquals(0, box.stats().queued());
+            probe.now.addAndGet(TimeUnit.MILLISECONDS.toNanos(25));
+            assertTrue(box.offer(spawn(4)));
+            probe.pump();
+            assertEquals(5, written.size());
+        }
     }
 
     @Test void arrivingBroadcastsShareThePendingContinuationThenWakeAgainAfterIdle() {
