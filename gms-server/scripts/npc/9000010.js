@@ -25,9 +25,7 @@ function start() {
 }
 
 function action(mode, type, selection) {
-    if (mode == -1) {
-        cm.dispose();
-    }
-    cm.warp(cm.getPlayer().getSavedLocation("EVENT"));
+    var client = cm.getClient();
     cm.dispose();
-}  
+    if (mode == 1) Java.type('org.gms.server.events.gm.ChannelEvents').leave(client);
+}

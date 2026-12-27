@@ -23,13 +23,10 @@
 */
 package org.gms.client.command.commands.gm3;
 
-import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.command.Command;
-import org.gms.net.server.Server;
-import org.gms.server.events.gm.Event;
+import org.gms.server.events.gm.ChannelEvents;
 import org.gms.util.I18nUtil;
-import org.gms.util.PacketCreator;
 
 public class StartEventCommand extends Command {
     {
@@ -38,14 +35,14 @@ public class StartEventCommand extends Command {
 
     @Override
     public void execute(Client c, String[] params) {
-        Character player = c.getPlayer();
-        int players = 50;
-        if (params.length > 1) {
-            players = Integer.parseInt(params[0]);
+        int capacity = 50;
+        if (params != null && params.length > 0) {
+            try {
+                capacity = params.length == 1 ? Integer.parseInt(params[0]) : 0;
+            } catch (NumberFormatException invalid) {
+                capacity = 0;
+            }
         }
-        c.getChannelServer().setEvent(new Event(player.getMapId(), players));
-        String msg = I18nUtil.getMessage("StartEventCommand.message2", player.getMap().getMapName(), players);
-        Server.getInstance().broadcastMessage(c.getWorld(), PacketCreator.earnTitleMessage(msg));
-        Server.getInstance().broadcastMessage(c.getWorld(), PacketCreator.serverNotice(6, msg));
+        ChannelEvents.open(c, capacity);
     }
 }

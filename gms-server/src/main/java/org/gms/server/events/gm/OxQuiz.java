@@ -22,87 +22,100 @@
 package org.gms.server.events.gm;
 
 import org.gms.client.Character;
-import org.gms.provider.DataProvider;
+import org.gms.provider.Data;
 import org.gms.provider.DataProviderFactory;
 import org.gms.provider.DataTool;
 import org.gms.provider.wz.WZFiles;
-import org.gms.server.TimerManager;
 import org.gms.server.maps.MapleMap;
+import org.gms.util.I18nUtil;
 import org.gms.util.PacketCreator;
 import org.gms.util.Randomizer;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
-/**
- * @author FloppyDisk
- */
+/** The resource determines the available sets and questions. Never advance into a missing question. */
 public final class OxQuiz {
-    private int round = 1;
-    private int question = 1;
-    private MapleMap map = null;
-    private final int expGain = 200;
-    private static final DataProvider stringData = DataProviderFactory.getDataProvider(WZFiles.ETC);
+    record Question(int set, int number, int answer, String prompt, String explanation) {}
+    private final MapleMap map;
+    private final Event round;
+    private final List<Question> questions;
+    private int cursor;
 
     public OxQuiz(MapleMap map) {
-        this.map = map;
-        this.round = Randomizer.nextInt(9);
-        this.question = 1;
+        this(map, chooseSet(DataProviderFactory.getDataProvider(WZFiles.ETC).getData("OXQuiz.img")));
     }
 
-    private boolean isCorrectAnswer(Character chr, int answer) {
-        double x = chr.getPosition().getX();
-        double y = chr.getPosition().getY();
-        if ((x > -234 && y > -26 && answer == 0) || (x < -234 && y > -26 && answer == 1)) {
-            chr.dropMessage("Correct!");
-            return true;
+    OxQuiz(MapleMap map, List<Question> questions) {
+        this.map = map;
+        this.round = map.getChannelServer().getEvent();
+        this.questions = questions;
+    }
+
+    static List<Question> chooseSet(Data quiz) {
+        List<List<Question>> groups = new ArrayList<>();
+        if (quiz != null) for (Data group : quiz.getChildren()) {
+            if (!group.getName().matches("[0-9]{1,3}")) continue;
+            int set = Integer.parseInt(group.getName());
+            if (set > 255) continue;
+            List<Question> questions = new ArrayList<>();
+            for (Data data : group.getChildren()) {
+                if (!data.getName().matches("[0-9]{1,4}")) continue;
+                int answer = DataTool.getInt("a", data, -1);
+                String prompt = text(data, "q");
+                if (!prompt.isBlank() && (answer == 0 || answer == 1)) {
+                    questions.add(new Question(set, Integer.parseInt(data.getName()), answer, prompt, text(data, "d")));
+                }
+            }
+            questions.sort(Comparator.comparingInt(Question::number));
+            if (!questions.isEmpty()) groups.add(questions);
         }
-        return false;
+        if (groups.isEmpty()) throw new IllegalStateException("No OX questions available");
+        return groups.get(Randomizer.nextInt(groups.size()));
+    }
+
+    private static String text(Data data, String key) {
+        Data child = data.getChildByPath(key);
+        if (child == null || !(child.getData() instanceof String value)) return "";
+        return value.replaceAll("[\\p{Cntrl}]+", " ").strip();
+    }
+
+    private boolean correct(Character p, int answer) {
+        var position = p.getPosition();
+        return position.y > -26 && (answer == 0 && position.x > -234 || answer == 1 && position.x < -234);
     }
 
     public void sendQuestion() {
-        int gm = 0;
-        for (Character mc : map.getCharacters()) {
-            if (mc.gmLevel() > 1) {
-                gm++;
-            }
-        }
-        final int number = gm;
-        map.broadcastMessage(PacketCreator.showOXQuiz(round, question, true));
-        TimerManager.getInstance().schedule(() -> {
-            map.broadcastMessage(PacketCreator.showOXQuiz(round, question, true));
-            List<Character> chars = new ArrayList<>(map.getCharacters());
-
-            for (Character chr : chars) {
-                if (chr != null) // make sure they aren't null... maybe something can happen in 12 seconds.
-                {
-                    if (!isCorrectAnswer(chr, getOXAnswer(round, question)) && !chr.isGM()) {
-                        chr.changeMap(chr.getMap().getReturnMap());
-                    } else {
-                        chr.gainExp(expGain, true, true);
-                    }
-                }
-            }
-            //do question
-            if ((round == 1 && question == 29) || ((round == 2 || round == 3) && question == 17) || ((round == 4 || round == 8) && question == 12) || (round == 5 && question == 26) || (round == 9 && question == 44) || ((round == 6 || round == 7) && question == 16)) {
-                question = 100;
-            } else {
-                question++;
-            }
-            //send question
-            if (map.getCharacters().size() - number <= 2) {
-                map.broadcastMessage(PacketCreator.serverNotice(6, "The event has ended"));
-                map.getPortal("join00").setPortalStatus(true);
-                map.setOx(null);
-                map.setOxQuiz(false);
-                //prizes here
-                return;
-            }
-            sendQuestion();
-        }, 30000); // Time to answer = 30 seconds ( Ox Quiz packet shows a 30 second timer.
+        if (round == null || round.phase() != Event.Phase.PLAYING || map.getOx() != this) return;
+        Question current = questions.get(cursor);
+        map.broadcastMessage(PacketCreator.showOXQuiz(current.set(), current.number(), true));
+        map.broadcastMessage(PacketCreator.serverNotice(6,
+                I18nUtil.getMessage("ChannelEvent.question", current.prompt())));
+        round.later(30000, () -> judge(current));
     }
 
-    private static int getOXAnswer(int imgdir, int id) {
-        return DataTool.getInt(stringData.getData("OXQuiz.img").getChildByPath("" + imgdir + "").getChildByPath("" + id + "").getChildByPath("a"));
+    private void judge(Question question) {
+        if (map.getOx() != this || cursor >= questions.size() || questions.get(cursor) != question) return;
+        cursor++;
+        map.broadcastMessage(PacketCreator.showOXQuiz(question.set(), question.number(), false));
+        String result = I18nUtil.getMessage(question.answer() == 0 ? "ChannelEvent.right" : "ChannelEvent.left",
+                question.explanation());
+        map.broadcastMessage(PacketCreator.serverNotice(6, result));
+        List<Character> survivors = new ArrayList<>();
+        for (Character p : round.players()) {
+            if (!round.competing(p) || p.getMap() != map) continue;
+            if (correct(p, question.answer())) {
+                ChannelEvents.tell(p, "correct");
+                p.gainExp(200, true, true);
+                survivors.add(p);
+            } else {
+                ChannelEvents.disqualify(p, round);
+            }
+        }
+        if (survivors.size() <= 2 || cursor == questions.size()) {
+            for (Character p : survivors) if (round.competing(p)) round.qualify(p);
+            ChannelEvents.finish(map.getChannelServer(), round);
+        } else round.later(3000, this::sendQuestion);
     }
 }

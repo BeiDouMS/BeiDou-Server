@@ -25,6 +25,7 @@ package org.gms.client.command.commands.gm3;
 
 import org.gms.client.Client;
 import org.gms.client.command.Command;
+import org.gms.server.events.gm.ChannelEvents;
 import org.gms.util.I18nUtil;
 
 public class StartMapEventCommand extends Command {
@@ -34,6 +35,6 @@ public class StartMapEventCommand extends Command {
 
     @Override
     public void execute(Client c, String[] params) {
-        c.getPlayer().getMap().startEvent(c.getPlayer());
+        ChannelEvents.play(c);
     }
 }

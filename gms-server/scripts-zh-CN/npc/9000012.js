@@ -32,20 +32,14 @@ function start() {
 }
 
 function action(mode, type, selection) {
-    if (mode == -1) {
+    if (mode != 1) {
         cm.dispose();
-    } else if (mode == 0) {
-        cm.dispose();
-    } else {
-        if (mode == 1) {
-            status++;
-        } else {
-            status--;
-        }
+        return;
     }
+    status++;
     if (status == 0) {
         if (selection == 0) {
-            cm.sendYesNo("如果你现在离开，接下来的24小时内你将无法参与这个活动。你确定要离开吗？");
+            cm.sendYesNo("确定退出活动并返回原地图吗？");
         } else if (selection == 1) {
             if (cm.getMeso() < 1 || !cm.canHold(1322005)) {
                 cm.sendOk("你的金币不够，或者你的背包没有空间。");
@@ -57,9 +51,8 @@ function action(mode, type, selection) {
             }
         }
     } else if (status == 1) {
-        cm.warp(109050001, 0);
+        var client = cm.getClient();
         cm.dispose();
+        Java.type('org.gms.server.events.gm.ChannelEvents').leave(client);
     }
 }
-        
-  

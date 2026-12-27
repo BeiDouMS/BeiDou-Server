@@ -36,17 +36,15 @@ public class Fitness {
     private final Character chr;
     private long time = 0;
     private long timeStarted = 0;
-    private ScheduledFuture<?> schedule = null;
+    private final Event owner;
     private ScheduledFuture<?> schedulemsg = null;
 
     public Fitness(final Character chr) {
         this.chr = chr;
-        this.schedule = TimerManager.getInstance().schedule(() -> {
-            if (MapId.isPhysicalFitness(chr.getMapId())) {
-                chr.changeMap(chr.getMap().getReturnMap());
-            }
-        }, 900000);
+        this.owner = chr.channelActivity();
     }
+
+    Event owner() { return owner; }
 
     public void startFitness() {
         chr.getMap().startEvent();
@@ -56,7 +54,7 @@ public class Fitness {
         checkAndMessage();
 
         chr.getMap().getPortal("join00").setPortalStatus(true);
-        chr.sendPacket(PacketCreator.serverNotice(0, "The portal has now opened. Press the up arrow key at the portal to enter."));
+        ChannelEvents.tell(chr, "portal");
     }
 
     public boolean isTimerStarted() {
@@ -70,20 +68,20 @@ public class Fitness {
     public void resetTimes() {
         this.time = 0;
         this.timeStarted = 0;
-        schedule.cancel(false);
-        schedulemsg.cancel(false);
+
+        if (schedulemsg != null) schedulemsg.cancel(false);
     }
 
     public long getTimeLeft() {
-        return time - (System.currentTimeMillis() - timeStarted);
+        return Math.max(0L, time - (System.currentTimeMillis() - timeStarted));
     }
 
     public void checkAndMessage() {
         this.schedulemsg = TimerManager.getInstance().register(() -> {
-            if (chr.getFitness() == null) {
+            if (chr.getFitness() != this || owner == null || !owner.competing(chr)) {
                 resetTimes();
             }
-            if (MapId.isPhysicalFitness(chr.getMapId())) {
+            else if (MapId.isPhysicalFitness(chr.getMapId())) {
                 if (getTimeLeft() > 9000 && getTimeLeft() < 11000) {
                     chr.sendPacket(PacketCreator.serverNotice(0, "You have 10 sec left. Those of you unable to beat the game, we hope you beat it next time! Great job everyone!! See you later~"));
                 } else if (getTimeLeft() > 99000 && getTimeLeft() < 101000) {

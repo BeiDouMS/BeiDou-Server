@@ -32,20 +32,14 @@ function start() {
 }
 
 function action(mode, type, selection) {
-    if (mode == -1) {
+    if (mode != 1) {
         cm.dispose();
-    } else if (mode == 0) {
-        cm.dispose();
-    } else {
-        if (mode == 1) {
-            status++;
-        } else {
-            status--;
-        }
+        return;
     }
+    status++;
     if (status == 0) {
         if (selection == 0) {
-            cm.sendYesNo("If you leave now, you can't participate in this event for the next 24 hours. Are you sure you want to leave?");
+            cm.sendYesNo("Withdraw from this event and return to your original map?");
         } else if (selection == 1) {
             if (cm.getMeso() < 1 || !cm.canHold(1322005)) {
                 cm.sendOk("You don't have enough mesos or you don't have any space in your inventory.");
@@ -57,9 +51,8 @@ function action(mode, type, selection) {
             }
         }
     } else if (status == 1) {
-        cm.warp(109050001, 0);
+        var client = cm.getClient();
         cm.dispose();
+        Java.type('org.gms.server.events.gm.ChannelEvents').leave(client);
     }
 }
-        
-  

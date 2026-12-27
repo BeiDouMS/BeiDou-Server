@@ -23,123 +23,140 @@
 package org.gms.server.events.gm;
 
 import org.gms.client.Character;
-import org.gms.constants.id.MapId;
-import org.gms.server.TimerManager;
+import org.gms.provider.Data;
+import org.gms.provider.DataProviderFactory;
+import org.gms.provider.DataTool;
+import org.gms.provider.wz.WZFiles;
 import org.gms.server.maps.MapleMap;
 import org.gms.util.PacketCreator;
 
-import java.util.ArrayList;
-import java.util.LinkedList;
+import java.awt.Point;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * @author kevintjuh93
  */
-//Make them better :)
 public class Coconut extends Event {
-    private MapleMap map = null;
+    private record Fruit(int x, int y) {}
+    private static Map<Integer, Fruit> scenery;
+    private final MapleMap map;
     private int MapleScore = 0;
     private int StoryScore = 0;
     private int countBombing = 80;
     private int countFalling = 401;
     private int countStopped = 20;
-    private final List<Coconuts> coconuts = new LinkedList<>();
+    private final Map<Integer, Coconuts> coconuts = new HashMap<>();
+    private final Map<Integer, Long> lastAttacks = new HashMap<>();
+    private long attackFrom;
 
     public Coconut(MapleMap map) {
-        super(1, 50);
+        super(map.getId(), 0);
         this.map = map;
     }
 
-    public void startEvent() {
-        map.startEvent();
-        for (int i = 0; i < 506; i++) {
-            coconuts.add(new Coconuts(i));
+    /** Ground truth is the numbered scenery, not object order or the map's layer index. */
+    private static Map<Integer, Fruit> loadCoconuts(Data scene) {
+        Map<Integer, Fruit> result = new HashMap<>();
+        for (int layer = 0; scene != null && layer < 8; layer++) {
+            Data objects = scene.getChildByPath(layer + "/obj");
+            if (objects == null) continue;
+            for (Data object : objects.getChildren()) {
+                if (!"event".equals(DataTool.getString("oS", object, ""))
+                        || !"sandBeach".equals(DataTool.getString("l0", object, ""))
+                        || !"coconut".equals(DataTool.getString("l1", object, ""))) continue;
+                int variant = DataTool.getIntConvert(object.getChildByPath("l2"), -1);
+                if (variant < 0 || variant > 6) continue;
+                String name = DataTool.getString("name", object, "");
+                if (!name.matches("[0-9]{3}")) continue;
+                int id = Integer.parseInt(name);
+                int x = DataTool.getInt("x", object, Integer.MIN_VALUE);
+                int y = DataTool.getInt("y", object, Integer.MIN_VALUE);
+                if (id < 1 || id > 501 || x == Integer.MIN_VALUE || y == Integer.MIN_VALUE) continue;
+                if (result.putIfAbsent(id, new Fruit(x, y)) != null)
+                    throw new IllegalStateException("Duplicate coconut " + id);
+            }
         }
+        if (result.isEmpty()) throw new IllegalStateException("Missing coconut coordinates");
+        return Map.copyOf(result);
+    }
+
+    // Constructing the data provider scans the directory. Cache only successful, immutable locations,
+    // never the per-round hit counts and cooldowns.
+    private static synchronized Map<Integer, Fruit> scenery() {
+        if (scenery != null) return scenery;
+        var source = DataProviderFactory.getDataProvider(WZFiles.MAP);
+        Data scene = source.getData("Map/Map1/109080000.img");
+        if (scene == null) scene = source.getData("109080000.img");
+        scenery = loadCoconuts(scene);
+        return scenery;
+    }
+
+    public void startEvent() {
+        Event round = map.getChannelServer().getEvent();
+        if (round == null || round.phase() != Phase.PLAYING || map.getCoconut() != this || !coconuts.isEmpty()) return;
+        scenery().forEach((id, fruit) -> coconuts.put(id, new Coconuts(id, fruit.x(), fruit.y())));
+        attackFrom = System.currentTimeMillis() + 5000;
         map.broadcastMessage(PacketCreator.hitCoconut(true, 0, 0));
         setCoconutsHittable(true);
         map.broadcastMessage(PacketCreator.getClock(300));
-
-        TimerManager.getInstance().schedule(() -> {
-            if (map.getId() == MapId.EVENT_COCONUT_HARVEST) {
-                if (getMapleScore() == getStoryScore()) {
-                    bonusTime();
-                } else if (getMapleScore() > getStoryScore()) {
-                    for (Character chr : map.getCharacters()) {
-                        if (chr.getTeam() == 0) {
-                            chr.sendPacket(PacketCreator.showEffect("event/coconut/victory"));
-                            chr.sendPacket(PacketCreator.playSound("Coconut/Victory"));
-                        } else {
-                            chr.sendPacket(PacketCreator.showEffect("event/coconut/lose"));
-                            chr.sendPacket(PacketCreator.playSound("Coconut/Failed"));
-                        }
-                    }
-                    warpOut();
-                } else {
-                    for (Character chr : map.getCharacters()) {
-                        if (chr.getTeam() == 1) {
-                            chr.sendPacket(PacketCreator.showEffect("event/coconut/victory"));
-                            chr.sendPacket(PacketCreator.playSound("Coconut/Victory"));
-                        } else {
-                            chr.sendPacket(PacketCreator.showEffect("event/coconut/lose"));
-                            chr.sendPacket(PacketCreator.playSound("Coconut/Failed"));
-                        }
-                    }
-                    warpOut();
-                }
-            }
-        }, 300000);
+        round.later(300000, () -> {
+            if (MapleScore == StoryScore) {
+                map.broadcastMessage(PacketCreator.getClock(120));
+                round.later(120000, () -> result(round));
+            } else result(round);
+        });
     }
 
-    public void bonusTime() {
-        map.broadcastMessage(PacketCreator.getClock(120));
-        TimerManager.getInstance().schedule(() -> {
-            if (getMapleScore() == getStoryScore()) {
-                for (Character chr : map.getCharacters()) {
-                    chr.sendPacket(PacketCreator.showEffect("event/coconut/lose"));
-                    chr.sendPacket(PacketCreator.playSound("Coconut/Failed"));
-                }
-                warpOut();
-            } else if (getMapleScore() > getStoryScore()) {
-                for (Character chr : map.getCharacters()) {
-                    if (chr.getTeam() == 0) {
-                        chr.sendPacket(PacketCreator.showEffect("event/coconut/victory"));
-                        chr.sendPacket(PacketCreator.playSound("Coconut/Victory"));
-                    } else {
-                        chr.sendPacket(PacketCreator.showEffect("event/coconut/lose"));
-                        chr.sendPacket(PacketCreator.playSound("Coconut/Failed"));
-                    }
-                }
-                warpOut();
-            } else {
-                for (Character chr : map.getCharacters()) {
-                    if (chr.getTeam() == 1) {
-                        chr.sendPacket(PacketCreator.showEffect("event/coconut/victory"));
-                        chr.sendPacket(PacketCreator.playSound("Coconut/Victory"));
-                    } else {
-                        chr.sendPacket(PacketCreator.showEffect("event/coconut/lose"));
-                        chr.sendPacket(PacketCreator.playSound("Coconut/Failed"));
-                    }
-                }
-                warpOut();
-            }
-        }, 120000);
-
-    }
-
-    public void warpOut() {
+    private void result(Event round) {
         setCoconutsHittable(false);
-        TimerManager.getInstance().schedule(() -> {
-            List<Character> chars = new ArrayList<>(map.getCharacters());
+        int winning = MapleScore == StoryScore ? -1 : MapleScore > StoryScore ? 0 : 1;
+        for (Character p : round.players()) {
+            if (!round.competing(p)) continue;
+            boolean won = round.team(p.getId()) == winning;
+            p.sendPacket(PacketCreator.showEffect(won ? "event/coconut/victory" : "event/coconut/lose"));
+            p.sendPacket(PacketCreator.playSound(won ? "Coconut/Victory" : "Coconut/Failed"));
+        }
+        round.later(12000, () -> ChannelEvents.teamResult(map.getChannelServer(), round, winning));
+    }
 
-            for (Character chr : chars) {
-                if ((getMapleScore() > getStoryScore() && chr.getTeam() == 0) || (getStoryScore() > getMapleScore() && chr.getTeam() == 1)) {
-                    chr.changeMap(MapId.EVENT_WINNER);
-                } else {
-                    chr.changeMap(MapId.EVENT_EXIT);
-                }
+    void stop() {
+        setCoconutsHittable(false);
+        if (map.getCoconut() == this) map.setCoconut(null);
+    }
+
+    public void hit(Character player, int id, long now) {
+        Event round = player.channelActivity();
+        if (round == null) return;
+        synchronized (round.lifecycle) {
+            if (now < attackFrom || !round.competing(player) || map.getCoconut() != this || player.getMap() != map
+                    || round.team(player.getId()) != player.getTeam()) return;
+            Coconuts nut = coconuts.get(id);
+            Point pos = player.getPosition();
+            if (nut == null || !nut.isHittable() || now < nut.getHitTime() || !nut.inRange(pos)
+                    || now - lastAttacks.getOrDefault(player.getId(), 0L) < 350) return;
+            lastAttacks.put(player.getId(), now);
+            if (nut.getHits() <= 2 || Math.random() >= 0.4) {
+                nut.hit(now);
+                map.broadcastMessage(PacketCreator.hitCoconut(false, id, 1));
+                return;
             }
-            map.setCoconut(null);
-        }, 12000);
+            nut.setHittable(false);
+            if (countStopped > 0 && (Math.random() < 0.01 || countBombing + countFalling == 0)) {
+                countStopped--;
+                // Remove spent fruit from target selection even when it did not earn a point.
+                map.broadcastMessage(PacketCreator.hitCoconut(false, id, 3));
+            } else if (countBombing > 0 && (Math.random() < 0.05 || countFalling == 0)) {
+                countBombing--;
+                map.broadcastMessage(PacketCreator.hitCoconut(false, id, 2));
+            } else if (countFalling > 0) {
+                countFalling--;
+                map.broadcastMessage(PacketCreator.hitCoconut(false, id, 3));
+                if (player.getTeam() == 0) MapleScore++; else StoryScore++;
+                map.broadcastMessage(PacketCreator.coconutScore(MapleScore, StoryScore));
+            }
+        }
     }
 
     public int getMapleScore() {
@@ -187,12 +204,12 @@ public class Coconut extends Event {
     }
 
     public List<Coconuts> getAllCoconuts() {
-        return coconuts;
+        return List.copyOf(coconuts.values());
     }
 
     public void setCoconutsHittable(boolean hittable) {
-        for (Coconuts nut : coconuts) {
+        for (Coconuts nut : coconuts.values()) {
             nut.setHittable(hittable);
         }
     }
-}  
+}

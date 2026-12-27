@@ -26,16 +26,25 @@ package org.gms.server.events.gm;
  */
 public class Coconuts {
     private final int id;
+    private final int x;
+    private final int y;
     private int hits = 0;
     private boolean hittable = false;
-    private long hittime = System.currentTimeMillis();
+    private long hittime;
 
-    public Coconuts(int id) {
+    public Coconuts(int id, int x, int y) {
         this.id = id;
+        this.x = x;
+        this.y = y;
     }
 
-    public void hit() {
-        this.hittime = System.currentTimeMillis() + 750;
+    boolean inRange(java.awt.Point position) {
+        return position != null && Math.abs((long) position.x - x) <= 180
+                && y >= position.y - 190 && y <= position.y + 75;
+    }
+
+    public void hit(long now) {
+        this.hittime = now + 1000;
         hits++;
     }
 

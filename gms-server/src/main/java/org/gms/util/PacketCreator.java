@@ -7856,8 +7856,9 @@ public class PacketCreator {
             p.skip(21);
         } else {
             p.writeByte(state);// 0 = move, 1 = roll, 2 is down disappear, 3 is up disappear
-            p.writeInt(ball0.getSnowmanHP() / 75);
-            p.writeInt(ball1.getSnowmanHP() / 75);
+            // Only an actually disabled snowman should be shown at 0% (7,500 HP = 100%).
+            p.writeInt((ball0.getSnowmanHP() + 74) / 75);
+            p.writeInt((ball1.getSnowmanHP() + 74) / 75);
             p.writeShort(ball0.getPosition());//distance snowball down, 84 03 = max
             p.writeByte(-1);
             p.writeShort(ball1.getPosition());//distance snowball up, 84 03 = max

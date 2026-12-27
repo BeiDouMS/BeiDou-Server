@@ -23,9 +23,9 @@
 */
 package org.gms.client.command.commands.gm3;
 
-import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.command.Command;
+import org.gms.server.events.gm.ChannelEvents;
 import org.gms.util.I18nUtil;
 
 public class EndEventCommand extends Command {
@@ -35,8 +35,6 @@ public class EndEventCommand extends Command {
 
     @Override
     public void execute(Client c, String[] params) {
-        Character player = c.getPlayer();
-        c.getChannelServer().setEvent(null);
-        player.dropMessage(5, I18nUtil.getMessage("EndEventCommand.message2"));
+        ChannelEvents.cancel(c, false);
     }
 }

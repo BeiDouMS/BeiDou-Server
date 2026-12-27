@@ -34,6 +34,7 @@ import org.gms.util.I18nUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.gms.server.Trade;
+import org.gms.server.events.gm.ChannelEvents;
 import org.gms.server.maps.MapleMap;
 import org.gms.server.maps.Portal;
 import org.gms.util.PacketCreator;
@@ -163,19 +164,13 @@ public final class ChangeMapHandler extends AbstractPacketHandler {
                 return;
             }
 
-            if (chr.getMapId() == MapId.FITNESS_EVENT_LAST) {
-                chr.getFitness().resetTimes();
-            } else if (chr.getMapId() == MapId.OLA_EVENT_LAST_1 || chr.getMapId() == MapId.OLA_EVENT_LAST_2) {
-                chr.getOla().resetTimes();
-            }
-
             if (portal != null) {
                 if (portal.getPosition().distanceSq(chr.getPosition()) > 400000) {
                     c.sendPacket(PacketCreator.enableActions());
                     return;
                 }
 
-                portal.enterPortal(c);
+                if (!ChannelEvents.courseFinish(c, portal)) portal.enterPortal(c);
             } else {
                 c.sendPacket(PacketCreator.enableActions());
             }
