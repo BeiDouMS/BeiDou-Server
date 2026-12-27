@@ -8,8 +8,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Boundary for a verified installation. No production implementation is registered
- * while the seven use items, first-entry hooks and account award contract are missing.
+ * Admission, team completion and personal delivery share a single account ledger.
  * The ordinary NPC getEventCount is character-scoped and is NOT this ledger.
  */
 public interface ParkSettlement {
@@ -29,8 +28,14 @@ public interface ParkSettlement {
     /** Read only. A failed lookup must not become a free attempt. */
     int completed(int account, LocalDate date);
 
-    /** Revalidate quota and inventory and commit all recipients once by runId, or grant nothing. */
+    /** No further admission for a character with an outstanding entitlement. */
+    boolean pending(Character player);
+
+    /** Revalidate quota and register every entitlement once by runId, or grant nothing. */
     boolean complete(Completion result);
+
+    /** An automatic retry may redeem only its own run. A manual lobby claim passes null. */
+    String claim(Character player, UUID expectedRun);
 
     record Completion(UUID runId, int course, LocalDate day, int dailyLimit,
                       int rewardItem, int quantity, List<Character> roster) {

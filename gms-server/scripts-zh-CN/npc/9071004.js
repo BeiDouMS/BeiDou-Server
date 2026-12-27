@@ -1,6 +1,10 @@
 var pending = 0;
 var routes = [954050000, 954060000];
 var reasons = {
+    PENDING: "有成员尚未领取上次的奖励，请先补领。",
+    SPACE: "请在消耗栏留出空间，奖励会为你保留。",
+    NONE: "你没有待领取的奖励。",
+    DELIVERED: "奖励已领取，请检查背包。",
     LEADER: "请先组队，由队长报名。",
     PARTY: "请让全队在同一频道的大厅集合，并结束其他活动或交易。",
     LEVEL: "队员都需要达到 200 级。",
@@ -22,12 +26,19 @@ function start() {
         var label = state === 'READY' ? "查看资格" : "暂未开放";
         menu += "\r\n#b#L" + i + "##m" + routes[i] + "#    " + label + "#l#k";
     }
+    menu += "\r\n#b#L2#补领当前角色的通关奖励#l#k";
     cm.sendSimple(menu);
 }
 function action(mode, type, selection) {
     var park = Java.type('org.gms.server.events.park.MonsterPark');
     if (mode !== 1 || cm.getMapId() !== 951000000) { cm.dispose(); return; }
     if (!pending) {
+        if (type === 4 && selection === 2) {
+            var state = String(park.claim(cm.getPlayer()));
+            cm.sendOk(reasons[state] || "当前无法办理，请稍后再试。");
+            cm.dispose();
+            return;
+        }
         if (type !== 4 || (selection !== 0 && selection !== 1)) { cm.dispose(); return; }
         var course = routes[selection];
         var check = String(park.availability(course));

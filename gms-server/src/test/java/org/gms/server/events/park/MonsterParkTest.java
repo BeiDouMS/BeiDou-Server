@@ -15,6 +15,7 @@ import org.gms.scripting.map.MapScriptMethods;
 import org.gms.scripting.npc.NPCConversationManager;
 import org.gms.scripting.portal.PortalPlayerInteraction;
 import org.gms.server.ItemInformationProvider;
+import org.gms.server.TimerManager;
 import org.gms.server.life.Monster;
 import org.gms.server.maps.MapManager;
 import org.gms.server.maps.MapleMap;
@@ -34,6 +35,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -150,7 +152,9 @@ class MonsterParkTest {
             MapleMap dest = a.getArgument(0);
             if (dest == lobby) assertNull(p.getEventInstance(), "private lobby");
             if (joined.containsKey(p)) MonsterPark.changed(event, p, dest.getId());
-            return current.put(p, dest);
+            var previous = current.put(p, dest);
+            if (dest != lobby) MonsterPark.firstEntry(p);
+            return previous;
         }).when(p).changeMap(any(MapleMap.class), any(Portal.class));
         return p;
     }
@@ -246,6 +250,8 @@ class MonsterParkTest {
     }
 
     @Test void sixRealTransitionsThenOnlyOneReceiptAndReturn() {
+        when(rewards.complete(any())).thenAnswer(a -> MonsterPark.authorized(a.getArgument(0)));
+        when(rewards.claim(eq(one),any(UUID.class))).thenThrow(new IllegalStateException());
         start();
         for (int i=0;i<6;i++) {
             assertEquals(i+1,MonsterPark.stage(one));
@@ -256,6 +262,8 @@ class MonsterParkTest {
         }
         verify(rewards).complete(argThat(r -> r.dailyLimit()==10 && r.course()==SECOND &&
                 r.quantity()==2 && r.rewardItem()==box(r.day()) && r.roster().equals(List.of(one,two))));
+        verify(rewards).claim(eq(one),any(UUID.class));
+        verify(rewards).claim(eq(two),any(UUID.class));
         assertSame(lobby,one.getMap());
         assertSame(lobby,two.getMap());
         assertEquals("OUTSIDE",MonsterPark.advance(one,exits.get(5),true));
@@ -266,6 +274,45 @@ class MonsterParkTest {
     private void verifyNoMoreInteractionsAfterClose() {
         MonsterPark.end(event,null);
         verify(event,times(1)).dispose();
+    }
+
+    @Test void waitsForClientAckAndDoesNotFollowAPlayerOutOfTheLobby() {
+        UUID run = UUID.randomUUID();
+        var manager = mock(TimerManager.class);
+        List<Runnable> pending = new ArrayList<>();
+        when(manager.schedule(any(),eq(500L))).thenAnswer(a -> { pending.add(a.getArgument(0)); return null; });
+        try (var timer = mockStatic(TimerManager.class)) {
+            timer.when(TimerManager::getInstance).thenReturn(manager);
+            when(one.isChangingMaps()).thenReturn(true);
+            when(two.isChangingMaps()).thenReturn(true);
+            service.afterReturn(rewards,one,run,2);
+            service.afterReturn(rewards,two,run,2);
+            verify(rewards,never()).claim(any(),any());
+            current.put(two,fields.getFirst());
+            pending.removeFirst().run();
+            pending.removeFirst().run();
+            assertEquals(1,pending.size());
+            when(one.isChangingMaps()).thenReturn(false);
+            pending.removeFirst().run();
+            verify(rewards).claim(one,run);
+            verify(rewards,never()).claim(eq(two),any());
+            when(one.isChangingMaps()).thenReturn(true);
+            service.afterReturn(rewards,one,run,0);
+            assertTrue(pending.isEmpty());
+        }
+    }
+
+    @Test void pendingRewardAndMissingStageCallbacksBlockNewAttempts() {
+        when(rewards.pending(two)).thenReturn(true);
+        assertEquals("PENDING", service.admit(one, SECOND, true));
+        verifyNoInteractions(event);
+        when(rewards.pending(two)).thenReturn(false);
+        for (var p : List.of(one,two)) {
+            doAnswer(a -> current.put(p,a.getArgument(0))).when(p).changeMap(any(MapleMap.class), any(Portal.class));
+        }
+        assertEquals("FIELD", service.admit(one, SECOND, true));
+        verify(event).dispose();
+        verify(rewards,never()).complete(any());
     }
 
     @Test void neitherEmptyMapNorAnUncreditedKillOrForeignPortalCanSkip() {
@@ -383,9 +430,12 @@ class MonsterParkTest {
 
     private void exerciseScripts() throws Exception {
         for (String locale : List.of("scripts","scripts-zh-CN")) {
-            for (String file : List.of("event/MonsterPark.js","portal/mPark_in00.js","portal/mPark_in01.js",
+            var scripts = new ArrayList<>(List.of("event/MonsterPark.js","portal/mPark_in00.js","portal/mPark_in01.js",
                     "portal/mPark_in02.js","portal/mPark_nextStage.js","portal/mPark_final.js",
-                    "map/onUserEnter/mPark_stageEff.js","npc/9071004.js","npc/9071005.js")) {
+                    "map/onUserEnter/mPark_stageEff.js","map/onFirstUserEnter/mpark_mobRegen.js",
+                    "npc/9071004.js","npc/9071005.js"));
+            for (int id = FIRST_BOX; id < FIRST_BOX + 7; ++id) scripts.add("item/consume_" + id + ".js");
+            for (String file : scripts) {
                 try (var js=GraalJSScriptEngine.create()) {
                     var bindings=js.getBindings(ScriptContext.ENGINE_SCOPE);
                     bindings.put("polyglot.js.allowHostAccess",true);
@@ -420,7 +470,15 @@ class MonsterParkTest {
                         when(ms.getPlayer()).thenReturn(one);
                         js.put("fixture",ms);
                         js.eval("start(fixture)");
-                        verify(ms).playerMessage(eq(5),anyString());
+                        if (file.startsWith("map/onUserEnter")) verify(ms).playerMessage(eq(5),anyString());
+                    } else if (file.startsWith("item/")) {
+                        var im = mock(NPCConversationManager.class);
+                        when(im.getPlayer()).thenReturn(one);
+                        js.put("im", im);
+                        js.eval("start()");
+                        verify(im).sendOk(anyString());
+                        verify(im).dispose();
+                        verify(one, never()).saveInventory(any());
                     } else {
                         var cm = mock(NPCConversationManager.class);
                         when(cm.getPlayer()).thenReturn(one);
@@ -431,6 +489,8 @@ class MonsterParkTest {
                             verify(cm).sendSimple(contains(locale.equals("scripts") ? "Closed" : "暂未开放"));
                             verify(cm).sendOk(contains(locale.equals("scripts") ? "gift boxes" : "礼盒"));
                             verify(cm,never()).sendYesNo(anyString());
+                            js.eval("start(); action(1,4,2);");
+                            verify(cm,times(2)).sendOk(anyString());
                         } else {
                             current.put(one,fields.get(0));
                             // A foreign instance must not grant a public exit.

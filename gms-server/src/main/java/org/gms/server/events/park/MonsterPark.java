@@ -7,10 +7,12 @@ import org.gms.net.server.world.Party;
 import org.gms.scripting.event.EventInstanceManager;
 import org.gms.scripting.event.EventManager;
 import org.gms.server.ItemInformationProvider;
+import org.gms.server.TimerManager;
 import org.gms.server.artisan.ArtisanBossMatch;
 import org.gms.server.life.Monster;
 import org.gms.server.maps.MapleMap;
 import org.gms.server.maps.Portal;
+import org.gms.util.PacketCreator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -50,6 +52,41 @@ public final class MonsterPark {
 
     public static String start(Character player, int course) {
         return LIVE.admit(player, course, true);
+    }
+
+    public static String claim(Character player) {
+        try {
+            ParkSettlement rewards = LIVE.settlement.get();
+            if (rewards != null && player != null) return LIVE.deliver(rewards, player, null);
+        } catch (RuntimeException ignored) {
+            return "UNAVAILABLE";
+        }
+        return "UNAVAILABLE";
+    }
+
+    private String deliver(ParkSettlement rewards, Character player, UUID runId) {
+        var member = List.of(player);
+        if (!hold(member)) return "BUSY";
+        try {
+            return rewards.claim(player, runId);
+        } finally {
+            release(member);
+        }
+    }
+
+    void afterReturn(ParkSettlement rewards, Character player, UUID runId, int retries) {
+        try {
+            if (!player.isLoggedInWorld() || player.getMapId() != LOBBY || player.getEventInstance() != null) return;
+            // Only PlayerMapTransitionHandler clears this flag, after the client's SET_FIELD ack.
+            if (player.isChangingMaps()) {
+                if (retries > 0) TimerManager.getInstance().schedule(
+                        () -> afterReturn(rewards, player, runId, retries - 1), 500L);
+                return;
+            }
+            deliver(rewards, player, runId);
+        } catch (RuntimeException ignored) {
+            // No implicit retry after a delivery attempt. The lobby desk checks the durable receipt.
+        }
     }
 
     /** Lobby preview must show a closed route even before the visitor forms a party. */
@@ -121,11 +158,12 @@ public final class MonsterPark {
             if (!boxesAvailable()) return "BOX";
             ParkSettlement rewards = settlement.get();
             if (rewards == null || !rewards.supports(course)) return "CONTRACT";
-            LocalDate today = LocalDate.now();
+            LocalDate today = today();
             for (Character member : roster) {
                 int cleared = rewards.completed(member.getAccountId(), today);
                 if (cleared < 0) return "CONTRACT";
                 if (cleared >= DAILY) return "LIMIT";
+                if (rewards.pending(member)) return "PENDING";
             }
             EventManager manager = leader.getClient().getEventManager("MonsterPark");
             if (manager == null || !"MonsterPark".equals(manager.getName())
@@ -187,6 +225,26 @@ public final class MonsterPark {
         return r != null && r.members.contains(p) && p.getMap() == r.maps[r.stage] ? r.stage + 1 : 0;
     }
 
+    /** The initial map load is synchronous. First entry never queues another spawn wave. */
+    public static boolean firstEntry(Character p) {
+        Run r = run(p.getEventInstance());
+        if (r == null || !r.members.contains(p) || p.getMap() != r.maps[r.stage]) return false;
+        synchronized (r) {
+            if (r.closed || !r.moving || p.getMap() != r.maps[r.stage]) return false;
+            r.entry = r.stage;
+            return true;
+        }
+    }
+
+    static boolean authorized(ParkSettlement.Completion result) {
+        if (result.roster().isEmpty()) return false;
+        Run r = run(result.roster().getFirst().getEventInstance());
+        if (r == null || r.receipt != result || !isFinal(r.stage) || r.entry != r.stage
+                || r.closed || r.event.getTimeLeft() <= 0 || r.event.isEventDisposed()) return false;
+        var here = r.maps[r.stage];
+        return r.intact(here, r.event) && r.rewards.waveCleared(r.course, r.stage, here);
+    }
+
     public static void changed(EventInstanceManager event, Character p, int target) {
         Run r = run(event);
         if (r != null && r.members.contains(p) && target != r.first + r.stage * 100) r.abort(p);
@@ -233,7 +291,10 @@ public final class MonsterPark {
         EventInstanceManager event;
         int first;
         volatile int stage;
-        private boolean moving = true, settling, closed, released;
+        private boolean moving = true, settling, released;
+        private volatile boolean closed;
+        private volatile int entry = -1;
+        private volatile ParkSettlement.Completion receipt;
 
         Run(MonsterPark park, Channel channel, Character leader, Party party, List<Character> members,
             MapleMap lobby, int course, ParkSettlement rewards) {
@@ -289,7 +350,7 @@ public final class MonsterPark {
 
         boolean move(int index) {
             MapleMap destination = maps[index];
-            if (!available(destination.getPortal(0))) return false;
+            if (!available(destination.getPortal(0)) || !rewards.waveReady(course, index, destination)) return false;
             var mobs = destination.getAllMonsters();
             synchronized (this) {
                 if (closed || mobs.isEmpty()) return false;
@@ -308,9 +369,9 @@ public final class MonsterPark {
                 p.changeMap(destination, destination.getPortal(0));
                 if (p.getMap() != destination || p.getEventInstance() != event) return false;
                 if (index > 0 && event.getTimeLeft() > 0)
-                    p.sendPacket(org.gms.util.PacketCreator.getClock((int) ((event.getTimeLeft()+999) / 1000)));
+                    p.sendPacket(PacketCreator.getClock((int) ((event.getTimeLeft()+999) / 1000)));
             }
-            return true;
+            return entry == index;
         }
 
         synchronized void killed(Monster mob) {
@@ -337,18 +398,23 @@ public final class MonsterPark {
                 return "PARTY";
             }
             if (last) {
-                LocalDate today = LocalDate.now();
+                LocalDate today = today();
                 synchronized (this) {
                     if (closed) return "BUSY";
                     settling = true;
                 }
+                boolean cleared;
                 try {
-                    var award = new ParkSettlement.Completion(id, course, today, DAILY, box(today), BOX_COUNT, members);
-                    return rewards.complete(award) ? "CLEARED" : "REJECTED";
+                    receipt = new ParkSettlement.Completion(id, course, today, DAILY, box(today), BOX_COUNT, members);
+                    cleared = rewards.complete(receipt);
                 } finally {
+                    receipt = null;
                     synchronized (this) { settling = false; }
                     abort(null);
                 }
+                if (!cleared) return "REJECTED";
+                for (Character player : members) park.afterReturn(rewards, player, id, 10);
+                return "CLEARED";
             }
             if (!move(stage + 1)) {
                 abort(null);

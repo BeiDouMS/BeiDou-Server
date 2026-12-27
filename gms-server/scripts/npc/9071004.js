@@ -1,6 +1,10 @@
 var pending = 0;
 var routes = [954050000, 954060000];
 var reasons = {
+    PENDING: "A party member has a pending reward. Claim it before starting another run.",
+    SPACE: "Make room in your Use inventory. Your reward will remain here.",
+    NONE: "You have no unclaimed rewards.",
+    DELIVERED: "Your reward has been delivered.",
     LEADER: "Form a party and have the leader register.",
     PARTY: "Gather the whole party in this lobby on the same channel. Finish any other events or trades first.",
     LEVEL: "All members must be at least level 200.",
@@ -22,12 +26,19 @@ function start() {
         var label = state === 'READY' ? "Check eligibility" : "Closed";
         menu += "\r\n#b#L" + i + "##m" + routes[i] + "#    " + label + "#l#k";
     }
+    menu += "\r\n#b#L2#Claim a pending reward on this character#l#k";
     cm.sendSimple(menu);
 }
 function action(mode, type, selection) {
     var park = Java.type('org.gms.server.events.park.MonsterPark');
     if (mode !== 1 || cm.getMapId() !== 951000000) { cm.dispose(); return; }
     if (!pending) {
+        if (type === 4 && selection === 2) {
+            var state = String(park.claim(cm.getPlayer()));
+            cm.sendOk(reasons[state] || "The desk is unavailable. Please try again later.");
+            cm.dispose();
+            return;
+        }
         if (type !== 4 || (selection !== 0 && selection !== 1)) { cm.dispose(); return; }
         var course = routes[selection];
         var check = String(park.availability(course));

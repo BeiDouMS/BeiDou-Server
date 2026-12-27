@@ -39,6 +39,10 @@ public final class ParkCourse {
         return FIRST_BOX + day.getDayOfWeek().getValue() % 7;
     }
 
+    static LocalDate today() {
+        return LocalDate.now();
+    }
+
     static boolean offered(int base) {
         return base == FIRST || base == SECOND;
     }
