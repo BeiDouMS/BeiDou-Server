@@ -45,6 +45,7 @@ class ElementalRaceSettlementTest {
     private Character player(int id) {
         Character owner = mock(Character.class);
         when(owner.getId()).thenReturn(id);
+        when(owner.getDamageSkin()).thenReturn(10 + id);
         when(owner.getMap()).thenReturn(map);
         when(owner.computeEffectiveDamageCap()).thenReturn(10_000L);
         return owner;
@@ -134,6 +135,8 @@ class ElementalRaceSettlementTest {
             bytes.get(); // 克制标签
             assertNull(actual.put(attacker, bytes.getLong()), "同一角色的追伤重复广播");
             assertEquals(1, bytes.get()); // 同源
+            assertEquals(0x32315958, bytes.getInt());
+            assertEquals(10 + attacker, bytes.getInt());
             assertFalse(bytes.hasRemaining());
         }
         assertEquals(expected, actual);

@@ -158,8 +158,10 @@ final class VSkillSeries extends VSkillArea {
                 after(3370, this::fireEye);
             }
             case FLARE -> {
-                attack(1, anchor, -550, -375, 450, 250);
-                after(810, () -> attack(6, anchor, -550, -375, 450, 250));
+                // 282 extraSkillInfo：旭日 400011048 延迟 810 ms，沉月 400011049 立即命中。
+                // XY 的阶段 6 选用月形素材。两种姿态共用一次触发和冷却。
+                if (trigger == VSkillStance.MOON) attack(6, anchor, -550, -375, 450, 250);
+                else at(start + 810, () -> attack(1, anchor, -550, -375, 450, 250));
             }
             case FLAME -> flame();
             case GALE -> gale();
@@ -593,10 +595,10 @@ final class VSkillSeries extends VSkillArea {
                         m -> hits.containsKey(m.getObjectId()));
             }
             case LIGHTNING -> {
-                if (!present(target)) return;
+                if (!present(target) || !gauge.lightningReady(now(), false)) return;
                 var found = nearby(point, 400, 4, m -> true);
                 if (found.isEmpty()) return;
-                fireReady = now() + 3000;
+                gauge.lightningFired(now(), false);
                 lightningChains(found);
             }
             case BLIZZARD -> {
@@ -644,7 +646,7 @@ final class VSkillSeries extends VSkillArea {
                 strike(1, anchor, 475 + 19 * level, 5, 6, rect(anchor, -200, -200, 200, 200));
             }
             case LIGHTNING -> {
-                gauge.chainAt = now() + 6000;
+                gauge.lightningFired(now(), true);
                 lightningChains(List.of(focus));
             }
             case WIND_WALL -> whirlwinds();

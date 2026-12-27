@@ -895,7 +895,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         return map.hitMonsterWithFeedback(player, monster, bonusDmg, applied ->
                 map.broadcastMessage(PacketCreator.elementBonusDamage(player.getId(), monster.getObjectId(),
                         result.getActiveElemCode(), result.getBonusTag(), applied,
-                        (byte) (result.isSameOrigin() ? 1 : 0)))).damage();
+                        (byte) (result.isSameOrigin() ? 1 : 0), player.getDamageSkin()))).damage();
     }
 
     /** 反作弊上限补回元素克制倍率，避免合法高元素暴击误判 DAMAGE_HACK。 */

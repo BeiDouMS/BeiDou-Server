@@ -183,8 +183,11 @@ final class VSkillExpansion {
                 session.gauge.beyondUntil = now + 3000;
             }
             if (player.getJob() == Job.DAWNWARRIOR4 && skill > 0) {
-                if (session.stance.active(VSkillStance.MOON) || player.hasActiveBuff(11001024) || player.hasActiveBuff(11101032)) session.start(FLARE, 0, 1);
-                else if (session.stance.active(VSkillStance.SUN) || player.hasActiveBuff(11001025) || player.hasActiveBuff(11101033)) session.start(FLARE, 0, 2);
+                if (session.stance.active(VSkillStance.MOON) || player.hasActiveBuff(VSkillStance.MOON) || player.hasActiveBuff(11101032)) {
+                    session.start(FLARE, 0, VSkillStance.MOON);
+                } else if (session.stance.active(VSkillStance.SUN) || player.hasActiveBuff(VSkillStance.SUN) || player.hasActiveBuff(11101033)) {
+                    session.start(FLARE, 0, VSkillStance.SUN);
+                }
             }
             for (var cast : List.copyOf(session.active.values())) {
                 if (!cast.valid()) {
@@ -212,6 +215,15 @@ final class VSkillExpansion {
             if (cast != null && cast.valid()) {
                 cast.direct(id, session.map.getMonsterByOid(targets.keySet().iterator().next()), targets);
             }
+        }
+    }
+
+    static boolean shadowSpearActive(Character owner) {
+        var session = SESSIONS.get(owner);
+        if (session == null) return false;
+        synchronized (session) {
+            var spear = session.active.get(SPEAR);
+            return spear != null && spear.valid();
         }
     }
 
@@ -365,7 +377,7 @@ final class VSkillExpansion {
             } else if (rule == THROWING_TALISMAN) {
                 if (!VSkillSeries.throwing(attack) || now < gauge.talismanAt) return;
             } else if (rule == LIGHTNING) {
-                if (!owner.skillIsCooling(rule.id) || now < gauge.chainAt) return;
+                if (!owner.skillIsCooling(rule.id) || !gauge.lightningReady(now, true)) return;
             } else if (now < gauge.windAt) return;
 
             var skill = SkillFactory.getSkill(rule.id);
@@ -453,7 +465,7 @@ final class VSkillExpansion {
                 case PHANTOM -> (trigger == 4341004 || trigger == 4341009) && owner.getSkillLevel(4341004) >= 30
                         && owner.getSkillLevel(4341009) >= 30;
                 case LIGHTNING_SPEAR -> gauge.spearChain >= 9;
-                case FLARE -> trigger == 1 || trigger == 2;
+                case FLARE -> trigger == VSkillStance.MOON || trigger == VSkillStance.SUN;
                 case SHADOW_BITE -> owner.getSkillLevel(14120008) >= 30;
                 case LIMIT, JOIN, FLASH, WEAPON -> ZeroTimeForce.canPay(owner, rule.id);
                 case TIGER -> trigger == 21121022 && gauge.beyond == 3 && time() < gauge.beyondUntil

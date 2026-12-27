@@ -2844,6 +2844,7 @@ public class PacketCreator {
     public static Packet closeRangeAttack(Character chr, int skill, int skilllevel, int stance, int numAttackedAndDamage, Map<Integer, List<Long>> damage, int speed, int direction, int display) {
         final OutPacket p = OutPacket.create(SendOpcode.CLOSE_RANGE_ATTACK);
         addAttackBody(p, chr, skill, skilllevel, stance, numAttackedAndDamage, 0, damage, speed, direction, display);
+        HitAppearance.write(p, chr, skill, damage);
         return p;
     }
 
@@ -2851,6 +2852,7 @@ public class PacketCreator {
         final OutPacket p = OutPacket.create(SendOpcode.RANGED_ATTACK);
         addAttackBody(p, chr, skill, skilllevel, stance, numAttackedAndDamage, projectile, damage, speed, direction, display);
         p.writeInt(0);
+        HitAppearance.write(p, chr, skill, damage);
         return p;
     }
 
@@ -2860,6 +2862,7 @@ public class PacketCreator {
         if (charge != -1) {
             p.writeInt(charge);
         }
+        HitAppearance.write(p, chr, skill, damage);
         return p;
     }
 
@@ -4817,6 +4820,20 @@ public class PacketCreator {
     }
 
     private static Packet damageMonster(int oid, int damage, int curhp, int maxhp, int skinId) {
+        return monsterDamageBody(oid, damage, curhp, maxhp, skinId);
+    }
+
+    public static Packet skillHit(int oid, long applied, int skinId, int attackerId, byte element, byte tag) {
+        OutPacket p = monsterDamageBody(oid, DamageLinesConfig.clampToInt(applied), 0, 0, skinId);
+        p.writeInt(HitAppearance.VERSION);
+        p.writeInt(attackerId);
+        p.writeLong(applied);
+        p.writeByte(element);
+        p.writeByte(tag);
+        return p;
+    }
+
+    private static OutPacket monsterDamageBody(int oid, int damage, int curhp, int maxhp, int skinId) {
         final OutPacket p = OutPacket.create(SendOpcode.DAMAGE_MONSTER);
         p.writeInt(oid);
         p.writeByte(0);
@@ -4942,6 +4959,17 @@ public class PacketCreator {
     /** 独立元素追伤段下发（S→C 0x374F）：服务端权威追伤数字，供攻击者与同图玩家渲染。 */
     public static Packet elementBonusDamage(int attackerId, int mobOid, byte elemCode,
                                             byte elemTag, long bonusDamage, byte isSameOrigin) {
+        return elementBonusDamage(attackerId, mobOid, elemCode, elemTag, bonusDamage, isSameOrigin, -1);
+    }
+
+    public static Packet elementBonusDamage(int attackerId, int mobOid, byte elemCode,
+                                            byte elemTag, long bonusDamage, byte isSameOrigin, int skin) {
+        return elementBonusDamage(attackerId, mobOid, elemCode, elemTag, bonusDamage, isSameOrigin, skin, false);
+    }
+
+    public static Packet elementBonusDamage(int attackerId, int mobOid, byte elemCode,
+                                            byte elemTag, long bonusDamage, byte isSameOrigin, int skin,
+                                            boolean instant) {
         final OutPacket p = OutPacket.create(SendOpcode.ELEMENT_BONUS_DAMAGE);
         p.writeInt(attackerId);
         p.writeInt(mobOid);
@@ -4949,6 +4977,11 @@ public class PacketCreator {
         p.writeByte(elemTag);
         p.writeLong(bonusDamage);
         p.writeByte(isSameOrigin);
+        if (skin >= 0) {
+            p.writeInt(HitAppearance.VERSION);
+            p.writeInt(skin);
+            if (instant) p.writeByte(1);
+        }
         return p;
     }
 

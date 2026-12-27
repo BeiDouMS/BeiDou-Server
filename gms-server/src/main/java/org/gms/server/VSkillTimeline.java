@@ -177,11 +177,17 @@ abstract class VSkillTimeline {
     final void send(int phase, Point origin, List<Point> points) {
         if (!valid() || session.lingering.contains(this)) return;
         long visible = source == PUNISHER || source == WIND_SPIRIT ? start + source.duration(effect) : end;
-        send(session, rule.id, level, phase, origin, left, visible - now(), points);
+        send(session, rule.id, level, phase, origin, left, visible - now(), points,
+                rule == FLARE && phase == 0 && trigger == VSkillStance.MOON);
     }
 
     static void send(VSkillExpansion.Session session, int id, int level, int phase, Point origin,
                      boolean left, long remaining, List<Point> points) {
+        send(session, id, level, phase, origin, left, remaining, points, false);
+    }
+
+    private static void send(VSkillExpansion.Session session, int id, int level, int phase, Point origin,
+                             boolean left, long remaining, List<Point> points, boolean moon) {
         var packet = OutPacket.create(SendOpcode.SKILL_EFFECT);
         packet.writeInt(session.owner.getId());
         packet.writeInt(id);
@@ -193,6 +199,8 @@ abstract class VSkillTimeline {
         packet.writeInt(Math.clamp(remaining, 1, Integer.MAX_VALUE));
         packet.writeByte(points.size());
         for (var target : points) packet.writePos(target);
+        // 仅沉月起手补充素材编号，主技能号不变，结束和命中仍能找到同一条时间线。
+        if (moon) packet.writeInt(400011049);
         session.map.broadcastMessage(session.owner, packet, true);
     }
 

@@ -42,7 +42,8 @@ final class VSkillGauge {
     int arrows;
     long talismanAt;
     long windAt;
-    long chainAt;
+    private long chainAt;
+    private long passiveChainAt;
     int beyond;
     long beyondUntil;
     int electricity;
@@ -58,6 +59,16 @@ final class VSkillGauge {
         stock.put(DASH, new Stock(6, 8000));
         stock.put(GALE, new Stock(3, 20000));
         stock.put(SILHOUETTE, new Stock(2, 50000));
+    }
+
+    // 400051007/013 共用子技能冷却 y；冷却期的被动闪电另受 z 限制。
+    boolean lightningReady(long now, boolean passive) {
+        return now >= chainAt && (!passive || now >= passiveChainAt);
+    }
+
+    void lightningFired(long now, boolean passive) {
+        chainAt = now + 3000;
+        if (passive) passiveChainAt = now + 6000;
     }
 
     int charges(VSkillRule rule, long now) {

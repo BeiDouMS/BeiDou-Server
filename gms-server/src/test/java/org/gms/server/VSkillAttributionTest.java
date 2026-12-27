@@ -76,7 +76,7 @@ class VSkillAttributionTest {
             assertTrue(pulse.applySpecial(impact, new Point(), () -> true).isEmpty());
             assertEquals(0, callbacks.get());
             assertEquals(0, pulse.killedNormal());
-            packets.verify(() -> PacketCreator.damageMonster(anyInt(), anyLong(), anyInt()), never());
+            packets.verify(() -> PacketCreator.skillHit(anyInt(), anyLong(), anyInt(), anyInt(), anyByte(), anyByte()), never());
             verify(player, never()).dptOnDamage(anyInt(), anyLong());
             events.verifyNoInteractions();
         }
@@ -99,7 +99,7 @@ class VSkillAttributionTest {
             assertEquals(1, pulse.killedNormal());
             verify(player).dptOnDamage(impact.id(), 204);
             packets.verify(() -> PacketCreator.elementBonusDamage(eq(0), eq(8), eq((byte) 1),
-                    anyByte(), eq(4L), anyByte()));
+                    anyByte(), eq(4L), anyByte(), eq(0), eq(true)));
             events.verify(() -> VCoreEvents.attack(player, Map.of(8, 2)));
             verify(field, times(2)).hitMonster(eq(player), eq(target), anyLong());
         }

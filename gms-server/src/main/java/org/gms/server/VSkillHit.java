@@ -169,6 +169,10 @@ final class VSkillHit {
         };
         int rate = special ? impact.damage() : big ? 470 + 19 * level : omen && end ? 1570 + 62 * level : effect.getDamage();
         if (explosion) rate += Math.clamp(embers, 0, 5) * (30 + level);
+        // 282 暗影投掷 common.u2 只加在连续段上，不再触发额外影枪，也不强化收尾。
+        if (pattern == VSkillPattern.RAPID && phase == VSkillCast.ATTACK && VSkillExpansion.shadowSpearActive(owner)) {
+            rate += 150 + 5 * level;
+        }
         var landed = new LinkedHashMap<Integer, Integer>();
         var points = new ArrayList<Point>();
         long total = 0;
@@ -218,7 +222,8 @@ final class VSkillHit {
                 for (long line : values) {
                     long shown = Math.min(line, remaining);
                     if (shown <= 0) break;
-                    map.broadcastMessage(PacketCreator.damageMonster(oid, shown, owner.getDamageSkin()));
+                    map.broadcastMessage(PacketCreator.skillHit(oid, shown, owner.getDamageSkin(), owner.getId(),
+                            main.getMainElemCode(), main.getMainTag()));
                     remaining -= shown;
                 }
             });
@@ -234,7 +239,7 @@ final class VSkillHit {
                     MonsterHit bonusHit = map.hitMonsterWithFeedback(owner, mob, bonus, applied ->
                             map.broadcastMessage(PacketCreator.elementBonusDamage(owner.getId(), oid,
                                     extra.getActiveElemCode(), extra.getBonusTag(), applied,
-                                    (byte) (extra.isSameOrigin() ? 1 : 0))));
+                                    (byte) (extra.isSameOrigin() ? 1 : 0), owner.getDamageSkin(), true)));
                     total += Math.min(bonusHit.damage(), Long.MAX_VALUE - total);
                     killed = bonusHit.killed();
                 }

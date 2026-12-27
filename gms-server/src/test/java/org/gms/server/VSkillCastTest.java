@@ -453,6 +453,32 @@ class VSkillCastTest {
     }
 
     @Test
+    void rapidOnlyAddsShadowSpearPointsToRepeatingHitsWhileTheSpearIsActive() {
+        equipRule(VSkillRule.SPEAR);
+        equip(RAPID);
+        use(RAPID);
+        advance(120);
+        long previous = hp.get();
+        assertEquals(2_000L, 1_000_000_000L - previous);
+
+        castRule(VSkillRule.SPEAR);
+        advance(240);
+        // The fixture has a 100% two-line throw. At rank 30, u2 adds 300 points per line.
+        assertEquals(8_000L, previous - hp.get());
+        when(owner.getSkillLevel(VSkillRule.SPEAR.id)).thenReturn(0);
+        previous = hp.get();
+        advance(360);
+        assertEquals(2_000L, previous - hp.get());
+        when(owner.getSkillLevel(VSkillRule.SPEAR.id)).thenReturn(30);
+        advance(1320);
+        previous = hp.get();
+        advance(1500);
+        assertEquals(2_000L, previous - hp.get());
+        assertEquals(10, phases(VSkillCast.ATTACK));
+        assertTrue(events(VSkillRule.SPEAR, 6).isEmpty());
+    }
+
+    @Test
     void divineLightHasFiveIndependentChargesAndRefillsOnlyEveryElevenSeconds() {
         var light=new VSkillLightCharges();
         for (int i=0;i<5;i++) assertTrue(light.consume(1,1000*i));
@@ -1547,12 +1573,41 @@ class VSkillCastTest {
     @Test
     void flareRequiresActualMoonOrSunStateAndAnAttack() {
         var cost = equipRule(VSkillRule.FLARE);
+        learn(VSkillStance.SUN, 10);
+        press(VSkillStance.SUN);
+        VSkillCast.release(owner, VSkillStance.SUN);
         VSkillCast.ownerAttacked(owner, 11001226, Map.of(789, 1));
         verify(cost, never()).applyTo(owner);
         when(owner.hasActiveBuff(11001025)).thenReturn(true);
         VSkillCast.ownerAttacked(owner, 11001226, Map.of(789, 1));
         verify(cost).applyTo(owner);
-        assertEquals(1, phases(1));
+        advance(809);
+        verify(field, never()).hitMonster(eq(owner), eq(mob), anyLong());
+        advance(810);
+        assertEquals(23, events(VSkillRule.FLARE, 0).getFirst().limit());
+        assertEquals(1, events(VSkillRule.FLARE, 1).size());
+        advance(1200);
+        assertTrue(events(VSkillRule.FLARE, 6).isEmpty());
+        verify(field).hitMonster(eq(owner), eq(mob), anyLong());
+    }
+
+    @Test
+    void solarFlareKeepsItsCastPositionAndCancelsOnLeavingTheMap() {
+        equipRule(VSkillRule.FLARE);
+        learn(VSkillStance.SUN, 10);
+        press(VSkillStance.SUN);
+        VSkillCast.ownerAttacked(owner, 11001226, Map.of(789, 1));
+        when(owner.getPosition()).thenReturn(new Point(1500, 200));
+        advance(810);
+        assertEquals(new Point(13, 21), pointAt(events(VSkillRule.FLARE, 1).getFirst(), 14));
+        advance(13000);
+        when(owner.getPosition()).thenReturn(new Point(13, 21));
+        VSkillCast.ownerAttacked(owner, 11001226, Map.of(789, 1));
+        assertEquals(2, events(VSkillRule.FLARE, 0).size());
+        advance(13809);
+        VSkillCast.leave(owner);
+        advance(14200);
+        verify(field).hitMonster(eq(owner), eq(mob), anyLong());
     }
 
     @Test
@@ -1610,10 +1665,14 @@ class VSkillCastTest {
         assertArrayEquals(PacketCreator.skillCancel(owner, VSkillStance.SUN).getBytes(), packets.get(1));
         assertEquals(1, VSkillExpansion.multiplier(owner, mob, null, false));
         VSkillCast.ownerAttacked(owner, 11001226, Map.of(789, 1));
-        assertEquals(1, phases(1));
+        assertEquals(400011049, events(VSkillRule.FLARE, 0).getFirst().getInt(23));
+        assertEquals(1, events(VSkillRule.FLARE, 6).size());
         VSkillCast.release(owner, VSkillStance.MOON);
         assertArrayEquals(PacketCreator.skillCancel(owner, VSkillStance.MOON).getBytes(), packets.getLast());
         press(VSkillStance.SUN);
+        advance(1150);
+        assertTrue(events(VSkillRule.FLARE, 1).isEmpty());
+        verify(field).hitMonster(eq(owner), eq(mob), anyLong());
         VSkillCast.leave(owner);
         assertEquals(1, VSkillExpansion.multiplier(owner, mob, null, false));
     }
@@ -1811,6 +1870,41 @@ class VSkillCastTest {
         VSkillCast.ownerAttacked(owner, 11111000, Map.of(789, 1));
         assertEquals(6, phases(1));
         verify(cost).applyTo(owner);
+    }
+
+    @Test
+    void lastActiveBoltBlocksTheFirstPassiveBoltUntilItsChildCooldownEnds() {
+        equipRule(VSkillRule.LIGHTNING);
+        castRule(VSkillRule.LIGHTNING);
+        when(owner.skillIsCooling(400051007)).thenReturn(true);
+        advance(51999);
+        VSkillCast.ownerAttacked(owner, 15111001, Map.of(789, 1));
+        assertEquals(1, phases(6));
+        advance(54998);
+        VSkillCast.ownerAttacked(owner, 15111001, Map.of(789, 1));
+        assertEquals(0, phases(1));
+        advance(54999);
+        VSkillCast.ownerAttacked(owner, 15111001, Map.of(789, 1));
+        assertEquals(1, phases(1));
+    }
+
+    @Test
+    void firstActiveBoltRespectsChildCooldownButNotTheSixSecondPassiveLimit() {
+        var cost = equipRule(VSkillRule.LIGHTNING);
+        when(owner.skillIsCooling(400051007)).thenReturn(true);
+        castRule(VSkillRule.LIGHTNING);
+        VSkillCast.ownerAttacked(owner, 15111001, Map.of(789, 1));
+        assertEquals(1, phases(1));
+        advance(1000);
+        when(owner.skillIsCooling(400051007)).thenReturn(false);
+        castRule(VSkillRule.LIGHTNING);
+        verify(cost).applyTo(owner);
+        advance(2999);
+        VSkillCast.ownerAttacked(owner, 15111001, Map.of(789, 1));
+        assertEquals(0, phases(6));
+        advance(3000);
+        VSkillCast.ownerAttacked(owner, 15111001, Map.of(789, 1));
+        assertEquals(1, phases(6));
     }
 
     @Test
