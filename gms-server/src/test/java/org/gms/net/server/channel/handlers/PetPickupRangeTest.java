@@ -82,6 +82,24 @@ class PetPickupRangeTest {
     }
 
     @Test
+    void reportsRangeAndPlatformSeparatelyWithoutExpandingTheThirtyPixelCircle() {
+        var owner = mock(Character.class);
+        var gear = mock(Inventory.class);
+        var map = mock(MapleMap.class);
+        when(owner.getInventory(InventoryType.EQUIPPED)).thenReturn(gear);
+        when(owner.getMap()).thenReturn(map);
+        var landing = new Point(438, -85);
+        var rule = PetPickupRules.ORDINARY;
+        assertEquals(PetLootHandler.PickupResult.RANGE,
+                PetLootHandler.distanceRejection(owner, new Point(407, -85), landing, rule));
+        assertNull(PetLootHandler.distanceRejection(owner, new Point(408, -85), landing, rule));
+        assertEquals(PetLootHandler.PickupResult.RANGE,
+                PetLootHandler.distanceRejection(owner, new Point(408, -84), landing, rule));
+        assertEquals(PetLootHandler.PickupResult.FLOOR,
+                PetLootHandler.distanceRejection(owner, new Point(438, -80), landing, rule));
+    }
+
+    @Test
     void aSharedEndpointCanBelongToEitherSegmentButNotAnotherHeight() {
         var left = new Foothold(new Point(0, 0), new Point(50, 0), 11);
         var right = new Foothold(new Point(50, 0), new Point(100, 0), 12);

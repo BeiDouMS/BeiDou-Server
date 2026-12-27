@@ -61,6 +61,7 @@ import org.gms.net.server.PlayerBuffValueHolder;
 import org.gms.net.server.PlayerCoolDownValueHolder;
 import org.gms.net.server.Server;
 import org.gms.net.server.channel.handlers.PetLootHandler;
+import org.gms.net.server.channel.handlers.PetLootHandler.PickupResult;
 import org.gms.net.server.coordinator.session.SessionCoordinator;
 import org.gms.net.server.coordinator.world.InviteCoordinator;
 import org.gms.net.server.guild.Alliance;
@@ -2521,25 +2522,29 @@ public class Character extends AbstractCharacterObject {
 
     public final void pickupPetItem(MapItem drop, byte slot, int petId) {
         if (slot < 0 || !petPickupBusy.compareAndSet(false, true)) {
+            PetLootHandler.traceSettlement(this, slot, drop, PickupResult.BUSY);
             enableActions();
             return;
         }
+        PickupResult result;
         try {
-            pickupItem(drop, slot, petId);
+            result = pickupItem(drop, slot, petId);
         } finally {
             petPickupBusy.set(false);
         }
+        PetLootHandler.traceSettlement(this, slot, drop, result);
     }
 
-    private void pickupItem(MapObject ob, int petIndex, int petId) {
+    private PickupResult pickupItem(MapObject ob, int petIndex, int petId) {
         if (ob == null) {                                               // pet index refers to the one picking up the item      //宠物指数是指捡起物品的人
-            return;
+            return PickupResult.NOT_FOUND;
         }
 
+        PickupResult outcome = PickupResult.SETTLED;
         if (ob instanceof MapItem mapitem) {
             if (System.currentTimeMillis() - mapitem.getDropTime() < 400) {
                 enableActions();
-                return;
+                return PickupResult.TOO_YOUNG;
             }
 
             // canBePickedBy 读/写 owner 字段,必须持 itemLock
@@ -2547,7 +2552,7 @@ public class Character extends AbstractCharacterObject {
             try {
                 if (!mapitem.canBePickedBy(this)) {
                     enableActions();
-                    return;
+                    return PickupResult.OWNERSHIP;
                 }
             } finally {
                 mapitem.unlockItem();
@@ -2564,23 +2569,29 @@ public class Character extends AbstractCharacterObject {
                 if (mapitem.isPickedUp()) {
                     sendPacket(PacketCreator.showItemUnavailable());
                     enableActions();
-                    return;
+                    return PickupResult.TAKEN;
                 }
 
                 boolean isPet = petIndex > -1;
                 if (mapitem.isPersonal() && (!mapitem.canBePickedBy(this) || !isAlive() || isChangingMaps()
                         || getMap() == null || !getMap().isCurrentPetDrop(mapitem))) {
                     enableActions();
-                    return;
+                    return PickupResult.PERSONAL;
                 }
                 if (isPet) {
                     Pet picker = getPet(petIndex);
                     if (picker == null || !picker.isSummoned() || picker.getUniqueId() != petId
-                            || !isAlive() || isChangingMaps() || !getMap().isCurrentPetDrop(mapitem)
-                            || !mapitem.canBePickedBy(this)
-                            || !PetLootHandler.canSettle(this, picker, (byte) petIndex, mapitem)) {
+                            || !isAlive() || isChangingMaps() || getMap() == null || !getMap().isCurrentPetDrop(mapitem)) {
                         enableActions();
-                        return;
+                        return PickupResult.STALE;
+                    }
+                    if (!mapitem.canBePickedBy(this)) {
+                        enableActions();
+                        return PickupResult.OWNERSHIP;
+                    }
+                    if (!PetLootHandler.canSettle(this, picker, (byte) petIndex, mapitem)) {
+                        enableActions();
+                        return PickupResult.RECHECK;
                     }
                 }
                 final Packet pickupPacket = PacketCreator.removeItemFromMap(mapitem.getObjectId(), (isPet) ? 5 : 2, this.getId(), isPet, petIndex);
@@ -2624,21 +2635,21 @@ public class Character extends AbstractCharacterObject {
                                 this.getMap().pickItemDrop(pickupPacket, mapitem);
                             } else {
                                 enableActions();
-                                return;
+                                return PickupResult.ADD_FAILED;
                             }
                         } else {
                             sendPacket(PacketCreator.showItemUnavailable());
                             enableActions();
-                            return;
+                            return PickupResult.OWNERSHIP;
                         }
                         enableActions();
-                        return;
+                        return PickupResult.SETTLED;
                     }
 
                     if (!this.needQuestItem(mapitem.getQuest(), mapitem.getItemId())) {
                         sendPacket(PacketCreator.showItemUnavailable());
                         enableActions();
-                        return;
+                        return PickupResult.QUEST;
                     }
 
                     if (mapitem.getMeso() > 0) {
@@ -2662,7 +2673,7 @@ public class Character extends AbstractCharacterObject {
                         } else {
                             if (!InventoryManipulator.addFromDrop(client, mItem, true)) {
                                 enableActions();
-                                return;
+                                return PickupResult.ADD_FAILED;
                             }
                         }
                     } else if (ItemId.isNxCard(mapitem.getItemId())) {
@@ -2681,13 +2692,14 @@ public class Character extends AbstractCharacterObject {
                         }
                     } else {
                         enableActions();
-                        return;
+                        return PickupResult.ADD_FAILED;
                     }
 
                     this.getMap().pickItemDrop(pickupPacket, mapitem);
                 } else if (!hasSpaceInventory) {
                     sendPacket(PacketCreator.getInventoryFull());
                     sendPacket(PacketCreator.getShowInventoryFull());
+                    outcome = PickupResult.INVENTORY_FULL;
                 }
             } finally {
                 mapitem.unlockItem();
@@ -2699,6 +2711,7 @@ public class Character extends AbstractCharacterObject {
             }
         }
         enableActions();
+        return outcome;
     }
 
     public int countItem(int itemid) {

@@ -31,6 +31,7 @@ import org.gms.net.AbstractPacketHandler;
 import org.gms.net.packet.InPacket;
 import org.gms.server.maps.MapItem;
 import org.gms.server.maps.MapObject;
+import org.gms.util.I18nUtil;
 import org.gms.util.PacketCreator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,6 +44,34 @@ import java.awt.*;
  */
 public final class PetLootHandler extends AbstractPacketHandler {
     private static final Logger log = LoggerFactory.getLogger(PetLootHandler.class);
+    private static final PetLootTrace trace = PetLootTrace.local();
+
+    public enum PickupResult {
+        PET_STATE, NOT_FOUND, ITEM_RULE, RANGE, FLOOR, BUSY, TOO_YOUNG, OWNERSHIP,
+        TAKEN, PERSONAL, STALE, RECHECK, INVENTORY_FULL, ADD_FAILED, QUEST, SETTLED
+    }
+
+    // 记录请求结果而非修改客户端协议。只留用于和客户端对账的掉落编号与相对距离。
+    public static void traceSettlement(Character chr, int slot, MapItem item, PickupResult result) {
+        if (item != null) record(chr, slot, item.getObjectId(), item, result);
+    }
+
+    private static void record(Character chr, int slot, int oid, MapItem item, PickupResult result) {
+        try {
+            long now = System.currentTimeMillis();
+            if (!trace.acquire(chr.getId(), now)) return;
+            Pet pet = slot >= 0 && slot < 3 ? chr.getPet(slot) : null;
+            Point feet = pet == null ? null : pet.getPos();
+            Point landing = item == null ? null : item.getPosition();
+            boolean positioned = feet != null && landing != null;
+            int radius = pet == null ? 0 : PetPickupRange.radius(chr, PetPickupRules.current().forItem(pet.getItemId()));
+            log.info(I18nUtil.getLogMessage("PetLoot.result"), oid, chr.getMapId(), result,
+                    positioned ? feet.x - landing.x : "-", positioned ? feet.y - landing.y : "-",
+                    radius, item == null ? -1 : now - item.getDropTime());
+        } catch (RuntimeException ignored) {
+            // 诊断配置和日志不可用时不影响原有收包、结算或解锁。
+        }
+    }
 
     @Override
     public final void handlePacket(InPacket p, Client c) {
@@ -52,15 +81,31 @@ public final class PetLootHandler extends AbstractPacketHandler {
         byte slot = chr.getPetIndex(petId);
         Pet pet = chr.getPet(slot);
         if (pet == null || pet.getUniqueId() != petId || !pet.isSummoned() || !chr.isAlive() || chr.isChangingMaps()) {
+            if (p.available() >= 17) {
+                p.skip(13);
+                record(chr, slot, p.readInt(), null, PickupResult.PET_STATE);
+            }
             c.sendPacket(PacketCreator.enableActions());
             return;
         }
 
         p.skip(13);
-        MapObject drop = chr.getMap().getMapObject(p.readInt());
+        int oid = p.readInt();
+        MapObject drop = chr.getMap().getMapObject(oid);
+        if (!(drop instanceof MapItem item)) {
+            record(chr, slot, oid, null, PickupResult.NOT_FOUND);
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
         Rule rule = PetPickupRules.current().forItem(pet.getItemId());
-        if (!(drop instanceof MapItem item) || !canCollect(chr, slot, petId, item, rule)
-                || !checkPetPickupDistance(chr, pet, item, rule)) {
+        if (!canCollect(chr, slot, petId, item, rule)) {
+            record(chr, slot, oid, item, PickupResult.ITEM_RULE);
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
+        PickupResult rejection = checkPetPickupDistance(chr, pet, item, rule);
+        if (rejection != null) {
+            record(chr, slot, oid, item, rejection);
             c.sendPacket(PacketCreator.enableActions());
             return;
         }
@@ -93,13 +138,13 @@ public final class PetLootHandler extends AbstractPacketHandler {
     public static boolean canSettle(Character chr, Pet pet, byte slot, MapItem item) {
         Rule rule = PetPickupRules.current().forItem(pet.getItemId());
         if (!canCollect(chr, slot, pet.getUniqueId(), item, rule)) return false;
-        return withinRange(chr, pet.getPos(), item.getPosition(), rule);
+        return distanceRejection(chr, pet.getPos(), item.getPosition(), rule) == null;
     }
 
-    private boolean checkPetPickupDistance(Character chr, Pet pet, MapObject ob, Rule rule) {
+    private PickupResult checkPetPickupDistance(Character chr, Pet pet, MapObject ob, Rule rule) {
         Point itemPos = ob.getPosition();
         Point petPos = pet.getPos();
-        if (itemPos == null || petPos == null) return false;
+        if (itemPos == null || petPos == null) return PickupResult.RANGE;
         long diffX = Math.abs((long) petPos.x - itemPos.x);
         long diffY = Math.abs((long) petPos.y - itemPos.y);
 
@@ -108,7 +153,7 @@ public final class PetLootHandler extends AbstractPacketHandler {
             AutobanFactory.PET_ITEM_VAC.addPoint(chr.getAutoBanManager(),
                     "宠物" + pet.getName() + "地图ID：" + chr.getMapId() + "距离物品: " + diffX + " " + diffY);
             log.warn("宠物{}地图ID：{}距离物品: {} {}", pet.getName(), chr.getMapId(), diffX, diffY);
-            return false;
+            return PickupResult.RANGE;
         }
 
         // 短距真空：距离略超正常范围，但未到全图级别
@@ -116,15 +161,16 @@ public final class PetLootHandler extends AbstractPacketHandler {
             AutobanFactory.PET_SHORT_ITEM_VAC.addPoint(chr.getAutoBanManager(),
                     "宠物" + pet.getName() + "地图ID：" + chr.getMapId() + "距离物品: " + diffX + " " + diffY);
             log.warn("宠物{}地图ID：{}距离物品: {} {}", pet.getName(), chr.getMapId(), diffX, diffY);
-            return false;
+            return PickupResult.RANGE;
         }
 
-        return withinRange(chr, petPos, itemPos, rule);
+        return distanceRejection(chr, petPos, itemPos, rule);
     }
 
-    private static boolean withinRange(Character chr, Point petPos, Point itemPos, Rule rule) {
+    static PickupResult distanceRejection(Character chr, Point petPos, Point itemPos, Rule rule) {
         int radius = PetPickupRange.radius(chr, rule);
-        return PetPickupRange.contains(petPos, itemPos, radius, rule.maxDy())
-                && PetPickupRange.sameFloor(chr.getMap().getFootholds(), petPos, itemPos, rule.maxDy());
+        if (!PetPickupRange.contains(petPos, itemPos, radius, rule.maxDy())) return PickupResult.RANGE;
+        if (!PetPickupRange.sameFloor(chr.getMap().getFootholds(), petPos, itemPos, rule.maxDy())) return PickupResult.FLOOR;
+        return null;
     }
 }
