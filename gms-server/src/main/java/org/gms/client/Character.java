@@ -8945,6 +8945,49 @@ public class Character extends AbstractCharacterObject {
         return getMap() == target;
     }
 
+    /** Market records follow successful crossings only. Never overwrite a different return key. */
+    public boolean crossNightMarket(Portal exit) {
+        if (exit == null || !worldTourBusy.compareAndSet(false, true)) return false;
+        try {
+            int from = getMapId();
+            int ticket = SavedLocationType.FREE_MARKET.ordinal();
+            SavedLocation before = savedLocations[ticket];
+            boolean returning = from == 910000000;
+            if (returning) {
+                if (before == null || before.getMapId() != 741000000
+                        || !"market00".equals(exit.getScriptName()) || !"out00".equals(exit.getName())) return false;
+            } else if (from != 741000000 || !"marketTW".equals(exit.getScriptName())
+                    || !"market00".equals(exit.getName()) || getChalkboard() != null) return false;
+            MapleMap origin = getMap();
+            if (!canTakeTour(from) || origin == null || origin.getEventInstance() != null
+                    || origin.getPortal(exit.getId()) != exit || !exit.getPortalStatus()) return false;
+            int id = returning ? 741000000 : 910000000;
+            MapleMap target;
+            try {
+                target = getWarpMap(id);
+            } catch (RuntimeException unavailable) {
+                return false;
+            }
+            if (target == null || target.getId() != id || target.getEventInstance() != null) return false;
+            Portal arrival = target.getPortal(returning ? "market00" : "out00");
+            if (arrival == null || !arrival.getPortalStatus() || arrival.getPosition() == null
+                    || arrival.getId() < 0 || arrival.getId() >= 128
+                    || !(returning ? "marketTW" : "market00").equals(arrival.getScriptName())
+                    || !canTakeTour(from) || getMap() != origin || !exit.getPortalStatus()
+                    || savedLocations[ticket] != before) return false;
+            try {
+                changeMap(target, arrival);
+            } finally {
+                if (getMap() == target && savedLocations[ticket] == before) {
+                    savedLocations[ticket] = returning ? null : new SavedLocation(from, exit.getId());
+                }
+            }
+            return getMap() == target;
+        } finally {
+            worldTourBusy.set(false);
+        }
+    }
+
     public void saveLocation(String type) {
         Portal closest = map.findClosestPortal(getPosition());
         savedLocations[SavedLocationType.fromString(type).ordinal()] = new SavedLocation(getMapId(), closest != null ? closest.getId() : 0);

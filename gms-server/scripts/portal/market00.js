@@ -20,6 +20,11 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 function enter(pi) {
+    if (pi.getMapId() === 910000000 && pi.getPlayer().peekSavedLocation("FREE_MARKET") === 741000000) {
+        if (!pi.getPlayer().crossNightMarket(pi.getPortal())) return false;
+        pi.playPortalSound();
+        return true;
+    }
     try {
         var toMap = pi.getPlayer().getSavedLocation("FREE_MARKET");
         pi.playPortalSound();
