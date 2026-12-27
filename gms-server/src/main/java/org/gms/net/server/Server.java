@@ -788,6 +788,7 @@ public class Server {
         log.info(I18nUtil.getLogMessage("Server.init.info5"));
 
         ThreadManager.getInstance().start();
+        org.gms.service.MobMapCountService.start();
         initializeTimelyTasks();    // aggregated method for timely tasks thanks to lxconan
 
         try {
@@ -1716,6 +1717,7 @@ public class Server {
 
         resetServerWorlds();
 
+        org.gms.service.MobMapCountService.stop();
         ThreadManager.getInstance().stop();
         TimerManager.getInstance().purge();
         TimerManager.getInstance().stop();

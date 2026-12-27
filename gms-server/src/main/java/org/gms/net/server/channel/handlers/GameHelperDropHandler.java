@@ -11,6 +11,7 @@ import org.gms.net.AbstractPacketHandler;
 import org.gms.net.opcodes.SendOpcode;
 import org.gms.net.packet.InPacket;
 import org.gms.net.packet.OutPacket;
+import org.gms.service.MobMapCountService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -42,7 +43,13 @@ public final class GameHelperDropHandler extends AbstractPacketHandler {
         Character self = c.getPlayer();
         if (self == null) return;
         int mobId = p.readInt();
+        // 冷启动先返回掉落明细，索引就绪时只为当前选择补发含刷点数量的完整包。
+        boolean refresh = !MobMapCountService.ready();
+        send(c, mobId);
+        if (refresh) MobMapCountService.whenReady(c, MobMapCountService.Request.DROP, mobId, this::send);
+    }
 
+    private void send(Client c, int mobId) {
         int minQty = 0, maxQty = 0, chance = 0;
         try {
             DropDataDO probe = new DropDataDO();

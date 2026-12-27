@@ -6,11 +6,12 @@ import org.gms.net.AbstractPacketHandler;
 import org.gms.net.opcodes.SendOpcode;
 import org.gms.net.packet.InPacket;
 import org.gms.net.packet.OutPacket;
-import org.gms.server.maps.MapFactory;
 import org.gms.server.quest.Quest;
+import org.gms.service.MobMapCountService;
 
-import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -28,51 +29,30 @@ public final class WorldMapQuestMarksHandler extends AbstractPacketHandler {
     private record CacheEntry(long expiresAt, byte[] payload) {}
     private static final ConcurrentHashMap<String, CacheEntry> CACHE = new ConcurrentHashMap<>();
 
-    /** npcId → mapId 缓存：getMapIdByLifeId 每次全表扫 WZ，首次建表后复用。 */
-    private static final ConcurrentHashMap<Integer, Integer> NPC_MAP_CACHE = new ConcurrentHashMap<>();
-
     @Override
     public void handlePacket(InPacket p, Client c) {
         int prefix = p.readInt();
+        if (prefix < 0 || prefix > 214) return;
+        MobMapCountService.whenReady(c, MobMapCountService.Request.QUEST, prefix, WorldMapQuestMarksHandler::send);
+    }
+
+    private static void send(Client c, int prefix) {
         Character self = c.getPlayer();
-        if (self == null || prefix < 0) {
-            return;
-        }
+        if (self == null) return;
 
         String cacheKey = self.getId() + ":" + prefix + ":" + self.getLevel() + ":" + self.getJob();
         long now = System.currentTimeMillis();
         CacheEntry cached = CACHE.get(cacheKey);
         byte[] payload;
-        if (cached != null && now < cached.expiresAt()) {
+        if (!MobMapCountService.ready()) {
+            payload = serialize(prefix, Map.of());
+        } else if (cached != null && now < cached.expiresAt()) {
             payload = cached.payload();
         } else {
-            // mapId → flags（bit0=可接, bit1=可交付），只保留本分区
-            Map<Integer, Integer> flagsByMap = new LinkedHashMap<>();
+            var locations = MobMapCountService.npcsInRegion(prefix);
             // Checking a prerequisite can lazily add it to the live Quest registry.
-            for (Quest q : Quest.getAllQuests().toArray(Quest[]::new)) {
-                try {
-                    if (q == null) continue;
-                    int startNpc = q.getNpcRequirement(false);
-                    int endNpc = q.getNpcRequirement(true);
-                    // Passive map lookups must not send failure notices to chat.
-                    boolean canAccept = startNpc > 0 && q.canStart(self, startNpc, false);
-                    boolean canComplete = endNpc > 0 && q.canComplete(self, endNpc, false);
-                    if (!canAccept && !canComplete) continue;
-
-                    int npcId = canAccept ? startNpc : endNpc;
-                    Integer mapId = npcToMap(npcId);
-                    if (mapId == null || mapId <= 0) continue;
-                    if (mapId / 10000000 != prefix) continue; // 只发当前分区
-
-                    int flags = flagsByMap.getOrDefault(mapId, 0);
-                    if (canAccept) flags |= 0x01;
-                    if (canComplete) flags |= 0x02;
-                    flagsByMap.put(mapId, flags);
-                } catch (RuntimeException ignored) {
-                    // 单个异常任务不应截断后续地图标记。
-                }
-            }
-            payload = serialize(prefix, flagsByMap);
+            payload = serialize(prefix, locations.isEmpty() ? Map.of()
+                    : collect(self, locations, Quest.getAllQuests().toArray(Quest[]::new)));
             CACHE.values().removeIf(e -> now >= e.expiresAt());
             CACHE.put(cacheKey, new CacheEntry(now + CACHE_TTL_MS, payload));
         }
@@ -82,34 +62,44 @@ public final class WorldMapQuestMarksHandler extends AbstractPacketHandler {
         c.sendPacket(out);
     }
 
-    /** 序列化为客户端可读的定长包体（与 handler 读取顺序严格对齐）。 */
-    private static byte[] serialize(int prefix, Map<Integer, Integer> flagsByMap) {
+    static Map<Integer, Integer> collect(Character self, Map<Integer, List<Integer>> locations, Quest[] quests) {
+        Map<Integer, Integer> flags = new TreeMap<>();
+        for (Quest q : quests) {
+            try {
+                if (q == null) continue;
+                // 接取和交付可能是不同 NPC。同一 NPC 可在不同地图出现，分区外不做任务判定。
+                int start = q.getNpcRequirement(false);
+                var starts = locations.get(start);
+                if (starts != null && q.canStart(self, start, false)) {
+                    for (int map : starts) flags.merge(map, 1, (a, b) -> a | b);
+                }
+                int end = q.getNpcRequirement(true);
+                var ends = locations.get(end);
+                if (ends != null && q.canComplete(self, end, false)) {
+                    for (int map : ends) flags.merge(map, 2, (a, b) -> a | b);
+                }
+            } catch (RuntimeException ignored) {
+                // 单个异常任务不应截断后续地图标记。
+            }
+        }
+        return flags;
+    }
+
+    /** 0x17C 包体保持大端。客户端拒收 mapCount >= 10000 或实际长度与计数不符的包。 */
+    static byte[] serialize(int prefix, Map<Integer, Integer> flagsByMap) {
         // int prefix(4) + short count(2) + count×{int mapid(4) + byte flags(1)}
-        byte[] buf = new byte[6 + flagsByMap.size() * 5];
+        int count = Math.min(9999, flagsByMap.size());
+        byte[] buf = new byte[6 + count * 5];
         putInt(buf, 0, prefix);
-        putShort(buf, 4, flagsByMap.size());
+        putShort(buf, 4, count);
         int off = 6;
         for (Map.Entry<Integer, Integer> e : flagsByMap.entrySet()) {
+            if (off == buf.length) break;
             putInt(buf, off, e.getKey());
             buf[off + 4] = e.getValue().byteValue();
             off += 5;
         }
         return buf;
-    }
-
-    /** npcId → mapId，带缓存；getMapIdByLifeId 只取首次命中的地图（已知限制）。 */
-    private static Integer npcToMap(int npcId) {
-        Integer hit = NPC_MAP_CACHE.get(npcId);
-        if (hit != null) return hit > 0 ? hit : null;
-        try {
-            String s = MapFactory.getMapIdByLifeId(npcId);
-            int v = Integer.parseInt(s);
-            NPC_MAP_CACHE.put(npcId, v);
-            return v > 0 ? v : null;
-        } catch (Exception e) {
-            NPC_MAP_CACHE.put(npcId, -1);
-            return null;
-        }
     }
 
     private static void putInt(byte[] b, int off, int v) {

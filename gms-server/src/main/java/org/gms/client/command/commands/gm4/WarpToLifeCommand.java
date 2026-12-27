@@ -21,7 +21,11 @@ public class WarpToLifeCommand extends Command {
             return;
         }
         int lifeId = Integer.parseInt(params[0]);
-        player.message(I18nUtil.getMessage("GotoNPCCommand.message3"));
+        if (!org.gms.service.MobMapCountService.ready()) {
+            // 不在后台补做传送，避免玩家转场后被迟到的命令拉走。
+            player.message(I18nUtil.getMessage("GotoNPCCommand.message3"));
+            return;
+        }
         MapleMap targetMap = c.getChannelServer().getMapFactory().getMapByLifeId(lifeId);
         if (targetMap == null) {
             player.message(I18nUtil.getMessage("GotoNPCCommand.message4"));
