@@ -44,8 +44,14 @@ import org.gms.util.PacketCreator;
  */
 public class AssignSPProcessor {
     private static final Logger log = LoggerFactory.getLogger(AssignSPProcessor.class);
+    private static final int ARAN_MAXIMUM = 21120003;
 
     public static boolean canSPAssign(Client c, int skillid) {
+        // 282 的超技能及比耀德三段都不走普通 SP，也不能作为普通洗点卷的来源或目标。
+        if (skillid == 21120064 || skillid == 21121022 || skillid == 21121016 || skillid == 21121017) {
+            c.sendPacket(PacketCreator.enableActions());
+            return false;
+        }
         if (skillid == Aran.HIDDEN_FULL_DOUBLE || skillid == Aran.HIDDEN_FULL_TRIPLE || skillid == Aran.HIDDEN_OVER_DOUBLE || skillid == Aran.HIDDEN_OVER_TRIPLE) {
             c.sendPacket(PacketCreator.enableActions());
             return false;
@@ -110,13 +116,20 @@ public class AssignSPProcessor {
                 c.sendPacket(PacketCreator.enableActions());
                 return;
             }
-            int curLevel = night || cannon || pathfinder || mercedes
+            // 21120003 是可主动施放的四转普通技能，282 模板固定精通 30，直接前置为 21110016。
+            boolean maximum = skillid == ARAN_MAXIMUM;
+            if (maximum && (player.getJob() != Job.ARAN4 || player.learnedSkillRank(21110016) < 20)) {
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
+            int curLevel = maximum || night || cannon || pathfinder || mercedes
                     ? player.learnedSkillRank(skillid) : player.getSkillLevel(skill);
             int maxLevel = JobSkillRules.learningLimit(skillid, skill.isFourthJob(),
                     skill.getMaxLevel(), player.getMasterLevel(skill));
-            if (night) {
-                maxLevel = NightWalkerTraining.limit(skillid, skill.getMaxLevel());
-                if (remainingSp <= 0 || curLevel >= maxLevel) {
+            if (night || maximum) {
+                maxLevel = maximum ? Math.min(30, skill.getMaxLevel())
+                        : NightWalkerTraining.limit(skillid, skill.getMaxLevel());
+                if (remainingSp <= 0 || curLevel >= maxLevel || maximum && curLevel < 0) {
                     c.sendPacket(PacketCreator.enableActions());
                     return;
                 }
@@ -137,7 +150,7 @@ public class AssignSPProcessor {
                     player.changeSkillLevel(SkillFactory.getSkill(Aran.HIDDEN_OVER_TRIPLE), player.getSkillLevel(skill), player.getMasterLevel(skill), player.getSkillExpiration(skill));
                 } else {
                     int mastery = skillid / 10000 == 432 ? maxLevel : player.getMasterLevel(skill);
-                    if (NightWalkerTraining.fixedMastery(skillid)) mastery = Math.max(mastery, maxLevel);
+                    if (maximum || NightWalkerTraining.fixedMastery(skillid)) mastery = Math.max(mastery, maxLevel);
                     player.changeSkillLevel(skill, (byte) (curLevel + 1), mastery, player.getSkillExpiration(skill));
                     if (cannon) player.refreshCannoneerPassives(0, skillid);
                 }
