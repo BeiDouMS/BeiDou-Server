@@ -7,6 +7,7 @@ import org.gms.client.inventory.Equip;
 import org.gms.client.inventory.Inventory;
 import org.gms.client.inventory.InventoryType;
 import org.gms.net.packet.Packet;
+import org.gms.server.life.Element;
 import org.gms.server.life.Monster;
 import org.gms.server.life.MonsterHit;
 import org.gms.client.status.MonsterStatus;
@@ -49,7 +50,16 @@ class SoulVisualFlowTest {
 
     private void replay(int id, boolean replace) { replay(id, replace, false); }
 
-    private enum Outcome { NORMAL, OVERKILL, BLOCKED, IMMUNE, SEALED, WARP, DOT }
+    private enum Outcome { NORMAL, OVERKILL, BLOCKED, IMMUNE, SEALED, WARP, DOT, STATUS, RESIST, BOSS }
+
+    @Test void importedStatusesRequireACommittedEffectAndKeepTheAimSnapshot() {
+        replay(2591218, false, false, Outcome.STATUS);
+        replay(2591218, false, false, Outcome.RESIST);
+        replay(2591218, false, false, Outcome.BOSS);
+        replay(2591202, false, false, Outcome.STATUS);
+        replay(2591288, false, false, Outcome.STATUS);
+        replay(2591288, false, false, Outcome.RESIST);
+    }
 
     @Test void feedbackUsesActualDamageAndBlocksInvalidFollowUps() {
         replay(2591000, false, false, Outcome.OVERKILL);
@@ -91,6 +101,12 @@ class SoulVisualFlowTest {
         when(map.getMonsterByOid(49)).thenReturn(mob);
         when(mob.isSealedForDamage()).thenReturn(outcome == Outcome.SEALED);
         when(mob.isBuffed(MonsterStatus.WEAPON_IMMUNITY)).thenReturn(outcome == Outcome.IMMUNE);
+        when(mob.isBoss()).thenReturn(outcome == Outcome.BOSS);
+        when(mob.applyStatus(eq(chr), any(), eq(false), anyLong())).thenReturn(outcome == Outcome.STATUS);
+        if (outcome == Outcome.STATUS) {
+            when(chr.getPosition()).thenReturn(new Point(1,1), new Point(100,100));
+            when(chr.isFacingLeft()).thenReturn(true, false);
+        }
         when(map.hitMonsterWithFeedback(eq(chr), eq(mob), anyLong(), any())).thenAnswer(call -> {
             if (outcome == Outcome.BLOCKED) return MonsterHit.BLOCKED;
             long damage = outcome == Outcome.OVERKILL ? 17L : call.<Long>getArgument(2);
@@ -122,6 +138,9 @@ class SoulVisualFlowTest {
                 assertEquals(rule.seconds(),wire.getShort());
                 int count=Byte.toUnsignedInt(wire.get());
                 assertEquals(count*4,wire.remaining());
+                if (outcome == Outcome.STATUS) assertEquals(1, count);
+                if (outcome == Outcome.RESIST) assertEquals(rule.damage() > 0 ? 1 : 0, count);
+                if (outcome == Outcome.BOSS) assertEquals(0, count);
                 if (count>0) {
                     assertEquals(1,count);
                     assertEquals(-100,wire.getShort());
@@ -158,6 +177,21 @@ class SoulVisualFlowTest {
             }
             service.use(chr);
             assertEquals(List.of(chr), activations);
+            if (outcome == Outcome.STATUS || outcome == Outcome.RESIST || outcome == Outcome.BOSS) {
+                assertEquals(List.of(0), phases);
+                assertEquals(rule.damage() > 0 ? 1 : 0, damagePackets.size());
+                if (outcome == Outcome.BOSS) {
+                    verify(mob, never()).applyStatus(any(), any(), anyBoolean(), anyLong());
+                } else {
+                    var expected = rule.id() == 80001321
+                            ? Map.of(MonsterStatus.SPEED, -80) : Map.of(MonsterStatus.STUN, 1);
+                    verify(mob).applyStatus(eq(chr), argThat(status ->
+                            status.getSkill().getId() == rule.id()
+                            && status.getSkill().getElement() == Element.NEUTRAL
+                            && status.getStati().equals(expected)), eq(false), eq(rule.seconds() * 1000L));
+                }
+                return;
+            }
             if (outcome != Outcome.NORMAL) {
                 if (outcome == Outcome.OVERKILL) {
                     assertEquals(1, damagePackets.size());

@@ -3,13 +3,13 @@ package org.gms.server;
 import org.gms.client.Character;
 import org.gms.client.Job;
 import org.gms.client.Skill;
-import org.gms.client.SkillFactory;
 import org.gms.client.inventory.Equip;
 import org.gms.client.inventory.InventoryType;
 import org.gms.client.status.MonsterStatus;
 import org.gms.client.status.MonsterStatusEffect;
 import org.gms.net.opcodes.SendOpcode;
 import org.gms.net.packet.OutPacket;
+import org.gms.server.life.Element;
 import org.gms.server.life.Monster;
 import org.gms.server.maps.MapleMap;
 import org.gms.util.I18nUtil;
@@ -202,11 +202,20 @@ public final class SoulActive {
         if (!valid(cast)) return;
         var c = cast.owner;
         var r = cast.rule;
-        Point origin = c.getPosition();
+        Point origin = new Point(c.getPosition());
         boolean left = c.isFacingLeft();
         var hits = new ArrayList<Point>();
+        boolean statusOnly = r.damage == 0;
+        // These imported skills do not have 083 Skill templates. The regular monster
+        // status service needs only the source id and element for SPEED and STUN.
+        Skill source = null;
+        if (r.id == 80001321 || r.id == 80001282 || r.id == 80001684) {
+            source = new Skill(r.id);
+            source.setElement(Element.NEUTRAL);
+        }
         var mobs = cast.field.getAllMonsters().stream()
                 .filter(m -> m.isAlive() && !m.isFake() && !m.isSealedForDamage() && !m.getStats().isFriendly())
+                .filter(m -> !statusOnly || !m.isBoss())
                 .filter(m -> cast.field.getMonsterByOid(m.getObjectId()) == m)
                 .filter(m -> r.contains(m.getPosition().x-origin.x,m.getPosition().y-origin.y,left))
                 .sorted(Comparator.comparingDouble(m -> m.getPosition().distanceSq(origin)))
@@ -214,22 +223,25 @@ public final class SoulActive {
         for (var m : mobs) {
             if (!valid(cast)) break;
             Point at = new Point(m.getPosition());
-            if (r.damage > 0 && !hit(cast,m,r.damage)) continue;
-            hits.add(at);
+            if (!statusOnly) {
+                if (!hit(cast,m,r.damage)) continue;
+                hits.add(at);
+            }
             // A kill can remove the target or move its owner to the next field.
             if (!valid(cast)) return;
             if (!m.isAlive() || cast.field.getMonsterByOid(m.getObjectId()) != m) continue;
             if (r.dot > 0) dot(cast,m,r.ticksFor);
-            if (r.seconds > 0 && !r.summon() && !m.isBoss()) {
-                Skill source = SkillFactory.getSkill(r.id);
-                if (source != null) {
-                    Map<MonsterStatus,Integer> debuff = r.id == 80001321
-                            ? Map.of(MonsterStatus.SPEED,-80) : Map.of(MonsterStatus.STUN,1);
-                    m.applyStatus(c,new MonsterStatusEffect(debuff,source,null,false),false,r.seconds*1000L);
-                }
+            if (source != null && !m.isBoss()) {
+                Map<MonsterStatus,Integer> debuff = r.id == 80001321
+                        ? Map.of(MonsterStatus.SPEED,-80) : Map.of(MonsterStatus.STUN,1);
+                boolean applied = m.applyStatus(c, new MonsterStatusEffect(debuff, source, null, false),
+                        false, r.seconds * 1000L);
+                if (statusOnly && applied) hits.add(at);
             }
         }
-        if (valid(cast) && (!r.summon() || !hits.isEmpty())) visual(c,cast.field,r,r.summon()?2:0,hits);
+        if (valid(cast) && (!r.summon() || !hits.isEmpty())) {
+            visual(c, cast.field, r, r.summon() ? 2 : 0, hits, left, origin);
+        }
     }
 
     private void dot(Cast cast, Monster m, int remaining) {
@@ -262,12 +274,17 @@ public final class SoulActive {
 
     // 0 cast, 1 summon, 2 attack, 3 dismiss. Position snapshots also cover lethal hits.
     private static void visual(Character c, MapleMap field, Rule r, int kind, List<Point> hits) {
+        visual(c, field, r, kind, hits, c.isFacingLeft(), c.getPosition());
+    }
+
+    private static void visual(Character c, MapleMap field, Rule r, int kind, List<Point> hits,
+                               boolean left, Point origin) {
         OutPacket out = OutPacket.create(SendOpcode.SOUL_VISUAL);
         out.writeInt(c.getId());
         out.writeInt(r.id);
         out.writeByte(kind);
-        out.writeBool(c.isFacingLeft());
-        out.writePos(c.getPosition());
+        out.writeBool(left);
+        out.writePos(origin);
         out.writeShort(r.seconds);
         out.writeByte(hits.size());
         for (Point p : hits) out.writePos(p);
