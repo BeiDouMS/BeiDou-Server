@@ -92,6 +92,8 @@ public class InventoryManipulator {
             short slotMax = ii.getSlotMax(c, itemId);
             List<Item> existing = inv.listById(itemId);
             if (!ItemConstants.isRechargeable(itemId) && petid == -1) {
+                // 缺模板时上限为零，后面的拆堆循环无法扣减剩余数量。
+                if (slotMax <= 0) return false;
                 if (existing.size() > 0) { // first update all existing slots to slotMax
                     Iterator<Item> i = existing.iterator();
                     while (quantity > 0) {
@@ -228,6 +230,7 @@ public class InventoryManipulator {
             short quantity = item.getQuantity();
             if (!type.equals(InventoryType.EQUIP)) {
                 short slotMax = ii.getSlotMax(c, itemid);
+                if (slotMax <= 0 && item.getPetId() == -1 && !ItemConstants.isRechargeable(itemid)) return false;
                 // 单槽装不下（quantity>slotMax）→ 退回原 addFromDrop 多槽分流，避免
                 // addItemAt 同一 slot 反复 put 覆盖丢件（指定槽语义无法承载溢出）。
                 if (quantity > slotMax) {
@@ -282,6 +285,7 @@ public class InventoryManipulator {
             short slotMax = ii.getSlotMax(c, itemid);
             List<Item> existing = inv.listById(itemid);
             if (!ItemConstants.isRechargeable(itemid) && petId == -1) {
+                if (slotMax <= 0) return false;
                 if (existing.size() > 0) { // first update all existing slots to slotMax
                     Iterator<Item> i = existing.iterator();
                     while (quantity > 0) {
@@ -390,6 +394,7 @@ public class InventoryManipulator {
             if (ItemConstants.isRechargeable(itemid)) {
                 numSlotsNeeded = 1;
             } else {
+                if (slotMax <= 0 && !ItemConstants.isPet(itemid)) return false;
                 if (existing.size() > 0) // first update all existing slots to slotMax
                 {
                     for (Item eItem : existing) {
@@ -444,6 +449,7 @@ public class InventoryManipulator {
             if (ItemConstants.isRechargeable(itemid)) {
                 numSlotsNeeded = 1;
             } else {
+                if (slotMax <= 0 && !ItemConstants.isPet(itemid) && !ItemConstants.isEquipment(itemid)) return 0;
                 List<Item> existing = inv.listById(itemid);
 
                 if (existing.size() > 0) // first update all existing slots to slotMax

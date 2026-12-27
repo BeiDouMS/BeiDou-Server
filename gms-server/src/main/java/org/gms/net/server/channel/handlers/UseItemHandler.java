@@ -54,6 +54,10 @@ public final class UseItemHandler extends AbstractPacketHandler {
         p.readInt();
         short slot = p.readShort();
         int itemId = p.readInt();
+        if (ii.isStorageOnlyBossMedal(itemId)) {
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
         if (HighVersionEnhanceItems.specialScroll(itemId)) {
             c.sendPacket(PacketCreator.enableActions());
             return;

@@ -52,6 +52,7 @@ import org.gms.provider.DataFileEntry;
 import org.gms.provider.DataProvider;
 import org.gms.provider.DataProviderFactory;
 import org.gms.provider.DataTool;
+import org.gms.provider.wz.DataType;
 import org.gms.provider.wz.WZFiles;
 import org.gms.server.MakerItemFactory.MakerItemCreateEntry;
 import org.gms.server.life.LifeFactory;
@@ -290,6 +291,7 @@ public class ItemInformationProvider {
         } else {
             return null;
         }
+        if (theData == null) return null;
         if (cat.equalsIgnoreCase("null")) {
             return theData.getChildByPath(String.valueOf(itemId));
         } else {
@@ -377,7 +379,75 @@ public class ItemInformationProvider {
         return DataTool.getIntConvert("info/cash", item, 0) > 0;
     }
 
+    // V1.11.43 按文件名前缀筛选，散图中不一定有对应的完整 ID。只补已核对的
+    // 两份 info，向拾取、背包和交易提供同一份只读数据。没有 spec，不发奖励。
+    private static final class BossDropData implements Data {
+        private static final Data MEDAL = new BossDropData("02433103", 300);
+        private static final Data COIN = new BossDropData("04310029", 9999);
+        private final String name;
+        private final Integer value;
+        private final BossDropData parent;
+        private final List<Data> children;
+
+        private BossDropData(String id, int slotMax) {
+            name = id;
+            parent = null;
+            value = null;
+            children = List.of(new BossDropData(this, slotMax));
+        }
+
+        private BossDropData(BossDropData parent, int slotMax) {
+            this.parent = parent;
+            name = "info";
+            value = null;
+            children = List.of(new BossDropData(this, "slotMax", slotMax),
+                    new BossDropData(this, "price", 1), new BossDropData(this, "tradeBlock", 1),
+                    new BossDropData(this, "notSale", 1));
+        }
+
+        private BossDropData(BossDropData parent, String name, int value) {
+            this.parent = parent;
+            this.name = name;
+            this.value = value;
+            children = List.of();
+        }
+
+        @Override public String getName() { return name; }
+        @Override public Data getParent() { return parent; }
+        @Override public DataType getType() { return value == null ? DataType.PROPERTY : DataType.INT; }
+        @Override public Object getData() { return value; }
+        @Override public List<Data> getChildren() { return children; }
+        @Override public java.util.Iterator<Data> iterator() { return children.iterator(); }
+        @Override public String getAttributeValue(String key) {
+            if ("name".equals(key)) return name;
+            return "value".equals(key) && value != null ? value.toString() : null;
+        }
+        @Override public Data getChildByPath(String path) {
+            int slash = path.indexOf('/');
+            String key = slash < 0 ? path : path.substring(0, slash);
+            for (Data child : children) {
+                if (key.equals(child.getName())) return slash < 0 ? child : child.getChildByPath(path.substring(slash + 1));
+            }
+            return null;
+        }
+    }
+
     private Data getItemData(int itemId) {
+        Data real = getFileItemData(itemId);
+        if (real != null) return real;
+        return switch (itemId) {
+            case 2433103 -> BossDropData.MEDAL;
+            case 4310029 -> BossDropData.COIN;
+            default -> null;
+        };
+    }
+
+    /** 仅给缺少正式模板的勋章拦截服用和脚本入口，补回模板后自动沿用正式行为。 */
+    public boolean isStorageOnlyBossMedal(int itemId) {
+        return itemId == 2433103 && getItemData(itemId) == BossDropData.MEDAL;
+    }
+
+    private Data getFileItemData(int itemId) {
         Data ret = null;
         String idStr = "0" + itemId;
         DataDirectoryEntry root = itemData.getRoot();
@@ -450,7 +520,9 @@ public class ItemInformationProvider {
         }
         short ret = 0;
         Data item = getItemData(itemId);
-        if (item != null) {
+        if (item instanceof BossDropData) {
+            ret = (short) DataTool.getInt("info/slotMax", item);
+        } else if (item != null) {
             Data smEntry = item.getChildByPath("info/slotMax");
             short itemSlotMax = GameConfig.getServerShort("item_slot_max");
             InventoryType inventoryType = ItemConstants.getInventoryType(itemId);
@@ -528,7 +600,8 @@ public class ItemInformationProvider {
 
     private Pair<Integer, Double> getItemPriceData(int itemId) {
         Data item = getItemData(itemId);
-        if (item == null) {
+        // Shop.sell 用 -1 表示不可出售。模板原价仍保留 1。
+        if (item == null || item instanceof BossDropData && DataTool.getInt("info/notSale", item) == 1) {
             wholePriceCache.put(itemId, -1);
             unitPriceCache.put(itemId, 0.0);
             return new Pair<>(-1, 0.0);
@@ -1443,7 +1516,7 @@ public class ItemInformationProvider {
         StatEffect ret = itemEffects.get(itemId);
         if (ret == null) {
             Data item = getItemData(itemId);
-            if (item == null) {
+            if (item == null || item instanceof BossDropData) {
                 return null;
             }
             Data spec = item.getChildByPath("specEx");
@@ -1497,11 +1570,12 @@ public class ItemInformationProvider {
             return nameDescCache.get(itemId);
         }
         Data strings = getStringData(itemId);
-        if (strings == null) {
-            return null;
+        String name = strings == null ? null : DataTool.getString("name", strings, null);
+        String desc = strings == null ? null : DataTool.getString("desc", strings, null);
+        if (name == null || name.isBlank()) {
+            if (itemId == 2433103) name = "首领怪荣誉勋章";
+            if (itemId == 4310029) name = "十字币";
         }
-        String name = DataTool.getString("name", strings, null);
-        String desc = DataTool.getString("desc", strings, null);
         if (name == null) {
             return null;
         }
@@ -1739,6 +1813,7 @@ public class ItemInformationProvider {
             return null;
         }
         Data itemInfo = getItemData(itemId);
+        if (itemInfo == null || itemInfo instanceof BossDropData) return null;
         ScriptedItem script = new ScriptedItem(DataTool.getInt("spec/npc", itemInfo, 0),
                 DataTool.getString("spec/script", itemInfo, ""),
                 DataTool.getInt("spec/runOnPickup", itemInfo, 0) == 1);
@@ -1863,7 +1938,8 @@ public class ItemInformationProvider {
             return consumeOnPickupCache.get(itemId);
         }
         Data data = getItemData(itemId);
-        boolean consume = DataTool.getIntConvert("spec/consumeOnPickup", data, 0) == 1 || DataTool.getIntConvert("specEx/consumeOnPickup", data, 0) == 1;
+        boolean consume = data != null && (DataTool.getIntConvert("spec/consumeOnPickup", data, 0) == 1
+                || DataTool.getIntConvert("specEx/consumeOnPickup", data, 0) == 1);
         consumeOnPickupCache.put(itemId, consume);
         return consume;
     }
