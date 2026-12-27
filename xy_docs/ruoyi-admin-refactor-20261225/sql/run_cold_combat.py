@@ -204,6 +204,9 @@ def main():
                         help="Windows x64 hex affinity masks for login then battle, without 0x")
     parser.add_argument("--io-loops", type=int, nargs=2, metavar=("GAME", "LOAD"),
                         help="local test only, event loop counts for the game and load JVMs")
+    parser.add_argument("--decode-loops", type=int, help="local precise profile, ordered decoder threads (1-32)")
+    parser.add_argument("--performance-auth", action="store_true",
+                        help="opt the dedicated Windows verification JVM into the performance policy")
     parser.add_argument("--performance-processes", action="store_true",
                         help="dedicated Windows test JVMs only, above-normal scheduling without execution throttling")
     parser.add_argument("--lend-after-auth", action="store_true", help="release idle authentication CPUs before field completion")
@@ -211,6 +214,7 @@ def main():
     args = parser.parse_args()
     placement = []
     require(not args.performance_processes or args.cpu_masks, "CPU masks required for performance mode")
+    require(not args.performance_auth or args.cpu_masks, "Dedicated CPU masks required for authentication scheduling")
     require(not args.lend_after_auth or args.cpu_masks, "CPU masks required for lending")
     if args.cpu_masks:
         require(args.bundle and not args.compare and not args.compare_login, "Use local standalone login runs")
@@ -219,10 +223,15 @@ def main():
         names = ("gameCpuMask", "loginCpuMask", "clientCpuMask", "battleGameMask", "battleAuthMask", "battleClientMask")
         placement = [f"-Dmaple.{name}={mask}" for name, mask in zip(names, args.cpu_masks)]
         placement.append("-Dmaple.splitPerformance=" + str(args.performance_processes).lower())
+        placement.append("-Dmaple.loginPerformance=" + str(args.performance_auth).lower())
         if args.lend_after_auth:
             lend = int(args.cpu_masks[3], 16) ^ int(args.cpu_masks[0], 16)
             require(lend != 0, "Missing CPUs for the game server to borrow")
             placement.append(f"-Dmaple.loginLendMask={lend:x}")
+    if args.decode_loops is not None:
+        require(args.bundle and args.precise_dispatch and not args.smoke and 1 <= args.decode_loops <= 32,
+                "Expected a local precise thousand-player run and 1 to 32 decoders")
+        placement.append(f"-Dmaple.decodeLoops={args.decode_loops}")
     if args.io_loops:
         require(args.bundle and all(1 <= v <= 32 for v in args.io_loops), "Expected local loop counts from 1 to 32")
         placement.extend([f"-Dmaple.loops={args.io_loops[0]}", f"-Dmaple.readers={args.io_loops[1]}"])
@@ -279,6 +288,13 @@ def main():
                                       "-Dmaple.loginWorkerCpus=", "-Dmaple.loginInProcess=", "-Dmaple.loginVerificationThreads=")):
                     key, value = option[2:].split("=", 1)
                     require(props.get(key) == value, f"Unexpected test configuration for {key}")
+            if args.decode_loops is not None:
+                output = "\n".join(node.text or "" for node in suite.iter("system-out"))
+                decoders = re.findall(r"LOAD_READY [^\n]*?decodeThreads=(\d+)", output)
+                require(decoders == [str(args.decode_loops)], "Unexpected load-client decoder count")
+                done = re.findall(r"DECODE_DONE decodeBlocks=(\d+) decodedBlocks=(\d+) decodePending=(\d+) decodePeak=(\d+)", output)
+                require(len(done) == 1 and done[0][0] == done[0][1] and int(done[0][0]) > 0
+                        and done[0][2] == "0" and 0 < int(done[0][3]) <= 4, "Incomplete decoder drain")
             if args.io_loops:
                 output = "\n".join(node.text or "" for node in suite.iter("system-out"))
                 game = re.findall(r"SPLIT_IO workers=(\d+)", output)
