@@ -28,6 +28,8 @@ public final class CombatProfileService {
         register(new PotentialStatProvider());
         // 2026-11-25 197 TMS280 火花移植：火花百分比乘区（boss/无视/总伤害）。
         register(new FlameStatProvider());
+        // 2026-12-23 高版本强化第三批：灵魂宝珠百分比词条生效
+        register(new SoulStatProvider());
         register(new CarryItemStatProvider());
         register(new TalentStatProvider());
         register(new CannoneerStatProvider());

@@ -460,6 +460,7 @@ public enum SendOpcode implements Opcode {
     FORCE_INFO(0x3781), // 神秘/奥术之力信息回包
     // 公会技能（197 TMS280 移植，S→C，私有段 0x3791 起；与 RecvOpcode.GUILD_SKILL_ACTION 0x3790 配对）。
     // 字段布局见 GuildSkillHandler 顶部注释（GUILD_SKILL_LIST / GUILD_SKILL_RESULT）。
+    SOUL_VISUAL(0x375B),  // caster, skill, phase, direction, origin, seconds, hit points
     GUILD_SKILL_LIST(0x3791),   // int count + ×{int skillId, int level, long timestamp, string purchaser}
     GUILD_SKILL_RESULT(0x3792), // int mode + int code + int skillId
     // 强化卷轴品质（197 TMS280 移植，S→C，私有段 0x3795/0x3796；与 RecvOpcode.SCROLL_QUALITY_ACTION 0x3794 配对）。

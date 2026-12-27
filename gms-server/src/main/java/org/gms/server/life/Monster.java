@@ -51,6 +51,7 @@ import org.gms.net.server.channel.Channel;
 import org.gms.net.server.coordinator.world.MonsterAggroCoordinator;
 import org.gms.net.server.services.task.channel.MobAnimationService;
 import org.gms.net.server.services.task.channel.MobClearSkillService;
+import org.gms.server.SoulWeaponService;
 import org.gms.net.server.services.task.channel.MobStatusService;
 import org.gms.net.server.services.task.channel.OverallService;
 import org.gms.net.server.services.type.ChannelServices;
@@ -860,6 +861,9 @@ public class Monster extends AbstractLoadedLife {
         }
         if (statsKiller != null) {
             statsKiller.battleStatsRecordKill(getId());
+            if (killer != null && !isAlive() && killer.isAlive() && killer.getMap() == map && !isFake() && !stats.isFriendly()) {
+                SoulWeaponService.chargeOnMobKill(killer, this);
+            }
         }
 
         if (killer != null && statsKiller != null && !isBoss() && !isFake() && !stats.isFriendly()

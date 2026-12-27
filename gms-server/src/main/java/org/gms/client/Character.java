@@ -2202,6 +2202,7 @@ public class Character extends AbstractCharacterObject {
         Trade.cancelTrade(this, Trade.TradeResult.UNSUCCESSFUL_ANOTHER_MAP);
         this.closePlayerInteractions();
         // 原生切图重置：战斗统计运行时清理（dpt 伤害榜不动）。
+        soulActive.clear(this);
         battleStatsOnLeave("change-map");
 
         Party e = null;
@@ -6593,6 +6594,67 @@ public class Character extends AbstractCharacterObject {
         }
     }
 
+    /** 灵魂充能为角色内存态。武器最多增加 20 点攻魔，技能消耗由对应规则决定。 */
+    private final SoulActive soulActive = new SoulActive();
+    public SoulActive soulActive() { return soulActive; }
+
+    private final Object soulLock = new Object();
+    /** Same lock order as local-stat recalculation. No map or network operations under the locks. */
+    public SoulActive.Payment payForSoul(MapleMap field, Equip expected, SoulActive.Rule rule, long epoch) {
+        var inventory = getInventory(InventoryType.EQUIPPED);
+        effLock.lock();
+        chrLock.lock();
+        inventory.lockInventory();
+        try {
+            if (expected == null || rule == null || getMap() != field || !isAlive()
+                    || inventory.getItem((short)-11) != expected
+                    || SoulActive.equipped(expected, System.currentTimeMillis()) != rule) {
+                return SoulActive.Payment.INVALID;
+            }
+            // Serialize the charge + cooldown commit with field exit and weapon invalidation.
+            synchronized (soulActive) {
+                if (isChangingMaps() || !soulActive.current(epoch)) return SoulActive.Payment.INVALID;
+                if (coolDowns.containsKey(rule.id())) return SoulActive.Payment.COOLING;
+                if (!tryConsumeSoul(rule.cost())) return SoulActive.Payment.INSUFFICIENT;
+                coolDowns.put(rule.id(), new CooldownValueHolder(rule.id(),
+                        Server.getInstance().getCurrentTime(), rule.cooldown() * 1000L));
+                return SoulActive.Payment.OK;
+            }
+        } finally {
+            inventory.unlockInventory();
+            chrLock.unlock();
+            effLock.unlock();
+        }
+    }
+
+    public boolean tryConsumeSoul(int cost) {
+        synchronized (soulLock) {
+            if (cost <= 0 || soulCharge < cost) return false;
+            soulCharge -= cost;
+            return true;
+        }
+    }
+
+    public void gainSoulCharge(int delta) {
+        synchronized (soulLock) {
+            if (delta > 0) soulCharge = Math.min(SoulWeaponService.SOUL_CHARGE_MAX, soulCharge + delta);
+        }
+    }
+
+    private volatile int soulCharge;
+    private Equip soulWeapon;
+    private SoulWeaponService.SoulOption soulBonus;
+
+    public int getSoulCharge() {
+        return soulCharge;
+    }
+
+    public void setSoulCharge(int charge) {
+        synchronized (soulLock) {
+            this.soulCharge = Math.max(0, Math.min(SoulWeaponService.SOUL_CHARGE_MAX, charge));
+        }
+    }
+
     /** 2026-11-29 天赋系统：天赋等级缓存（登录加载、学习/升级时更新）。 */
     public Map<Integer, Integer> getTalentLevels() {
         return talentLevels;
@@ -8023,6 +8085,7 @@ public class Character extends AbstractCharacterObject {
 
     private void playerDead() {
         cannonSlumber.clear();
+        soulActive.clear(this);
         if (this.getMap().isCPQMap()) {
             int losing = getMap().getDeathCP();
             if (getCP() < losing) {
@@ -8180,6 +8243,9 @@ public class Character extends AbstractCharacterObject {
             equipluk = 0;
             equipmagic = 0;
             equipwatk = 0;
+            Equip lastSoulWeapon = soulWeapon;
+            soulWeapon = null;
+            soulBonus = null;
             ArtisanProgress.Bonus totalCrafted = ArtisanProgress.NONE;
             var artisanSlots = new ArtisanProgress.Worn();
             //equipspeed = 0;
@@ -8222,12 +8288,20 @@ public class Character extends AbstractCharacterObject {
                 equipmaxmp += flame.getNmp();
                 equipwatk += flame.getNwatk();
                 equipmagic += flame.getNmatk();
+                if (equip.getPosition() == -11 && SoulRules.usable(equip, System.currentTimeMillis())) {
+                    soulWeapon = equip;
+                    soulBonus = SoulRules.option(equip);
+                }
                 // 防御/命中/回避/手套/速度/跳跃：s9 本层无对应 local 字段
                 // （Character.java:303-304 仅定义 localstr/dex/int_/luk/magic/watk + equip*），
                 // 其基础属性同样未在此层累计。为避免引入新持久化字段/改 wire，本轮仅落库留数，
                 // 不在此处伪造加成；待 s9 为这些属性建立 local 字段后再接（见报告“未做项”）。
             }
 
+            if (lastSoulWeapon != null && lastSoulWeapon != soulWeapon) {
+                setSoulCharge(0);
+                soulActive.unequipped(this);
+            }
             artisanBonus = totalCrafted;
             equipchanged = false;
         }
@@ -8240,6 +8314,44 @@ public class Character extends AbstractCharacterObject {
         localluk += equipluk;
         localmagic += equipmagic;
         localwatk += equipwatk;
+        // 充能与裸值百分比每次重算，不能留在仅换装更新的 equipchanged 缓存内。
+        if (soulWeapon != null) {
+            var opt = soulBonus;
+            if (opt != null) {
+                int v = opt.value();
+                switch (opt.key()) {
+                    case "watk" -> localwatk += v;
+                    case "matk" -> localmagic += v;
+                    case "str" -> localstr += v;
+                    case "dex" -> localdex += v;
+                    case "luk" -> localluk += v;
+                    case "int" -> { localint_ += v; localmagic += v; }
+                    case "hp" -> localMaxHp += v;
+                    case "mp" -> localMaxMp += v;
+                    case "strRate" -> localstr += getStr() * v / 100;
+                    case "dexRate" -> localdex += getDex() * v / 100;
+                    case "lukRate" -> localluk += getLuk() * v / 100;
+                    case "intRate" -> { int add = getInt() * v / 100; localint_ += add; localmagic += add; }
+                    case "hpRate" -> localMaxHp += getMaxHp() * v / 100;
+                    case "mpRate" -> localMaxMp += getMaxMp() * v / 100;
+                    case "all", "allStatPercent" -> {
+                        boolean flat = "all".equals(opt.key());
+                        localstr += flat ? v : getStr() * v / 100;
+                        localdex += flat ? v : getDex() * v / 100;
+                        localluk += flat ? v : getLuk() * v / 100;
+                        int add = flat ? v : getInt() * v / 100;
+                        localint_ += add;
+                        localmagic += add;
+                    }
+                }
+            }
+            int chargeAtk = SoulWeaponService.chargeAttackBonus(soulCharge);
+            localwatk += chargeAtk;
+            localmagic += chargeAtk;
+            int mugong = soulActive.attackPercent();
+            localwatk += localwatk * mugong / 100;
+            localmagic += localmagic * mugong / 100;
+        }
     }
 
     public void reapplyLocalStats() {
@@ -11248,6 +11360,7 @@ public class Character extends AbstractCharacterObject {
         // 原生回购 session-only：下线时清空回购列表（282 Char.java:292）
         clearRepurchaseItems();
         // 下线清理战斗统计运行时（换频道/断线同走 Client.disconnect → logOff）。
+        soulActive.clear(this);
         battleStatsOnLeave("logout");
         characterService.update(CharactersDO.builder()
                 .id(id)

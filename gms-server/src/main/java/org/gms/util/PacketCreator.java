@@ -799,7 +799,7 @@ public class PacketCreator {
         // 位置紧跟潜能 5×short 之后，与客户端 ItemParser.add_equip 的
         // 「available() >= 5 才读」门控严格对齐 —— 少一处就会让包体错位。
         p.writeShort(equip.getSpark());
-        p.writeShort(equip.getSoul());
+        p.writeShort(SoulRules.wire(equip));
         p.writeByte(equip.getStarForce());
         // 2026-11-25 D2 三端同步：第 6 槽 bonusPotential3 追加在现有 15B 尾段之后（+15，2B）。
         // 关键：绝不插在 5×short 中间，否则 spark/soul/star 全部平移 2B（s9 exp 4B/8B 错位翻版）。
