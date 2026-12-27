@@ -10,6 +10,8 @@ import org.gms.net.opcodes.SendOpcode;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.lang.management.ManagementFactory;
 import java.io.InputStreamReader;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -54,7 +56,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
     private long start;
     private int sent;
     private long sentEnd;
-    private double writerCpuMs = -1;
+    private double writerCpuMs = -1, encoderCpuMs = -1;
 
     private EncryptedLoadClient(String[] args) {
         if (args.length < 8 || args.length > 11) throw new IllegalArgumentException("Expected load test parameters");
@@ -297,10 +299,28 @@ public final class EncryptedLoadClient implements AutoCloseable {
         long period = divisor * SECOND;
         var dispatch = new LoadDispatch(players, start, period, sendLag, sentAt, writes,
                 failure, () -> stopDispatch);
-        var cpu = java.lang.management.ManagementFactory.getThreadMXBean();
+        var cpu = ManagementFactory.getThreadMXBean();
         var submitted = new CountDownLatch(1);
         var stopReports = new CountDownLatch(1);
-        // 一个发送者按序编码，只提前持有下一帧。统计、输出及客户端接收都不在此线程执行。
+        // 登录和进图均已完成。只有精确模式才移交各连接的发送方向给独立编码者。
+        var encoder = dispatch.precise() ? Thread.ofPlatform().name("load-encode").daemon().unstarted(() -> {
+            try {
+                long before = cpu.isCurrentThreadCpuTimeSupported() ? cpu.getCurrentThreadCpuTime() : -1;
+                dispatch.encodeAhead(index -> {
+                    var peer = peers.get(index % players);
+                    try {
+                        return peer.wire.encode(skills.request(peer.id, index / players));
+                    } catch (IOException problem) {
+                        throw new UncheckedIOException(problem);
+                    }
+                });
+                long after = before >= 0 ? cpu.getCurrentThreadCpuTime() : -1;
+                if (before >= 0 && after >= before) encoderCpuMs = (after - before) / 1e6;
+            } catch (Throwable problem) {
+                failure.compareAndSet(null, problem);
+            }
+        }) : null;
+        // 仍由唯一发送者按计划提交，预编码成功不计入已发送前缀。
         // 仅显式 1 ms 压测使用高一级的普通线程优先级。调度器不保证优先级或绑核。
         var writer = Thread.ofPlatform().name("load-dispatch").daemon()
                 .priority(dispatch.writerPriority()).unstarted(() -> {
@@ -308,7 +328,8 @@ public final class EncryptedLoadClient implements AutoCloseable {
                 long before = cpu.isCurrentThreadCpuTimeSupported() ? cpu.getCurrentThreadCpuTime() : -1;
                 for (int index = 0; index < sendLag.length; index++) {
                     var peer = peers.get(index % players);
-                    var frame = peer.wire.encode(skills.request(peer.id, index / players));
+                    var frame = encoder == null ? peer.wire.encode(skills.request(peer.id, index / players))
+                            : dispatch.nextFrame(index);
                     dispatch.submit(index, peer.channel, frame);
                 }
                 sentEnd = System.nanoTime();
@@ -329,6 +350,7 @@ public final class EncryptedLoadClient implements AutoCloseable {
         });
         try {
             reporter.start();
+            if (encoder != null) encoder.start();
             writer.start();
             while (!submitted.await(50, TimeUnit.MILLISECONDS)) {
                 check();
@@ -356,6 +378,13 @@ public final class EncryptedLoadClient implements AutoCloseable {
                 if (gap >= TimeUnit.MILLISECONDS.toNanos(10)) stalls++;
             }
             dispatch.verifySchedule();
+            if (encoder != null) {
+                encoder.join(5000);
+                if (encoder.isAlive()) throw new IOException("Encoder did not stop");
+                check();
+                System.out.printf(Locale.ROOT, "LOAD_ENCODING encoderCpuMs=%.3f %s%n",
+                        encoderCpuMs, dispatch.pipelineMetrics());
+            }
             System.out.printf(Locale.ROOT,
                     "LOAD_CLOCK precise=%s writerPriority=%d writerCpuMs=%.3f minGapNs=%d maxGapMs=%.3f gaps10ms=%d %s%n",
                     dispatch.precise(), writer.getPriority(), writerCpuMs, minGap, maxGap / 1e6, stalls,
@@ -363,10 +392,17 @@ public final class EncryptedLoadClient implements AutoCloseable {
             return end;
         } finally {
             stopReports.countDown();
+            if (encoder != null) {
+                encoder.interrupt();
+                dispatch.closePrepared();
+            }
             writer.interrupt();
             writer.join(5000);
             reporter.join(5000);
-            if (writer.isAlive() || reporter.isAlive()) throw new IOException("Load workers did not stop");
+            if (encoder != null) encoder.join(5000);
+            if (writer.isAlive() || reporter.isAlive() || encoder != null && encoder.isAlive()) {
+                throw new IOException("Load workers did not stop");
+            }
         }
     }
 

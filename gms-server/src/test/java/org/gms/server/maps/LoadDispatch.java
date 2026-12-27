@@ -8,14 +8,16 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntFunction;
 import java.util.function.LongConsumer;
 import java.util.function.LongSupplier;
 
 /**
  * 压测客户端单写者。始终按原始施法编号排期，迟到只限制补发速度，不修改后续计划或样本。
- * 仅一个已编码帧在调用方等待，其余已提交帧由 Netty 持有，写完成后归还额度。
+ * 精确模式由单个生产者按顺序预编码，提交时间仍在实际交给 Netty 前记录。
  */
 final class LoadDispatch {
     static final int BURST = 32;
@@ -25,7 +27,9 @@ final class LoadDispatch {
     private static final long POLL = TimeUnit.MILLISECONDS.toNanos(25);
     static final long REFILL = TimeUnit.MICROSECONDS.toNanos(500);
     static final int CAPACITY = 16;
-    static final String PROFILE = "quota=" + CAPACITY + " refillNs=" + REFILL;
+    static final int LOOKAHEAD = 128;
+    private static final int REFILL_BATCH = LOOKAHEAD / 2;
+    static final String PROFILE = "quota=" + CAPACITY + " refillNs=" + REFILL + " lookahead=" + LOOKAHEAD;
     private static final long SPIN = TimeUnit.MICROSECONDS.toNanos(20);
 
     private final int players;
@@ -39,8 +43,63 @@ final class LoadDispatch {
     private final LongConsumer wait;
     private final Semaphore writable = new Semaphore(MAX_WRITES);
     private volatile int submitted;
+    // 每个方向固定一个线程。按半个环批量归还容量，不让生产者每毫秒醒一次。
+    private final AtomicReferenceArray<ByteBuf> prepared = new AtomicReferenceArray<>(LOOKAHEAD);
+    private final Semaphore space = new Semaphore(LOOKAHEAD), available = new Semaphore(0);
+    private volatile boolean closed;
+    private long prepareWaits, maxPrepareWait, maxSubmit, maxWake;
     private long nextSlot;
     private long recoveryWaits, recoveryNanos, creditWaits, creditNanos;
+
+    String pipelineMetrics() {
+        return "lookahead=" + (precise ? LOOKAHEAD : 0) + " prepareWaits=" + prepareWaits
+                + " maxPrepareWaitNs=" + maxPrepareWait + " maxSubmitNs=" + maxSubmit + " maxWakeNs=" + maxWake;
+    }
+
+    // 获取额度后才创建 ByteBuf。异常直接结束本次联测，不可跳过已推进协议状态的帧。
+    void encodeAhead(IntFunction<ByteBuf> encode) throws InterruptedException, IOException {
+        if (!precise) throw new IllegalStateException();
+        for (int i = 0; i < lag.length; i++) {
+            while (!space.tryAcquire(POLL, TimeUnit.NANOSECONDS)) check();
+            check();
+            ByteBuf frame = encode.apply(i);
+            int slot = i % LOOKAHEAD;
+            prepared.set(slot, frame);
+            if (closed) {
+                discard(slot);
+                throw new IOException("Dispatch closed");
+            }
+            available.release();
+        }
+    }
+
+    ByteBuf nextFrame(int index) throws InterruptedException, IOException {
+        if (!precise || index != submitted || index >= lag.length) throw new IllegalStateException();
+        check();
+        if (!available.tryAcquire()) {
+            long before = System.nanoTime();
+            while (!available.tryAcquire(POLL, TimeUnit.NANOSECONDS)) check();
+            if (index > 0) {
+                prepareWaits++;
+                maxPrepareWait = Math.max(maxPrepareWait, System.nanoTime() - before);
+            }
+        }
+        ByteBuf frame = prepared.getAndSet(index % LOOKAHEAD, null);
+        if (frame == null) throw new IOException("Dispatch closed");
+        if ((index + 1) % REFILL_BATCH == 0) space.release(REFILL_BATCH);
+        return frame;
+    }
+
+    private void discard(int slot) {
+        ByteBuf frame = prepared.getAndSet(slot, null);
+        if (frame != null) frame.release();
+    }
+
+    void closePrepared() {
+        closed = true;
+        // 与正在交接的发送者、生产者竞争同一个槽，只有实际取走帧的一方负责释放。
+        for (int slot = 0; slot < LOOKAHEAD; slot++) discard(slot);
+    }
 
     String waitMetrics() {
         // 只在发送者完成并通过 CountDownLatch 发布结果之后读取。
@@ -107,7 +166,7 @@ final class LoadDispatch {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         Throwable problem = failure.get();
         if (problem != null) throw new IOException("Cast dispatch failed", problem);
-        if (stopped.getAsBoolean()) throw new IOException("Stopped by parent");
+        if (closed || stopped.getAsBoolean()) throw new IOException("Stopped by parent");
     }
 
     private void reserve() throws IOException, InterruptedException {
@@ -156,10 +215,15 @@ final class LoadDispatch {
                 long eligible = nextSlot - (CAPACITY - 1) * REFILL;
                 if (eligible - earliest > 0) earliest = eligible;
             }
+            boolean waited = false;
             for (;;) {
                 check();
                 long remaining = earliest - clock.getAsLong();
-                if (remaining <= 0) break;
+                if (remaining <= 0) {
+                    if (waited && index > 0) maxWake = Math.max(maxWake, -remaining);
+                    break;
+                }
+                waited = true;
                 // 某些 Windows 主机暂停不足 1ms 却要等一个系统时钟周期才能唤醒。
                 // 第 1 帧的远期等待和写额度耗尽仍会让出 CPU。恢复滑窗时
                 // 等待上限为 WINDOW，避免补发后再次长睡。每次循环都检查取消。
@@ -178,6 +242,7 @@ final class LoadDispatch {
             if (precise) nextSlot = (time - nextSlot > 0 ? time : nextSlot) + REFILL;
             sentAt.set(index, time);
             lag[index] = time - due;
+            long submitStart = precise ? System.nanoTime() : 0;
             var future = channel.writeAndFlush(frame);
             handed = true;
             future.addListener(write -> {
@@ -190,6 +255,7 @@ final class LoadDispatch {
             });
             // 进度线程只读这个 volatile 发布的前缀，不会对尚未填写的迟发值排序。
             submitted = index + 1;
+            if (precise) maxSubmit = Math.max(maxSubmit, System.nanoTime() - submitStart);
         } finally {
             if (!handed) {
                 if (reserved) writable.release();

@@ -1,5 +1,6 @@
 package org.gms.server.maps;
 
+import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
@@ -8,7 +9,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.io.IOException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.AtomicReference;
@@ -30,6 +34,98 @@ class LoadDispatchTest {
         assertFalse(LoadDispatch.usePreciseClock(false, 1000, SECONDS.toNanos(1)));
         assertFalse(LoadDispatch.usePreciseClock(true, 8, SECONDS.toNanos(1)));
         assertFalse(LoadDispatch.usePreciseClock(true, 1000, SECONDS.toNanos(2)));
+    }
+
+    private LoadDispatch precise(int count) {
+        return new LoadDispatch(1000, START, SECONDS.toNanos(1), new long[count], new AtomicLongArray(count),
+                null, failure, stopped::get, () -> clock.getAndAdd(10_000), nanos -> fail("Unexpected park"), true);
+    }
+
+    @Test void encoderCannotRunPastTheRingAndWrapsWithoutSubmittingEarly() throws Exception {
+        int count = LoadDispatch.LOOKAHEAD * 4 + 1;
+        var dispatch = precise(count);
+        var full = new CountDownLatch(1);
+        var encoded = new AtomicInteger();
+        var channel = new EmbeddedChannel();
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var producer = worker.submit(() -> {
+                dispatch.encodeAhead(index -> {
+                    ByteBuf frame = Unpooled.buffer(4).writeInt(index);
+                    if (encoded.incrementAndGet() == LoadDispatch.LOOKAHEAD) full.countDown();
+                    return frame;
+                });
+                return null;
+            });
+            try {
+                assertTrue(full.await(3, SECONDS));
+                assertEquals(LoadDispatch.LOOKAHEAD, encoded.get());
+                assertEquals(0, dispatch.submitted());
+                clock.addAndGet(MILLISECONDS.toNanos(120));
+                for (int i = 0; i < count; i++) {
+                    dispatch.submit(i, channel, dispatch.nextFrame(i));
+                    ByteBuf sent = channel.readOutbound();
+                    try {
+                        assertEquals(i, sent.readInt());
+                    } finally {
+                        sent.release();
+                    }
+                }
+                producer.get(3, SECONDS);
+                dispatch.verifySchedule();
+                assertEquals(count, dispatch.submitted());
+                assertEquals(count, encoded.get());
+            } finally {
+                dispatch.closePrepared();
+            }
+        } finally {
+            channel.finishAndReleaseAll();
+        }
+    }
+
+    @Test void cancellationWhileEncoderOwnsTheLastFrameReleasesEverySlotOnce() throws Exception {
+        var dispatch = precise(3);
+        var frames = new ByteBuf[3];
+        var producing = new CountDownLatch(1);
+        var finish = new CountDownLatch(1);
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var producer = worker.submit(() -> assertThrows(IOException.class, () ->
+                    dispatch.encodeAhead(index -> {
+                        frames[index] = Unpooled.buffer(4).writeInt(index);
+                        if (index == 2) {
+                            producing.countDown();
+                            try {
+                                assertTrue(finish.await(3, SECONDS));
+                            } catch (InterruptedException interrupted) {
+                                throw new AssertionError(interrupted);
+                            }
+                        }
+                        return frames[index];
+                    })));
+            try {
+                assertTrue(producing.await(3, SECONDS));
+                dispatch.closePrepared();
+            } finally {
+                finish.countDown();
+            }
+            producer.get(3, SECONDS);
+            dispatch.closePrepared();
+            for (var frame : frames) assertEquals(0, frame.refCnt());
+            assertThrows(IOException.class, () -> dispatch.nextFrame(0));
+        }
+    }
+
+    @Test void failedEncoderDoesNotSubmitItsPrefixOrLeakItsBufferedFrame() {
+        var dispatch = precise(2);
+        var frame = Unpooled.buffer(4).writeInt(0);
+        var problem = assertThrows(IllegalStateException.class, () -> dispatch.encodeAhead(index -> {
+            if (index == 1) throw new IllegalStateException();
+            return frame;
+        }));
+        failure.set(problem);
+        assertThrows(IOException.class, () -> dispatch.nextFrame(0));
+        dispatch.closePrepared();
+        assertEquals(0, frame.refCnt());
+        assertEquals(0, dispatch.submitted());
     }
 
     @Test void preciseRecoveryUsesBoundedCreditWithoutCoarseTimerOrShiftingDeadlines() throws Exception {
