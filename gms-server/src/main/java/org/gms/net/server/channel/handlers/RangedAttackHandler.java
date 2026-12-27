@@ -25,6 +25,7 @@ import org.gms.client.BuffStat;
 import org.gms.client.Character;
 import org.gms.client.Client;
 import org.gms.client.Job;
+import org.gms.client.MercedesTraining;
 import org.gms.client.PathfinderTraining;
 import org.gms.client.SkillFactory;
 import org.gms.client.VSkillUse;
@@ -186,7 +187,9 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
             // 153 自带炮弹，既不扫描也不扣除子弹、飞镖或箭，广播弹药 ID 保持 0。
             // 远古弓普攻与 3011004 使用 0 号虚拟箭矢。bulletCount 是发射数，不是背包消耗。
             boolean deluge = ancientBow && attack.skill == PathfinderTraining.CARDINAL_DELUGE;
+            boolean dualShot = dualBowgun && attack.skill == MercedesTraining.SPEED_DUAL_SHOT;
             boolean noAmmoNeeded = cannon || (ancientBow || dualBowgun) && attack.skill == 0
+                    || dualShot && effect.getBulletConsume() == 0
                     || deluge && effect.getBulletConsume() == 0
                     || usesBulletConsume && effect.getBulletConsume() == 0;
             Inventory inv = noAmmoNeeded ? null : chr.getInventory(InventoryType.USE);
@@ -299,7 +302,7 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                 }
 
                 // 五转技能的发射物数量与每个目标的打击段数是不同字段。
-                int lines = (usesBulletConsume || cannon || deluge) && effect != null ? effect.getAttackCount(chr) : bulletCount;
+                int lines = (usesBulletConsume || cannon || deluge || dualShot) && effect != null ? effect.getAttackCount(chr) : bulletCount;
                 applyAttack(attack, chr, lines);
             }
         }

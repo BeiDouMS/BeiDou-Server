@@ -30,7 +30,9 @@ import org.gms.client.CannoneerSkillUse;
 import org.gms.client.Character;
 import org.gms.client.HexaSkillUse;
 import org.gms.client.Job;
+import org.gms.client.MercedesSkillUse;
 import org.gms.client.PathfinderSkillUse;
+import org.gms.client.MercedesTraining;
 import org.gms.client.PathfinderTraining;
 import org.gms.client.Skill;
 import org.gms.client.SkillFactory;
@@ -164,7 +166,9 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             }
             boolean activeHexa = HexaSkillUse.isActive(mySkill.getId());
             boolean cannon = CannoneerSkillUse.handles(mySkill.getId());
-            int skillLevel = mySkill.getId() == PathfinderTraining.CARDINAL_DELUGE
+            int skillLevel = Job.isMercedes(mySkill.getId() / 10000)
+                    ? MercedesSkillUse.dualShotLevel(chr, mySkill, ranged, magic, numAttacked, numDamage)
+                    : mySkill.getId() == PathfinderTraining.CARDINAL_DELUGE
                     ? PathfinderSkillUse.cardinalLevel(chr, mySkill, ranged, magic, numAttacked, numDamage)
                     : cannon ? CannoneerSkillUse.level(chr, mySkill, true)
                     : activeHexa ? HexaSkillUse.level(chr, mySkill) : VSkillUse.level(chr, mySkill);
@@ -239,7 +243,8 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     player.sendPacket(PacketCreator.enableActions());
                     return;
                 }
-                boolean enforceCost = hexa || attack.skill == PathfinderTraining.CARDINAL_DELUGE
+                boolean enforceCost = hexa || attack.skill == MercedesTraining.SPEED_DUAL_SHOT
+                        || attack.skill == PathfinderTraining.CARDINAL_DELUGE
                         || VSkillUse.isFifthJob(attack.skill) || CannoneerSkillUse.handles(attack.skill);
                 if (!enforceCost && player.getMp() < attackEffect.getMpCon()) {
                     AutobanFactory.MPCON.addPoint(player.getAutoBanManager(), "技能: " + attack.skill + "; 玩家 MP: " + player.getMp() + "; MP 需要: " + attackEffect.getMpCon());
@@ -1048,7 +1053,14 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             chr.sendPacket(PacketCreator.enableActions());
             return null;
         }
-        if (ret.skill == PathfinderTraining.CARDINAL_DELUGE) {
+        if (Job.isMercedes(ret.skill / 10000)) {
+            ret.skilllevel = MercedesSkillUse.dualShotLevel(chr, SkillFactory.getSkill(ret.skill),
+                    ranged, magic, ret.numAttacked, ret.numDamage);
+            if (ret.skilllevel == 0 || chr.skillIsCooling(ret.skill)) {
+                chr.sendPacket(PacketCreator.enableActions());
+                return null;
+            }
+        } else if (ret.skill == PathfinderTraining.CARDINAL_DELUGE) {
             ret.skilllevel = PathfinderSkillUse.cardinalLevel(chr, SkillFactory.getSkill(ret.skill),
                     ranged, magic, ret.numAttacked, ret.numDamage);
             if (ret.skilllevel == 0 || chr.skillIsCooling(ret.skill)) {
@@ -1482,6 +1494,11 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         if (ret.skill == NightWalker.POISON_BOMB) { // Poison Bomb
             p.skip(4);
             ret.position.setLocation(p.readShort(), p.readShort());
+        }
+        if (ret.skill == MercedesTraining.SPEED_DUAL_SHOT && (ret.allDamage.size() != ret.numAttacked
+                || !MercedesSkillUse.validTargets(chr, ret.direction == 1, ret.allDamage.keySet()))) {
+            chr.sendPacket(PacketCreator.enableActions());
+            return null;
         }
         ret.freezeSealedTargets(chr.getMap());
         return ret;
