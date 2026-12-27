@@ -2002,9 +2002,15 @@ public class MapleMap {
         Point start = new Point(owner.x, owner.y - 14);
         Foothold foothold = footholds == null ? null : footholds.findBelow(start);
         Point ground = foothold == null ? null : calcPointBelow(start);
-        if (ground != null) ground.y--;
-        pet.setPos(ground == null ? start : ground);
-        pet.setFh(foothold == null ? 0 : foothold.getId());
+        // 高绳、飞行区的地面可能远在主人下方。初始落点须允许下一次正常跟随回到主人身边。
+        if (ground != null && (long) ground.y - owner.y > 600) {
+            pet.setPos(new Point(owner));
+            pet.setFh(0);
+        } else {
+            if (ground != null) ground.y--;
+            pet.setPos(ground == null ? start : ground);
+            pet.setFh(foothold == null ? 0 : foothold.getId());
+        }
         pet.setStance(0);
     }
 
