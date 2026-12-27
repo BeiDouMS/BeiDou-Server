@@ -1,0 +1,71 @@
+diff --git a/gms-server/src/test/java/org/gms/server/SoulActiveTest.java b/gms-server/src/test/java/org/gms/server/SoulActiveTest.java
+--- a/gms-server/src/test/java/org/gms/server/SoulActiveTest.java
++++ b/gms-server/src/test/java/org/gms/server/SoulActiveTest.java
+@@ -160,6 +160,67 @@
+         assertEquals(Set.of(80001269,80001696,80001697,80001804,80011338),summons);
+     }
+ 
++    @Test void everyMarbleSurvivesCopyAndReloadButRejectsMixedFields() {
++        int total = 0, fixed = 0, random = 0;
++        var rng = new Random(282);
++        for (int id = 2591000; id < 2592000; ++id) {
++            var entry = SoulRules.marble(id);
++            var inventory = new Equip(1302248, (short) 3);
++            inventory.setExpiration(-1);
++            String label = Integer.toString(id);
++            assertFalse(SoulRules.attach(inventory, id, rng), label);
++            assertEquals(SoulWeaponService.RESULT_OK, SoulWeaponService.applyScroll(inventory, 2590008), label);
++            assertEquals(SoulRules.SOCKET_ONLY, SoulRules.wire(inventory), label);
++            if (entry == null) {
++                assertFalse(SoulRules.attach(inventory, id, rng), label);
++                assertEquals(SoulRules.SOCKET_ONLY, SoulRules.wire(inventory), label);
++                continue;
++            }
++            assertTrue(SoulRules.attach(inventory, id, rng), label);
++            assertEquals(id - 2590999, SoulRules.wire(inventory), label);
++            assertEquals(entry.skill(), inventory.getSoulSkill(), label);
++            assertNull(SoulActive.equipped(inventory, 0), label);
++            int option = inventory.getSoulOption();
++            if (entry.option() == 0) {
++                assertTrue(option > 0, label);
++                random++;
++            } else {
++                assertEquals(entry.option(), option, label);
++                fixed++;
++            }
++            for (int band = 1; band <= 25; ++band) {
++                var low = SoulRules.option(option, (band - 1) * 10 + 1);
++                assertNotNull(low, label);
++                assertEquals(low, SoulRules.option(option, band * 10), label);
++            }
++            Equip copy = (Equip) inventory.copy();
++            var main = new Equip(copy.getItemId(), (short) -11);
++            main.setExpiration(-1);
++            main.setSoul(copy.getSoul());
++            main.setSoulEnchanter(copy.getSoulEnchanter());
++            main.setSoulOption(copy.getSoulOption());
++            main.setSoulSkill(copy.getSoulSkill());
++            assertSame(entry, SoulRules.binding(main), label);
++            assertTrue(SoulRules.equippedSocket(main, 0), label);
++            assertSame(SoulActive.rule(entry.skill()), SoulActive.equipped(main, 0), label);
++            main.setSoulSkill(1);
++            assertFalse(SoulRules.equippedSocket(main, 0), label);
++            main.setSoulSkill(entry.skill());
++            main.setSoulOption(0);
++            assertFalse(SoulRules.equippedSocket(main, 0), label);
++            main.setSoulOption(option);
++            main.setSoul(id); // the old database stored a truncated item id
++            assertSame(entry, SoulRules.binding(main), label);
++            assertEquals(id - 2590999, SoulRules.wire(main), label);
++            main.setPosition((short) -111);
++            assertFalse(SoulRules.equippedSocket(main, 0), label);
++            ++total;
++        }
++        assertEquals(458, total);
++        assertEquals(397, fixed);
++        assertEquals(61, random);
++    }
++
+     @Test void costAndCooldownComeFromThisMarble() {
+         var mu=SoulActive.equipped(attach(2591008),100);
+         assertEquals(250,mu.cost());
