@@ -36,11 +36,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -63,7 +67,8 @@ final class ScratchLogin implements AutoCloseable {
     private final Server server;
     private final ScratchLoginQueue passwords;
     private final ScratchFieldEntry field;
-    private final ThreadPoolExecutor workers;
+    private final TransitionWorkers selections;
+    private final TransitionWorkers entries;
     private final ThreadLocal<OfflineScope> binding = new ThreadLocal<>();
     private final AtomicBoolean failed = new AtomicBoolean();
     private volatile int channelPort;
@@ -139,12 +144,13 @@ final class ScratchLogin implements AutoCloseable {
         doAnswer(call -> System.currentTimeMillis()).when(server).getCurrentTime();
         doAnswer(call -> new String[]{"127.0.0.1", Integer.toString(channelPort)})
                 .when(server).getInetSocket(any(Client.class), eq(0), eq(1));
-        // BCrypt(12) 的长队列不能阻塞已获准角色交接。认证按处理器预算并行，另有六个交接线程，共用临时库。
+        // SET_FIELD 先于地图成对出场。已收包的客户端会再发选角，不能让它排在整批出场之后。
+        // 进图并发取客户端的在途上限，单独保留选角工人。临时库的 10 连接上限与原排队总容量不变。
         field = new ScratchFieldEntry(server, world, scene, players, skills, extra);
         assertEquals(0, LoginVerification.stats().started(), "Run this fixture in a fresh JVM");
         passwords = new ScratchLoginQueue();
-        workers = new ThreadPoolExecutor(6, 6, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32),
-                threads("scratch-transition-"));
+        selections = TransitionWorkers.selections(threads("scratch-select-"));
+        entries = TransitionWorkers.entries(threads("scratch-entry-"));
     }
 
     private ThreadFactory threads(String name) {
@@ -189,16 +195,80 @@ final class ScratchLogin implements AutoCloseable {
     }
 
     @FunctionalInterface
-    private interface Action {
+    interface Action {
         void run() throws Exception;
     }
 
-    private void onWorker(Action work) throws Exception {
+    static final class TransitionWorkers implements AutoCloseable {
+        private final ThreadPoolExecutor pool;
+        private final AtomicInteger active = new AtomicInteger();
+        private final AtomicInteger peak = new AtomicInteger();
+        private final AtomicInteger completed = new AtomicInteger();
+        private final AtomicLong maxWait = new AtomicLong();
+        private final AtomicLong workTime = new AtomicLong();
+
+        static TransitionWorkers selections(ThreadFactory threads) {
+            return new TransitionWorkers(1, 8, threads);
+        }
+
+        static TransitionWorkers entries(ThreadFactory threads) {
+            return new TransitionWorkers(ScratchLoginPeer.REQUEST_LIMIT, 24, threads);
+        }
+
+        private TransitionWorkers(int workers, int capacity, ThreadFactory threads) {
+            pool = new ThreadPoolExecutor(workers, workers, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(capacity), threads);
+        }
+
+        Future<Void> submit(Action action) {
+            long queued = System.nanoTime();
+            return pool.submit(() -> {
+                long start = System.nanoTime();
+                maxWait.accumulateAndGet(start - queued, Math::max);
+                peak.accumulateAndGet(active.incrementAndGet(), Math::max);
+                try {
+                    action.run();
+                    completed.incrementAndGet();
+                    return null;
+                } finally {
+                    active.decrementAndGet();
+                    workTime.addAndGet(System.nanoTime() - start);
+                }
+            });
+        }
+
+        void verify(String stage, int players) {
+            assertEquals(players, completed.get(), stage);
+            assertEquals(0, active.get(), stage);
+            assertTrue(peak.get() > 0 && peak.get() <= pool.getMaximumPoolSize(), stage);
+            System.out.printf(Locale.ROOT,
+                    "FIELD_TRANSITIONS stage=%s completed=%d workers=%d peak=%d maxWaitMs=%.3f meanWorkMs=%.3f%n",
+                    stage, players, pool.getMaximumPoolSize(), peak.get(), maxWait.get() / 1e6, workTime.get() / 1e6 / players);
+        }
+
+        void stopAccepting() {
+            pool.shutdown();
+        }
+
+        @Override public void close() {
+            stopAccepting();
+            // 等待者即使被中断，也不应 interrupt 正在交接的处理器或抛弃尚未通知等待者的 Future。
+            boolean interrupted = false;
+            while (!pool.isTerminated()) {
+                try {
+                    pool.awaitTermination(1, TimeUnit.DAYS);
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+
+    private void onWorker(TransitionWorkers workers, Action work) throws Exception {
         var job = workers.submit(() -> {
             if (stopping) throw new IllegalStateException("Login fixture stopping");
             bindWorker();
             work.run();
-            return null;
         });
         try {
             job.get(45, TimeUnit.SECONDS);
@@ -216,7 +286,8 @@ final class ScratchLogin implements AutoCloseable {
     private synchronized void stopAccepting() {
         stopping = true;
         passwords.stopAccepting();
-        workers.shutdown();
+        selections.stopAccepting();
+        entries.stopAccepting();
     }
 
     synchronized Client login(int actorId, NioSocketChannel socket, int port) {
@@ -239,7 +310,7 @@ final class ScratchLogin implements AutoCloseable {
         private final NioSocketChannel socket;
         private final List<Packet> replies = new ArrayList<>(2);
         private volatile Stage stage = Stage.HANDSHAKE;
-        private Client entering;
+        private final AtomicReference<Client> entering = new AtomicReference<>();
 
         LoginPeer(int id, NioSocketChannel socket) {
             super(Type.LOGIN, 10000L + id, socket.remoteAddress().getAddress().getHostAddress(), null, 0, 1);
@@ -298,7 +369,7 @@ final class ScratchLogin implements AutoCloseable {
                 assertEquals(Stage.AUTHENTICATED, stage);
                 stage = Stage.SELECTING;
                 byte[] copy = ScratchLoginQueue.copy(request);
-                onWorker(() -> ScratchLoginQueue.process(copy, packet -> handle(packet, false)));
+                onWorker(selections, () -> ScratchLoginQueue.process(copy, packet -> handle(packet, false)));
             }
         }
 
@@ -370,16 +441,19 @@ final class ScratchLogin implements AutoCloseable {
         assertEquals(RecvOpcode.PLAYER_LOGGEDIN.getValue(), request.readShort());
         assertEquals(actorId, request.readInt());
         assertEquals(0, request.available());
-        assertTrue(logins.get(actorId).stage == Stage.SELECTED && channels.get(actorId) == null);
+        var login = logins.get(actorId);
+        assertTrue(login.stage == Stage.SELECTED && channels.get(actorId) == null);
         request.seek(request.getPosition() - Integer.BYTES);
-        onWorker(() -> {
+        // 超时后入站线程会释放原帧，工人仍可能在执行真实处理器。
+        byte[] copy = ScratchLoginQueue.copy(request);
+        onWorker(entries, () -> {
             assertFalse(peer.isLoggedIn());
             assertNull(peer.getPlayer());
             assertTrue(peer.getAccID() <= 0);
             assertEquals(0, peer.getWorld());
             assertEquals(1, peer.getChannel());
-            logins.get(actorId).entering = peer;
-            field.enter(peer, actorId, request);
+            assertTrue(login.entering.compareAndSet(null, peer), "Duplicate field entry");
+            ScratchLoginQueue.process(copy, packet -> field.enter(peer, actorId, packet));
             assertNull(server.takeCharacterTransition(peer, actorId, true), "A ticket can only be consumed once");
             assertTrue(sessions.ownsOnlineClient(peer) && peer.isLoggedIn());
             assertTrue(channels.compareAndSet(actorId, null, peer));
@@ -401,6 +475,8 @@ final class ScratchLogin implements AutoCloseable {
         assertEquals(channels.length() - 1, stats.requests());
         assertEquals(stats.requests(), stats.approved());
         assertEquals(0, stats.inFlight());
+        selections.verify("select", stats.approved());
+        entries.verify("entry", stats.approved());
         try (var sql = db.createStatement(); var rows = sql.executeQuery("""
                 SELECT a.id,c.id FROM accounts a JOIN characters c ON c.accountid=a.id
                  WHERE a.loggedin=2 AND a.banned=0 AND a.webadmin=0 AND a.lastlogin IS NOT NULL
@@ -450,7 +526,7 @@ final class ScratchLogin implements AutoCloseable {
 
     private void logout(int id, LoginPeer login) throws Exception {
         Client owner = sessions.onlineClient(id);
-        Client entering = login.entering;
+        Client entering = login.entering.get();
         if (owner != null) {
             // 只有已登记的所属连接可清理在线态。早于返回的异常也可能已取得所有权。
             assertTrue(owner == login || owner == entering, "Unexpected session owner");
@@ -483,8 +559,8 @@ final class ScratchLogin implements AutoCloseable {
         // 所有 submit（包括 get 超时的任务）彻底结束，才能在调用线程执行清理。
         // 不向原线程池投放登出任务，避免另一个空闲工人越过尚未返回的登录 SQL。
         passwords.close();
-        workers.close();
-        assertTrue(workers.isTerminated());
+        selections.close();
+        entries.close();
         try (var ignored = offline()) {
             for (int id = 1; id < logins.length(); id++) {
                 var login = logins.get(id);
