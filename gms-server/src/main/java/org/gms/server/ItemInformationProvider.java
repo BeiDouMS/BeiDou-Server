@@ -2115,6 +2115,26 @@ public class ItemInformationProvider {
             chr.dropMessage(1, slotRejectionHint(dst));
             return false;
         }
+        // PET_EQUIP 也是未识别 islot 的回退值。先限定具体道具和目标宠物，再走通用权限检查。
+        if (slot == EquipSlot.PET_EQUIP || id / 10000 >= 180 && id / 10000 <= 183) {
+            int petIndex = EquipCompatibility.petWearIndex(id, dst);
+            if (petIndex < 0) {
+                chr.dropMessage(1, slotRejectionHint(dst));
+                equip.wear(false);
+                return false;
+            }
+            var pet = chr.getPet(petIndex);
+            if (pet == null || !pet.isSummoned()) {
+                chr.dropMessage(1, "必须先拥有宠物才能装备宠物用品。"); // SP_879
+                equip.wear(false);
+                return false;
+            }
+            if (id / 10000 == 180 && id != 1802100 && !EquipCompatibility.isPetEquipCompatible(id, pet.getItemId())) {
+                chr.dropMessage(1, "此宠物装备与当前宠物不匹配。"); // SP_880/877
+                equip.wear(false);
+                return false;
+            }
+        }
         if (!slot.isAllowed(dst, isCash(id))) {
             equip.wear(false);
             String itemName = ItemInformationProvider.getInstance().getName(equip.getItemId());
@@ -2158,46 +2178,6 @@ public class ItemInformationProvider {
             org.gms.client.inventory.Item weapon = eqpdInv.getItem((short) -11);
             if (weapon != null && !EquipCompatibility.isStickCompatible(itemId, weapon.getItemId())) {
                 chr.dropMessage(1, "此副手与当前武器不兼容。"); // SP_875
-                equip.wear(false);
-                return false;
-            }
-        } else if (itemId / 10000 == 180) {
-            // 穿宠装(180xxxx)：宿主=待穿宠装，待匹配=已装备宠物(500xxxx)
-            boolean petMatched = false;
-            for (org.gms.client.inventory.Pet p : chr.getPets()) {
-                if (p != null && EquipCompatibility.isPetEquipCompatible(itemId, p.getItemId())) {
-                    petMatched = true;
-                    break;
-                }
-            }
-            if (!petMatched) {
-                chr.dropMessage(1, "此宠物装备与当前宠物不匹配。"); // SP_880/877
-                equip.wear(false);
-                return false;
-            }
-        }
-
-        // 2026-12-02：宠物装备前置校验（对齐 Angel WearEquipItem@0x4f1c2d SP_879：需活宠物）。
-        // 坐骑/鞍(SP_873/874)依赖原生 IsItemSuitedForTamingMob 位图 + CCharacterData 字段(+379/+387)，
-        // s9 无等价数据模型，暂不臆造（见 equip-availability-native-2026-12-02/DEVELOPMENT-PLAN.md B组预留）。
-        if (org.gms.constants.inventory.ItemConstants.PET_EQUIP_SLOTS.stream()
-                .anyMatch(ps -> ps.equip() == dst || ps.nameTag() == dst || ps.chatBalloon() == dst
-                        || ps.mesoMagnet() == dst || ps.itemPouch() == dst || ps.itemIgnore() == dst)) {
-            int petIndex = (dst == org.gms.constants.inventory.ItemConstants.Pet0Equip
-                    || dst == org.gms.constants.inventory.ItemConstants.Pet0NameTag
-                    || dst == org.gms.constants.inventory.ItemConstants.Pet0ChatBalloon
-                    || dst == org.gms.constants.inventory.ItemConstants.Pet0MesoMagnet
-                    || dst == org.gms.constants.inventory.ItemConstants.Pet0ItemPouch
-                    || dst == org.gms.constants.inventory.ItemConstants.Pet0ItemIgnore) ? 0
-                    : ((dst == org.gms.constants.inventory.ItemConstants.Pet1Equip
-                    || dst == org.gms.constants.inventory.ItemConstants.Pet1NameTag
-                    || dst == org.gms.constants.inventory.ItemConstants.Pet1ChatBalloon
-                    || dst == org.gms.constants.inventory.ItemConstants.Pet1MesoMagnet
-                    || dst == org.gms.constants.inventory.ItemConstants.Pet1ItemPouch
-                    || dst == org.gms.constants.inventory.ItemConstants.Pet1ItemIgnore) ? 1 : 2);
-            org.gms.client.inventory.Pet[] pets = chr.getPets();
-            if (petIndex >= pets.length || pets[petIndex] == null) {
-                chr.dropMessage(1, "必须先拥有宠物才能装备宠物用品。"); // SP_879
                 equip.wear(false);
                 return false;
             }

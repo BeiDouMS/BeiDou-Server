@@ -5972,7 +5972,11 @@ public class Character extends AbstractCharacterObject {
         }
 
         Item petEqp = getInventory(InventoryType.EQUIPPED).getItem(ItemConstants.PET_EQUIP_SLOTS.get(petIndex).equip());
-        return petEqp == null ? 0 : petEqp.getItemId();
+        // 换宠或收回后槽内旧装仍保留，个人情报只展示当前宠物可穿的外观。
+        if (petEqp == null) return 0;
+        Pet pet = getPet(petIndex);
+        return pet != null && pet.isSummoned() && EquipCompatibility.isPetEquipCompatible(petEqp.getItemId(), pet.getItemId())
+                ? petEqp.getItemId() : 0;
     }
 
     public boolean hasPetNameTag(byte petIndex) {

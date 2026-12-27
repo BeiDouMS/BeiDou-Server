@@ -1,13 +1,15 @@
 package org.gms.server;
 
+import org.gms.constants.inventory.ItemConstants;
 import org.gms.provider.Data;
 import org.gms.provider.DataProviderFactory;
 import org.gms.provider.wz.WZFiles;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -19,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 公式来源（IDA 汇编级实证，docs/_equip_bitmap_forensics_v83.md）：
  * - 坐骑/鞍：鞍(191xxxx) WZ 子节点=驯服怪id(190xxxx)，bit=mobId%100。
  * - 副手：副手贴(170xxxx) WZ 子节点=武器类型号，bit=WEAPON_TABLE 1-based 序号。
- * - 宠装：宠装(180xxxx) WZ 子节点=宠物id(500xxxx)，bit=petId%1000（128位大端）。
+ * - 宠装：宠装(180xxxx) WZ 子节点=宠物id(500xxxx)，按完整编号匹配，避免高版本宠物尾号重复。
  */
 public final class EquipCompatibility {
     private static final Logger log = LoggerFactory.getLogger(EquipCompatibility.class);
@@ -29,8 +31,7 @@ public final class EquipCompatibility {
 
     private static final Map<Integer, Long> MOUNT_BM = new ConcurrentHashMap<>();
     private static final Map<Integer, Integer> STICK_BM = new ConcurrentHashMap<>();
-    private static final Map<Integer, byte[]> PET_BM = new ConcurrentHashMap<>();
-    private static final byte[] EMPTY_PET = new byte[16];
+    private static final Map<Integer, Set<Integer>> PET_IDS = new ConcurrentHashMap<>();
 
     private EquipCompatibility() {}
 
@@ -97,42 +98,25 @@ public final class EquipCompatibility {
         });
     }
 
-    private static byte[] petBitmap(int petEquipId) {
-        return PET_BM.computeIfAbsent(petEquipId, id -> {
-            byte[] bm = new byte[16]; // 128-bit
-            try {
-                Data rootPetEquip = DataProviderFactory.getDataProvider(WZFiles.CHARACTER).getData("PetEquip");
-                Data node = (rootPetEquip != null) ? rootPetEquip.getChildByPath(imgName(id) + ".img") : null;
-                if (node != null) {
-                    for (Data child : node.getChildren()) {
-                        int petId = parseId(child.getName());
-                        if (petId / 10000 == 500) // 宠物 500xxxx
-                            setBit128(bm, petId % 1000);
-                    }
-                }
-            } catch (Exception e) {
-                log.warn("[EquipCompat] 宠装位图构建失败 petEquip={}: {}", id, e.toString());
+    private static Set<Integer> readPetIds(int petEquipId) {
+        try {
+            Data node = DataProviderFactory.getDataProvider(WZFiles.CHARACTER)
+                    .getData("PetEquip/" + imgName(petEquipId) + ".img");
+            if (node == null) return null;
+            Set<Integer> ids = new HashSet<>();
+            for (Data child : node.getChildren()) {
+                int id = parseId(child.getName());
+                if (id / 10000 == 500) ids.add(id);
             }
-            return bm;
-        });
+            return Set.copyOf(ids);
+        } catch (Exception e) {
+            log.warn("[EquipCompat] PetEquip/{}.img: {}", imgName(petEquipId), e.toString());
+            return null; // 读取失败不得永久缓存成空匹配表。
+        }
     }
 
     private static int parseId(String s) {
         try { return Integer.parseInt(s); } catch (Exception e) { return 0; }
-    }
-
-    /** UINT128::setBitNumber@0x873AD5：大端位序 words[idx>>5] |= 1<<(31-(idx&31))。 */
-    private static void setBit128(byte[] bm, int idx) {
-        int word = idx >> 5;
-        if (word < 0 || word >= bm.length) return;
-        int bit = 31 - (idx & 31);
-        bm[word] |= (byte) (1 << bit);
-    }
-
-    private static boolean getBit128(byte[] bm, int idx) {
-        int word = idx >> 5;
-        if (word < 0 || word >= bm.length) return false;
-        return ((bm[word] >> (31 - (idx & 31))) & 1) != 0;
     }
 
     // ==================== 运行时判定（供 canWearEquipment 调用） ====================
@@ -152,14 +136,41 @@ public final class EquipCompatibility {
         return ((stickBitmap(stickerId) >> bit) & 1) != 0;
     }
 
-    /** 宠装/宠物兼容（对齐 IsItemSuitedForPet@0x46d408）：宿主宠装180xxxx + 待穿宠物500xxxx + 128位图命中。 */
+    /** 宠装根节点下的完整 500xxxx 子项决定可用宠物，info 本身不授予通用资格。 */
     public static boolean isPetEquipCompatible(int petEquipId, int candidatePetId) {
-        if (petEquipId / 10000 != 180 || candidatePetId / 10000 != 500) return false;
-        return getBit128(petBitmap(petEquipId), candidatePetId % 1000);
+        if (petEquipId / 10000 != 180 || petEquipId == 1802100 || candidatePetId / 10000 != 500) return false;
+        Set<Integer> ids = PET_IDS.computeIfAbsent(petEquipId, EquipCompatibility::readPetIds);
+        return ids != null && ids.contains(candidatePetId);
+    }
+
+    /** 以实际存储的现金槽为准，尤其不能把第二只宠物的 -133 当成角色口袋 -33。 */
+    static int petWearIndex(int itemId, int dst) {
+        if (dst >= 0) return -1;
+        int category = itemId / 10000;
+        for (int i = 0; i < ItemConstants.PET_EQUIP_SLOTS.size(); i++) {
+            var slots = ItemConstants.PET_EQUIP_SLOTS.get(i);
+            int target = switch (category) {
+                case 180 -> itemId == 1802100 ? slots.nameTag() : slots.equip();
+                case 182 -> slots.nameTag();
+                case 183 -> slots.chatBalloon();
+                case 181 -> switch (itemId) {
+                    case 1812000 -> slots.mesoMagnet();
+                    case 1812001 -> slots.itemPouch();
+                    case 1812002 -> i == 0 ? -124 : 0;
+                    case 1812003 -> i == 0 ? -125 : 0;
+                    case 1812004, 1812005, 1812006 -> (i == 0 ? -126 : i == 1 ? -135 : -143) - (itemId - 1812004);
+                    case 1812007 -> slots.itemIgnore();
+                    default -> 0;
+                };
+                default -> 0;
+            };
+            if (dst == target) return i;
+        }
+        return -1;
     }
 
     /** 调试/诊断：清空缓存（WZ 热更新场景）。 */
     public static void clearCache() {
-        MOUNT_BM.clear(); STICK_BM.clear(); PET_BM.clear();
+        MOUNT_BM.clear(); STICK_BM.clear(); PET_IDS.clear();
     }
 }
