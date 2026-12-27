@@ -82,6 +82,7 @@ class SplitCombatScratchTest {
     private final long[] admission = new long[PLAYERS * PASSES], borrow = new long[admission.length];
     private final long[] began = new long[PLAYERS * PASSES];
     private final long[] saves = new long[PLAYERS * PASSES], completed = new long[saves.length];
+    private final SaveProgress saveProgress = new SaveProgress();
     private final AtomicLong first = new AtomicLong(Long.MAX_VALUE), last = new AtomicLong();
     private final CountDownLatch ready = new CountDownLatch(1), received = new CountDownLatch(1);
     private SplitCpuPlan cpu;
@@ -327,6 +328,24 @@ class SplitCombatScratchTest {
         }
     }
 
+    // 只统计取得准入后真正进入存档的任务。快照不读取其他线程仍在填写的逐次计时数组。
+    private static final class SaveProgress {
+        private int done, active, peak;
+
+        synchronized void begin() {
+            peak = Math.max(peak, ++active);
+        }
+
+        synchronized void end(boolean saved) {
+            active--;
+            if (saved) done++;
+        }
+
+        synchronized String metrics() {
+            return "savesCompleted=" + done + " savesInFlight=" + active + " peakSavesInFlight=" + peak;
+        }
+    }
+
     private void drive(PrintWriter commands, MapleMapBroadcastFixture scene, EncryptedSaveFixture extra,
                        Connection db, PooledDataSource pool, NioEventLoopGroup loops) throws Exception {
         var gate = new CountDownLatch(LANES);
@@ -386,13 +405,19 @@ class SplitCombatScratchTest {
                                     () -> cancel.getCount() == 0 || failure.get() != null)) {
                                 if (slot == null) return;
                                 saving[0] = n;
-                                long at = began[n] = System.nanoTime();
-                                admission[n] = at - requested;
-                                boolean saved = force ? player.saveCharToDB(true, null) : player.saveIncremental();
-                                assertTrue(saved, "Save failed " + n);
-                                completed[n] = System.nanoTime();
-                                saves[n] = completed[n] - at;
-                                saving[0] = -1;
+                                boolean saved = false;
+                                saveProgress.begin();
+                                try {
+                                    long at = began[n] = System.nanoTime();
+                                    admission[n] = at - requested;
+                                    saved = force ? player.saveCharToDB(true, null) : player.saveIncremental();
+                                    assertTrue(saved, "Save failed " + n);
+                                    completed[n] = System.nanoTime();
+                                    saves[n] = completed[n] - at;
+                                } finally {
+                                    saving[0] = -1;
+                                    saveProgress.end(saved);
+                                }
                             }
                         }
                     } catch (Throwable error) {
@@ -419,7 +444,10 @@ class SplitCombatScratchTest {
                 long bucket = 1;
                 while (received.getCount() > 0 || tasks.stream().anyMatch(t -> !t.isDone())) {
                     check();
-                    if (System.nanoTime() > start + WINDOW + TimeUnit.SECONDS.toNanos(150)) fail("Incomplete traffic");
+                    if (System.nanoTime() > start + WINDOW + TimeUnit.SECONDS.toNanos(150)) {
+                        reportIncomplete(tasks);
+                        fail("Incomplete traffic");
+                    }
                     Thread.sleep(50);
                     long now = System.nanoTime();
                     if (now - mark < TimeUnit.SECONDS.toNanos(1)) continue;
@@ -450,8 +478,10 @@ class SplitCombatScratchTest {
                         bucketPeak = Math.max(bucketPeak, pending);
                     }
                     if (++tick % 10 == 0 || tick == 1) {
-                        System.out.printf("GAME_PROGRESS sec=%d casts=%d queued=%d flushes=%d dbWritesPerSec=%d%n",
-                                tick, handled, pending, flushed, rate);
+                        // sec 沿用旧采样序号。与客户端、队列和存档的时间分段对齐时使用 elapsedMs。
+                        System.out.printf(Locale.ROOT, "GAME_PROGRESS sec=%d casts=%d queued=%d flushes=%d "
+                                        + "dbWritesPerSec=%d elapsedMs=%.3f %s%n",
+                                tick, handled, pending, flushed, rate, measured / 1e6, saveProgress.metrics());
                     }
                 }
                 reportQueue(bucket, observations, pendingTotal, bucketPeak);
@@ -474,6 +504,36 @@ class SplitCombatScratchTest {
                 throw new AssertionError("Save workers still active during shutdown", failure.get());
             }
         }
+    }
+
+    /** 仅在原收尾截止已过时取一次快照，不等锁外的存档任务或再查询数据库。 */
+    private void reportIncomplete(List<Future<?>> tasks) {
+        long elapsed = System.nanoTime() - start;
+        long done = tasks.stream().filter(Future::isDone).count();
+        boolean acknowledged = received.getCount() == 0;
+        String progress = saveProgress.metrics();
+        long casts = 0, inputPending = 0, written = 0, outputPending = 0, queued = 0, flushes = 0;
+        int peakIn = 0, peakOut = 0;
+        for (var peer : peers.subList(0, PLAYERS)) {
+            var in = peer.input.stats();
+            var out = peer.outbox.stats();
+            casts += in.processed() - (LOGIN ? 1 : 0);
+            inputPending += in.queued();
+            written += out.written() - peer.baseline;
+            outputPending += out.accepted() - out.written();
+            queued += out.queued();
+            flushes += out.flushes() - peer.priorFlushes;
+            peakIn = Math.max(peakIn, in.peakPackets());
+            peakOut = Math.max(peakOut, out.peakPackets());
+        }
+        // written 是服务端写出计数。只有客户端完整回报 LOAD_DONE 才标记 received=true。
+        System.out.printf(Locale.ROOT, "GAME_TIMEOUT elapsedMs=%.3f tasksDone=%d tasksTotal=%d received=%s "
+                        + "%s savesTotal=%d casts=%d castsTotal=%d inPending=%d frames=%d framesTotal=%d "
+                        + "outPending=%d queued=%d flushes=%d peakIn=%d peakOut=%d peakPending=%d peakDbWritesPerSec=%d%n",
+                elapsed / 1e6, done, tasks.size(), acknowledged, progress, saves.length, casts, game.length, inputPending,
+                written, (long) game.length * (PLAYERS + 3), outputPending, queued, flushes, peakIn, peakOut,
+                Math.max(peakPending, queued), peakWrites);
+        System.out.flush();
     }
 
     /** 按隔离库统计表级写操作，包含事务期间的全部写，不等同于更新行数或磁盘物理写。 */
